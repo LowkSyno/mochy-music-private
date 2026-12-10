@@ -1,0 +1,86 @@
+-- Re:Play friends, live status and listen together: the database part.
+-- Paste this whole file into Supabase → SQL Editor → New query → Run. Running it twice is safe.
+-- Every table has row level security on: a phone can only read what its owner is allowed to see.
+
+create extension if not exists citext;
+
+-- who you are: a username friends can search, and a short code to share
+create table if not exists public.profiles (
+    id uuid primary key references auth.users (id) on delete cascade,
+    username citext unique not null check (char_length(username) between 3 and 24 and username ~ '^[A-Za-z0-9_.]+$'),
+    display_name text not null default '' check (char_length(display_name) <= 40),
+    friend_code text unique not null,
+    created_at timestamptz not null default now()
+);
+
+-- a friend request; accepted once the other person says yes
+create table if not exists public.friendships (
+    requester uuid not null references public.profiles (id) on delete cascade,
+    addressee uuid not null references public.profiles (id) on delete cascade,
+    status text not null default 'pending' check (status in ('pending', 'accepted')),
+    created_at timestamptz not null default now(),
+    primary key (requester, addressee),
+    check (requester <> addressee)
+);
+
+-- what you're up to right now, the discord-style card your friends see
+create table if not exists public.presence (
+    user_id uuid primary key references public.profiles (id) on delete cascade,
+    -- online, idle, dnd, offline (offline also covers "appear offline")
+    status text not null default 'online' check (status in ('online', 'idle', 'dnd', 'offline')),
+    -- null when nothing plays or you hide your music
+    song_id text,
+    song_title text,
+    song_artist text,
+    song_artwork text,
+    -- a listen together room you're hosting, so friends can hop in from your card
+    jam_code text,
+    updated_at timestamptz not null default now()
+);
+
+-- true when the two people are accepted friends
+create or replace function public.are_friends(a uuid, b uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+    select exists (
+        select 1 from public.friendships f
+        where f.status = 'accepted'
+          and ((f.requester = a and f.addressee = b) or (f.requester = b and f.addressee = a))
+    );
+$$;
+
+alter table public.profiles enable row level security;
+alter table public.friendships enable row level security;
+alter table public.presence enable row level security;
+
+-- profiles: anyone signed in can look one up (to add by name or code); you only write your own
+drop policy if exists "profiles readable" on public.profiles;
+create policy "profiles readable" on public.profiles for select to authenticated using (true);
+drop policy if exists "profiles own insert" on public.profiles;
+create policy "profiles own insert" on public.profiles for insert to authenticated with check (id = auth.uid());
+drop policy if exists "profiles own update" on public.profiles;
+create policy "profiles own update" on public.profiles for update to authenticated using (id = auth.uid()) with check (id = auth.uid());
+
+-- friendships: you see the ones you're in, send as yourself, accept ones sent to you, and either side can remove
+drop policy if exists "friendships mine" on public.friendships;
+create policy "friendships mine" on public.friendships for select to authenticated using (auth.uid() in (requester, addressee));
+drop policy if exists "friendships send" on public.friendships;
+create policy "friendships send" on public.friendships for insert to authenticated with check (requester = auth.uid() and status = 'pending');
+drop policy if exists "friendships accept" on public.friendships;
+create policy "friendships accept" on public.friendships for update to authenticated using (addressee = auth.uid()) with check (addressee = auth.uid());
+drop policy if exists "friendships remove" on public.friendships;
+create policy "friendships remove" on public.friendships for delete to authenticated using (auth.uid() in (requester, addressee));
+
+-- presence: yours, and your accepted friends'; you only write your own
+drop policy if exists "presence friends" on public.presence;
+create policy "presence friends" on public.presence for select to authenticated using (user_id = auth.uid() or public.are_friends(auth.uid(), user_id));
+drop policy if exists "presence own insert" on public.presence;
+create policy "presence own insert" on public.presence for insert to authenticated with check (user_id = auth.uid());
+drop policy if exists "presence own update" on public.presence;
+create policy "presence own update" on public.presence for update to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
+
+-- live updates: friend requests and status changes reach phones the moment they happen
+do $$
+begin
+    begin alter publication supabase_realtime add table public.friendships; exception when duplicate_object then null; end;
+    begin alter publication supabase_realtime add table public.presence; exception when duplicate_object then null; end;
+end $$;
