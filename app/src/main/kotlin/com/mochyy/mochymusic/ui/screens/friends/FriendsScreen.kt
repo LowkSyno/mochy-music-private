@@ -168,6 +168,10 @@ fun FriendsScreen(navController: NavController) {
             kotlinx.coroutines.delay(30_000)
         }
     }
+    // a new profile picture goes out to friends too
+    LaunchedEffect(state, photoPref) {
+        if (state is SocialState.Ready) Social.uploadAvatar(context)
+    }
     // the name friends see follows your profile's name
     LaunchedEffect(state, localName) {
         if (state is SocialState.Ready && localName.isNotBlank()) Social.syncDisplayName(localName)
@@ -335,9 +339,11 @@ private fun StatusDot(wire: String, size: Dp, ring: Color = Color.Black) {
 
 /** a friend's round picture: their first letter on a colour picked from their name, with their status dot */
 @Composable
-internal fun Avatar(name: String, status: String?, size: Dp = 48.dp, ring: Color = Color.Black) {
+internal fun Avatar(name: String, status: String?, size: Dp = 48.dp, ring: Color = Color.Black, userId: String? = null) {
     val hue = ((name.lowercase().hashCode() % 360) + 360) % 360
     val tint = Color.hsv(hue.toFloat(), 0.45f, 0.62f)
+    val pictures by Social.avatars.collectAsState()
+    val picture = userId?.let { pictures[it] }
     Box(Modifier.size(size)) {
         Box(
             Modifier
@@ -347,6 +353,10 @@ internal fun Avatar(name: String, status: String?, size: Dp = 48.dp, ring: Color
             contentAlignment = Alignment.Center,
         ) {
             Text(name.take(1).uppercase(), color = Color.White, fontWeight = FontWeight.Bold, fontSize = (size.value / 2.4f).sp)
+            // their real picture over the letter, once it has arrived
+            if (picture != null) {
+                AsyncImage(model = picture, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
+            }
         }
         if (status != null) Box(Modifier.align(Alignment.BottomEnd)) { StatusDot(status, size * 0.34f, ring) }
     }
@@ -709,7 +719,7 @@ private fun RequestsSection() {
 private fun RequestRow(req: FriendRequest, onAccept: () -> Unit, onRemove: () -> Unit) {
     val name = req.profile.displayName.ifBlank { req.profile.username }
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)) {
-        Avatar(name, null, 44.dp)
+        Avatar(name, null, 44.dp, userId = req.profile.id)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(name, style = Body.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -784,7 +794,7 @@ private fun FriendRow(friend: Friend) {
                 .padding(horizontal = 14.dp, vertical = 10.dp)
                 .graphicsLayer { alpha = if (status == "offline") 0.55f else 1f },
         ) {
-            Avatar(name, status, 48.dp, Surface)
+            Avatar(name, status, 48.dp, Surface, userId = friend.profile.id)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(name, style = Body.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -938,7 +948,7 @@ fun WeekBoard(horizontalPadding: Dp = HomeContentInset - 12.dp, label: Boolean =
                 if (entry.isMe && photo != null) {
                     AsyncImage(photo, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.size(44.dp).clip(CircleShape))
                 } else {
-                    Avatar(entry.name, null, 44.dp)
+                    Avatar(entry.name, null, 44.dp, userId = entry.userId)
                 }
                 Spacer(Modifier.width(12.dp))
                 Text(

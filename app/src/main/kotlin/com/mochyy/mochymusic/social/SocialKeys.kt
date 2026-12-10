@@ -14,3 +14,6 @@ val SocialStatusKey = stringPreferencesKey("social_status")
 
 /** when off, friends see your status but not the song */
 val SocialShareListeningKey = booleanPreferencesKey("social_share_listening")
+
+/** which version of your profile picture friends already have, so it's only sent again after a change */
+val SocialAvatarSentKey = stringPreferencesKey("social_avatar_sent")

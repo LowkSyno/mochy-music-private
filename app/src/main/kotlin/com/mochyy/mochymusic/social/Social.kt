@@ -4,6 +4,7 @@
 package com.mochyy.mochymusic.social
 
 import android.content.Context
+import androidx.datastore.preferences.core.edit
 import com.mochyy.mochymusic.BuildConfig
 import com.mochyy.mochymusic.utils.dataStore
 import com.mochyy.mochymusic.utils.get
@@ -45,7 +46,24 @@ data class SocialProfile(
     val username: String,
     @SerialName("display_name") val displayName: String = "",
     @SerialName("friend_code") val friendCode: String,
+    /** when their picture last changed, so it's only downloaded again when it did */
+    @SerialName("avatar_at") val avatarAt: String? = null,
 )
+
+// what a new profile sends: the picture comes later, on its own
+@Serializable
+private data class NewProfile(
+    val id: String,
+    val username: String,
+    @SerialName("display_name") val displayName: String,
+    @SerialName("friend_code") val friendCode: String,
+)
+
+@Serializable
+private data class AvatarRow(val id: String, val avatar: String? = null)
+
+// every profile read leaves the picture out; pictures are fetched separately and only when they changed
+private val ProfileColumns = io.github.jan.supabase.postgrest.query.Columns.raw("id,username,display_name,friend_code,avatar_at")
 
 @Serializable
 private data class Friendship(
@@ -144,6 +162,11 @@ object Social {
     private val _requests = MutableStateFlow<List<FriendRequest>>(emptyList())
     val requests: StateFlow<List<FriendRequest>> = _requests
 
+    private val _avatars = MutableStateFlow<Map<String, ByteArray>>(emptyMap())
+    /** friends' pictures by their id, small jpegs ready for coil */
+    val avatars: StateFlow<Map<String, ByteArray>> = _avatars
+    private val avatarVersions = HashMap<String, String?>()
+
     private val _board = MutableStateFlow<List<BoardEntry>>(emptyList())
     val board: StateFlow<List<BoardEntry>> = _board
 
@@ -190,7 +213,7 @@ object Social {
                     c.auth.awaitInitialization()
                     if (c.auth.currentUserOrNull() == null) c.auth.signInAnonymously()
                     val uid = myId() ?: error("Couldn't sign in")
-                    val me = c.from("profiles").select { filter { eq("id", uid) } }.decodeSingleOrNull<SocialProfile>()
+                    val me = c.from("profiles").select(ProfileColumns) { filter { eq("id", uid) } }.decodeSingleOrNull<SocialProfile>()
                     if (me == null) {
                         _state.value = SocialState.NeedsProfile
                     } else {
@@ -222,7 +245,7 @@ object Social {
         if (!Regex("^[A-Za-z0-9_.]{3,24}$").matches(name)) return "3 to 24 letters, numbers, _ or ."
         repeat(4) {
             val profile = SocialProfile(uid, name, displayName.trim().take(40), newFriendCode())
-            val result = runCatching { c.from("profiles").insert(profile) }
+            val result = runCatching { c.from("profiles").insert(NewProfile(profile.id, profile.username, profile.displayName, profile.friendCode)) }
             if (result.isSuccess) {
                 _state.value = SocialState.Ready(profile)
                 afterReady()
@@ -258,8 +281,8 @@ object Social {
         val text = input.trim().substringAfterLast('/').removePrefix("@")
         if (text.isEmpty()) return "Type a code or username"
         val target = runCatching {
-            val byCode = c.from("profiles").select { filter { eq("friend_code", text.uppercase()) } }.decodeSingleOrNull<SocialProfile>()
-            byCode ?: c.from("profiles").select { filter { eq("username", text) } }.decodeSingleOrNull<SocialProfile>()
+            val byCode = c.from("profiles").select(ProfileColumns) { filter { eq("friend_code", text.uppercase()) } }.decodeSingleOrNull<SocialProfile>()
+            byCode ?: c.from("profiles").select(ProfileColumns) { filter { eq("username", text) } }.decodeSingleOrNull<SocialProfile>()
         }.getOrElse { return "Couldn't reach the server" } ?: return "Nobody with that code or name"
         if (target.id == me) return "That's you 😭"
         // they already asked you: saying hi back accepts it
@@ -308,7 +331,7 @@ object Social {
             val links = c.from("friendships").select().decodeList<Friendship>()
             val otherIds = links.map { if (it.requester == me) it.addressee else it.requester }.distinct()
             val profiles = if (otherIds.isEmpty()) emptyList() else
-                c.from("profiles").select { filter { isIn("id", otherIds) } }.decodeList<SocialProfile>()
+                c.from("profiles").select(ProfileColumns) { filter { isIn("id", otherIds) } }.decodeList<SocialProfile>()
             val byId = profiles.associateBy { it.id }
             val accepted = links.filter { it.status == "accepted" }.mapNotNull { byId[if (it.requester == me) it.addressee else it.requester] }
             val presences = if (accepted.isEmpty()) emptyList() else
@@ -332,6 +355,7 @@ object Social {
             }
             loadedOnce = true
             _friends.value = accepted.map { Friend(it, presenceById[it.id]) }.sortedWith(friendOrder)
+            fetchAvatars(profiles)
             _requests.value = newRequests
         }.onFailure { Timber.w(it, "Couldn't load friends") }
     }
@@ -343,6 +367,7 @@ object Social {
     )
 
     private suspend fun afterReady() {
+        appContext?.let { uploadAvatar(it) }
         refreshFriends()
         listenLive()
         startHeartbeat()
@@ -418,6 +443,62 @@ object Social {
                 appContext?.let { publish(it, force = true) }
             }
         }
+    }
+
+    // ---- pictures ---------------------------------------------------------------------------------------------------
+
+    // downloads the pictures of people whose picture changed since last time (or that haven't been seen yet)
+    private suspend fun fetchAvatars(people: List<SocialProfile>) {
+        val c = client ?: return
+        val stale = people.filter { it.avatarAt != null && avatarVersions[it.id] != it.avatarAt }
+        if (stale.isEmpty()) return
+        runCatching {
+            val rows = c.from("profiles").select(io.github.jan.supabase.postgrest.query.Columns.raw("id,avatar")) {
+                filter { isIn("id", stale.map { it.id }) }
+            }.decodeList<AvatarRow>()
+            val next = _avatars.value.toMutableMap()
+            rows.forEach { row ->
+                val bytes = row.avatar?.let { runCatching { android.util.Base64.decode(it, android.util.Base64.DEFAULT) }.getOrNull() }
+                if (bytes != null) next[row.id] = bytes else next.remove(row.id)
+            }
+            stale.forEach { avatarVersions[it.id] = it.avatarAt }
+            _avatars.value = next
+        }.onFailure { Timber.w(it, "Couldn't load friends' pictures") }
+    }
+
+    /** sends a small copy of your profile picture when it changed; gifs send their first frame */
+    suspend fun uploadAvatar(context: Context) {
+        val c = client ?: return
+        val me = (_state.value as? SocialState.Ready)?.me ?: return
+        val prefs = context.dataStore
+        val path = prefs.get(com.mochyy.mochymusic.constants.ProfilePicUriKey, "")
+        val file = path.takeIf { it.isNotBlank() }?.removePrefix("file://")?.let(::java.io.File)
+        val version = file?.takeIf { it.exists() }?.let { "${it.absolutePath}:${it.length()}:${it.lastModified()}" } ?: ""
+        if (version == prefs.get(SocialAvatarSentKey, "")) return
+        runCatching {
+            val encoded = file?.takeIf { it.exists() }?.let { smallJpeg(it) }
+            c.from("profiles").update({
+                set("avatar", encoded)
+                set("avatar_at", java.time.Instant.now().toString())
+            }) { filter { eq("id", me.id) } }
+            prefs.edit { it[SocialAvatarSentKey] = version }
+        }.onFailure { Timber.w(it, "Couldn't send your picture") }
+    }
+
+    // a 192px square crop as a jpeg, around 15kb, written as base64 text for the database
+    private fun smallJpeg(file: java.io.File): String? {
+        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeFile(file.absolutePath, bounds)
+        val shortest = minOf(bounds.outWidth, bounds.outHeight).takeIf { it > 0 } ?: return null
+        var sample = 1
+        while (shortest / (sample * 2) >= 192) sample *= 2
+        val full = android.graphics.BitmapFactory.decodeFile(file.absolutePath, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
+        val side = minOf(full.width, full.height)
+        val square = android.graphics.Bitmap.createBitmap(full, (full.width - side) / 2, (full.height - side) / 2, side, side)
+        val small = android.graphics.Bitmap.createScaledBitmap(square, 192, 192, true)
+        val out = java.io.ByteArrayOutputStream()
+        small.compress(android.graphics.Bitmap.CompressFormat.JPEG, 82, out)
+        return android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP)
     }
 
     // ---- the weekly leaderboard ---------------------------------------------------------------------------------

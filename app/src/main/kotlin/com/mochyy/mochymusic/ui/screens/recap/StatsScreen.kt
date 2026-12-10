@@ -1222,7 +1222,7 @@ private fun FriendsWeekCard(expanded: MutableMap<String, Boolean>, profilePicUri
             if (entry.isMe && photo != null) {
                 AsyncImage(photo, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.size(48.dp).clip(CircleShape).background(ChipBg))
             } else {
-                com.mochyy.mochymusic.ui.screens.friends.Avatar(entry.name, null, 48.dp)
+                com.mochyy.mochymusic.ui.screens.friends.Avatar(entry.name, null, 48.dp, userId = entry.userId)
             }
             Spacer(Modifier.width(14.dp))
             Text(
