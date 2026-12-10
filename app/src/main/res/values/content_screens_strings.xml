@@ -2,8 +2,8 @@
 <resources>
     <!-- About Sheet -->
     <string name="about_app">About app</string>
-    <string name="about_mochy_music_version">Mochy Music | %1$s</string>
-    <string name="about_app_description">Mochy Music is a music app but\nkinda cool.</string>
+    <string name="about_mochy_music_version">Re:Play | %1$s · built on Mochy Music</string>
+    <string name="about_app_description">Re:Play started life as a fork of Mochy Music by realidkroo, a music app but\nkinda cool.</string>
     <string name="about_actions">Actions</string>
     <string name="about_support_me">Support me please :3 \u2192</string>
     <string name="about_github">Mochy Music github \u2192</string>

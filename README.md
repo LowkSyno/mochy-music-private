@@ -1,3 +1,5 @@
+> **Re:Play** is a private build for me and my friends, based on Mochy Music by realidkroo (https://github.com/realidkroo/mochy-music). Please support the real dev!
+
 <img width="1799" height="927" alt="Frame 420" src="https://github.com/user-attachments/assets/27c15815-ac02-4785-99b8-9dc9d7ffd4a2" />
 
 <div align="center">

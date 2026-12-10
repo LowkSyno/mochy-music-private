@@ -1,0 +1,12 @@
+Re:Play
+=======
+
+Re:Play is a personal, renamed build that started life as a fork of Mochy Music,
+made by realidkroo: https://github.com/realidkroo/mochy-music
+
+Mochy Music is free software under the GNU General Public License v3.0 (see LICENSE).
+This build keeps that license and every original credit. Mochy itself is a fork of
+ViviMusic, built on Metrolist; those credits stay too (see the README's credits list).
+
+Changes in this build: the Immersive player, album page extras, artist logos via
+fanart.tv, profile banners and GIF profile pictures, and the Re:Play name.

@@ -32,6 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -160,4 +161,28 @@ internal fun ProfileBannerPicker() {
             )
         }
     }
+}
+
+/** the banner as a painter, for drawing it behind something that isn't laid out for an image; null without a banner */
+@Composable
+internal fun rememberBannerPainter(): androidx.compose.ui.graphics.painter.Painter? {
+    val banner by rememberPreference(ProfileBannerKey, "")
+    if (banner.isBlank()) return null
+    return coil3.compose.rememberAsyncImagePainter(File(banner))
+}
+
+/** draws [painter] filling the area like ContentScale.Crop, then a shade so white text on it stays readable */
+internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawBanner(painter: androidx.compose.ui.graphics.painter.Painter) {
+    val src = painter.intrinsicSize
+    if (src == androidx.compose.ui.geometry.Size.Unspecified || src.width <= 0f || src.height <= 0f) {
+        with(painter) { draw(size) }
+    } else {
+        val scale = maxOf(size.width / src.width, size.height / src.height)
+        val w = src.width * scale
+        val h = src.height * scale
+        translate((size.width - w) / 2f, (size.height - h) / 2f) {
+            with(painter) { draw(androidx.compose.ui.geometry.Size(w, h)) }
+        }
+    }
+    drawRect(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.3f), Color.Black.copy(alpha = 0.7f))))
 }

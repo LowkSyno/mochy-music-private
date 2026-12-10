@@ -35,6 +35,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.mochyy.mochymusic.ui.screens.profile.drawBanner
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -157,13 +158,17 @@ private fun ProfileQuickSheetContent(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         // Dotted-pattern profile hero card
+        val bannerPainter = com.mochyy.mochymusic.ui.screens.profile.rememberBannerPainter()
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(24.dp))
                 .background(MenuRowSurface)
+                // your banner behind the card, when you've set one
+                .drawBehind { bannerPainter?.let { drawBanner(it) } }
                 .drawBehind {
+                    if (bannerPainter != null) return@drawBehind
                     val spacing = 18.dp.toPx()
                     val radius = 1.25.dp.toPx()
                     val dotColor = Color.White.copy(alpha = 0.08f)

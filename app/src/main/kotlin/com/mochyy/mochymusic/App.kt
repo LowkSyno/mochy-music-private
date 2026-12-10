@@ -1,4 +1,5 @@
 // App.kt
+// Re:Play is built on top of Mochy Music (github.com/realidkroo/mochy-music), GPL-3.0
 
 package com.mochyy.mochymusic
 
