@@ -84,3 +84,11 @@ begin
     begin alter publication supabase_realtime add table public.friendships; exception when duplicate_object then null; end;
     begin alter publication supabase_realtime add table public.presence; exception when duplicate_object then null; end;
 end $$;
+
+-- newer supabase projects don't hand table access to the app automatically, so allow signed-in users here;
+-- the row level security rules above still decide which rows each person can see or change
+grant usage on schema public to authenticated;
+grant select, insert, update on public.profiles to authenticated;
+grant select, insert, update, delete on public.friendships to authenticated;
+grant select, insert, update on public.presence to authenticated;
+grant execute on function public.are_friends(uuid, uuid) to authenticated;

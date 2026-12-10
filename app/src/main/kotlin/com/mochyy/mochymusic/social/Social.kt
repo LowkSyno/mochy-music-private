@@ -183,7 +183,9 @@ object Social {
                         when {
                             "anonymous" in msg.lowercase() -> "Anonymous sign-ins are off. In Supabase: Authentication → Sign In / Providers → turn on \"Allow anonymous sign-ins\"."
                             t is java.net.UnknownHostException || "Unable to resolve" in msg -> "No internet connection"
-                            else -> msg.ifBlank { t.javaClass.simpleName }
+                            "permission denied" in msg -> "The server is missing table access. Run the grant lines at the end of backend/supabase/schema.sql in Supabase's SQL Editor."
+                            // the library's errors carry the whole request after the first line; the first line is the useful part
+                            else -> msg.lineSequence().firstOrNull { it.isNotBlank() }?.take(200) ?: t.javaClass.simpleName
                         },
                     )
                 }
