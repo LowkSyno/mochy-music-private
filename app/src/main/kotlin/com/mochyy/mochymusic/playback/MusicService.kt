@@ -320,6 +320,10 @@ private const val PositionWakeUs = 100_000L
 /** A stream that failed at [startedAt] (elapsedRealtime) and skips to the next track [timeoutMs] later. */
 data class StreamFailure(val startedAt: Long, val timeoutMs: Long)
 
+
+// "start at the best part" only jumps while a song is still in its first seconds
+private const val BestPartWindowMs = 8_000L
+
 @AndroidEntryPoint
 class MusicService :
     MediaLibraryService(),
@@ -594,6 +598,19 @@ class MusicService :
     private var secondaryPlayer: ExoPlayer? = null
     private var fadingPlayer: ExoPlayer? = null
     private var isCrossfading = false
+    private var bestPartJob: Job? = null
+
+    // looks up the song's most replayed part and jumps there, only while it's still the same song near its start, so a seek the person made wins
+    private fun startAtBestPart(songId: String?) {
+        bestPartJob?.cancel()
+        if (songId == null || !dataStore.get(com.mochyy.mochymusic.constants.BestPartModeKey, false)) return
+        bestPartJob = scope.launch {
+            val at = com.mochyy.mochymusic.ui.screens.recap.replayStartMs(this@MusicService, songId) ?: return@launch
+            if (player.currentMediaItem?.mediaId == songId && player.currentPosition < BestPartWindowMs && at > player.currentPosition) {
+                player.seekTo(at)
+            }
+        }
+    }
     private var crossfadeJob: Job? = null
 
     // "blend skips": skips and backs cross over on two players, the neighbours' first seconds fetched ahead
@@ -3414,6 +3431,8 @@ class MusicService :
         // a gapless change is already playing, only a song that has to load gets timed
         songLoadingSince = if (player.playbackState == Player.STATE_READY) 0L else android.os.SystemClock.elapsedRealtime()
         if (!promotingCrossmix) crossmixDirector.onItemChanged()
+        // "start at the best part": a song that just began skips ahead to the bit everyone replays (not on a repeat, not mid-mix)
+        if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT && !promotingCrossmix && !isCrossfading) startAtBestPart(mediaItem?.mediaId)
 
         if (!promotingCrossmix && !isCrossfading) {
             // a mute or a low volume left by an aborted mix or fade must not carry into the next song until a seek

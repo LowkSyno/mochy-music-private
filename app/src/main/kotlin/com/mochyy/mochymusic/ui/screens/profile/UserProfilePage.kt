@@ -187,16 +187,21 @@ internal fun UserProfilePage(
         NameLine(
             modifier = Modifier.padding(horizontal = HomeContentInset),
             name = {
-                Text(
-                    text = name,
-                    style = nameStyle,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    onTextLayout = { state.target.nameLayout = it },
-                    modifier = Modifier
-                        .onPlaced { state.target.name = it }
-                        .landedOnly(state),
-                )
+                androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = name,
+                        style = nameStyle,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        onTextLayout = { state.target.nameLayout = it },
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .onPlaced { state.target.name = it }
+                            .landedOnly(state),
+                    )
+                    // your gold check, when it's on
+                    ProfileVerifiedMark(size = 34.dp, modifier = Modifier.padding(start = 8.dp).reveal(state, row = 0))
+                }
             },
             tag = {
                 Text(

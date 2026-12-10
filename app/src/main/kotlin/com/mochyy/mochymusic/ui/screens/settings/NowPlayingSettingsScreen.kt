@@ -91,7 +91,16 @@ fun NowPlayingSettingsScreen(navController: NavController) {
 private fun badgeItems(): List<SettingsItem> {
     val (formatBadge, onFormatBadgeChange) = rememberPreference(ShowFormatBadgeKey, defaultValue = true)
     val (formatSampleRate, onFormatSampleRateChange) = rememberPreference(ShowFormatSampleRateKey, defaultValue = false)
+    val (bestPart, onBestPartChange) = rememberPreference(com.mochyy.mochymusic.constants.BestPartModeKey, defaultValue = false)
     return listOf(
+        switchItem(
+            key = "Start at best part",
+            title = stringResource(R.string.best_part_mode),
+            icon = painterResource(R.drawable.best_part),
+            checked = bestPart,
+            onCheckedChange = onBestPartChange,
+            description = stringResource(R.string.best_part_mode_desc),
+        ),
         switchItem(
             key = "Audio format badge",
             title = stringResource(R.string.appearance_format_badge),

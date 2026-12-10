@@ -868,6 +868,10 @@ val FanartApiKeyKey = stringPreferencesKey("fanartApiKey")
 val ImmersiveRealGlassKey = booleanPreferencesKey("immersiveRealGlass")
 // the path of the banner picture behind the id card on the profile page; blank means none
 val ProfileBannerKey = stringPreferencesKey("profileBanner")
+// every song starts at the part people replay most (youtube's "most replayed" graph), like a clip on tiktok
+val BestPartModeKey = booleanPreferencesKey("bestPartMode")
+// a gold check beside your own name on your profile
+val ProfileVerifiedKey = booleanPreferencesKey("profileVerified")
 
 // the bedside's clock faces, swiped through sideways on the clock or picked in its sheet
 enum class BedsideClockFace { BIG, STACKED, ANALOG, COVER }

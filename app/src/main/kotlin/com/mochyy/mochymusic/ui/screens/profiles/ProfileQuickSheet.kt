@@ -190,16 +190,20 @@ private fun ProfileQuickSheetContent(
                 photo = activePhoto,
             )
             Spacer(Modifier.height(14.dp))
-            Text(
-                text = displayName,
-                color = Color.White,
-                fontFamily = InterFontFamily,
-                fontSize = 24.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = (-0.03).em,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = displayName,
+                    color = Color.White,
+                    fontFamily = InterFontFamily,
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = (-0.03).em,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                com.mochyy.mochymusic.ui.screens.profile.ProfileVerifiedMark(size = 22.dp, modifier = Modifier.padding(start = 6.dp))
+            }
             Spacer(Modifier.height(12.dp))
             Box(
                 contentAlignment = Alignment.Center,

@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -185,4 +186,36 @@ internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawBanner(painter
         }
     }
     drawRect(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.3f), Color.Black.copy(alpha = 0.7f))))
+}
+
+/** the gold check beside your own name, when it's switched on in edit profile */
+@Composable
+internal fun ProfileVerifiedMark(size: androidx.compose.ui.unit.Dp, modifier: Modifier = Modifier) {
+    val on by rememberPreference(com.mochyy.mochymusic.constants.ProfileVerifiedKey, false)
+    if (!on) return
+    androidx.compose.foundation.Image(
+        painter = painterResource(R.drawable.profile_verified),
+        contentDescription = null,
+        modifier = modifier.size(size),
+    )
+}
+
+/** edit profile's switch for the gold check */
+@Composable
+internal fun ProfileVerifiedSwitch() {
+    val (on, setOn) = com.mochyy.mochymusic.utils.rememberPreference(com.mochyy.mochymusic.constants.ProfileVerifiedKey, false)
+    androidx.compose.foundation.layout.Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(Color(0xFF2C2C2C))
+            .clickable { setOn(!on) }
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+    ) {
+        androidx.compose.foundation.Image(painterResource(R.drawable.profile_verified), contentDescription = null, modifier = Modifier.size(24.dp))
+        androidx.compose.foundation.layout.Spacer(Modifier.size(12.dp))
+        Text(stringResource(R.string.profile_verified_label), color = Color.White, fontSize = 15.sp, modifier = Modifier.weight(1f))
+        com.mochyy.mochymusic.ui.component.AppSwitch(checked = on, onCheckedChange = setOn)
+    }
 }

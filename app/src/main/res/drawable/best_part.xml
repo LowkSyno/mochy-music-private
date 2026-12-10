@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- sparkles, for jumping to the part of a song people replay most -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path android:fillColor="#FFFFFFFF" android:pathData="M10,3L11.9,8.1L17,10L11.9,11.9L10,17L8.1,11.9L3,10L8.1,8.1Z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M18,13L18.95,15.05L21,16L18.95,16.95L18,19L17.05,16.95L15,16L17.05,15.05Z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M17.5,2.5L18.2,3.8L19.5,4.5L18.2,5.2L17.5,6.5L16.8,5.2L15.5,4.5L16.8,3.8Z" />
+</vector>

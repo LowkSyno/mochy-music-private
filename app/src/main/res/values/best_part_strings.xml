@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- the part of a song people replay most, from youtube's "most replayed" graph -->
+    <string name="best_part_jump">Best part</string>
+    <string name="best_part_mode">Start at best part</string>
+    <string name="best_part_mode_desc">Every song starts at the part people replay the most, like a clip on TikTok</string>
+    <string name="best_part_none">No replay data for this song yet</string>
+    <!-- edit profile: the gold check beside your name -->
+    <string name="profile_verified_label">Gold check by your name</string>
+</resources>

@@ -575,6 +575,23 @@ fun BoxScope.StyleMenu(
                 active = transport.repeatMode != Player.REPEAT_MODE_OFF,
             ) { connection.toggleRepeat() },
         ) else emptyList()
+        // the part people replay most: a jump there, and a switch that starts every song there
+        val bestPartScope = androidx.compose.runtime.rememberCoroutineScope()
+        val bestPartContext = androidx.compose.ui.platform.LocalContext.current
+        val noBestPart = androidx.compose.ui.res.stringResource(R.string.best_part_none)
+        val (bestPartMode, setBestPartMode) = com.mochyy.mochymusic.utils.rememberPreference(com.mochyy.mochymusic.constants.BestPartModeKey, defaultValue = false)
+        val bestPart = if (connection != null) listOf(
+            MenuItem(androidx.compose.ui.res.stringResource(R.string.best_part_jump), R.drawable.best_part) {
+                onOpenChange(false)
+                val songId = connection.player.currentMediaItem?.mediaId ?: return@MenuItem
+                bestPartScope.launch {
+                    val at = com.mochyy.mochymusic.ui.screens.recap.replayStartMs(bestPartContext, songId)
+                    if (at != null && connection.player.currentMediaItem?.mediaId == songId) connection.player.seekTo(at)
+                    else android.widget.Toast.makeText(bestPartContext, noBestPart, android.widget.Toast.LENGTH_SHORT).show()
+                }
+            },
+            MenuItem(androidx.compose.ui.res.stringResource(R.string.best_part_mode), R.drawable.best_part, active = bestPartMode) { setBestPartMode(!bestPartMode) },
+        ) else emptyList()
         val queueLabel = androidx.compose.ui.res.stringResource(R.string.queue)
         val turnLabel = androidx.compose.ui.res.stringResource(
             if (actions.turn?.isTurned?.invoke() == true) R.string.player_turn_upright else R.string.player_rotate,
@@ -585,7 +602,7 @@ fun BoxScope.StyleMenu(
         val menu = listOfNotNull(
             actions.onLyrics?.let { open -> MenuItem(lyricsLabel, R.drawable.lyrics) { onOpenChange(false); open() } },
             actions.onQueue?.takeIf { queue }?.let { open -> MenuItem(queueLabel, R.drawable.queue_music) { onOpenChange(false); open() } },
-        ) + shuffleAndRepeat + extras.map { extra ->
+        ) + shuffleAndRepeat + bestPart + extras.map { extra ->
             MenuItem(extra.label, extra.icon, extra.active, extra.picture) {
                 if (!extra.keepsOpen) onOpenChange(false)
                 extra.onClick()
