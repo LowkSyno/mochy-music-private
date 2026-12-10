@@ -230,6 +230,7 @@ import androidx.datastore.preferences.core.edit
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -1647,6 +1648,29 @@ class MainActivity : ComponentActivity() {
         intent.data = null
         intent.removeExtra(Intent.EXTRA_TEXT)
         val coroutineScope = lifecycle.coroutineScope
+
+        // replay://add/CODE and replay://jam/CODE open the friends tab and do the rest there
+        if (uri.scheme == "replay") {
+            val code = uri.pathSegments.firstOrNull()?.trim()?.takeIf { it.length in 3..40 && it.all { c -> c.isLetterOrDigit() || c == '-' || c == '_' || c == '.' } }
+            navController.navigate(com.mochyy.mochymusic.ui.screens.Screens.Friends.route) { launchSingleTop = true }
+            if (code != null) coroutineScope.launch {
+                com.mochyy.mochymusic.social.Social.start(this@MainActivity)
+                val ready = kotlinx.coroutines.withTimeoutOrNull(20_000) {
+                    com.mochyy.mochymusic.social.Social.state.first { it is com.mochyy.mochymusic.social.SocialState.Ready }
+                }
+                if (ready == null) {
+                    com.mochyy.mochymusic.ui.component.TopToaster.show("Set up your friends profile first, then open the link again")
+                    return@launch
+                }
+                val error = when (uri.host) {
+                    "add" -> com.mochyy.mochymusic.social.Social.addFriend(code)
+                    "jam" -> com.mochyy.mochymusic.social.ListenTogether.join(this@MainActivity, code)
+                    else -> "That link isn't one Re:Play knows"
+                }
+                com.mochyy.mochymusic.ui.component.TopToaster.show(error ?: if (uri.host == "jam") "Joined the room 🎧" else "Friend request sent 🤝")
+            }
+            return
+        }
 
         fun safeRouteId(raw: String?): String? =
             raw?.trim()?.takeIf { it.isNotEmpty() && it.length <= 256 && !it.contains('/') && !it.contains("..") && !it.contains('?') && !it.contains('#') && !it.any(Char::isWhitespace) }

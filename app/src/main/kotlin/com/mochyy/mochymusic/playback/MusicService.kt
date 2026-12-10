@@ -603,7 +603,8 @@ class MusicService :
     // looks up the song's most replayed part and jumps there, only while it's still the same song near its start, so a seek the person made wins
     private fun startAtBestPart(songId: String?) {
         bestPartJob?.cancel()
-        if (songId == null || !dataStore.get(com.mochyy.mochymusic.constants.BestPartModeKey, false)) return
+        // in someone's listen together room the host decides where the song is
+        if (songId == null || com.mochyy.mochymusic.social.ListenTogether.isGuest() || !dataStore.get(com.mochyy.mochymusic.constants.BestPartModeKey, false)) return
         bestPartJob = scope.launch {
             val at = com.mochyy.mochymusic.ui.screens.recap.replayStartMs(this@MusicService, songId) ?: return@launch
             if (player.currentMediaItem?.mediaId == songId && player.currentPosition < BestPartWindowMs && at > player.currentPosition) {
@@ -1076,6 +1077,9 @@ class MusicService :
     override fun onCreate() {
         super.onCreate()
         isRunning = true
+        // friends and listen together read and drive this player
+        com.mochyy.mochymusic.social.ListenTogether.bind(this)
+        com.mochyy.mochymusic.social.Social.start(this)
 
         playerInitialized.value = false
 
@@ -4292,6 +4296,14 @@ class MusicService :
 
     /** Tells the Discord status what's playing; it ignores this when Discord isn't signed in or is off. */
     private fun publishPresence() {
+        // your friends' "listening to" and any listen together room you host, before discord's own checks
+        player.currentMetadata.let { meta ->
+            val playing = meta != null && player.playWhenReady && player.playbackState != Player.STATE_IDLE && player.playbackState != Player.STATE_ENDED
+            com.mochyy.mochymusic.social.Social.nowPlaying(
+                this, meta?.id?.takeIf { playing }, meta?.title, meta?.artists?.joinToString { it.name }, meta?.thumbnailUrl,
+            )
+            com.mochyy.mochymusic.social.ListenTogether.playerChanged()
+        }
         val presenceActive = discordPresence.isActive
         // skip presence work in the background when discord is off, while keeping the foreground preview current
         if (!presenceActive && !appInForegroundFlow.value) return
@@ -5128,6 +5140,7 @@ class MusicService :
 
     override fun onDestroy() {
         isRunning = false
+        com.mochyy.mochymusic.social.Social.nowPlaying(this, null, null, null, null)
         LinkPlayer.musicStopped()
         if (!isTelevision() && PhoneLinkHost.hasPairedDevices(this)) phoneLink.get().musicStopped()
         androidx.lifecycle.ProcessLifecycleOwner.get().lifecycle.removeObserver(appLifecycleObserver)

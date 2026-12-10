@@ -35,6 +35,13 @@ sealed class Screens(
         route = "library"
     )
 
+    object Friends : Screens(
+        titleId = R.string.friends_tab,
+        iconIdInactive = R.drawable.nav_friends_outline,
+        iconIdActive = R.drawable.nav_friends_filled,
+        route = "friends"
+    )
+
     object Settings : Screens(
         titleId = R.string.settings,
         iconIdInactive = R.drawable.nav_mochy_outline,
@@ -43,7 +50,7 @@ sealed class Screens(
     )
 
     companion object {
-        val MainScreens = listOf(Home, Search, Library, Settings)
+        val MainScreens = listOf(Home, Search, Library, Friends, Settings)
     }
 }
 

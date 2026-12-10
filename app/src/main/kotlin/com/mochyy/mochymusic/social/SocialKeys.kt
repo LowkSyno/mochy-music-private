@@ -1,0 +1,16 @@
+// the settings the friends tab keeps on the phone
+
+package com.mochyy.mochymusic.social
+
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+
+/** a different supabase project than the one built in, typed into the friends tab's settings (blank uses the built-in one) */
+val SocialServerUrlKey = stringPreferencesKey("social_server_url")
+val SocialServerKeyKey = stringPreferencesKey("social_server_key")
+
+/** online, idle, do not disturb or appear offline, as SocialStatus names */
+val SocialStatusKey = stringPreferencesKey("social_status")
+
+/** when off, friends see your status but not the song */
+val SocialShareListeningKey = booleanPreferencesKey("social_share_listening")

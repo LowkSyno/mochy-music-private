@@ -374,6 +374,10 @@ fun NavGraphBuilder.navigationBuilder(
         )
     }
 
+    composable(Screens.Friends.route) {
+        com.mochyy.mochymusic.ui.screens.friends.FriendsScreen(navController = navController)
+    }
+
     composable(Screens.Settings.route) {
         ProfileScreen(navController = navController)
     }
