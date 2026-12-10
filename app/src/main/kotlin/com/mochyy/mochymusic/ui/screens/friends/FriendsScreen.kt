@@ -121,7 +121,11 @@ fun FriendsScreen(navController: NavController) {
     val state by Social.state.collectAsState()
     LaunchedEffect(Unit) {
         Social.start(context)
-        Social.refreshFriends()
+        // while the tab is open, check every half minute so someone who closed the app turns offline here too
+        while (true) {
+            Social.refreshFriends()
+            kotlinx.coroutines.delay(30_000)
+        }
     }
 
     LazyColumn(
@@ -299,7 +303,10 @@ private fun MyCard(me: SocialProfile) {
                 Text("Your code", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(me.friendCode, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
             }
-            IconButton(onClick = { scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("Re:Play code", me.friendCode))) } }) {
+            IconButton(onClick = {
+                scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("Re:Play code", me.friendCode))) }
+                com.mochyy.mochymusic.ui.component.TopToaster.show("Code copied", iconRes = R.drawable.content_copy)
+            }) {
                 Icon(painterResource(R.drawable.content_copy), contentDescription = "Copy code")
             }
             IconButton(onClick = {

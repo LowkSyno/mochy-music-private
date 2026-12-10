@@ -127,6 +127,11 @@ object Social {
     val requests: StateFlow<List<FriendRequest>> = _requests
 
     private var liveChannel: RealtimeChannel? = null
+    @Volatile private var loadedOnce = false
+
+    private fun toast(text: String) {
+        scope.launch(Dispatchers.Main) { com.mochyy.mochymusic.ui.component.TopToaster.show(text, iconRes = com.mochyy.mochymusic.R.drawable.group) }
+    }
     private var heartbeat: Job? = null
 
     /** the server this build talks to: the one typed into settings first, else the one built in */
@@ -173,7 +178,14 @@ object Social {
                     }
                 } catch (t: Throwable) {
                     Timber.w(t, "Friends couldn't connect")
-                    _state.value = SocialState.Failed(t.message ?: t.javaClass.simpleName)
+                    val msg = t.message.orEmpty()
+                    _state.value = SocialState.Failed(
+                        when {
+                            "anonymous" in msg.lowercase() -> "Anonymous sign-ins are off. In Supabase: Authentication → Sign In / Providers → turn on \"Allow anonymous sign-ins\"."
+                            t is java.net.UnknownHostException || "Unable to resolve" in msg -> "No internet connection"
+                            else -> msg.ifBlank { t.javaClass.simpleName }
+                        },
+                    )
                 }
             }
         }
@@ -267,11 +279,25 @@ object Social {
             val presences = if (accepted.isEmpty()) emptyList() else
                 c.from("presence").select { filter { isIn("user_id", accepted.map { it.id }) } }.decodeList<PresenceRow>()
             val presenceById = presences.associateBy { it.userId }
-            _friends.value = accepted.map { Friend(it, presenceById[it.id]) }.sortedWith(friendOrder)
-            _requests.value = links.filter { it.status == "pending" }.mapNotNull { link ->
+            val newRequests = links.filter { it.status == "pending" }.mapNotNull { link ->
                 val incoming = link.addressee == me
                 byId[if (incoming) link.requester else link.addressee]?.let { FriendRequest(it, incoming) }
             }
+            // a little heads up when someone asks or says yes, but not for what was already there on the first load
+            if (loadedOnce) {
+                val oldIncoming = _requests.value.filter { it.incoming }.map { it.profile.id }.toSet()
+                newRequests.filter { it.incoming && it.profile.id !in oldIncoming }.forEach {
+                    toast("${it.profile.displayName.ifBlank { it.profile.username }} wants to be friends 👋")
+                }
+                val oldFriends = _friends.value.map { it.profile.id }.toSet()
+                val oldOutgoing = _requests.value.filter { !it.incoming }.map { it.profile.id }.toSet()
+                accepted.filter { it.id !in oldFriends && it.id in oldOutgoing }.forEach {
+                    toast("${it.displayName.ifBlank { it.username }} accepted your request 🤝")
+                }
+            }
+            loadedOnce = true
+            _friends.value = accepted.map { Friend(it, presenceById[it.id]) }.sortedWith(friendOrder)
+            _requests.value = newRequests
         }.onFailure { Timber.w(it, "Couldn't load friends") }
     }
 

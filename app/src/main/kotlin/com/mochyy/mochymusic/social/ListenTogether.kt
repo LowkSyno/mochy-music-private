@@ -130,7 +130,10 @@ object ListenTogether {
         return runCatching {
             val ch = client.channel("jam-$code") { broadcast { receiveOwnBroadcasts = false } }
             ch.broadcastFlow<JamState>(event = "state").onEach { state -> follow(state) }.launchIn(scope)
-            ch.broadcastFlow<JamHello>(event = "bye").onEach { leave() }.launchIn(scope)
+            ch.broadcastFlow<JamHello>(event = "bye").onEach {
+                leave()
+                com.mochyy.mochymusic.ui.component.TopToaster.show("The host ended the room", iconRes = com.mochyy.mochymusic.R.drawable.group)
+            }.launchIn(scope)
             ch.subscribe(blockUntilSubscribed = true)
             channel = ch
             _session.value = JamSession(code, hosting = false)
