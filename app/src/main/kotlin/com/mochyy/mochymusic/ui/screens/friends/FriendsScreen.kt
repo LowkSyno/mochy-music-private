@@ -1,4 +1,5 @@
-// the friends tab: your card and status, listen together rooms, adding friends and seeing what they're playing right now
+// the friends tab, in the profile page's look: your id card up top (it leans with your finger and the phone),
+// then listen together, adding friends, requests and what everyone is playing right now
 
 package com.mochyy.mochymusic.ui.screens.friends
 
@@ -6,16 +7,24 @@ import android.content.ClipData
 import android.content.Intent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.withInfiniteAnimationFrameNanos
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -25,45 +34,53 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
@@ -71,6 +88,8 @@ import coil3.compose.AsyncImage
 import com.mochyy.mochymusic.LocalPlayerAwareWindowInsets
 import com.mochyy.mochymusic.LocalPlayerConnection
 import com.mochyy.mochymusic.R
+import com.mochyy.mochymusic.constants.ProfilePicUriKey
+import com.mochyy.mochymusic.constants.UsernameKey
 import com.mochyy.mochymusic.models.MediaMetadata
 import com.mochyy.mochymusic.module.catalog.WatchEndpoint
 import com.mochyy.mochymusic.playback.queues.YouTubeQueue
@@ -85,10 +104,17 @@ import com.mochyy.mochymusic.social.SocialState
 import com.mochyy.mochymusic.social.SocialStatus
 import com.mochyy.mochymusic.social.SocialStatusKey
 import com.mochyy.mochymusic.ui.component.AppSwitch
+import com.mochyy.mochymusic.ui.component.HomeContentInset
+import com.mochyy.mochymusic.ui.component.TopToaster
+import com.mochyy.mochymusic.ui.component.rememberDeviceTilt
+import com.mochyy.mochymusic.ui.screens.setup.onboarding.IdCardAspect
+import com.mochyy.mochymusic.ui.screens.setup.onboarding.ProfileIdCard
 import com.mochyy.mochymusic.utils.rememberPreference
 import kotlinx.coroutines.launch
+import kotlin.math.cos
+import kotlin.math.sin
 
-// discord's colours, so the dots read the same way people already know
+// discord's colours, so the dots read the way people already know them
 val StatusOnline = Color(0xFF23A55A)
 val StatusIdle = Color(0xFFF0B232)
 val StatusDnd = Color(0xFFF23F43)
@@ -112,13 +138,27 @@ private fun SocialStatus.hint(): String = when (this) {
     SocialStatus.ONLINE -> "Friends see you and your music"
     SocialStatus.IDLE -> "Shown as away"
     SocialStatus.DND -> "Shown as busy"
-    SocialStatus.INVISIBLE -> "You look offline and your music is hidden"
+    SocialStatus.INVISIBLE -> "You look offline, your music is hidden"
 }
+
+// the same greys the id card uses, so everything under it reads as one set
+private val Surface = Color(0xFF1C1C1E)
+private val SurfaceHi = Color(0xFF2F2F2F)
+private val Muted = Color(0xFFB5B5B5)
+private val Faint = Color(0xFF7A7A7A)
+private val Title = TextStyle(fontWeight = FontWeight.Bold, fontSize = 23.sp, letterSpacing = (-0.6).sp, color = Color.White)
+private val Mono = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = Muted, letterSpacing = 0.6.sp)
+private val Body = TextStyle(fontSize = 15.sp, color = Color.White)
+private val Small = TextStyle(fontSize = 13.sp, color = Muted)
 
 @Composable
 fun FriendsScreen(navController: NavController) {
     val context = LocalContext.current
     val state by Social.state.collectAsState()
+    val (localName) = rememberPreference(UsernameKey, "")
+    val (photoPref) = rememberPreference(ProfilePicUriKey, "")
+    val photo: Any? = photoPref.takeIf { it.isNotBlank() }?.let { if (it.contains("://")) it else "file://$it" }
+
     LaunchedEffect(Unit) {
         Social.start(context)
         // while the tab is open, check every half minute so someone who closed the app turns offline here too
@@ -127,134 +167,307 @@ fun FriendsScreen(navController: NavController) {
             kotlinx.coroutines.delay(30_000)
         }
     }
+    // the name friends see follows your profile's name
+    LaunchedEffect(state, localName) {
+        if (state is SocialState.Ready && localName.isNotBlank()) Social.syncDisplayName(localName)
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Bottom).asPaddingValues(),
     ) {
         item {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
+            Text(
+                "Friends",
+                style = Title,
                 modifier = Modifier
                     .windowInsetsPadding(WindowInsets.statusBars)
-                    .padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 8.dp),
-            ) {
-                Text("Friends", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-            }
+                    .padding(start = HomeContentInset, end = HomeContentInset, top = 56.dp, bottom = 18.dp),
+            )
         }
         when (val s = state) {
             SocialState.NotSetUp -> item { Notice("Friends isn't set up in this build", "Re:Play needs its friends server address. Ask whoever gave you the app for a new build.") }
             SocialState.Connecting -> item {
-                Box(Modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                LeaningIdCard(localName, photo, "··········", "connecting…")
+                Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(22.dp))
+                }
             }
             is SocialState.Failed -> item {
-                Notice("Couldn't connect", s.message) { TextButton(onClick = { Social.start(context) }) { Text("Try again") } }
+                Notice("Couldn't connect", s.message) { Pill("Try again", primary = true) { Social.start(context) } }
             }
-            SocialState.NeedsProfile -> item { PickUsername() }
-            is SocialState.Ready -> readyContent(s.me)
+            SocialState.NeedsProfile -> item { ClaimUsername(localName, photo) }
+            is SocialState.Ready -> {
+                item { MyCard(s.me, localName, photo) }
+                item { ListenTogetherSection() }
+                item { AddFriendSection() }
+                item { RequestsSection() }
+                item { FriendsSection() }
+            }
         }
     }
 }
 
-private fun androidx.compose.foundation.lazy.LazyListScope.readyContent(me: SocialProfile) {
-    item { MyCard(me) }
-    item { ListenTogetherCard() }
-    item { AddFriendCard() }
-    item { RequestsSection() }
-    item { SectionTitle("Friends") }
-    item { FriendsList() }
-}
+// ---- pieces in the profile page's style --------------------------------------------------------------------------
 
 @Composable
-private fun Notice(title: String, body: String, action: (@Composable () -> Unit)? = null) {
-    Card {
-        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.height(4.dp))
-        Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        action?.invoke()
+private fun SectionLabel(text: String, trailing: String? = null) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.padding(start = HomeContentInset, end = HomeContentInset, top = 26.dp, bottom = 10.dp),
+    ) {
+        Text(text.uppercase(), style = Mono, modifier = Modifier.weight(1f))
+        if (trailing != null) Text(trailing, style = Mono.copy(color = Faint))
     }
 }
 
 @Composable
-private fun Card(content: @Composable () -> Unit) {
+private fun Panel(content: @Composable () -> Unit) {
     Column(
         modifier = Modifier
-            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .padding(horizontal = HomeContentInset - 12.dp)
             .fillMaxWidth()
             .clip(RoundedCornerShape(22.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainer)
-            .padding(16.dp)
+            .background(Surface)
+            .padding(18.dp)
             .animateContentSize(),
     ) { content() }
 }
 
 @Composable
-private fun SectionTitle(text: String) {
-    Text(
-        text,
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(start = 24.dp, top = 16.dp, bottom = 4.dp),
+private fun Notice(title: String, body: String, action: (@Composable () -> Unit)? = null) {
+    Panel {
+        Text(title, style = Body.copy(fontWeight = FontWeight.SemiBold, fontSize = 17.sp))
+        Spacer(Modifier.height(6.dp))
+        Text(body, style = Small)
+        if (action != null) {
+            Spacer(Modifier.height(14.dp))
+            action()
+        }
+    }
+}
+
+/** a rounded pill button: white for the main thing, grey for the rest */
+@Composable
+private fun Pill(
+    text: String,
+    modifier: Modifier = Modifier,
+    primary: Boolean = false,
+    enabled: Boolean = true,
+    icon: Int? = null,
+    onClick: () -> Unit,
+) {
+    val haptics = LocalHapticFeedback.current
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+        modifier = modifier
+            .height(44.dp)
+            .clip(CircleShape)
+            .background(if (primary) Color.White.copy(alpha = if (enabled) 1f else 0.35f) else SurfaceHi)
+            .clickable(enabled = enabled) {
+                haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
+                onClick()
+            }
+            .padding(horizontal = 18.dp),
+    ) {
+        val tint = if (primary) Color.Black else Color.White
+        if (icon != null) {
+            Icon(painterResource(icon), contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(text, style = Body.copy(color = tint.copy(alpha = if (enabled) 1f else 0.6f), fontWeight = FontWeight.SemiBold, fontSize = 14.sp))
+    }
+}
+
+/** a pill text field with a button riding at its right end */
+@Composable
+private fun PillField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    action: String,
+    busy: Boolean,
+    prefix: String? = null,
+    onAction: () -> Unit,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(52.dp)
+            .clip(CircleShape)
+            .background(SurfaceHi)
+            .padding(start = 20.dp, end = 4.dp),
+    ) {
+        if (prefix != null) Text(prefix, style = Body.copy(color = Faint))
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            if (value.isEmpty()) Text(placeholder, style = Body.copy(color = Faint), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                singleLine = true,
+                textStyle = Body,
+                cursorBrush = SolidColor(Color.White),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                keyboardActions = KeyboardActions(onGo = { onAction() }),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Pill(if (busy) "…" else action, primary = true, enabled = !busy && value.isNotBlank(), onClick = onAction)
+    }
+}
+
+@Composable
+private fun StatusDot(wire: String, size: Dp, ring: Color = Color.Black) {
+    Box(
+        Modifier
+            .size(size)
+            .border(size * 0.22f, ring, CircleShape)
+            .padding(size * 0.22f)
+            .clip(CircleShape)
+            .background(statusColor(wire)),
     )
 }
 
+/** a friend's round picture: their first letter on a colour picked from their name, with their status dot */
 @Composable
-private fun PickUsername() {
-    val scope = rememberCoroutineScope()
-    var name by remember { mutableStateOf("") }
-    var display by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
-    var busy by remember { mutableStateOf(false) }
-    Card {
-        Text("Pick a username", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-        Text("Friends find you by this. You also get a code to share.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.height(12.dp))
-        OutlinedTextField(
-            value = name, onValueChange = { name = it.filter { c -> c.isLetterOrDigit() || c == '_' || c == '.' }.take(24); error = null },
-            label = { Text("Username") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-            isError = error != null, supportingText = error?.let { { Text(it) } },
-        )
-        OutlinedTextField(
-            value = display, onValueChange = { display = it.take(40) },
-            label = { Text("Display name (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-        )
-        Spacer(Modifier.height(12.dp))
-        Button(
-            enabled = !busy && name.length >= 3,
-            onClick = {
-                busy = true
-                scope.launch { error = Social.createProfile(name, display); busy = false }
-            },
-            modifier = Modifier.fillMaxWidth(),
-        ) { Text(if (busy) "Saving…" else "Let's go") }
-    }
-}
-
-@Composable
-private fun Avatar(name: String, status: String?, size: Int = 44) {
-    Box(Modifier.size(size.dp)) {
+private fun Avatar(name: String, status: String?, size: Dp = 48.dp, ring: Color = Color.Black) {
+    val hue = ((name.lowercase().hashCode() % 360) + 360) % 360
+    val tint = Color.hsv(hue.toFloat(), 0.45f, 0.62f)
+    Box(Modifier.size(size)) {
         Box(
-            Modifier.size(size.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer),
+            Modifier
+                .size(size)
+                .clip(CircleShape)
+                .background(Brush.linearGradient(listOf(tint, tint.copy(alpha = 0.55f).compositeOver(Color.Black)))),
             contentAlignment = Alignment.Center,
         ) {
-            Text(name.take(1).uppercase(), color = MaterialTheme.colorScheme.onPrimaryContainer, fontWeight = FontWeight.Bold, fontSize = (size / 2.4).sp)
+            Text(name.take(1).uppercase(), color = Color.White, fontWeight = FontWeight.Bold, fontSize = (size.value / 2.4f).sp)
         }
-        if (status != null) {
-            Box(
-                Modifier
-                    .align(Alignment.BottomEnd)
-                    .size((size * 0.32f).dp)
-                    .border(2.5.dp, MaterialTheme.colorScheme.surfaceContainer, CircleShape)
-                    .padding(2.5.dp)
-                    .clip(CircleShape)
-                    .background(statusColor(status)),
-            )
+        if (status != null) Box(Modifier.align(Alignment.BottomEnd)) { StatusDot(status, size * 0.34f, ring) }
+    }
+}
+
+private fun Color.compositeOver(bg: Color): Color {
+    val a = alpha
+    return Color(red * a + bg.red * (1 - a), green * a + bg.green * (1 - a), blue * a + bg.blue * (1 - a), 1f)
+}
+
+// ---- your card ----------------------------------------------------------------------------------------------------
+
+/** the profile page's id card: leans after your finger, follows the phone's tilt and sways a little on its own */
+@Composable
+private fun LeaningIdCard(
+    name: String,
+    photo: Any?,
+    number: String,
+    caption: String,
+    onClick: (() -> Unit)? = null,
+) {
+    val tiltX = remember { Animatable(0f) }
+    val tiltY = remember { Animatable(0f) }
+    var target by remember { mutableStateOf(Offset.Zero) }
+    var pressed by remember { mutableStateOf(false) }
+    val device = rememberDeviceTilt()
+    var sway by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(Unit) {
+        val start = withInfiniteAnimationFrameNanos { it }
+        while (true) withInfiniteAnimationFrameNanos { sway = (it - start) / 1_000_000_000f }
+    }
+    LaunchedEffect(Unit) {
+        snapshotFlow { target }.collect { t ->
+            val spec = if (t == Offset.Zero) spring<Float>(dampingRatio = 0.42f, stiffness = Spring.StiffnessLow) else spring(stiffness = Spring.StiffnessMediumLow)
+            launch { tiltX.animateTo(t.y, spec) }
+            launch { tiltY.animateTo(t.x, spec) }
         }
+    }
+    val pressScale = remember { Animatable(1f) }
+    LaunchedEffect(pressed) { pressScale.animateTo(if (pressed) 0.965f else 1f, spring(dampingRatio = 0.72f, stiffness = 500f)) }
+
+    Box(
+        Modifier
+            .padding(horizontal = HomeContentInset)
+            .widthIn(max = 380.dp)
+            .fillMaxWidth()
+            .aspectRatio(IdCardAspect)
+            .graphicsLayer {
+                rotationX = tiltX.value + device.rotationX + cos(sway * 0.7f) * 2f
+                rotationY = tiltY.value + device.rotationY + sin(sway * 0.9f) * 3f
+                scaleX = pressScale.value
+                scaleY = pressScale.value
+                cameraDistance = 14f * density
+            }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    pressed = true
+                    var acc = Offset.Zero
+                    var moved = false
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) break
+                        acc += change.positionChange()
+                        if (acc.getDistance() > 12f) moved = true
+                        target = Offset((acc.x * 0.09f).coerceIn(-26f, 26f), (-acc.y * 0.07f).coerceIn(-18f, 18f))
+                    }
+                    pressed = false
+                    target = Offset.Zero
+                    if (!moved) onClick?.invoke()
+                }
+            },
+    ) {
+        ProfileIdCard(
+            username = name,
+            photo = photo,
+            cardNumber = number,
+            joinedText = caption,
+            showIdCardOf = true,
+            pressed = { pressed },
+        )
     }
 }
 
 @Composable
-private fun MyCard(me: SocialProfile) {
+private fun ClaimUsername(localName: String, photo: Any?) {
+    val scope = rememberCoroutineScope()
+    val suggested = remember(localName) { localName.filter { it.isLetterOrDigit() || it == '_' || it == '.' }.take(24) }
+    var handle by remember(suggested) { mutableStateOf(suggested) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    fun claim() {
+        if (busy || handle.length < 3) return
+        busy = true
+        scope.launch {
+            error = Social.createProfile(handle, localName.ifBlank { handle })
+            busy = false
+        }
+    }
+
+    LeaningIdCard(localName.ifBlank { handle }, photo, "RP-?????", if (handle.isNotBlank()) "@$handle" else "pick your @")
+    SectionLabel("Claim your @")
+    Column(Modifier.padding(horizontal = HomeContentInset - 12.dp)) {
+        PillField(
+            value = handle,
+            onValueChange = { handle = it.filter { c -> c.isLetterOrDigit() || c == '_' || c == '.' }.take(24); error = null },
+            placeholder = "username",
+            action = "Claim",
+            busy = busy,
+            prefix = "@",
+            onAction = ::claim,
+        )
+        Text(
+            error ?: "Friends find you by this. Your card name and picture come from your profile.",
+            style = Small.copy(color = if (error != null) StatusDnd else Faint),
+            modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 10.dp),
+        )
+    }
+}
+
+@Composable
+private fun MyCard(me: SocialProfile, localName: String, photo: Any?) {
     val context = LocalContext.current
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
@@ -263,127 +476,147 @@ private fun MyCard(me: SocialProfile) {
     val status = SocialStatus.of(statusName)
     var menu by remember { mutableStateOf(false) }
 
-    Card {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Avatar(me.displayName.ifBlank { me.username }, status.wire, 52)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(me.displayName.ifBlank { me.username }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                Text("@${me.username}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Box {
-                FilledTonalButton(onClick = { menu = true }) {
-                    Box(Modifier.size(10.dp).clip(CircleShape).background(statusColor(status.wire)))
-                    Spacer(Modifier.width(6.dp))
-                    Text(status.label())
-                }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    SocialStatus.entries.forEach { option ->
-                        DropdownMenuItem(
-                            leadingIcon = { Box(Modifier.size(12.dp).clip(CircleShape).background(statusColor(option.wire))) },
-                            text = {
-                                Column {
-                                    Text(option.label())
-                                    Text(option.hint(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                            },
-                            onClick = {
-                                menu = false
-                                setStatus(option.name)
-                                Social.republish(context)
-                            },
-                        )
-                    }
-                }
-            }
-        }
-        Spacer(Modifier.height(12.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Your code", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(me.friendCode, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
-            }
-            IconButton(onClick = {
-                scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("Re:Play code", me.friendCode))) }
-                com.mochyy.mochymusic.ui.component.TopToaster.show("Code copied", iconRes = R.drawable.content_copy)
-            }) {
-                Icon(painterResource(R.drawable.content_copy), contentDescription = "Copy code")
-            }
-            IconButton(onClick = {
-                context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, Social.inviteText(me)), "Invite a friend"))
-            }) {
-                Icon(painterResource(R.drawable.share), contentDescription = "Share invite")
-            }
-        }
-        Spacer(Modifier.height(4.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Show what I'm listening to", style = MaterialTheme.typography.bodyLarge)
-                Text(
-                    if (status == SocialStatus.INVISIBLE) "Hidden while you appear offline" else "Friends see your song live",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+    Box {
+        LeaningIdCard(
+            name = localName.ifBlank { me.displayName.ifBlank { me.username } },
+            photo = photo,
+            number = me.friendCode,
+            caption = "@${me.username} · ${status.label().lowercase()}",
+            onClick = { menu = true },
+        )
+        // tap the card to change your status, like the dot on discord
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, modifier = Modifier.background(SurfaceHi)) {
+            SocialStatus.entries.forEach { option ->
+                DropdownMenuItem(
+                    leadingIcon = { StatusDot(option.wire, 14.dp, SurfaceHi) },
+                    text = {
+                        Column {
+                            Text(option.label(), style = Body)
+                            Text(option.hint(), style = Small)
+                        }
+                    },
+                    onClick = {
+                        menu = false
+                        setStatus(option.name)
+                        Social.republish(context)
+                    },
                 )
             }
-            AppSwitch(checked = share, onCheckedChange = { setShare(it); Social.republish(context) })
         }
+    }
+
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.padding(start = HomeContentInset - 12.dp, end = HomeContentInset - 12.dp, top = 18.dp),
+    ) {
+        StatusPill(status) { menu = true }
+        Pill("Copy code", icon = R.drawable.content_copy, modifier = Modifier.weight(1f)) {
+            scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("Re:Play code", me.friendCode))) }
+            TopToaster.show("Code copied", iconRes = R.drawable.content_copy)
+        }
+        Pill("Invite", icon = R.drawable.share, primary = true) {
+            context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, Social.inviteText(me)), "Invite a friend"))
+        }
+    }
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .padding(start = HomeContentInset - 12.dp, end = HomeContentInset - 12.dp, top = 10.dp)
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(22.dp))
+            .background(Surface)
+            .clickable { setShare(!share); Social.republish(context) }
+            .padding(horizontal = 18.dp, vertical = 14.dp),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("Show what I'm listening to", style = Body)
+            Text(if (status == SocialStatus.INVISIBLE) "Hidden while you appear offline" else "Friends see your song live", style = Small)
+        }
+        AppSwitch(checked = share, onCheckedChange = { setShare(it); Social.republish(context) })
     }
 }
 
 @Composable
-private fun ListenTogetherCard() {
+private fun RowScope.StatusPill(status: SocialStatus, onClick: () -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .height(44.dp)
+            .clip(CircleShape)
+            .background(SurfaceHi)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp),
+    ) {
+        Box(Modifier.size(10.dp).clip(CircleShape).background(statusColor(status.wire)))
+        Spacer(Modifier.width(8.dp))
+        Text(status.label(), style = Body.copy(fontWeight = FontWeight.SemiBold, fontSize = 14.sp), maxLines = 1)
+    }
+}
+
+// ---- listen together ----------------------------------------------------------------------------------------------
+
+@Composable
+private fun ListenTogetherSection() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val session by ListenTogether.session.collectAsState()
     var code by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
+    fun join() {
+        if (busy || code.isBlank()) return
+        busy = true
+        scope.launch { error = ListenTogether.join(context, code); busy = false }
+    }
 
-    Card {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(painterResource(R.drawable.group), contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-            Spacer(Modifier.width(8.dp))
-            Text("Listen together", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-        }
-        Spacer(Modifier.height(8.dp))
-        val s = session
-        when {
-            s == null -> {
-                Text("Start a room and share the code. Everyone hears the same song at the same moment.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.height(10.dp))
-                Button(
-                    enabled = !busy,
-                    onClick = {
-                        busy = true
-                        scope.launch {
-                            if (ListenTogether.host(context) == null) error = "Couldn't start a room, try again"
-                            busy = false
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text("Start a room") }
-                Spacer(Modifier.height(8.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(
-                        value = code, onValueChange = { code = it.take(40); error = null },
-                        placeholder = { Text("Room code") }, singleLine = true, modifier = Modifier.weight(1f),
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-                        keyboardActions = KeyboardActions(onGo = {
-                            busy = true
-                            scope.launch { error = ListenTogether.join(context, code); busy = false }
-                        }),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    OutlinedButton(enabled = !busy && code.isNotBlank(), onClick = {
-                        busy = true
-                        scope.launch { error = ListenTogether.join(context, code); busy = false }
-                    }) { Text("Join") }
+    val s = session
+    SectionLabel("Listen together", trailing = s?.let { if (it.hosting) "HOSTING" else "IN A ROOM" })
+    when {
+        s == null -> Column(Modifier.padding(horizontal = HomeContentInset - 12.dp)) {
+            Panel {
+                Text("Same song, same second", style = Body.copy(fontWeight = FontWeight.SemiBold, fontSize = 17.sp))
+                Spacer(Modifier.height(4.dp))
+                Text("Start a room and send the code. Everyone who joins hears what you play, synced.", style = Small)
+                Spacer(Modifier.height(14.dp))
+                Pill(if (busy) "Starting…" else "Start a room", primary = true, enabled = !busy, icon = R.drawable.group, modifier = Modifier.fillMaxWidth()) {
+                    busy = true
+                    scope.launch {
+                        if (ListenTogether.host(context) == null) error = "Couldn't start a room, try again"
+                        busy = false
+                    }
                 }
             }
-            s.hosting -> HostingRoom(s)
-            else -> GuestRoom(s)
+            Spacer(Modifier.height(10.dp))
+            PillField(
+                value = code,
+                onValueChange = { code = it.take(40).uppercase(); error = null },
+                placeholder = "Got a room code?",
+                action = "Join",
+                busy = busy,
+                onAction = ::join,
+            )
+            AnimatedVisibility(error != null) {
+                Text(error.orEmpty(), style = Small.copy(color = StatusDnd), modifier = Modifier.padding(start = 20.dp, top = 8.dp))
+            }
         }
-        AnimatedVisibility(error != null) {
-            Text(error.orEmpty(), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
+        s.hosting -> HostingRoom(s)
+        else -> GuestRoom(s)
+    }
+}
+
+@Composable
+private fun RoomNowPlaying(title: String?, artist: String?, artwork: String?, line: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        AsyncImage(
+            model = artwork, contentDescription = null, contentScale = ContentScale.Crop,
+            modifier = Modifier.size(56.dp).clip(RoundedCornerShape(12.dp)).background(SurfaceHi),
+        )
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(line.uppercase(), style = Mono.copy(fontSize = 10.sp))
+            Text(title ?: "Nothing playing yet", style = Body.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (!artist.isNullOrBlank()) Text(artist, style = Small, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -391,53 +624,50 @@ private fun ListenTogetherCard() {
 @Composable
 private fun HostingRoom(s: JamSession) {
     val context = LocalContext.current
-    Text("You're hosting", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    Text(s.code, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
-    Text(
-        when (s.listeners) { 0 -> "Waiting for friends to join"; 1 -> "1 friend listening"; else -> "${s.listeners} friends listening" },
-        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    s.nowPlaying?.let { NowPlayingRow(it.title, it.artist, it.artwork) }
-    Spacer(Modifier.height(10.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Button(onClick = {
-            val text = "Listen with me on Re:Play 🎧 room code ${s.code}\nreplay://jam/${s.code}"
-            context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), "Share room"))
-        }, modifier = Modifier.weight(1f)) { Text("Share") }
-        OutlinedButton(onClick = { ListenTogether.leave() }, modifier = Modifier.weight(1f)) { Text("End room") }
-    }
-}
-
-@Composable
-private fun GuestRoom(s: JamSession) {
-    Text(
-        if (s.hostName.isNotBlank()) "Listening with ${s.hostName}" else "In room ${s.code}",
-        style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium,
-    )
-    val np = s.nowPlaying
-    if (np != null) NowPlayingRow(np.title, np.artist, np.artwork)
-    else Text("Waiting for the host's music…", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    Spacer(Modifier.height(10.dp))
-    OutlinedButton(onClick = { ListenTogether.leave() }, modifier = Modifier.fillMaxWidth()) { Text("Leave room") }
-}
-
-@Composable
-private fun NowPlayingRow(title: String, artist: String, artwork: String?) {
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
-        AsyncImage(
-            model = artwork, contentDescription = null, contentScale = ContentScale.Crop,
-            modifier = Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
-        )
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
-            Text(artist, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Panel {
+        Text("ROOM", style = Mono.copy(fontSize = 10.sp))
+        Text(s.code, style = Title.copy(fontSize = 34.sp, letterSpacing = 6.sp, fontFamily = FontFamily.Monospace))
+        Spacer(Modifier.height(2.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(8.dp).clip(CircleShape).background(if (s.listeners > 0) StatusOnline else StatusOffline))
+            Spacer(Modifier.width(8.dp))
+            Text(
+                when (s.listeners) { 0 -> "Waiting for friends to join"; 1 -> "1 friend listening"; else -> "${s.listeners} friends listening" },
+                style = Small,
+            )
+        }
+        Spacer(Modifier.height(16.dp))
+        val np = s.nowPlaying
+        RoomNowPlaying(np?.title, np?.artist, np?.artwork, "Everyone hears")
+        Spacer(Modifier.height(16.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Pill("Share code", primary = true, icon = R.drawable.share, modifier = Modifier.weight(1f)) {
+                val text = "Listen with me on Re:Play 🎧 room code ${s.code}\nreplay://jam/${s.code}"
+                context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), "Share room"))
+            }
+            Pill("End") { ListenTogether.leave() }
         }
     }
 }
 
 @Composable
-private fun AddFriendCard() {
+private fun GuestRoom(s: JamSession) {
+    Panel {
+        val np = s.nowPlaying
+        RoomNowPlaying(
+            np?.title, np?.artist, np?.artwork,
+            if (s.hostName.isNotBlank()) "Listening with ${s.hostName}" else "Room ${s.code}",
+        )
+        if (np == null) Text("Waiting for the host's music…", style = Small, modifier = Modifier.padding(top = 8.dp))
+        Spacer(Modifier.height(16.dp))
+        Pill("Leave room", modifier = Modifier.fillMaxWidth()) { ListenTogether.leave() }
+    }
+}
+
+// ---- adding friends and requests ----------------------------------------------------------------------------------
+
+@Composable
+private fun AddFriendSection() {
     val scope = rememberCoroutineScope()
     var input by remember { mutableStateOf("") }
     var result by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
@@ -452,25 +682,18 @@ private fun AddFriendCard() {
             busy = false
         }
     }
-    Card {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(painterResource(R.drawable.group_add), contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-            Spacer(Modifier.width(8.dp))
-            Text("Add a friend", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-        }
-        Spacer(Modifier.height(8.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(
-                value = input, onValueChange = { input = it.take(80); result = null },
-                placeholder = { Text("Code, username or invite link") }, singleLine = true, modifier = Modifier.weight(1f),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                keyboardActions = KeyboardActions(onSend = { send() }),
-            )
-            Spacer(Modifier.width(8.dp))
-            Button(enabled = !busy && input.isNotBlank(), onClick = { send() }) { Text("Add") }
-        }
+    SectionLabel("Add a friend")
+    Column(Modifier.padding(horizontal = HomeContentInset - 12.dp)) {
+        PillField(
+            value = input,
+            onValueChange = { input = it.take(80); result = null },
+            placeholder = "Code, @username or invite link",
+            action = "Add",
+            busy = busy,
+            onAction = ::send,
+        )
         result?.let { (ok, text) ->
-            Text(text, style = MaterialTheme.typography.bodySmall, color = if (ok) StatusOnline else MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 6.dp))
+            Text(text, style = Small.copy(color = if (ok) StatusOnline else StatusDnd), modifier = Modifier.padding(start = 20.dp, top = 8.dp))
         }
     }
 }
@@ -480,40 +703,64 @@ private fun RequestsSection() {
     val requests by Social.requests.collectAsState()
     val scope = rememberCoroutineScope()
     if (requests.isEmpty()) return
-    Column {
-        SectionTitle("Requests")
-        requests.forEach { req -> RequestRow(req, onAccept = { scope.launch { Social.accept(req.profile.id) } }, onRemove = { scope.launch { Social.remove(req.profile.id) } }) }
+    SectionLabel("Requests", trailing = requests.size.toString())
+    Column(
+        Modifier
+            .padding(horizontal = HomeContentInset - 12.dp)
+            .clip(RoundedCornerShape(22.dp))
+            .background(Surface),
+    ) {
+        requests.forEach { req ->
+            RequestRow(req, onAccept = { scope.launch { Social.accept(req.profile.id) } }, onRemove = { scope.launch { Social.remove(req.profile.id) } })
+        }
     }
 }
 
 @Composable
 private fun RequestRow(req: FriendRequest, onAccept: () -> Unit, onRemove: () -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)) {
-        Avatar(req.profile.displayName.ifBlank { req.profile.username }, null, 40)
+    val name = req.profile.displayName.ifBlank { req.profile.username }
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)) {
+        Avatar(name, null, 44.dp)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(req.profile.displayName.ifBlank { req.profile.username }, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-            Text(if (req.incoming) "Wants to be friends" else "Request sent", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(name, style = Body.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(if (req.incoming) "@${req.profile.username} wants to be friends" else "Waiting on @${req.profile.username}", style = Small, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (req.incoming) {
-            IconButton(onClick = onAccept) { Icon(painterResource(R.drawable.check), contentDescription = "Accept", tint = StatusOnline) }
+            RoundIcon(R.drawable.check, "Accept", Color.White, Color.Black, onAccept)
+            Spacer(Modifier.width(8.dp))
         }
-        IconButton(onClick = onRemove) { Icon(painterResource(R.drawable.close), contentDescription = if (req.incoming) "Decline" else "Cancel") }
+        RoundIcon(R.drawable.close, if (req.incoming) "Decline" else "Cancel", SurfaceHi, Color.White, onRemove)
     }
 }
 
 @Composable
-private fun FriendsList() {
+private fun RoundIcon(icon: Int, label: String, bg: Color, tint: Color, onClick: () -> Unit) {
+    Box(
+        Modifier.size(38.dp).clip(CircleShape).background(bg).clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { Icon(painterResource(icon), contentDescription = label, tint = tint, modifier = Modifier.size(18.dp)) }
+}
+
+// ---- friends ------------------------------------------------------------------------------------------------------
+
+@Composable
+private fun FriendsSection() {
     val friends by Social.friends.collectAsState()
+    val online = friends.count { it.shownStatus != "offline" }
+    SectionLabel("Friends", trailing = if (friends.isEmpty()) null else "$online ONLINE · ${friends.size}")
     if (friends.isEmpty()) {
-        Text(
-            "No friends yet. Share your code or add theirs above 👀",
-            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
-        )
+        Notice("No friends yet 👀", "Send your code with Invite, or paste theirs above.")
         return
     }
-    Column { friends.forEach { FriendRow(it) } }
+    Column(
+        Modifier
+            .padding(horizontal = HomeContentInset - 12.dp)
+            .clip(RoundedCornerShape(22.dp))
+            .background(Surface),
+    ) {
+        friends.forEach { FriendRow(it) }
+    }
 }
 
 @Composable
@@ -525,6 +772,7 @@ private fun FriendRow(friend: Friend) {
     val status = friend.shownStatus
     val p = friend.presence?.takeIf { status != "offline" }
     val name = friend.profile.displayName.ifBlank { friend.profile.username }
+    val listening = p?.songTitle != null
 
     Box {
         Row(
@@ -532,7 +780,7 @@ private fun FriendRow(friend: Friend) {
             modifier = Modifier
                 .fillMaxWidth()
                 .clickable {
-                    // tapping a friend who's listening plays the same song
+                    // tapping a friend who's listening plays the same song; anyone else opens their menu
                     val id = p?.songId
                     if (id != null && playerConnection != null) {
                         playerConnection.playQueue(
@@ -541,39 +789,43 @@ private fun FriendRow(friend: Friend) {
                                 MediaMetadata(id, p.songTitle.orEmpty(), listOf(MediaMetadata.Artist(null, p.songArtist.orEmpty())), -1, p.songArtwork),
                             ),
                         )
+                        TopToaster.show("Playing what $name's playing", thumbnail = p.songArtwork)
                     } else menu = true
                 }
-                .padding(horizontal = 20.dp, vertical = 8.dp),
+                .padding(horizontal = 14.dp, vertical = 10.dp)
+                .graphicsLayer { alpha = if (status == "offline") 0.55f else 1f },
         ) {
-            Avatar(name, status, 46)
+            Avatar(name, status, 48.dp, Surface)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                val line = when {
-                    p?.songTitle != null -> "🎧 ${p.songTitle}" + (p.songArtist?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: "")
-                    status == "online" -> "Online"
-                    status == "idle" -> "Idle"
-                    status == "dnd" -> "Do not disturb"
-                    else -> "Offline"
+                Text(name, style = Body.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (listening) {
+                    Text(p.songTitle.orEmpty(), style = Small.copy(color = Color.White.copy(alpha = 0.85f)), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (!p.songArtist.isNullOrBlank()) Text(p.songArtist, style = Small.copy(color = Faint, fontSize = 12.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                } else {
+                    Text(
+                        when (status) { "online" -> "Online"; "idle" -> "Idle"; "dnd" -> "Do not disturb"; else -> "Offline" },
+                        style = Small.copy(color = if (status == "offline") Faint else statusColor(status)),
+                    )
                 }
-                Text(line, style = MaterialTheme.typography.bodySmall, color = if (p?.songTitle != null) StatusOnline else MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            if (p?.songArtwork != null) {
-                AsyncImage(
-                    model = p.songArtwork, contentDescription = null, contentScale = ContentScale.Crop,
-                    modifier = Modifier.size(40.dp).clip(RoundedCornerShape(8.dp)),
-                )
             }
             val jam = p?.jamCode
             if (jam != null) {
                 Spacer(Modifier.width(8.dp))
-                FilledTonalButton(onClick = { scope.launch { ListenTogether.join(context, jam) } }) { Text("Join") }
+                Pill("Join") { scope.launch { ListenTogether.join(context, jam)?.let { TopToaster.show(it) } } }
+            } else if (listening) {
+                Spacer(Modifier.width(8.dp))
+                Box {
+                    AsyncImage(
+                        model = p.songArtwork, contentDescription = null, contentScale = ContentScale.Crop,
+                        modifier = Modifier.size(46.dp).clip(RoundedCornerShape(10.dp)).background(SurfaceHi),
+                    )
+                }
             }
-            IconButton(onClick = { menu = true }) { Icon(painterResource(R.drawable.more_vert), contentDescription = "More") }
         }
-        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            DropdownMenuItem(text = { Text("@${friend.profile.username} · ${friend.profile.friendCode}") }, onClick = { menu = false }, enabled = false)
-            DropdownMenuItem(text = { Text("Remove friend") }, onClick = { menu = false; scope.launch { Social.remove(friend.profile.id) } })
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, modifier = Modifier.background(SurfaceHi)) {
+            DropdownMenuItem(text = { Text("@${friend.profile.username} · ${friend.profile.friendCode}", style = Small) }, onClick = { menu = false }, enabled = false)
+            DropdownMenuItem(text = { Text("Remove friend", style = Body.copy(color = StatusDnd)) }, onClick = { menu = false; scope.launch { Social.remove(friend.profile.id) } })
         }
     }
 }

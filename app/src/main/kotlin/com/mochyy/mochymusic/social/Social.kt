@@ -214,6 +214,18 @@ object Social {
         return "Couldn't save, try again"
     }
 
+    /** keeps the name friends see in step with your re:play profile name */
+    suspend fun syncDisplayName(name: String) {
+        val c = client ?: return
+        val me = (_state.value as? SocialState.Ready)?.me ?: return
+        val clean = name.trim().take(40)
+        if (clean.isEmpty() || clean == me.displayName) return
+        runCatching {
+            c.from("profiles").update({ set("display_name", clean) }) { filter { eq("id", me.id) } }
+            _state.value = SocialState.Ready(me.copy(displayName = clean))
+        }.onFailure { Timber.w(it, "Couldn't update your name") }
+    }
+
     private fun newFriendCode(): String = "RP-" + (1..5).map { CodeLetters.random() }.joinToString("")
 
     // ---- friends --------------------------------------------------------------------------------------------------
