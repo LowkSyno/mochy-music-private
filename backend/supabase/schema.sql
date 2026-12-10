@@ -92,3 +92,20 @@ grant select, insert, update on public.profiles to authenticated;
 grant select, insert, update, delete on public.friendships to authenticated;
 grant select, insert, update on public.presence to authenticated;
 grant execute on function public.are_friends(uuid, uuid) to authenticated;
+
+-- the weekly leaderboard: how many minutes each person listened, monday to sunday; friends can read it, you write your own
+create table if not exists public.listening_weeks (
+    user_id uuid not null references public.profiles (id) on delete cascade,
+    week_start date not null,
+    minutes integer not null default 0 check (minutes between 0 and 10080),
+    updated_at timestamptz not null default now(),
+    primary key (user_id, week_start)
+);
+alter table public.listening_weeks enable row level security;
+drop policy if exists "weeks friends" on public.listening_weeks;
+create policy "weeks friends" on public.listening_weeks for select to authenticated using (user_id = auth.uid() or public.are_friends(auth.uid(), user_id));
+drop policy if exists "weeks own insert" on public.listening_weeks;
+create policy "weeks own insert" on public.listening_weeks for insert to authenticated with check (user_id = auth.uid());
+drop policy if exists "weeks own update" on public.listening_weeks;
+create policy "weeks own update" on public.listening_weeks for update to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
+grant select, insert, update on public.listening_weeks to authenticated;

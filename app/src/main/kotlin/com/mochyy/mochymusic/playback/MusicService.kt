@@ -1080,6 +1080,14 @@ class MusicService :
         // friends and listen together read and drive this player
         com.mochyy.mochymusic.social.ListenTogether.bind(this)
         com.mochyy.mochymusic.social.Social.start(this)
+        // your listening minutes for the friends leaderboard, sent now and then while music plays
+        scope.launch {
+            delay(20_000)
+            while (isActive) {
+                com.mochyy.mochymusic.social.Social.uploadWeeks(this@MusicService, database)
+                delay(15 * 60_000L)
+            }
+        }
 
         playerInitialized.value = false
 

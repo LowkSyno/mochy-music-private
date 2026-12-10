@@ -288,6 +288,12 @@ fun StatsScreen(navController: NavController) {
                     }
                 } else {
                     item(key = "total") { TotalCard(s, expanded) }
+                    // how you stack up against your friends this week (shows only once you're signed in to friends)
+                    item(key = "friendsWeek") {
+                        androidx.compose.foundation.layout.Column(Modifier.padding(vertical = 10.dp)) {
+                            com.mochyy.mochymusic.ui.screens.friends.WeekBoard(horizontalPadding = PagePadding, label = false)
+                        }
+                    }
                     item(key = "genre") { GenreCard(genres, expanded) }
                     s.topArtists.firstOrNull()?.let { top -> item(key = "artist") { ArtistCard(s, top, expanded) } }
                     s.topSongs.firstOrNull()?.let { top -> item(key = "song") { SongCard(s, top, expanded) } }

@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -202,6 +203,7 @@ fun FriendsScreen(navController: NavController) {
                 item { ListenTogetherSection() }
                 item { AddFriendSection() }
                 item { RequestsSection() }
+                item { WeekBoard() }
                 item { FriendsSection() }
             }
         }
@@ -484,25 +486,12 @@ private fun MyCard(me: SocialProfile, localName: String, photo: Any?) {
             caption = "@${me.username} · ${status.label().lowercase()}",
             onClick = { menu = true },
         )
-        // tap the card to change your status, like the dot on discord
-        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, modifier = Modifier.background(SurfaceHi)) {
-            SocialStatus.entries.forEach { option ->
-                DropdownMenuItem(
-                    leadingIcon = { StatusDot(option.wire, 14.dp, SurfaceHi) },
-                    text = {
-                        Column {
-                            Text(option.label(), style = Body)
-                            Text(option.hint(), style = Small)
-                        }
-                    },
-                    onClick = {
-                        menu = false
-                        setStatus(option.name)
-                        Social.republish(context)
-                    },
-                )
-            }
-        }
+    }
+    // tap the card (or the status pill) to change your status, like the dot on discord
+    if (menu) StatusPicker(status, onDismiss = { menu = false }) { option ->
+        menu = false
+        setStatus(option.name)
+        Social.republish(context)
     }
 
     Row(
@@ -826,6 +815,142 @@ private fun FriendRow(friend: Friend) {
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, modifier = Modifier.background(SurfaceHi)) {
             DropdownMenuItem(text = { Text("@${friend.profile.username} · ${friend.profile.friendCode}", style = Small) }, onClick = { menu = false }, enabled = false)
             DropdownMenuItem(text = { Text("Remove friend", style = Body.copy(color = StatusDnd)) }, onClick = { menu = false; scope.launch { Social.remove(friend.profile.id) } })
+        }
+    }
+}
+
+// ---- status picker ------------------------------------------------------------------------------------------------
+
+/** the status chooser: a dark card rising from the bottom, one big row per status with its glowing dot */
+@Composable
+private fun StatusPicker(current: SocialStatus, onDismiss: () -> Unit, onPick: (SocialStatus) -> Unit) {
+    val haptics = LocalHapticFeedback.current
+    val rise = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { rise.animateTo(1f, spring(dampingRatio = 0.78f, stiffness = 420f)) }
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null, onClick = onDismiss),
+            contentAlignment = Alignment.BottomCenter,
+        ) {
+            Column(
+                Modifier
+                    .padding(horizontal = 12.dp)
+                    .windowInsetsPadding(WindowInsets.navigationBars)
+                    .padding(bottom = 12.dp)
+                    .widthIn(max = 460.dp)
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        alpha = rise.value.coerceIn(0f, 1f)
+                        translationY = (1f - rise.value) * 120.dp.toPx()
+                    }
+                    .clip(RoundedCornerShape(30.dp))
+                    .background(Surface)
+                    .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) {}
+                    .padding(10.dp),
+            ) {
+                Box(Modifier.align(Alignment.CenterHorizontally).padding(top = 4.dp, bottom = 10.dp).size(36.dp, 4.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.2f)))
+                Text("SET STATUS", style = Mono, modifier = Modifier.padding(start = 14.dp, bottom = 8.dp))
+                SocialStatus.entries.forEach { option ->
+                    val picked = option == current
+                    val color = statusColor(option.wire)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 2.dp)
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(if (picked) SurfaceHi else Color.Transparent)
+                            .clickable {
+                                haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
+                                onPick(option)
+                            }
+                            .padding(horizontal = 14.dp, vertical = 14.dp),
+                    ) {
+                        // a soft halo behind the dot, the colour you'll show up as
+                        Box(Modifier.size(40.dp).clip(CircleShape).background(color.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
+                            Box(Modifier.size(14.dp).clip(CircleShape).background(color))
+                        }
+                        Spacer(Modifier.width(14.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(option.label(), style = Body.copy(fontWeight = FontWeight.SemiBold, fontSize = 16.sp))
+                            Text(option.hint(), style = Small)
+                        }
+                        if (picked) Icon(painterResource(R.drawable.check), contentDescription = "Current", tint = Color.White, modifier = Modifier.size(20.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ---- this week's leaderboard --------------------------------------------------------------------------------------
+
+/** who listened the most this week, you and your friends, with arrows for who moved up or down since last week */
+@Composable
+fun WeekBoard(horizontalPadding: Dp = HomeContentInset - 12.dp, label: Boolean = true) {
+    val state by Social.state.collectAsState()
+    if (state !is SocialState.Ready) return
+    val context = LocalContext.current
+    val database = com.mochyy.mochymusic.LocalDatabase.current
+    val board by Social.board.collectAsState()
+    val friends by Social.friends.collectAsState()
+    LaunchedEffect(friends.size) {
+        Social.uploadWeeks(context, database)
+        Social.refreshBoard()
+    }
+    if (board.isEmpty()) return
+    val (photoPref) = rememberPreference(ProfilePicUriKey, "")
+    val photo: Any? = photoPref.takeIf { it.isNotBlank() }?.let { if (it.contains("://")) it else "file://$it" }
+    val mine = board.firstOrNull { it.isMe }
+
+    if (label) SectionLabel("This week", trailing = "MON – SUN")
+    Column(
+        Modifier
+            .padding(horizontal = horizontalPadding)
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(22.dp))
+            .background(Surface)
+            .padding(horizontal = 18.dp, vertical = 18.dp),
+    ) {
+        if (mine != null) {
+            Text(
+                "You listened for ${mine.minutes} minutes this week.",
+                style = Title.copy(fontSize = 22.sp, lineHeight = 26.sp),
+            )
+            Spacer(Modifier.height(16.dp))
+            Box(Modifier.fillMaxWidth().height(1.dp).background(SurfaceHi))
+            Spacer(Modifier.height(8.dp))
+        }
+        board.forEach { entry ->
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                Column(Modifier.width(26.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    val moved = entry.lastRank?.let { it - entry.rank } ?: 0
+                    if (moved > 0) Text("▲", color = Color(0xFFB57BFF), fontSize = 11.sp)
+                    Text(entry.rank.toString(), style = Body.copy(fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace))
+                    if (moved < 0) Text("▼", color = StatusDnd, fontSize = 11.sp)
+                }
+                Spacer(Modifier.width(10.dp))
+                if (entry.isMe && photo != null) {
+                    AsyncImage(photo, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.size(44.dp).clip(CircleShape))
+                } else {
+                    Avatar(entry.name, null, 44.dp)
+                }
+                Spacer(Modifier.width(12.dp))
+                Text(
+                    if (entry.isMe) "You" else entry.name,
+                    style = Body.copy(fontWeight = if (entry.isMe) FontWeight.Bold else FontWeight.Medium, color = if (entry.isMe) Color.White else Color.White.copy(alpha = 0.75f)),
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+                )
+                Text(
+                    "${entry.minutes} min",
+                    style = Body.copy(fontWeight = FontWeight.SemiBold, color = if (entry.isMe) Color.White else Muted),
+                )
+            }
         }
     }
 }

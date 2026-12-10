@@ -67,6 +67,24 @@ data class PresenceRow(
     @SerialName("updated_at") val updatedAt: String? = null,
 )
 
+/** how long someone listened in one week (monday to sunday), for the friends leaderboard */
+@Serializable
+private data class WeekRow(
+    @SerialName("user_id") val userId: String,
+    @SerialName("week_start") val weekStart: String,
+    val minutes: Int,
+)
+
+/** one line of the weekly leaderboard; lastRank is where they were last week, for the up and down arrows */
+data class BoardEntry(
+    val userId: String,
+    val name: String,
+    val isMe: Boolean,
+    val minutes: Int,
+    val rank: Int,
+    val lastRank: Int?,
+)
+
 /** the four statuses: online green, idle yellow, do not disturb red, and appear offline (which hides your music too) */
 enum class SocialStatus(val wire: String) {
     ONLINE("online"), IDLE("idle"), DND("dnd"), INVISIBLE("offline");
@@ -125,6 +143,9 @@ object Social {
 
     private val _requests = MutableStateFlow<List<FriendRequest>>(emptyList())
     val requests: StateFlow<List<FriendRequest>> = _requests
+
+    private val _board = MutableStateFlow<List<BoardEntry>>(emptyList())
+    val board: StateFlow<List<BoardEntry>> = _board
 
     private var liveChannel: RealtimeChannel? = null
     @Volatile private var loadedOnce = false
@@ -397,6 +418,56 @@ object Social {
                 appContext?.let { publish(it, force = true) }
             }
         }
+    }
+
+    // ---- the weekly leaderboard ---------------------------------------------------------------------------------
+
+    private fun weekStart(weeksAgo: Long = 0): java.time.LocalDate =
+        java.time.LocalDate.now().with(java.time.temporal.TemporalAdjusters.previousOrSame(java.time.DayOfWeek.MONDAY)).minusWeeks(weeksAgo)
+
+    // the library stores play times as local clock time written down as utc, so a local day boundary is read the same way
+    private fun java.time.LocalDate.stored(): Long = atStartOfDay().toInstant(java.time.ZoneOffset.UTC).toEpochMilli()
+
+    /** sends this week's and last week's listening minutes, worked out from the library; nothing goes out while you hide your music */
+    suspend fun uploadWeeks(context: Context, database: com.mochyy.mochymusic.db.MusicDatabase) {
+        val c = client ?: return
+        val me = (_state.value as? SocialState.Ready)?.me ?: return
+        val status = SocialStatus.of(context.dataStore.get(SocialStatusKey, SocialStatus.ONLINE.name))
+        if (!context.dataStore.get(SocialShareListeningKey, true) || status == SocialStatus.INVISIBLE) return
+        runCatching {
+            val rows = (0L..1L).map { ago ->
+                val start = weekStart(ago)
+                val ms = database.listeningTotal(start.stored(), start.plusWeeks(1).stored())
+                WeekRow(me.id, start.toString(), (ms / 60_000L).toInt().coerceIn(0, 10_080))
+            }
+            c.from("listening_weeks").upsert(rows)
+        }.onFailure { Timber.w(it, "Couldn't send your week") }
+    }
+
+    /** loads you and your friends' minutes for this week and last, ranked */
+    suspend fun refreshBoard() {
+        val c = client ?: return
+        val me = (_state.value as? SocialState.Ready)?.me ?: return
+        runCatching {
+            val people = listOf(me) + _friends.value.map { it.profile }
+            val thisWeek = weekStart().toString()
+            val lastWeek = weekStart(1).toString()
+            val rows = c.from("listening_weeks").select {
+                filter {
+                    isIn("user_id", people.map { it.id })
+                    isIn("week_start", listOf(thisWeek, lastWeek))
+                }
+            }.decodeList<WeekRow>()
+            fun ranks(week: String) = rows.filter { it.weekStart == week && it.minutes > 0 }
+                .sortedByDescending { it.minutes }.mapIndexed { i, r -> r.userId to i + 1 }.toMap()
+            val before = ranks(lastWeek)
+            val now = rows.filter { it.weekStart == thisWeek && it.minutes > 0 }.sortedByDescending { it.minutes }
+            val byId = people.associateBy { it.id }
+            _board.value = now.mapIndexedNotNull { i, r ->
+                val p = byId[r.userId] ?: return@mapIndexedNotNull null
+                BoardEntry(r.userId, p.displayName.ifBlank { p.username }, r.userId == me.id, r.minutes, i + 1, before[r.userId])
+            }
+        }.onFailure { Timber.w(it, "Couldn't load the leaderboard") }
     }
 
     /** shares the code as text and a tap-to-open link */
