@@ -1,0 +1,364 @@
+// re:play's friends: your account, your friends and their requests, and the live "listening to" status everyone sees,
+// all kept on the supabase project set up from backend/supabase/schema.sql
+
+package com.mochyy.mochymusic.social
+
+import android.content.Context
+import com.mochyy.mochymusic.BuildConfig
+import com.mochyy.mochymusic.utils.dataStore
+import com.mochyy.mochymusic.utils.get
+import io.github.jan.supabase.SupabaseClient
+import io.github.jan.supabase.auth.Auth
+import io.github.jan.supabase.auth.auth
+import io.github.jan.supabase.createSupabaseClient
+import io.github.jan.supabase.postgrest.Postgrest
+import io.github.jan.supabase.postgrest.from
+import io.github.jan.supabase.realtime.PostgresAction
+import io.github.jan.supabase.realtime.Realtime
+import io.github.jan.supabase.realtime.RealtimeChannel
+import io.github.jan.supabase.realtime.channel
+import io.github.jan.supabase.realtime.postgresChangeFlow
+import io.github.jan.supabase.realtime.realtime
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import timber.log.Timber
+import java.time.Instant
+
+/** your own row: the name friends search for and the code you share */
+@Serializable
+data class SocialProfile(
+    val id: String,
+    val username: String,
+    @SerialName("display_name") val displayName: String = "",
+    @SerialName("friend_code") val friendCode: String,
+)
+
+@Serializable
+private data class Friendship(
+    val requester: String,
+    val addressee: String,
+    val status: String,
+)
+
+/** what a friend is up to, as their card shows it */
+@Serializable
+data class PresenceRow(
+    @SerialName("user_id") val userId: String,
+    val status: String = "offline",
+    @SerialName("song_id") val songId: String? = null,
+    @SerialName("song_title") val songTitle: String? = null,
+    @SerialName("song_artist") val songArtist: String? = null,
+    @SerialName("song_artwork") val songArtwork: String? = null,
+    @SerialName("jam_code") val jamCode: String? = null,
+    @SerialName("updated_at") val updatedAt: String? = null,
+)
+
+/** the four statuses: online green, idle yellow, do not disturb red, and appear offline (which hides your music too) */
+enum class SocialStatus(val wire: String) {
+    ONLINE("online"), IDLE("idle"), DND("dnd"), INVISIBLE("offline");
+
+    companion object {
+        fun of(wire: String?): SocialStatus = entries.firstOrNull { it.name == wire || it.wire == wire } ?: ONLINE
+    }
+}
+
+/** a friend for the friends page: who they are and, once their status arrives, what they're doing */
+data class Friend(
+    val profile: SocialProfile,
+    val presence: PresenceRow?,
+) {
+    /** what their dot shows: someone who stopped checking in a while ago reads as offline, whatever they last said */
+    val shownStatus: String
+        get() {
+            val p = presence ?: return "offline"
+            val seen = runCatching { Instant.parse(p.updatedAt) }.getOrNull() ?: return "offline"
+            return if (Instant.now().toEpochMilli() - seen.toEpochMilli() > StaleAfterMs) "offline" else p.status
+        }
+}
+
+/** a request someone sent you, or one you sent that's still waiting */
+data class FriendRequest(val profile: SocialProfile, val incoming: Boolean)
+
+/** how far along signing in is, for the friends page */
+sealed interface SocialState {
+    /** no server set up in this build or in settings */
+    data object NotSetUp : SocialState
+    data object Connecting : SocialState
+    /** signed in, but no username picked yet */
+    data object NeedsProfile : SocialState
+    data class Ready(val me: SocialProfile) : SocialState
+    data class Failed(val message: String) : SocialState
+}
+
+// a friend who hasn't checked in for this long is shown offline (the app was closed or lost its connection)
+private const val StaleAfterMs = 6 * 60_000L
+// how often you check in while the app runs, so friends know you're still there
+private const val HeartbeatMs = 2 * 60_000L
+// no ambiguous letters, so a code read out loud can't be typed wrong
+private const val CodeLetters = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+
+object Social {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val lock = Mutex()
+    private var client: SupabaseClient? = null
+    private var appContext: Context? = null
+
+    private val _state = MutableStateFlow<SocialState>(SocialState.Connecting)
+    val state: StateFlow<SocialState> = _state
+
+    private val _friends = MutableStateFlow<List<Friend>>(emptyList())
+    val friends: StateFlow<List<Friend>> = _friends
+
+    private val _requests = MutableStateFlow<List<FriendRequest>>(emptyList())
+    val requests: StateFlow<List<FriendRequest>> = _requests
+
+    private var liveChannel: RealtimeChannel? = null
+    private var heartbeat: Job? = null
+
+    /** the server this build talks to: the one typed into settings first, else the one built in */
+    fun config(context: Context): Pair<String, String>? {
+        val prefs = context.dataStore
+        val url = prefs.get(SocialServerUrlKey, "").ifBlank { BuildConfig.SUPABASE_URL }.trim().trimEnd('/')
+        val key = prefs.get(SocialServerKeyKey, "").ifBlank { BuildConfig.SUPABASE_ANON_KEY }.trim()
+        if (!url.startsWith("https://") || key.isBlank()) return null
+        return url to key
+    }
+
+    fun client(): SupabaseClient? = client
+
+    fun myId(): String? = client?.auth?.currentUserOrNull()?.id
+
+    /** signs in (with an anonymous account the first time) and loads your profile and friends; safe to call again */
+    fun start(context: Context) {
+        val app = context.applicationContext
+        appContext = app
+        scope.launch {
+            lock.withLock {
+                val cfg = config(app)
+                if (cfg == null) {
+                    _state.value = SocialState.NotSetUp
+                    return@withLock
+                }
+                if (_state.value is SocialState.Ready) return@withLock
+                _state.value = SocialState.Connecting
+                try {
+                    val c = client ?: createSupabaseClient(cfg.first, cfg.second) {
+                        install(Auth)
+                        install(Postgrest)
+                        install(Realtime)
+                    }.also { client = it }
+                    c.auth.awaitInitialization()
+                    if (c.auth.currentUserOrNull() == null) c.auth.signInAnonymously()
+                    val uid = myId() ?: error("Couldn't sign in")
+                    val me = c.from("profiles").select { filter { eq("id", uid) } }.decodeSingleOrNull<SocialProfile>()
+                    if (me == null) {
+                        _state.value = SocialState.NeedsProfile
+                    } else {
+                        _state.value = SocialState.Ready(me)
+                        afterReady()
+                    }
+                } catch (t: Throwable) {
+                    Timber.w(t, "Friends couldn't connect")
+                    _state.value = SocialState.Failed(t.message ?: t.javaClass.simpleName)
+                }
+            }
+        }
+    }
+
+    /** picks your username; returns null when it worked, else what went wrong */
+    suspend fun createProfile(username: String, displayName: String): String? {
+        val c = client ?: return "Not connected"
+        val uid = myId() ?: return "Not signed in"
+        val name = username.trim()
+        if (!Regex("^[A-Za-z0-9_.]{3,24}$").matches(name)) return "3 to 24 letters, numbers, _ or ."
+        repeat(4) {
+            val profile = SocialProfile(uid, name, displayName.trim().take(40), newFriendCode())
+            val result = runCatching { c.from("profiles").insert(profile) }
+            if (result.isSuccess) {
+                _state.value = SocialState.Ready(profile)
+                afterReady()
+                return null
+            }
+            val msg = result.exceptionOrNull()?.message.orEmpty()
+            // a taken name won't free itself, a taken code just tries another
+            if ("username" in msg) return "That username is taken"
+        }
+        return "Couldn't save, try again"
+    }
+
+    private fun newFriendCode(): String = "RP-" + (1..5).map { CodeLetters.random() }.joinToString("")
+
+    // ---- friends --------------------------------------------------------------------------------------------------
+
+    /** sends a request to the person with this friend code, username or invite link; null when it worked */
+    suspend fun addFriend(input: String): String? {
+        val c = client ?: return "Not connected"
+        val me = myId() ?: return "Not signed in"
+        val text = input.trim().substringAfterLast('/').removePrefix("@")
+        if (text.isEmpty()) return "Type a code or username"
+        val target = runCatching {
+            val byCode = c.from("profiles").select { filter { eq("friend_code", text.uppercase()) } }.decodeSingleOrNull<SocialProfile>()
+            byCode ?: c.from("profiles").select { filter { eq("username", text) } }.decodeSingleOrNull<SocialProfile>()
+        }.getOrElse { return "Couldn't reach the server" } ?: return "Nobody with that code or name"
+        if (target.id == me) return "That's you 😭"
+        // they already asked you: saying hi back accepts it
+        val theirs = _requests.value.firstOrNull { it.incoming && it.profile.id == target.id }
+        if (theirs != null) return accept(target.id)
+        return runCatching {
+            c.from("friendships").insert(Friendship(requester = me, addressee = target.id, status = "pending"))
+            refreshFriends()
+            null
+        }.getOrElse { "Already sent or already friends" }
+    }
+
+    suspend fun accept(fromId: String): String? {
+        val c = client ?: return "Not connected"
+        val me = myId() ?: return "Not signed in"
+        return runCatching {
+            c.from("friendships").update({ set("status", "accepted") }) {
+                filter { eq("requester", fromId); eq("addressee", me) }
+            }
+            refreshFriends()
+            null
+        }.getOrElse { "Couldn't accept, try again" }
+    }
+
+    /** declines a request, cancels one you sent, or removes a friend */
+    suspend fun remove(otherId: String) {
+        val c = client ?: return
+        val me = myId() ?: return
+        runCatching {
+            c.from("friendships").delete {
+                filter {
+                    or {
+                        and { eq("requester", me); eq("addressee", otherId) }
+                        and { eq("requester", otherId); eq("addressee", me) }
+                    }
+                }
+            }
+        }
+        refreshFriends()
+    }
+
+    suspend fun refreshFriends() {
+        val c = client ?: return
+        val me = myId() ?: return
+        runCatching {
+            val links = c.from("friendships").select().decodeList<Friendship>()
+            val otherIds = links.map { if (it.requester == me) it.addressee else it.requester }.distinct()
+            val profiles = if (otherIds.isEmpty()) emptyList() else
+                c.from("profiles").select { filter { isIn("id", otherIds) } }.decodeList<SocialProfile>()
+            val byId = profiles.associateBy { it.id }
+            val accepted = links.filter { it.status == "accepted" }.mapNotNull { byId[if (it.requester == me) it.addressee else it.requester] }
+            val presences = if (accepted.isEmpty()) emptyList() else
+                c.from("presence").select { filter { isIn("user_id", accepted.map { it.id }) } }.decodeList<PresenceRow>()
+            val presenceById = presences.associateBy { it.userId }
+            _friends.value = accepted.map { Friend(it, presenceById[it.id]) }.sortedWith(friendOrder)
+            _requests.value = links.filter { it.status == "pending" }.mapNotNull { link ->
+                val incoming = link.addressee == me
+                byId[if (incoming) link.requester else link.addressee]?.let { FriendRequest(it, incoming) }
+            }
+        }.onFailure { Timber.w(it, "Couldn't load friends") }
+    }
+
+    // listening first, then online, then everyone else, each by name
+    private val friendOrder = compareBy<Friend>(
+        { if (it.shownStatus != "offline" && it.presence?.songTitle != null) 0 else if (it.shownStatus != "offline") 1 else 2 },
+        { it.profile.username.lowercase() },
+    )
+
+    private suspend fun afterReady() {
+        refreshFriends()
+        listenLive()
+        startHeartbeat()
+        appContext?.let { publish(it) }
+    }
+
+    // friend requests and status changes come in as they happen, instead of only when the page is opened
+    private suspend fun listenLive() {
+        val c = client ?: return
+        if (liveChannel != null) return
+        val channel = c.channel("social-${myId()}")
+        channel.postgresChangeFlow<PostgresAction>(schema = "public") { table = "friendships" }
+            .onEach { refreshFriends() }.launchIn(scope)
+        channel.postgresChangeFlow<PostgresAction>(schema = "public") { table = "presence" }
+            .onEach { action ->
+                val row = when (action) {
+                    is PostgresAction.Insert -> runCatching { action.decodeRecord<PresenceRow>() }.getOrNull()
+                    is PostgresAction.Update -> runCatching { action.decodeRecord<PresenceRow>() }.getOrNull()
+                    else -> null
+                } ?: return@onEach
+                _friends.value = _friends.value.map { if (it.profile.id == row.userId) it.copy(presence = row) else it }.sortedWith(friendOrder)
+            }.launchIn(scope)
+        runCatching { channel.subscribe() }.onFailure { Timber.w(it, "Live friends updates are off") }
+        liveChannel = channel
+    }
+
+    // ---- your own status --------------------------------------------------------------------------------------------
+
+    private data class Playing(val id: String, val title: String, val artist: String, val artwork: String?)
+
+    @Volatile private var playing: Playing? = null
+    @Volatile private var lastSent: PresenceRow? = null
+
+    /** the player tells this what's on; nothing is sent when it's the same as last time */
+    fun nowPlaying(context: Context, id: String?, title: String?, artist: String?, artwork: String?) {
+        playing = if (id != null && title != null) Playing(id, title, artist.orEmpty(), artwork) else null
+        if (_state.value is SocialState.Ready) scope.launch { publish(context.applicationContext) }
+    }
+
+    /** sends your status again now, after a setting changed */
+    fun republish(context: Context) {
+        if (_state.value is SocialState.Ready) scope.launch { publish(context.applicationContext, force = true) }
+    }
+
+    private suspend fun publish(context: Context, force: Boolean = false) {
+        val c = client ?: return
+        val me = myId() ?: return
+        val status = SocialStatus.of(context.dataStore.get(SocialStatusKey, SocialStatus.ONLINE.name))
+        val share = context.dataStore.get(SocialShareListeningKey, true)
+        val song = playing.takeIf { share && status != SocialStatus.INVISIBLE }
+        val jam = ListenTogether.hostingCode().takeIf { status != SocialStatus.INVISIBLE }
+        val row = PresenceRow(
+            userId = me,
+            status = status.wire,
+            songId = song?.id,
+            songTitle = song?.title,
+            songArtist = song?.artist,
+            songArtwork = song?.artwork,
+            jamCode = jam,
+            updatedAt = Instant.now().toString(),
+        )
+        if (!force && lastSent?.copy(updatedAt = null) == row.copy(updatedAt = null)) return
+        runCatching { c.from("presence").upsert(row) }
+            .onSuccess { lastSent = row }
+            .onFailure { Timber.w(it, "Couldn't send your status") }
+    }
+
+    private fun startHeartbeat() {
+        if (heartbeat?.isActive == true) return
+        heartbeat = scope.launch {
+            while (isActive) {
+                delay(HeartbeatMs)
+                appContext?.let { publish(it, force = true) }
+            }
+        }
+    }
+
+    /** shares the code as text and a tap-to-open link */
+    fun inviteText(me: SocialProfile): String =
+        "Add me on Re:Play 🎧 my code is ${me.friendCode}\nreplay://add/${me.friendCode}"
+}
