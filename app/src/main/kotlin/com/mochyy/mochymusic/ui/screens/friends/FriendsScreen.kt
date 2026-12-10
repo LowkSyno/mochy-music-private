@@ -335,7 +335,7 @@ private fun StatusDot(wire: String, size: Dp, ring: Color = Color.Black) {
 
 /** a friend's round picture: their first letter on a colour picked from their name, with their status dot */
 @Composable
-private fun Avatar(name: String, status: String?, size: Dp = 48.dp, ring: Color = Color.Black) {
+internal fun Avatar(name: String, status: String?, size: Dp = 48.dp, ring: Color = Color.Black) {
     val hue = ((name.lowercase().hashCode() % 360) + 360) % 360
     val tint = Color.hsv(hue.toFloat(), 0.45f, 0.62f)
     Box(Modifier.size(size)) {

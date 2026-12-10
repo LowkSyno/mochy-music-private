@@ -46,6 +46,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -289,11 +290,7 @@ fun StatsScreen(navController: NavController) {
                 } else {
                     item(key = "total") { TotalCard(s, expanded) }
                     // how you stack up against your friends this week (shows only once you're signed in to friends)
-                    item(key = "friendsWeek") {
-                        androidx.compose.foundation.layout.Column(Modifier.padding(vertical = 10.dp)) {
-                            com.mochyy.mochymusic.ui.screens.friends.WeekBoard(horizontalPadding = PagePadding, label = false)
-                        }
-                    }
+                    item(key = "friendsWeek") { FriendsWeekCard(expanded, profilePicUri) }
                     item(key = "genre") { GenreCard(genres, expanded) }
                     s.topArtists.firstOrNull()?.let { top -> item(key = "artist") { ArtistCard(s, top, expanded) } }
                     s.topSongs.firstOrNull()?.let { top -> item(key = "song") { SongCard(s, top, expanded) } }
@@ -1192,5 +1189,64 @@ private fun <T> Wheel(
                 }
             }
         }
+    }
+}
+
+/** you and your friends' minutes this week, ranked, as a stats card: the top three show, the rest fold out */
+@Composable
+private fun FriendsWeekCard(expanded: MutableMap<String, Boolean>, profilePicUri: String) {
+    val state by com.mochyy.mochymusic.social.Social.state.collectAsState()
+    if (state !is com.mochyy.mochymusic.social.SocialState.Ready) return
+    val context = LocalContext.current
+    val database = LocalDatabase.current
+    val board by com.mochyy.mochymusic.social.Social.board.collectAsState()
+    val friends by com.mochyy.mochymusic.social.Social.friends.collectAsState()
+    LaunchedEffect(friends.size) {
+        com.mochyy.mochymusic.social.Social.uploadWeeks(context, database)
+        com.mochyy.mochymusic.social.Social.refreshBoard()
+    }
+    if (board.isEmpty()) return
+    val photo: Any? = profilePicUri.takeIf { it.isNotBlank() }?.let { if (it.contains("://")) it else "file://$it" }
+    val mine = board.firstOrNull { it.isMe }
+
+    @Composable
+    fun BoardRow(entry: com.mochyy.mochymusic.social.BoardEntry) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 7.dp)) {
+            Column(Modifier.width(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                val moved = entry.lastRank?.let { it - entry.rank } ?: 0
+                if (moved > 0) Text("▲", style = statsText(10f, color = Color(0xFFB57BFF)))
+                Text(entry.rank.toString(), style = statsText(16f))
+                if (moved < 0) Text("▼", style = statsText(10f, color = Color(0xFFF23F43)))
+            }
+            Spacer(Modifier.width(12.dp))
+            if (entry.isMe && photo != null) {
+                AsyncImage(photo, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.size(48.dp).clip(CircleShape).background(ChipBg))
+            } else {
+                com.mochyy.mochymusic.ui.screens.friends.Avatar(entry.name, null, 48.dp)
+            }
+            Spacer(Modifier.width(14.dp))
+            Text(
+                if (entry.isMe) "You" else entry.name,
+                style = statsText(16f, if (entry.isMe) FontWeight.Bold else FontWeight.SemiBold, if (entry.isMe) StatsInk else StatsInkMuted, -0.3f),
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+            )
+            Text("${entry.minutes} min", style = statsText(15f, FontWeight.SemiBold, if (entry.isMe) StatsInk else StatsInkMuted, -0.3f))
+        }
+    }
+
+    StatsCardBox(
+        expandKey = "friendsWeek",
+        expanded = expanded,
+        detail = if (board.size > 3) ({ board.drop(3).forEach { BoardRow(it) } }) else null,
+    ) {
+        Text("Friends this week", style = statsText(15f))
+        Text(
+            if (mine != null) "You listened for ${mine.minutes} minutes this week." else "Your friends' week so far.",
+            style = statsText(26f, tracking = -0.9f),
+            modifier = Modifier.padding(top = 6.dp, bottom = 10.dp),
+        )
+        Box(Modifier.fillMaxWidth().height(1.dp).background(ChipBg))
+        Spacer(Modifier.height(6.dp))
+        board.take(3).forEach { BoardRow(it) }
     }
 }
