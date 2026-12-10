@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -135,7 +137,33 @@ internal fun UserProfilePage(
             .fillMaxSize()
             .verticalScroll(rememberScrollState()),
     ) {
-        Spacer(Modifier.height(statusBarTop + 64.dp))
+        // your banner runs across the top behind the picture and melts into the page; without one this is just the gap it always was
+        val bannerPath by com.mochyy.mochymusic.utils.rememberPreference(com.mochyy.mochymusic.constants.ProfileBannerKey, "")
+        Box(Modifier.fillMaxWidth().height(statusBarTop + 64.dp)) {
+            if (bannerPath.isNotBlank()) {
+                AsyncImage(
+                    model = java.io.File(bannerPath),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        // taller than its slot, reaching down behind the top half of the picture
+                        .wrapContentHeight(align = Alignment.Top, unbounded = true)
+                        .height(statusBarTop + 64.dp + ProfilePhotoSize / 2 + 40.dp)
+                        .reveal(state, row = 0)
+                        .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+                        .drawWithContent {
+                            drawContent()
+                            drawRect(
+                                brush = androidx.compose.ui.graphics.Brush.verticalGradient(
+                                    0f to Color.Black, 0.55f to Color.Black, 1f to Color.Transparent,
+                                ),
+                                blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+                            )
+                        },
+                )
+            }
+        }
         Box(
             modifier = Modifier
                 .padding(start = HomeContentInset)
