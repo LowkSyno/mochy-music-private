@@ -872,6 +872,8 @@ val ProfileBannerKey = stringPreferencesKey("profileBanner")
 val BestPartModeKey = booleanPreferencesKey("bestPartMode")
 // a gold check beside your own name on your profile
 val ProfileVerifiedKey = booleanPreferencesKey("profileVerified")
+// the nav bar and mini player as clear liquid glass (light blur, the edges bending what's behind) on android 13+
+val LiquidChromeKey = booleanPreferencesKey("liquidChrome")
 
 // the bedside's clock faces, swiped through sideways on the clock or picked in its sheet
 enum class BedsideClockFace { BIG, STACKED, ANALOG, COVER }

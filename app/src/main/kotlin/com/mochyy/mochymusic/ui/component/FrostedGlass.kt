@@ -116,6 +116,24 @@ fun FrostedChromeGlass(
             return
         }
     }
+    // liquid: what's behind shows through clearly with its edges bent like a lens, and a light sheen and rim on top
+    val (liquid) = rememberPreference(com.mochyy.mochymusic.constants.LiquidChromeKey, defaultValue = true)
+    val (liquidBlurOff) = rememberPreference(DisableBlurKey, defaultValue = false)
+    if (liquid && !liquidBlurOff && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        // the bars are pills: a half-round shape at any size, and the lens clamps its corner to half the height itself
+        com.mochyy.mochymusic.ui.player.styles.LiquidGlass(
+            glass = state,
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(percent = 50),
+            corner = 1000.dp,
+            strength = 0.45f,
+            blurPx = LiquidChromeBlurPx,
+            modifier = modifier,
+        ) {
+            // a light dark wash so white icons and titles stay readable over bright covers
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = if (pureBlack) 0.5f else LiquidChromeShade)))
+        }
+        return
+    }
     val color = if (pureBlack) Color.Black else GlassChromeColor
     // the grain only matters on the finer, high quality glass
     val grain = LocalBlurQuality.current == com.mochyy.mochymusic.constants.BlurQuality.HIGH
@@ -155,6 +173,10 @@ internal fun rememberChromeModuleGlass(): com.mochyy.mochymusic.modules.skin.Act
     }
     return glass.takeIf { liveSupported || it.fallback != null }
 }
+
+// the liquid bars: just enough blur to keep words behind from fighting the icons, and enough shade for white on bright covers
+private const val LiquidChromeBlurPx = 14f
+private const val LiquidChromeShade = 0.32f
 
 /** the bars that share the chrome glass; [kind] is the number a look's glass shader gets for each */
 enum class ChromeSurface(val kind: Float) { NavBar(0f), MiniPlayer(1f), WideBar(2f) }

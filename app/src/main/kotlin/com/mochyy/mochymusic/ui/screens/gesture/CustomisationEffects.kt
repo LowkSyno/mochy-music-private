@@ -126,6 +126,16 @@ internal fun BlurSection(modifier: Modifier = Modifier) {
                     onCheckedChange = onProgressive,
                     enabled = blurOn,
                 )
+                // the clear, bendy glass for the nav bar and mini player; it needs android 13's gpu shaders
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                    val (liquid, onLiquid) = rememberPreference(com.mochyy.mochymusic.constants.LiquidChromeKey, defaultValue = true)
+                    PillSwitchRow(
+                        title = stringResource(R.string.appearance_liquid_bars),
+                        checked = liquid,
+                        onCheckedChange = onLiquid,
+                        enabled = blurOn,
+                    )
+                }
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()

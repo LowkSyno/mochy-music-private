@@ -60,11 +60,13 @@ internal fun LiquidGlass(
     corner: Dp,
     strength: Float,
     modifier: Modifier = Modifier,
+    /** how soft the picture through the glass is; the bars use less so colours read through like apple's */
+    blurPx: Float = GlassBlurPx,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val real = glass != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     Box(modifier, propagateMinConstraints = false) {
-        if (real && glass != null) RealGlassBackdrop(glass, shape, corner)
+        if (real && glass != null) RealGlassBackdrop(glass, shape, corner, blurPx)
         Box(
             Modifier
                 .matchParentSize()
@@ -76,7 +78,7 @@ internal fun LiquidGlass(
 
 /** the blurred, bent picture of what's behind, cut to the glass's shape */
 @Composable
-private fun BoxScope.RealGlassBackdrop(glass: GlassState, shape: Shape, corner: Dp) {
+private fun BoxScope.RealGlassBackdrop(glass: GlassState, shape: Shape, corner: Dp, blurPx: Float) {
     var position by remember { mutableStateOf(Offset.Zero) }
     val effects = remember { GlassEffects() }
     Box(
@@ -86,7 +88,7 @@ private fun BoxScope.RealGlassBackdrop(glass: GlassState, shape: Shape, corner: 
             .graphicsLayer {
                 this.shape = shape
                 clip = true
-                renderEffect = effects.forSize(size.width, size.height, corner.toPx(), BendDepth.toPx(), BendShift.toPx())
+                renderEffect = effects.forSize(size.width, size.height, corner.toPx(), BendDepth.toPx(), BendShift.toPx(), blurPx)
             }
             .drawBehind {
                 val node = glass.renderNode ?: return@drawBehind
@@ -104,16 +106,16 @@ private class GlassEffects {
     private var key = Long.MIN_VALUE
     private var effect: RenderEffect? = null
 
-    fun forSize(width: Float, height: Float, corner: Float, depth: Float, shift: Float): RenderEffect? {
+    fun forSize(width: Float, height: Float, corner: Float, depth: Float, shift: Float, blur: Float): RenderEffect? {
         if (width <= 0f || height <= 0f || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return null
-        val newKey = (width.toLong() shl 32) or height.toLong()
+        val newKey = ((width.toLong() shl 32) or height.toLong()) xor (blur.toLong() shl 56)
         if (newKey != key) {
             key = newKey
             effect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 // a gpu that won't build the lens still gets the blur, never a crash
-                runCatching { lensOverBlur(width, height, corner, depth, shift) }.getOrElse { blurOnly() }
+                runCatching { lensOverBlur(width, height, corner, depth, shift, blur) }.getOrElse { blurOnly(blur) }
             } else {
-                blurOnly()
+                blurOnly(blur)
             }
         }
         return effect
@@ -121,18 +123,18 @@ private class GlassEffects {
 }
 
 @RequiresApi(Build.VERSION_CODES.S)
-private fun blurOnly(): RenderEffect =
-    android.graphics.RenderEffect.createBlurEffect(GlassBlurPx, GlassBlurPx, android.graphics.Shader.TileMode.CLAMP)
+private fun blurOnly(blur: Float): RenderEffect =
+    android.graphics.RenderEffect.createBlurEffect(blur, blur, android.graphics.Shader.TileMode.CLAMP)
         .asComposeRenderEffect()
 
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-private fun lensOverBlur(width: Float, height: Float, corner: Float, depth: Float, shift: Float): RenderEffect {
+private fun lensOverBlur(width: Float, height: Float, corner: Float, depth: Float, shift: Float, blurPx: Float): RenderEffect {
     val shader = createAgslShader(LensShader)
     shader.setAgslUniform("size", width, height)
     shader.setAgslUniform("corner", corner.coerceAtMost(minOf(width, height) / 2f))
     shader.setAgslUniform("depth", depth)
     shader.setAgslUniform("shift", shift)
-    val blur = android.graphics.RenderEffect.createBlurEffect(GlassBlurPx, GlassBlurPx, android.graphics.Shader.TileMode.CLAMP)
+    val blur = android.graphics.RenderEffect.createBlurEffect(blurPx, blurPx, android.graphics.Shader.TileMode.CLAMP)
     // the blur runs first, then the lens bends the blurred picture
     return android.graphics.RenderEffect.createChainEffect(agslRenderEffect(shader, "content"), blur).asComposeRenderEffect()
 }
