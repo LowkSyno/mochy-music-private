@@ -472,7 +472,7 @@ object Social {
         val me = (_state.value as? SocialState.Ready)?.me ?: return
         val prefs = context.dataStore
         val path = prefs.get(com.mochyy.mochymusic.constants.ProfilePicUriKey, "")
-        val file = path.takeIf { it.isNotBlank() }?.removePrefix("file://")?.let(::java.io.File)
+        val file = path.takeIf { it.isNotBlank() }?.removePrefix("file://")?.let { java.io.File(it) }
         val version = file?.takeIf { it.exists() }?.let { "${it.absolutePath}:${it.length()}:${it.lastModified()}" } ?: ""
         if (version == prefs.get(SocialAvatarSentKey, "")) return
         runCatching {
