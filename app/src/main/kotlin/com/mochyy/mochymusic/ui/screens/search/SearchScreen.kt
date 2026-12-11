@@ -613,50 +613,6 @@ internal fun SearchActiveContent(
                 }
             }
 
-            if (state.recommendedSongs.isNotEmpty()) {
-                item(key = "song_recs_header") {
-                    Spacer(modifier = Modifier.height(10.dp))
-                    SearchSectionHeader(title = stringResource(R.string.search_recommended_songs))
-                }
-                items(
-                    items = state.recommendedSongs,
-                    key = { "song_rec_${it.id}" },
-                    contentType = { "ytItem" },
-                ) { song ->
-                    SuggestionResultRow(
-                        item = song,
-                        onClick = {
-                            if (offlineMode) {
-                                playFromLibrary(song)
-                            } else {
-                                playerConnection?.playQueue(YouTubeQueue.radio(song.toMediaMetadata()))
-                            }
-                        },
-                    )
-                }
-            }
-
-            if (state.suggestions.isNotEmpty()) {
-                item(key = "suggestion_header") {
-                    if (state.topMatches.isNotEmpty() || state.recommendedSongs.isNotEmpty()) {
-                        Spacer(modifier = Modifier.height(10.dp))
-                    }
-                    SearchSectionHeader(title = stringResource(R.string.suggestions))
-                }
-                items(
-                    items = state.suggestions.take(5),
-                    key = { "suggestion_$it" },
-                    contentType = { "suggestion" },
-                ) { suggestion ->
-                    SearchSimpleRow(
-                        text = suggestion,
-                        pill = true,
-                        onClick = { onSubmit(suggestion) },
-                        trailing = { RowGlyph(R.drawable.arrow_top_left) { onFill(suggestion) } },
-                    )
-                }
-            }
-
             if (state.items.isNotEmpty()) {
                 item(key = "top_result_header") {
                     Spacer(modifier = Modifier.height(10.dp))
@@ -682,6 +638,58 @@ internal fun SearchActiveContent(
                                 is PlaylistItem -> navController.navigate("online_playlist/${item.id}")
                             }
                         },
+                    )
+                }
+            }
+
+            if (state.recommendedSongs.isNotEmpty()) {
+                item(key = "song_recs_header") {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    SearchSectionHeader(title = stringResource(R.string.songs))
+                }
+                items(
+                    items = state.recommendedSongs,
+                    key = { "song_rec_${it.id}" },
+                    contentType = { "ytItem" },
+                ) { song ->
+                    SuggestionResultRow(
+                        item = song,
+                        onClick = {
+                            if (offlineMode) {
+                                playFromLibrary(song)
+                            } else {
+                                playerConnection?.playQueue(YouTubeQueue.radio(song.toMediaMetadata()))
+                            }
+                        },
+                    )
+                }
+                // everything else, with the music, artist, album and video tabs, is one tap away
+                item(key = "all_results") {
+                    SearchSimpleRow(
+                        text = stringResource(R.string.search_all_results, query),
+                        leadingIcon = R.drawable.search_outline,
+                        onClick = { onSubmit(query) },
+                    )
+                }
+            }
+
+            if (state.suggestions.isNotEmpty()) {
+                item(key = "suggestion_header") {
+                    if (state.topMatches.isNotEmpty() || state.recommendedSongs.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                    }
+                    SearchSectionHeader(title = stringResource(R.string.suggestions))
+                }
+                items(
+                    items = state.suggestions.take(5),
+                    key = { "suggestion_$it" },
+                    contentType = { "suggestion" },
+                ) { suggestion ->
+                    SearchSimpleRow(
+                        text = suggestion,
+                        pill = true,
+                        onClick = { onSubmit(suggestion) },
+                        trailing = { RowGlyph(R.drawable.arrow_top_left) { onFill(suggestion) } },
                     )
                 }
             }

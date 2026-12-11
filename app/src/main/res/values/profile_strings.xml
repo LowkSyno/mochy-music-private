@@ -84,6 +84,7 @@
     <string name="home_recommended_for_user">Recommended for %1$s</string>
     <string name="search_top_matches">Top matches</string>
     <string name="search_recommended_songs">Recommended songs</string>
+    <string name="search_all_results">All results for “%1$s”</string>
     <string name="search_recommended_for_you">Recommended for you</string>
     <string name="playback_queue_moods">Queue moods</string>
     <string name="playback_queue_moods_desc">Show mood and discovery filter chips in Up Next</string>

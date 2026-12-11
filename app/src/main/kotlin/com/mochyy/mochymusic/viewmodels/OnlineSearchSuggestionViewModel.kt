@@ -27,6 +27,8 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -148,13 +150,25 @@ constructor(
                                 )
                             }
                         } else {
-                            delay(120)
+                            // waits for a short pause in typing, so each key doesn't send two searches
+                            delay(200)
                             val parsedUrl = MediaUrlParser.parse(query)
                             val parsedItem = if (parsedUrl != null) fetchParsedUrlItem(parsedUrl) else null
-
-                            val result = if (parsedUrl != null) null else CatalogBackend.searchSuggestions(query).getOrNull()
                             val hideExplicit = context.dataStore.get(HideExplicitKey, false)
                             val hideVideoSongs = context.dataStore.get(HideVideoSongsKey, false)
+
+                            // Re:Play: the quick suggestions only carry one or two songs, so a real song search runs
+                            // next to them every time. Before, the rest of the list was filled with home page picks
+                            // that had nothing to do with what was typed
+                            val (result, songSearch) = if (parsedUrl != null) null to emptyList() else coroutineScope {
+                                val suggestions = async(Dispatchers.IO) { CatalogBackend.searchSuggestions(query).getOrNull() }
+                                val songs = async(Dispatchers.IO) {
+                                    CatalogBackend.search(query, SearchFilter.FILTER_SONG).getOrNull()?.items
+                                        ?.filterIsInstance<SongItem>()
+                                        .orEmpty()
+                                }
+                                suggestions.await() to songs.await()
+                            }
 
                             val rawItems = (listOfNotNull(parsedItem) +
                                 result
@@ -166,30 +180,12 @@ constructor(
                                 .filterVideoSongs(hideVideoSongs)
 
                             val suggestedSongs = rawItems.filterIsInstance<SongItem>()
-                            // Ensure up to 2 crisp top-match songs via the active pack when live suggestions have fewer than 2 songs
-                            val extraSongMatches = if (parsedUrl == null && suggestedSongs.size < 2) {
-                                withContext(Dispatchers.IO) {
-                                    CatalogBackend.search(query, SearchFilter.FILTER_SONG).getOrNull()?.items
-                                        ?.filterIsInstance<SongItem>()
-                                        ?.filterExplicit(hideExplicit)
-                                        ?.filterVideoSongs(hideVideoSongs)
-                                        ?.take(6)
-                                        .orEmpty()
-                                }
-                            } else {
-                                emptyList()
-                            }
-
-                            val allMatchedSongs = (suggestedSongs + extraSongMatches).distinctBy { it.id }
-                            val topMatches = allMatchedSongs.take(2)
-                            val topMatchIds = topMatches.mapTo(HashSet()) { it.id }
-                            val recSongs = (allMatchedSongs.drop(2) + UserRecommendationsCache.songs.value)
+                            val allMatchedSongs = (suggestedSongs + songSearch.filterExplicit(hideExplicit).filterVideoSongs(hideVideoSongs))
                                 .distinctBy { it.id }
-                                .filter { it.id !in topMatchIds }
-                                .filterExplicit(hideExplicit)
-                                .filterVideoSongs(hideVideoSongs)
-                                .take(6)
-                            val nonSongItems = rawItems.filterNot { it is SongItem && it.id in topMatchIds }
+                            val topMatches = allMatchedSongs.take(2)
+                            val recSongs = allMatchedSongs.drop(2).take(10)
+                            // songs all sit in the two lists above, this keeps artists, albums and playlists
+                            val nonSongItems = rawItems.filterNot { it is SongItem }
 
                             database
                                 .searchHistory(query)
