@@ -933,6 +933,9 @@ private fun HeroPage(
     }
 }
 
+// one sweep of the moving hero's drift, slow enough to read as calm
+private const val HeroDriftMillis = 16_000
+
 @Composable
 private fun HeroMedia(
     item: HeroCarouselItem,
@@ -944,7 +947,9 @@ private fun HeroMedia(
     heroScrollProgressProvider: () -> Float,
 ) {
     val context = LocalContext.current
-    val canvasEnabled by rememberPreference(CanvasThumbnailAnimationKey, defaultValue = true)
+    // the hero only moves when asked to in Customisation: a canvas here repaints the hero and both blur bands every video frame
+    val heroMotion by rememberPreference(com.mochyy.mochymusic.constants.HeroMotionKey, defaultValue = false)
+    val canvasEnabled = heroMotion && rememberPreference(CanvasThumbnailAnimationKey, defaultValue = true).value
     val canvasWifiOnly by rememberPreference(CanvasWifiOnlyKey, defaultValue = true)
     var canvasArtwork by remember(item.mediaId) { mutableStateOf<CanvasArtwork?>(null) }
 
@@ -999,22 +1004,50 @@ private fun HeroMedia(
                     } else Modifier
                 )
         ) {
+            val obscured = com.mochyy.mochymusic.LocalAppContentObscured.current
+            // with the hero moving and no canvas found, the cover drifts and zooms slowly, held still like the canvas while home is scrolled, swiped or covered
+            val hasCanvas = canvasAttached && canvasEnabled && canvasArtwork?.preferredAnimationUrl != null
+            val driftOn = heroMotion && !hasCanvas
+            val drift = remember(item.mediaId) { androidx.compose.animation.core.Animatable(0f) }
+            if (driftOn) {
+                val mayDrift by remember { derivedStateOf { canvasMayPlay() && heroAtRest && !isPagerMoving() && !obscured.value } }
+                LaunchedEffect(mayDrift, item.mediaId) {
+                    if (!mayDrift) return@LaunchedEffect
+                    // one long ease to the far side and back, picking up where it was held
+                    while (true) {
+                        val target = if (drift.value < 0.5f) 1f else 0f
+                        val left = kotlin.math.abs(target - drift.value)
+                        drift.animateTo(target, tween((HeroDriftMillis * left).toInt().coerceAtLeast(400), easing = androidx.compose.animation.core.FastOutSlowInEasing))
+                    }
+                }
+            }
             val art: @Composable (Modifier) -> Unit = { artModifier ->
                 Box(artModifier) {
                     AsyncImage(
                         model = imageRequest,
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
-                        modifier = Modifier.lookCover().fillMaxSize()
+                        modifier = Modifier
+                            .lookCover()
+                            .fillMaxSize()
+                            .then(
+                                if (driftOn) Modifier.graphicsLayer {
+                                    val t = drift.value
+                                    val zoom = 1.06f + 0.06f * t
+                                    scaleX = zoom
+                                    scaleY = zoom
+                                    translationX = (t - 0.5f) * size.width * 0.04f
+                                    translationY = (0.5f - t) * size.height * 0.02f
+                                } else Modifier
+                            )
                     )
 
-                    if (canvasAttached && canvasEnabled && canvasArtwork?.preferredAnimationUrl != null) {
+                    if (hasCanvas) {
                         CanvasArtworkPlayer(
                             primaryUrl = canvasArtwork?.preferredAnimationUrl,
                             fallbackUrl = null,
                             // also held while the open player covers home, it kept decoding frames under it and picks up again once home shows
-                            isPlaying = canvasMayPlay() && heroAtRest && !isPagerMoving() &&
-                                !com.mochyy.mochymusic.LocalAppContentObscured.current.value,
+                            isPlaying = canvasMayPlay() && heroAtRest && !isPagerMoving() && !obscured.value,
                             modifier = Modifier.lookCover().fillMaxSize()
                         )
                     }

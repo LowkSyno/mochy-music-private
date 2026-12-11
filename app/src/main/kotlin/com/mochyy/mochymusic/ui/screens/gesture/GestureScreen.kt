@@ -127,12 +127,13 @@ fun GestureScreen(navController: NavController) = CustomisationScreen(navControl
 
 // the customize page's parts in order, with what a search or a settings result can find each one by
 private enum class CustomiseSection(@StringRes val titleRes: Int, val keys: List<String>, val words: String) {
+    SMOOTH(R.string.customise_smooth_mode, listOf("Smooth mode"), "smooth mode performance lag stutter fast speed battery lite light frames fps"),
     ICONS(R.string.customise_icons, listOf("Icons", "App icon"), "icon icons app launcher home screen mochy outline anime material you white black dark transparent"),
     FONT(R.string.customise_font, listOf(FontHighlightKey), "font typeface ttf otf import system heading subheading global bold italic light customizer 폰트 글꼴"),
     ROUNDING(R.string.customise_cover_rounding, listOf("Cover rounding"), "cover rounding corner radius square rounded art"),
     PLAYLIST(R.string.customise_playlist_styles, listOf("Playlist styles"), "playlist styles flow classic minimal header"),
     PLAYER(R.string.customise_player_styles, listOf("Player styles"), "player styles flagship turntable ipod poster timeline lyrics editor customize"),
-    HOME(R.string.customise_home_styles, listOf("Home styles"), "home styles mochyy listen now hop in hero"),
+    HOME(R.string.customise_home_styles, listOf("Home styles", "Moving hero"), "home styles mochyy listen now hop in hero moving animated continue canvas motion"),
     BLUR(R.string.appearance_blur, listOf("Blur", "Progressive blur", "Blur quality", "Blur strength"), "blur glass frosted progressive flat quality low high strength px"),
     ELEMENT_BLUR(R.string.customise_element_blur, listOf("Element blur"), "element blur lyrics lines cover zoom titles menus page swipes"),
     ANIMATION(R.string.appearance_animation, listOf("Animation", "Animation speed"), "animation speed motion transitions off faster slower"),
@@ -271,6 +272,7 @@ fun CustomisationScreen(navController: NavController) {
 private fun CustomiseSectionContent(section: CustomiseSection, fontSectionState: FontSectionState, bleedPager: Boolean = true) {
     val pagerBleed = if (bleedPager) Modifier.bleedHorizontally(CustomisePageMargin) else Modifier
     when (section) {
+        CustomiseSection.SMOOTH -> SmoothSection()
         CustomiseSection.ICONS -> IconsSection()
         CustomiseSection.FONT -> FontSection(fontSectionState)
         CustomiseSection.ROUNDING -> {
@@ -307,6 +309,17 @@ private fun CustomiseSectionContent(section: CustomiseSection, fontSectionState:
                 onSelect = onHomeStyleChange,
                 modifier = pagerBleed,
             ) { HomeStylePreview(style = it, coverRadius = coverRadiusPx.dp) }
+            // the hero's song moving on home: its canvas loop or a slow drift over the cover, off unless wanted since it repaints the hero's blur every frame
+            val (heroMotion, onHeroMotion) = rememberPreference(com.mochyy.mochymusic.constants.HeroMotionKey, defaultValue = false)
+            androidx.compose.foundation.layout.Spacer(Modifier.height(11.dp))
+            com.mochyy.mochymusic.ui.screens.audiolab.LabCard(padding = 20.dp) {
+                com.mochyy.mochymusic.ui.screens.audiolab.LabToggleRow(
+                    title = stringResource(R.string.customise_hero_motion),
+                    subtitle = "The Continue song on home plays its canvas or drifts slowly. Uses more battery",
+                    checked = heroMotion,
+                    onCheckedChange = onHeroMotion,
+                )
+            }
         }
         CustomiseSection.BLUR -> BlurSection()
         CustomiseSection.ELEMENT_BLUR -> ElementBlurSection()

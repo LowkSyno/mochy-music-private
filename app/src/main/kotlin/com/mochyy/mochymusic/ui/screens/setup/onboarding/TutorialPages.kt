@@ -2,6 +2,9 @@
 
 package com.mochyy.mochymusic.ui.screens.setup.onboarding
 
+import androidx.compose.ui.input.pointer.changedToUp
+import kotlinx.coroutines.flow.first
+import androidx.compose.runtime.snapshotFlow
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
@@ -230,6 +233,8 @@ private fun TutorialStage(
     val camera = remember(page) { Animatable(frameFor(page, tasksOf(page).first())) }
     // the note says what to do and covers the phone for a moment; as it lifts, the whole phone glides to where the gesture goes
     var noteShown by remember { mutableStateOf(false) }
+    // a tap on the note sends it away early, so a fast reader (or a slow phone) never waits on it
+    var noteTapped by remember { mutableStateOf(false) }
     LaunchedEffect(mounted, task) {
         if (!mounted) return@LaunchedEffect
         if (task != tasksOf(page).first()) {
@@ -241,8 +246,9 @@ private fun TutorialStage(
                 },
             )
         }
+        noteTapped = false
         noteShown = true
-        delay(NoteMillis)
+        kotlinx.coroutines.withTimeoutOrNull(NoteMillis) { snapshotFlow { noteTapped }.first { it } }
         noteShown = false
         camera.animateTo(frameFor(page, task), tween(720, easing = RiseEasing))
     }
@@ -329,6 +335,7 @@ private fun TutorialStage(
                 page = page,
                 task = task,
                 shown = noteShown,
+                onTap = { noteTapped = true },
                 contentShiftY = {
                     // keep the note's icon and words centred in the visible stretch of the moving phone
                     val phoneTop = topRest.toPx() - travel.toPx() * camera.value
@@ -419,7 +426,7 @@ private fun noteLookOf(page: Int, task: TutorialTask?): NoteLook = when (task) {
 
 // the note covers the whole phone, what to do in the middle of it; nothing under it can be touched while it's up
 @Composable
-private fun TutorialNote(page: Int, task: TutorialTask?, shown: Boolean, contentShiftY: Density.() -> Float) {
+private fun TutorialNote(page: Int, task: TutorialTask?, shown: Boolean, onTap: () -> Unit, contentShiftY: Density.() -> Float) {
     val visible = animateFloatAsState(
         targetValue = if (shown) 1f else 0f,
         animationSpec = tween(if (shown) 240 else 420),
@@ -434,7 +441,20 @@ private fun TutorialNote(page: Int, task: TutorialTask?, shown: Boolean, content
             .fillMaxSize()
             .graphicsLayer { alpha = visible.value }
             .background(Onb.Card)
-            .then(if (shown) Modifier.pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } } } else Modifier),
+            // nothing under the note can be touched while it's up, but a tap on it lifts it straight away
+            .then(
+                if (shown) {
+                    Modifier.pointerInput(Unit) {
+                        awaitPointerEventScope {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                event.changes.forEach { it.consume() }
+                                if (event.changes.any { it.changedToUp() }) onTap()
+                            }
+                        }
+                    }
+                } else Modifier,
+            ),
     ) {
         AnimatedContent(
             targetState = noteLookOf(page, task),

@@ -874,6 +874,14 @@ val BestPartModeKey = booleanPreferencesKey("bestPartMode")
 val ProfileVerifiedKey = booleanPreferencesKey("profileVerified")
 // the nav bar and mini player as clear liquid glass (light blur, the edges bending what's behind) on android 13+
 val LiquidChromeKey = booleanPreferencesKey("liquidChrome")
+// the home hero's song moves: its canvas loop when there is one, else a slow drift over the cover. Off unless turned on, it repaints the hero's blur every frame
+val HeroMotionKey = booleanPreferencesKey("heroMotion")
+// one switch for the lighter look: flat glass, no lens, no line blur, still covers. Weaker phones get it on their first start
+val SmoothModeKey = booleanPreferencesKey("smoothMode")
+// what the effects were before smooth mode turned them down, put back when it goes off
+val SmoothModeBackupKey = stringPreferencesKey("smoothModeBackup")
+// set once the first start has decided whether this phone starts in smooth mode
+val SmoothModeCheckedKey = booleanPreferencesKey("smoothModeChecked")
 
 // the bedside's clock faces, swiped through sideways on the clock or picked in its sheet
 enum class BedsideClockFace { BIG, STACKED, ANALOG, COVER }

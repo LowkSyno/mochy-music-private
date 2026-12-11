@@ -95,6 +95,21 @@ class App : Application(), SingletonImageLoader.Factory {
         // tokens saved before the vault existed are sealed on the first start after the update
         applicationScope.launch(kotlinx.coroutines.Dispatchers.IO) { (dataStore as? com.mochyy.mochymusic.utils.SecretPreferences)?.sealLeftovers() }
         com.mochyy.mochymusic.utils.NotRecommended.init(this)
+        // a phone that isn't flagship-class starts in smooth mode, once, with a note saying where to change it
+        if (isMainProcess(this)) applicationScope.launch(Dispatchers.IO) {
+            try {
+                if (com.mochyy.mochymusic.ui.utils.SmoothMode.autoApplyOnce(this@App)) {
+                    kotlinx.coroutines.delay(7_000)
+                    com.mochyy.mochymusic.ui.component.TopToaster.show(
+                        "Smooth mode is on for your phone. Change it in Customisation",
+                        iconRes = R.drawable.sparks,
+                        durationMs = 4500L,
+                    )
+                }
+            } catch (e: Exception) {
+                reportException(e)
+            }
+        }
         com.mochyy.mochymusic.utils.AiMusicFilter.init(this)
 
         applicationScope.launch(Dispatchers.IO) {

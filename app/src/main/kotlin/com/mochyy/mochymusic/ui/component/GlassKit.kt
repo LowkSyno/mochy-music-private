@@ -244,13 +244,17 @@ private val StrongGlassChips = listOf(
     "mt6983", "mt6985", "mt6989", "mt6991", // dimensity 9000 up to 9400
 )
 
+/** a flagship-class phone: android 12+ with a declared performance class or one of the chips above. Everything else starts in smooth mode */
+val StrongDevice: Boolean by lazy {
+    val soc = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Build.SOC_MODEL.lowercase(java.util.Locale.ROOT) else ""
+    Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+        (Build.VERSION.MEDIA_PERFORMANCE_CLASS >= Build.VERSION_CODES.S || StrongGlassChips.any { soc.startsWith(it) })
+}
+
 /** the quality a phone starts on until someone picks one in Customisation */
 val DefaultBlurQuality: com.mochyy.mochymusic.constants.BlurQuality by lazy {
-    val soc = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Build.SOC_MODEL.lowercase(java.util.Locale.ROOT) else ""
     // high's glass took 11 to 15 ms of gpu per scroll frame on a mid-range 120 hz phone, more than a frame has
-    val strong = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-        (Build.VERSION.MEDIA_PERFORMANCE_CLASS >= Build.VERSION_CODES.S || StrongGlassChips.any { soc.startsWith(it) })
-    if (strong) com.mochyy.mochymusic.constants.BlurQuality.HIGH else com.mochyy.mochymusic.constants.BlurQuality.LOW
+    if (StrongDevice) com.mochyy.mochymusic.constants.BlurQuality.HIGH else com.mochyy.mochymusic.constants.BlurQuality.LOW
 }
 
 /** Lays its content out [margin] px bigger on every side, centred over the space it takes. */

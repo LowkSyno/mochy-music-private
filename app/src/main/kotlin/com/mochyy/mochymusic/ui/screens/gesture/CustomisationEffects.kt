@@ -71,6 +71,7 @@ import com.mochyy.mochymusic.ui.utils.animationSpeedLabel
 import com.mochyy.mochymusic.utils.rememberEnumPreference
 import com.mochyy.mochymusic.utils.rememberPreference
 import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 
 private const val MinBlurStrength = 10f
 private const val MaxBlurStrength = 50f
@@ -171,6 +172,36 @@ internal fun BlurSection(modifier: Modifier = Modifier) {
                 onStrength(next)
             },
             enabled = blurOn,
+        )
+    }
+}
+
+// smooth mode: one switch that turns the heavy looks down (lens glass, live player glass, stacked and per-line blur, moving covers), on by itself on phones that aren't flagship-class
+@Composable
+internal fun SmoothSection(modifier: Modifier = Modifier) {
+    val (smooth) = rememberPreference(com.mochyy.mochymusic.constants.SmoothModeKey, defaultValue = false)
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val haptic = LocalHapticFeedback.current
+    EffectCard(
+        title = "Smooth mode",
+        checked = smooth,
+        onCheckedChange = { on ->
+            haptic.performHapticFeedback(if (on) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff)
+            scope.launch { com.mochyy.mochymusic.ui.utils.SmoothMode.set(context, on) }
+        },
+        value = if (smooth) "Lighter look, steadier frames" else "Every effect at full",
+        preview = { SmoothPreview(smooth) },
+        modifier = modifier,
+    ) {
+        Text(
+            text = if (com.mochyy.mochymusic.ui.component.StrongDevice) {
+                "Your phone can take the full look. Turn this on if anything stutters"
+            } else {
+                "Recommended for your phone. Flat glass, no line blur and still covers"
+            },
+            style = CaptionStyle,
+            color = Color.White.copy(alpha = 0.5f),
         )
     }
 }

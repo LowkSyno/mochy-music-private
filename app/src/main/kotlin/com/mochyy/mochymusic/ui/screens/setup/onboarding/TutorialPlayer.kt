@@ -850,7 +850,8 @@ private fun CoverCarousel(
             .fillMaxSize()
             .pointerInput(onHold != null) {
                 if (hold == null) return@pointerInput
-                detectTapGestures(onLongPress = { hold?.invoke() })
+                // a laggy phone can miss a clean long press, so a plain tap on the cover counts too
+                detectTapGestures(onLongPress = { hold?.invoke() }, onTap = { hold?.invoke() })
             }
             .pointerInput(swipes) {
                 if (!swipes) return@pointerInput
