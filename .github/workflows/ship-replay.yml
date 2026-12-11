@@ -29,6 +29,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 75
     steps:
+      # only the repo's main line of work ships, so a run started from an old branch can't send out old code
+      - name: Check the branch
+        if: github.ref_name != github.event.repository.default_branch
+        run: |
+          echo "::error::Run this from ${{ github.event.repository.default_branch }}, not ${{ github.ref_name }}"
+          exit 1
+
       - uses: actions/checkout@v5
 
       - name: Check the secrets are set
