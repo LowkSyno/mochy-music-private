@@ -1,0 +1,288 @@
+import SwiftUI
+
+/// One song in a list: tap to play, ••• for more.
+struct SongRow: View {
+    let song: Song
+    let onTap: () -> Void
+
+    private var player: Player { Player.shared }
+    private var isCurrent: Bool { player.current?.id == song.id }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Artwork(url: song.artworkSmall, corner: 8)
+                .frame(width: 50, height: 50)
+                .overlay {
+                    if isCurrent {
+                        ZStack {
+                            Color.black.opacity(0.45)
+                            EqualizerBars(color: .white, animating: player.isPlaying)
+                        }
+                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    }
+                }
+            VStack(alignment: .leading, spacing: 3) {
+                Text(song.title)
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(isCurrent ? Theme.accent : Color.white)
+                    .lineLimit(1)
+                Text(subtitle)
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.muted)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 4)
+            Menu {
+                SongMenuItems(song: song)
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(Theme.muted)
+                    .frame(width: 36, height: 44)
+                    .contentShape(Rectangle())
+            }
+        }
+        .contentShape(Rectangle())
+        .onTapGesture(perform: onTap)
+        .contextMenu { SongMenuItems(song: song) }
+    }
+
+    private var subtitle: String {
+        [song.artist, song.durationText].filter { !$0.isEmpty }.joined(separator: " • ")
+    }
+}
+
+struct SongMenuItems: View {
+    let song: Song
+
+    private var library: Library { Library.shared }
+
+    var body: some View {
+        Button { Player.shared.playNext(song) } label: {
+            Label("Play next", systemImage: "text.line.first.and.arrowtriangle.forward")
+        }
+        Button { Player.shared.addToQueue(song) } label: {
+            Label("Add to queue", systemImage: "text.append")
+        }
+        Button { Player.shared.play(song) } label: {
+            Label("Start radio", systemImage: "dot.radiowaves.left.and.right")
+        }
+        Button { library.toggleLike(song) } label: {
+            if library.isLiked(song) {
+                Label("Unlike", systemImage: "heart.slash")
+            } else {
+                Label("Like", systemImage: "heart")
+            }
+        }
+        if let url = song.shareURL {
+            ShareLink(item: url, message: Text("\(song.title) · \(song.artist)")) {
+                Label("Share", systemImage: "square.and.arrow.up")
+            }
+        }
+    }
+}
+
+/// An album or playlist from the home page.
+struct MusicListView: View {
+    let list: MusicList
+    @State private var songs: [Song] = []
+    @State private var loading = true
+    @State private var problem: String?
+
+    private var player: Player { Player.shared }
+
+    var body: some View {
+        List {
+            VStack(spacing: 14) {
+                Artwork(url: list.artworkURL, corner: 20)
+                    .frame(width: 220, height: 220)
+                    .shadow(color: .black.opacity(0.5), radius: 24, y: 12)
+                VStack(spacing: 4) {
+                    Text(list.title).font(.title2.weight(.bold)).multilineTextAlignment(.center)
+                    Text(list.subtitle).font(.subheadline).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
+                }
+                HStack(spacing: 12) {
+                    Button { player.playAll(songs) } label: {
+                        Pill(title: "Play", icon: "play.fill", iconColor: .black, filled: true)
+                    }
+                    Button { player.playAll(songs, shuffle: true) } label: {
+                        Pill(title: "Shuffle", icon: "shuffle")
+                    }
+                }
+                .buttonStyle(Pressable())
+                .disabled(songs.isEmpty)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 12)
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+
+            if loading {
+                HStack { Spacer(); ProgressView(); Spacer() }
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+            }
+            if let problem {
+                Text(problem).foregroundStyle(Theme.muted).listRowBackground(Color.clear)
+            }
+            ForEach(songs) { song in
+                SongRow(song: song) { player.play(song, in: songs) }
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+                    .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 8))
+            }
+        }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .contentMargins(.bottom, 90, for: .scrollContent)
+        .background(Theme.background.ignoresSafeArea())
+        .navigationBarTitleDisplayMode(.inline)
+        .task {
+            guard songs.isEmpty else { return }
+            do {
+                songs = try await YouTube.shared.songs(of: list)
+            } catch {
+                problem = error.localizedDescription
+            }
+            loading = false
+        }
+    }
+}
+
+enum SongSource {
+    case liked, recent
+}
+
+/// Liked songs or recently played, always up to date with the library.
+struct SongsListView: View {
+    let title: String
+    let source: SongSource
+
+    private var library: Library { Library.shared }
+    private var player: Player { Player.shared }
+    private var songs: [Song] { source == .liked ? library.liked : library.recent }
+
+    var body: some View {
+        List {
+            if songs.isEmpty {
+                Text(source == .liked ? "Tap ♡ on a song and it lands here." : "Songs you play show up here.")
+                    .foregroundStyle(Theme.muted)
+                    .listRowBackground(Color.clear)
+            } else {
+                HStack(spacing: 12) {
+                    Button { player.playAll(songs) } label: {
+                        Pill(title: "Play", icon: "play.fill", iconColor: .black, filled: true)
+                    }
+                    Button { player.playAll(songs, shuffle: true) } label: {
+                        Pill(title: "Shuffle", icon: "shuffle")
+                    }
+                    Spacer()
+                }
+                .buttonStyle(Pressable())
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+            }
+            ForEach(songs) { song in
+                SongRow(song: song) { player.play(song, in: songs) }
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+                    .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 8))
+                    .swipeActions {
+                        if source == .liked {
+                            Button(role: .destructive) { library.toggleLike(song) } label: {
+                                Label("Unlike", systemImage: "heart.slash")
+                            }
+                        }
+                    }
+            }
+        }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .contentMargins(.bottom, 90, for: .scrollContent)
+        .background(Theme.background.ignoresSafeArea())
+        .navigationTitle(title)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                if source == .recent && !songs.isEmpty {
+                    Button("Clear") { library.clearRecent() }
+                }
+            }
+        }
+    }
+}
+
+struct LibraryView: View {
+    private var library: Library { Library.shared }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 14) {
+                    weekCard
+                    NavigationLink {
+                        SongsListView(title: "Liked songs", source: .liked)
+                    } label: {
+                        tile(icon: "heart.fill", title: "Liked songs", detail: "\(library.liked.count) songs", colors: [Theme.accent, Theme.accent2])
+                    }
+                    NavigationLink {
+                        SongsListView(title: "Recently played", source: .recent)
+                    } label: {
+                        tile(icon: "clock.fill", title: "Recently played", detail: "\(library.recent.count) songs", colors: [.orange, .pink])
+                    }
+                    NavigationLink {
+                        SettingsView()
+                    } label: {
+                        tile(icon: "gearshape.fill", title: "Settings & about", detail: "Friends, bug reports, credits", colors: [.gray, Color.white.opacity(0.4)])
+                    }
+                }
+                .buttonStyle(Pressable(scale: 0.97))
+                .padding(.horizontal, 20)
+                .padding(.top, 8)
+            }
+            .contentMargins(.bottom, 96, for: .scrollContent)
+            .background(Theme.background.ignoresSafeArea())
+            .navigationTitle("Library")
+        }
+    }
+
+    private var weekCard: some View {
+        let now = library.minutes()
+        let before = library.minutes(weeksAgo: 1)
+        return HStack(alignment: .firstTextBaseline) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("This week").font(.subheadline.weight(.medium)).foregroundStyle(Theme.muted)
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text("\(now)").font(.system(size: 44, weight: .heavy, design: .rounded)).foregroundStyle(Theme.gradient)
+                    Text("min listened").font(.headline).foregroundStyle(Theme.muted)
+                }
+            }
+            Spacer()
+            if before > 0 {
+                Text(now >= before ? "▲ vs last week" : "▼ vs last week")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(now >= before ? Color.green : Color.orange)
+            }
+        }
+        .padding(18)
+        .card(22)
+    }
+
+    private func tile(icon: String, title: String, detail: String, colors: [Color]) -> some View {
+        HStack(spacing: 14) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing))
+                Image(systemName: icon).font(.title3).foregroundStyle(.white)
+            }
+            .frame(width: 54, height: 54)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.headline).foregroundStyle(.white)
+                Text(detail).font(.subheadline).foregroundStyle(Theme.muted)
+            }
+            Spacer()
+            Image(systemName: "chevron.right").font(.footnote.weight(.bold)).foregroundStyle(Theme.muted)
+        }
+        .padding(12)
+        .card(20)
+    }
+}

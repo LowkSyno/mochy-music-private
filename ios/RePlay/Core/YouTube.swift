@@ -1,0 +1,325 @@
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+
+enum YouTubeError: LocalizedError {
+    case http(Int)
+    case noStream(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .http(let code): return "YouTube answered \(code)"
+        case .noStream(let why): return why
+        }
+    }
+}
+
+/// Talks to YouTube Music the same way its website and apps do ("innertube"): no account and no key.
+/// Search, home and radio use the website client; the playable link comes from the phone clients,
+/// which hand out plain audio links an iPhone can play straight away.
+actor YouTube {
+    static let shared = YouTube()
+
+    struct Client {
+        let name: String
+        let id: String
+        let version: String
+        let userAgent: String
+        let host: String
+        var extra: [String: Any] = [:]
+
+        static let web = Client(
+            name: "WEB_REMIX", id: "67", version: "1.20251208.01.00",
+            userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+            host: "https://music.youtube.com"
+        )
+        static let ios = Client(
+            name: "IOS", id: "5", version: "20.10.4",
+            userAgent: "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
+            host: "https://www.youtube.com",
+            extra: ["deviceMake": "Apple", "deviceModel": "iPhone16,2", "osName": "iPhone", "osVersion": "18.3.2.22D82"]
+        )
+        static let vr = Client(
+            name: "ANDROID_VR", id: "28", version: "1.65.10",
+            userAgent: "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip",
+            host: "https://www.youtube.com",
+            extra: ["deviceMake": "Oculus", "deviceModel": "Quest 3", "androidSdkVersion": 32, "osName": "Android", "osVersion": "12L"]
+        )
+        static let iosMusic = Client(
+            name: "IOS_MUSIC", id: "26", version: "7.27.0",
+            userAgent: "com.google.ios.youtubemusic/7.27.0 (iPhone16,2; U; CPU iOS 18_1_0 like Mac OS X;)",
+            host: "https://music.youtube.com",
+            extra: ["deviceMake": "Apple", "deviceModel": "iPhone16,2", "osName": "iPhone", "osVersion": "18.1.0.22B83"]
+        )
+
+        /// the order playback tries them in; if one is refused the next one usually works
+        static let playback: [Client] = [.ios, .vr, .iosMusic]
+    }
+
+    /// YouTube's filter for "songs only" in search
+    private static let songsFilter = "EgWKAQIIAWoKEAkQBRAKEAMQBA=="
+    private static let typeWords: Set<String> = ["Song", "Video", "Episode", "Podcast", "Single", "EP", "Album", "Playlist", "Artist", "Profile"]
+
+    private let session: URLSession
+    private var visitorData: String?
+
+    init() {
+        let config = URLSessionConfiguration.default
+        config.timeoutIntervalForRequest = 15
+        config.httpAdditionalHeaders = ["Accept-Language": "en-US,en;q=0.9"]
+        session = URLSession(configuration: config)
+    }
+
+    private var region: String {
+        let code = Locale.current.region?.identifier ?? "US"
+        return code.count == 2 ? code : "US"
+    }
+
+    // MARK: - requests
+
+    private func post(_ endpoint: String, client: Client, body: [String: Any]) async throws -> J {
+        var context: [String: Any] = [
+            "clientName": client.name,
+            "clientVersion": client.version,
+            "hl": "en",
+            "gl": region,
+        ]
+        for (key, value) in client.extra { context[key] = value }
+        if let visitorData { context["visitorData"] = visitorData }
+        var payload = body
+        payload["context"] = ["client": context]
+
+        guard let url = URL(string: "\(client.host)/youtubei/v1/\(endpoint)?prettyPrint=false") else { throw YouTubeError.http(0) }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.httpBody = try JSONSerialization.data(withJSONObject: payload)
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(client.userAgent, forHTTPHeaderField: "User-Agent")
+        request.setValue(client.id, forHTTPHeaderField: "X-YouTube-Client-Name")
+        request.setValue(client.version, forHTTPHeaderField: "X-YouTube-Client-Version")
+        if client.name == "WEB_REMIX" {
+            request.setValue("https://music.youtube.com", forHTTPHeaderField: "Origin")
+            request.setValue("https://music.youtube.com/", forHTTPHeaderField: "Referer")
+        }
+        if let visitorData { request.setValue(visitorData, forHTTPHeaderField: "X-Goog-Visitor-Id") }
+
+        let (data, response) = try await session.data(for: request)
+        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard code == 200 else { throw YouTubeError.http(code) }
+        let json = J(data: data)
+        if visitorData == nil, let visitor = json["responseContext"]["visitorData"].string, !visitor.isEmpty {
+            visitorData = visitor
+        }
+        return json
+    }
+
+    // MARK: - search, home, radio
+
+    func search(_ query: String) async throws -> [Song] {
+        let filtered = try await post("search", client: .web, body: ["query": query, "params": YouTube.songsFilter])
+        var songs = YouTube.songs(in: filtered)
+        if songs.isEmpty {
+            let everything = try await post("search", client: .web, body: ["query": query])
+            songs = YouTube.songs(in: everything)
+        }
+        return YouTube.unique(songs)
+    }
+
+    func suggestions(_ text: String) async -> [String] {
+        guard let json = try? await post("music/get_search_suggestions", client: .web, body: ["input": text]) else { return [] }
+        let words = json.findAll("searchSuggestionRenderer").map { $0["suggestion"].runsText }
+        return Array(words.filter { !$0.isEmpty }.prefix(6))
+    }
+
+    func home() async throws -> [Shelf] {
+        let json = try await post("browse", client: .web, body: ["browseId": "FEmusic_home"])
+        return YouTube.shelves(in: json)
+    }
+
+    /// songs that go well after this one, YouTube Music's own radio
+    func radio(after videoId: String) async throws -> [Song] {
+        let json = try await post("next", client: .web, body: [
+            "videoId": videoId,
+            "playlistId": "RDAMVM\(videoId)",
+            "isAudioOnly": true,
+            "enablePersistentPlaylistPanel": true,
+            "tunerSettingValue": "AUTOMIX_SETTING_NORMAL",
+        ])
+        let songs = json.findAll("playlistPanelVideoRenderer").compactMap { YouTube.panelSong($0) }
+        return YouTube.unique(songs)
+    }
+
+    /// the songs of an album or playlist from the home page
+    func songs(of list: MusicList) async throws -> [Song] {
+        let json = try await post("browse", client: .web, body: ["browseId": list.id])
+        let fallbackArtist = list.subtitle
+            .components(separatedBy: " • ")
+            .first { !YouTube.typeWords.contains($0.trimmingCharacters(in: .whitespaces)) } ?? ""
+        return YouTube.unique(YouTube.songs(in: json)).map { song in
+            var s = song
+            if s.artist.isEmpty { s.artist = fallbackArtist }
+            if s.artwork == nil { s.artwork = list.artwork }
+            if s.album == nil { s.album = list.title }
+            return s
+        }
+    }
+
+    // MARK: - playable link
+
+    func stream(for videoId: String, skipping: Set<String> = []) async throws -> Stream {
+        var reason = "This song can't be played right now"
+        for client in Client.playback where !skipping.contains(client.name) {
+            do {
+                let json = try await post("player", client: client, body: [
+                    "videoId": videoId,
+                    "contentCheckOk": true,
+                    "racyCheckOk": true,
+                ])
+                let status = json["playabilityStatus"]["status"].string ?? ""
+                guard status == "OK" else {
+                    reason = json["playabilityStatus"]["reason"].string ?? reason
+                    continue
+                }
+                let formats = json["streamingData"]["adaptiveFormats"].array
+                // AAC in mp4 is what iPhones play natively; 140 is the usual 128k one
+                let audio = formats.filter { ($0["mimeType"].string ?? "").hasPrefix("audio/mp4") && $0["url"].string != nil }
+                let best = audio.first { $0["itag"].int == 140 }
+                    ?? audio.max { ($0["bitrate"].int ?? 0) < ($1["bitrate"].int ?? 0) }
+                if let link = best?["url"].string, let url = URL(string: link) {
+                    return Stream(url: url, userAgent: client.userAgent, client: client.name)
+                }
+                if let hls = json["streamingData"]["hlsManifestUrl"].string, let url = URL(string: hls) {
+                    return Stream(url: url, userAgent: client.userAgent, client: client.name)
+                }
+            } catch {
+                reason = error.localizedDescription
+            }
+        }
+        throw YouTubeError.noStream(reason)
+    }
+
+    // MARK: - reading YouTube's answers
+
+    static func songs(in json: J) -> [Song] {
+        json.findAll("musicResponsiveListItemRenderer").compactMap { listSong($0) }
+    }
+
+    static func unique(_ songs: [Song]) -> [Song] {
+        var seen = Set<String>()
+        return songs.filter { seen.insert($0.id).inserted }
+    }
+
+    private static func thumbnail(_ node: J) -> String? {
+        node.first("thumbnails").array.last?["url"].string
+    }
+
+    /// a row in search results, albums and playlists
+    static func listSong(_ r: J) -> Song? {
+        let columns = r["flexColumns"].array.map { $0["musicResponsiveListItemFlexColumnRenderer"]["text"] }
+        guard let titleColumn = columns.first else { return nil }
+        let videoId = r["playlistItemData"]["videoId"].string
+            ?? titleColumn.runs.first?["navigationEndpoint"]["watchEndpoint"]["videoId"].string
+            ?? r["overlay"].first("watchEndpoint")["videoId"].string
+        guard let id = videoId, !id.isEmpty else { return nil }
+        let title = titleColumn.runsText
+        guard !title.isEmpty else { return nil }
+
+        var runs: [J] = []
+        for column in columns.dropFirst() {
+            if !runs.isEmpty { runs.append(J(["text": " • "])) }
+            runs.append(contentsOf: column.runs)
+        }
+        var info = meta(runs)
+        if info.duration == 0 {
+            let fixed = r["fixedColumns"][0]["musicResponsiveListItemFixedColumnRenderer"]["text"].runsText
+            info.duration = Song.seconds(fixed) ?? 0
+        }
+        return Song(id: id, title: title, artist: info.artist, album: info.album,
+                    artwork: thumbnail(r["thumbnail"]), duration: info.duration)
+    }
+
+    /// a row in the radio queue
+    static func panelSong(_ r: J) -> Song? {
+        guard let id = r["videoId"].string, !id.isEmpty else { return nil }
+        let title = r["title"].runsText
+        guard !title.isEmpty else { return nil }
+        var info = meta(r["longBylineText"].runs)
+        if info.artist.isEmpty { info.artist = r["shortBylineText"].runsText }
+        let length = Song.seconds(r["lengthText"].runsText) ?? info.duration
+        return Song(id: id, title: title, artist: info.artist, album: info.album,
+                    artwork: thumbnail(r["thumbnail"]), duration: length)
+    }
+
+    /// pulls the artist, album and length out of a "Song • Artist • Album • 3:20" line
+    static func meta(_ runs: [J]) -> (artist: String, album: String?, duration: Int) {
+        var segments: [[J]] = [[]]
+        for run in runs {
+            let text = run["text"].string ?? ""
+            if text.trimmingCharacters(in: .whitespaces) == "•" {
+                segments.append([])
+            } else {
+                segments[segments.count - 1].append(run)
+            }
+        }
+        var artist = ""
+        var album: String?
+        var duration = 0
+        for (index, segment) in segments.enumerated() where !segment.isEmpty {
+            let text = segment.compactMap { $0["text"].string }.joined().trimmingCharacters(in: .whitespaces)
+            if text.isEmpty { continue }
+            let page = segment.compactMap {
+                $0["navigationEndpoint"]["browseEndpoint"]["browseEndpointContextSupportedConfigs"]["browseEndpointContextMusicConfig"]["pageType"].string
+            }.first
+            if let seconds = Song.seconds(text) { duration = seconds; continue }
+            if page == "MUSIC_PAGE_TYPE_ALBUM" { album = text; continue }
+            if index == 0 && typeWords.contains(text) { continue }
+            if page == "MUSIC_PAGE_TYPE_ARTIST" || page == "MUSIC_PAGE_TYPE_USER_CHANNEL" {
+                if artist.isEmpty { artist = text }
+                continue
+            }
+            let lower = text.lowercased()
+            if lower.hasSuffix("views") || lower.hasSuffix("plays") || lower.contains("monthly") || lower.hasSuffix("listeners") { continue }
+            // upload dates ("9h ago", "Apr 28, 2023") aren't names
+            if lower.hasSuffix(" ago") || (text.contains(",") && text.last?.isNumber == true) { continue }
+            if artist.isEmpty { artist = text }
+        }
+        return (artist, album, duration)
+    }
+
+    static func shelves(in json: J) -> [Shelf] {
+        json.findAll("musicCarouselShelfRenderer").compactMap { shelf in
+            let title = shelf["header"]["musicCarouselShelfBasicHeaderRenderer"]["title"].runsText
+            let items: [ShelfItem] = shelf["contents"].array.compactMap { item in
+                if item["musicResponsiveListItemRenderer"].exists {
+                    return listSong(item["musicResponsiveListItemRenderer"]).map { ShelfItem.song($0) }
+                }
+                if item["musicTwoRowItemRenderer"].exists {
+                    return twoRow(item["musicTwoRowItemRenderer"])
+                }
+                return nil
+            }
+            guard !title.isEmpty, !items.isEmpty else { return nil }
+            return Shelf(title: title, items: items)
+        }
+    }
+
+    /// a square card on the home page: a song, an album or a playlist
+    static func twoRow(_ r: J) -> ShelfItem? {
+        let title = r["title"].runsText
+        guard !title.isEmpty else { return nil }
+        let subtitleRuns = r["subtitle"].runs
+        let art = thumbnail(r["thumbnailRenderer"])
+        let nav = r["navigationEndpoint"]
+        if let videoId = nav["watchEndpoint"]["videoId"].string {
+            let info = meta(subtitleRuns)
+            return .song(Song(id: videoId, title: title, artist: info.artist, album: info.album, artwork: art, duration: info.duration))
+        }
+        guard let browseId = nav["browseEndpoint"]["browseId"].string else { return nil }
+        let page = nav["browseEndpoint"]["browseEndpointContextSupportedConfigs"]["browseEndpointContextMusicConfig"]["pageType"].string ?? ""
+        let isList = page == "MUSIC_PAGE_TYPE_ALBUM" || page == "MUSIC_PAGE_TYPE_PLAYLIST" || browseId.hasPrefix("VL") || browseId.hasPrefix("MPRE")
+        guard isList else { return nil }
+        let subtitle = subtitleRuns.compactMap { $0["text"].string }.joined()
+        return .list(MusicList(id: browseId, title: title, subtitle: subtitle, artwork: art))
+    }
+}

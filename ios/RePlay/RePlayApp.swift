@@ -1,0 +1,36 @@
+// Re:Play for iPhone.
+// Built on top of Mochy Music by realidkroo (https://github.com/realidkroo/mochy-music), which is GPL-3.0.
+// Mochy grew out of ViviMusic and Metrolist; their credits stay with this app too.
+import SwiftUI
+import UIKit
+
+@main
+struct RePlayApp: App {
+    init() {
+        // covers are cached on disk so scrolling back never downloads them twice
+        URLCache.shared = URLCache(memoryCapacity: 64 * 1024 * 1024, diskCapacity: 512 * 1024 * 1024)
+        // sets up background audio and the lock screen controls right away
+        _ = Player.shared
+    }
+
+    var body: some Scene {
+        WindowGroup {
+            RootView()
+                .preferredColorScheme(.dark)
+        }
+    }
+}
+
+extension Notification.Name {
+    static let deviceDidShake = Notification.Name("rp.deviceDidShake")
+}
+
+// shake to report a bug: the window hears the shake and tells the app
+extension UIWindow {
+    open override func motionEnded(_ motion: UIEvent.EventSubtype, with event: UIEvent?) {
+        super.motionEnded(motion, with: event)
+        if motion == .motionShake {
+            NotificationCenter.default.post(name: .deviceDidShake, object: nil)
+        }
+    }
+}

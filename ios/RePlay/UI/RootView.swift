@@ -1,0 +1,189 @@
+import Combine
+import SwiftUI
+
+enum AppTab: Hashable {
+    case home, search, friends, library
+}
+
+struct RootView: View {
+    @State private var tab: AppTab = .home
+    @State private var showReport = false
+    @Environment(\.scenePhase) private var scenePhase
+    @AppStorage("rp.shakeToReport") private var shakeToReport = true
+
+    private var player: Player { Player.shared }
+    private var social: Social { Social.shared }
+
+    var body: some View {
+        @Bindable var playerState = Player.shared
+        TabView(selection: $tab) {
+            HomeView(tab: $tab)
+                .tabItem { Label("Home", systemImage: "house.fill") }
+                .tag(AppTab.home)
+            SearchView()
+                .tabItem { Label("Search", systemImage: "magnifyingglass") }
+                .tag(AppTab.search)
+            FriendsView()
+                .tabItem { Label("Friends", systemImage: "person.2.fill") }
+                .tag(AppTab.friends)
+                .badge(social.pendingIncoming.count)
+            LibraryView()
+                .tabItem { Label("Library", systemImage: "square.stack.fill") }
+                .tag(AppTab.library)
+        }
+        .tint(Theme.accent)
+        .overlay(alignment: .bottom) {
+            if player.current != nil {
+                MiniPlayer()
+                    .padding(.horizontal, 10)
+                    .padding(.bottom, 56)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .overlay(alignment: .top) {
+            ToastView()
+        }
+        .sheet(isPresented: $playerState.showFullPlayer) {
+            PlayerView()
+        }
+        .sheet(isPresented: $showReport) {
+            ReportSheet()
+        }
+        .onOpenURL { open($0) }
+        .onReceive(NotificationCenter.default.publisher(for: .deviceDidShake)) { _ in
+            if shakeToReport && !showReport { showReport = true }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active {
+                Task { await Social.shared.appBecameActive() }
+            }
+        }
+        .task {
+            await Social.shared.start()
+        }
+    }
+
+    /// replay://add/RP-ABCDE, from a friend's QR code or invite link
+    private func open(_ url: URL) {
+        guard url.scheme == "replay", url.host == "add",
+              let code = url.pathComponents.last(where: { $0 != "/" }), !code.isEmpty else { return }
+        tab = .friends
+        Task {
+            if Social.shared.state != .ready { await Social.shared.start() }
+            if let problem = await Social.shared.addFriend(code) {
+                Toaster.shared.show("Couldn't add \(code)", detail: problem, icon: "person.crop.circle.badge.exclamationmark")
+            } else {
+                Toaster.shared.show("Friend request sent", detail: code, emoji: "👋")
+            }
+        }
+    }
+}
+
+struct MiniPlayer: View {
+    private var player: Player { Player.shared }
+
+    var body: some View {
+        if let song = player.current {
+            HStack(spacing: 12) {
+                Artwork(url: song.artworkSmall, corner: 10)
+                    .frame(width: 44, height: 44)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(song.title).font(.subheadline.weight(.semibold)).lineLimit(1)
+                    Text(song.artist).font(.caption).foregroundStyle(Theme.muted).lineLimit(1)
+                }
+                Spacer(minLength: 8)
+                Button {
+                    player.toggle()
+                } label: {
+                    ZStack {
+                        if player.isLoading {
+                            ProgressView().tint(.white)
+                        } else {
+                            Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+                                .font(.title3)
+                                .contentTransition(.symbolEffect(.replace))
+                        }
+                    }
+                    .frame(width: 40, height: 40)
+                }
+                .buttonStyle(Pressable(scale: 0.85))
+                Button {
+                    player.next()
+                } label: {
+                    Image(systemName: "forward.fill").font(.body).frame(width: 36, height: 40)
+                }
+                .buttonStyle(Pressable(scale: 0.85))
+            }
+            .foregroundStyle(.white)
+            .padding(.leading, 8)
+            .padding(.trailing, 6)
+            .padding(.vertical, 8)
+            .background {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 18, style: .continuous).fill(.ultraThinMaterial)
+                    RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.black.opacity(0.25))
+                }
+            }
+            .overlay(alignment: .bottom) {
+                GeometryReader { geo in
+                    Capsule()
+                        .fill(Theme.accent)
+                        .frame(width: geo.size.width * player.progress, height: 2)
+                }
+                .frame(height: 2)
+                .padding(.horizontal, 16)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Theme.stroke, lineWidth: 1))
+            .shadow(color: .black.opacity(0.45), radius: 18, y: 8)
+            .contentShape(Rectangle())
+            .onTapGesture { player.showFullPlayer = true }
+            .gesture(
+                DragGesture(minimumDistance: 24).onEnded { drag in
+                    if drag.translation.width < -60 {
+                        player.next()
+                    } else if drag.translation.width > 60 {
+                        player.previous()
+                    } else if drag.translation.height < -30 {
+                        player.showFullPlayer = true
+                    }
+                }
+            )
+        }
+    }
+}
+
+struct ToastView: View {
+    private var toaster: Toaster { Toaster.shared }
+
+    var body: some View {
+        ZStack {
+            if let toast = toaster.current {
+                HStack(spacing: 10) {
+                    if let emoji = toast.emoji {
+                        Text(emoji).font(.title2)
+                    } else if let icon = toast.icon {
+                        Image(systemName: icon).font(.headline).foregroundStyle(Theme.accent)
+                    }
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(toast.title).font(.subheadline.weight(.semibold)).lineLimit(2)
+                        if let detail = toast.detail {
+                            Text(detail).font(.caption).foregroundStyle(Theme.muted).lineLimit(2)
+                        }
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 11)
+                .background(.ultraThinMaterial, in: Capsule())
+                .overlay(Capsule().stroke(Theme.stroke, lineWidth: 1))
+                .shadow(color: .black.opacity(0.35), radius: 14, y: 6)
+                .padding(.horizontal, 24)
+                .padding(.top, 4)
+                .transition(.move(edge: .top).combined(with: .opacity))
+                .id(toast.id)
+                .onTapGesture { toaster.dismiss() }
+            }
+        }
+        .animation(.spring(response: 0.42, dampingFraction: 0.78), value: toaster.current)
+    }
+}

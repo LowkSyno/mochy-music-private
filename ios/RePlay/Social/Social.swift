@@ -1,0 +1,626 @@
+import Foundation
+import Observation
+
+/// Someone's friends profile: the name friends search for and the code they share.
+struct Profile: Hashable, Identifiable {
+    let id: String
+    var username: String
+    var displayName: String = ""
+    var friendCode: String
+    var avatarAt: String? = nil
+    var badge: String? = nil
+
+    var name: String { displayName.isEmpty ? username : displayName }
+    var isOwner: Bool { badge == "owner" }
+    /// the link inside your QR code; the Android app opens the same link
+    var addLink: String { "replay://add/\(friendCode)" }
+    var inviteText: String { "Add me on Re:Play 🎧 my code is \(friendCode)\n\(addLink)" }
+}
+
+extension Profile {
+    init?(_ json: J) {
+        guard let id = json["id"].string, let username = json["username"].string, let code = json["friend_code"].string else { return nil }
+        self.init(id: id, username: username, displayName: json["display_name"].string ?? "", friendCode: code,
+                  avatarAt: json["avatar_at"].string, badge: json["badge"].string)
+    }
+}
+
+/// What a friend is up to right now, as the server last heard it.
+struct Presence: Hashable {
+    var userId: String
+    var status: String
+    var songId: String?
+    var songTitle: String?
+    var songArtist: String?
+    var songArtwork: String?
+    var updatedAt: Date?
+
+    init?(_ json: J) {
+        guard let id = json["user_id"].string else { return nil }
+        userId = id
+        status = json["status"].string ?? "offline"
+        songId = json["song_id"].string
+        songTitle = json["song_title"].string
+        songArtist = json["song_artist"].string
+        songArtwork = json["song_artwork"].string
+        updatedAt = Presence.date(json["updated_at"].string)
+    }
+
+    /// server times look like 2026-12-11T05:32:10.123456+00:00; the fraction is dropped so any length parses
+    static func date(_ text: String?) -> Date? {
+        guard let text else { return nil }
+        let plain = text.replacingOccurrences(of: "\\.[0-9]+", with: "", options: .regularExpression)
+        return ISO8601DateFormatter().date(from: plain)
+    }
+}
+
+struct Friend: Identifiable, Hashable {
+    var profile: Profile
+    var presence: Presence?
+
+    var id: String { profile.id }
+
+    /// someone whose app stopped checking in a while ago reads as offline, whatever they last said
+    var shownStatus: String {
+        guard let presence, let seen = presence.updatedAt else { return "offline" }
+        return Date().timeIntervalSince(seen) > 6 * 60 ? "offline" : presence.status
+    }
+
+    var listening: Song? {
+        guard shownStatus != "offline", let p = presence, let id = p.songId, let title = p.songTitle else { return nil }
+        return Song(id: id, title: title, artist: p.songArtist ?? "", artwork: p.songArtwork)
+    }
+
+    /// "seen 5m ago" for friends whose app went quiet; nil when they chose to look offline
+    var lastSeen: String? {
+        guard shownStatus == "offline", let p = presence, p.status != "offline", let seen = p.updatedAt else { return nil }
+        let minutes = Int(Date().timeIntervalSince(seen) / 60)
+        if minutes < 60 { return "seen \(max(minutes, 1))m ago" }
+        if minutes < 60 * 24 { return "seen \(minutes / 60)h ago" }
+        return "seen \(minutes / (60 * 24))d ago"
+    }
+}
+
+struct FriendRequest: Identifiable, Hashable {
+    var profile: Profile
+    var incoming: Bool
+    var id: String { profile.id }
+}
+
+struct IncomingReaction: Identifiable, Equatable {
+    let id = UUID()
+    var friendId: String
+    var name: String
+    var emoji: String
+    var song: String?
+}
+
+struct BoardEntry: Identifiable, Hashable {
+    var userId: String
+    var name: String
+    var minutes: Int
+    var rank: Int
+    var lastRank: Int?
+    var isMe: Bool
+    var owner: Bool
+    var id: String { userId }
+}
+
+enum FriendsState: Equatable {
+    /// this build has no server keys
+    case off
+    case connecting
+    case needsProfile
+    case ready
+    case failed(String)
+}
+
+/// Friends, made to match the Android app exactly: same accounts, same friend codes, same statuses,
+/// same reactions, so iPhone and Android friends see each other.
+@MainActor
+@Observable
+final class Social {
+    static let shared = Social()
+
+    static let reactions = ["🔥", "😭", "🥹", "🙏", "💀", "🎧"]
+    struct StatusOption: Hashable {
+        let wire: String
+        let label: String
+    }
+    static let statuses: [StatusOption] = [
+        StatusOption(wire: "online", label: "Online"),
+        StatusOption(wire: "idle", label: "Idle"),
+        StatusOption(wire: "dnd", label: "Do not disturb"),
+        StatusOption(wire: "offline", label: "Appear offline"),
+    ]
+    static func label(for status: String) -> String {
+        statuses.first { $0.wire == status }?.label ?? "Offline"
+    }
+    private static let profileColumns = "id,username,display_name,friend_code,avatar_at,badge"
+    private static let codeLetters = Array("ABCDEFGHJKLMNPQRSTUVWXYZ23456789")
+
+    private(set) var state: FriendsState = .connecting
+    private(set) var me: Profile?
+    private(set) var friends: [Friend] = []
+    private(set) var requests: [FriendRequest] = []
+    /// profile pictures as small jpegs, by user id
+    private(set) var avatars: [String: Data] = [:]
+    private(set) var board: [BoardEntry] = []
+    private(set) var lastReaction: IncomingReaction?
+    private(set) var status: String = UserDefaults.standard.string(forKey: "rp.status") ?? "online"
+    private(set) var shareListening: Bool = UserDefaults.standard.object(forKey: "rp.shareListening") as? Bool ?? true
+
+    @ObservationIgnored private var api: Supabase?
+    @ObservationIgnored private var live: Realtime?
+    @ObservationIgnored private var liveToken: String?
+    @ObservationIgnored private var heartbeat: Task<Void, Never>?
+    @ObservationIgnored private var refreshSoon: Task<Void, Never>?
+    @ObservationIgnored private var playing: Song?
+    @ObservationIgnored private var lastPlayingAt = Date()
+    @ObservationIgnored private var lastSent: String?
+    @ObservationIgnored private var loadedOnce = false
+    @ObservationIgnored private var starting = false
+    @ObservationIgnored private var avatarVersions: [String: String] = [:]
+    @ObservationIgnored private var reactionSentAt: [String: Date] = [:]
+
+    private init() {}
+
+    var pendingIncoming: [FriendRequest] { requests.filter(\.incoming) }
+    var online: [Friend] { friends.filter { $0.shownStatus != "offline" } }
+    var listeningNow: [Friend] { friends.filter { $0.listening != nil } }
+
+    // MARK: - connecting
+
+    func start() async {
+        guard let config = SupabaseConfig.current else {
+            state = .off
+            return
+        }
+        guard !starting, state != .ready else { return }
+        starting = true
+        defer { starting = false }
+        state = .connecting
+        let api = self.api ?? Supabase(config: config)
+        self.api = api
+        do {
+            let session = try await api.signIn()
+            let rows = try await api.rest("GET", "profiles", ["select": Social.profileColumns, "id": "eq.\(session.userId)"])
+            if let mine = Profile(rows[0]) {
+                me = mine
+                state = .ready
+                await afterReady()
+            } else {
+                state = .needsProfile
+            }
+        } catch {
+            state = .failed(Social.explain(error))
+        }
+    }
+
+    /// back from the background: catch up, and reconnect if the line dropped
+    func appBecameActive() async {
+        switch state {
+        case .ready:
+            await refreshFriends()
+            await publish(force: true)
+            if live?.isConnected != true { live?.connect() }
+        case .failed, .connecting:
+            await start()
+        default:
+            break
+        }
+    }
+
+    private static func explain(_ error: Error) -> String {
+        if error is URLError { return "No internet connection" }
+        let text = error.localizedDescription
+        if text.lowercased().contains("anonymous") {
+            return "Anonymous sign-ins are off on the server. In Supabase: Authentication → Sign In / Providers → turn on \"Allow anonymous sign-ins\"."
+        }
+        if text.contains("permission denied") {
+            return "The server is missing table access. Run the grant lines at the end of backend/supabase/schema.sql."
+        }
+        return text
+    }
+
+    private func afterReady() async {
+        if let mine = me { await fetchAvatars(for: [mine]) }
+        await refreshFriends()
+        await connectLive()
+        startHeartbeat()
+        await publish(force: true)
+        await uploadWeeks()
+    }
+
+    // MARK: - your profile
+
+    func createProfile(username: String, displayName: String) async -> String? {
+        guard let api, let uid = await api.userId else { return "Not connected" }
+        let name = username.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard name.range(of: "^[A-Za-z0-9_.]{3,24}$", options: .regularExpression) != nil else {
+            return "3 to 24 letters, numbers, _ or ."
+        }
+        let display = String(displayName.trimmingCharacters(in: .whitespacesAndNewlines).prefix(40))
+        for _ in 0..<4 {
+            let code = Social.newFriendCode()
+            do {
+                try await api.rest("POST", "profiles", body: ["id": uid, "username": name, "display_name": display, "friend_code": code], prefer: "return=minimal")
+                me = Profile(id: uid, username: name, displayName: display, friendCode: code)
+                state = .ready
+                Haptics.success()
+                await afterReady()
+                return nil
+            } catch {
+                let message = error.localizedDescription
+                // a taken name won't free itself, a taken code just tries another
+                if message.contains("username") { return "That username is taken" }
+                if !message.contains("friend_code") { return message }
+            }
+        }
+        return "Couldn't save, try again"
+    }
+
+    func setDisplayName(_ name: String) async -> String? {
+        guard let api, let mine = me else { return "Not connected" }
+        let clean = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(40))
+        do {
+            try await api.rest("PATCH", "profiles", ["id": "eq.\(mine.id)"], body: ["display_name": clean], prefer: "return=minimal")
+            me?.displayName = clean
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
+    /// sends a small jpeg of your new profile picture
+    func uploadAvatar(_ jpeg: Data) async -> String? {
+        guard let api, let mine = me else { return "Not connected" }
+        let stamp = ISO8601DateFormatter().string(from: Date())
+        do {
+            try await api.rest("PATCH", "profiles", ["id": "eq.\(mine.id)"],
+                               body: ["avatar": jpeg.base64EncodedString(), "avatar_at": stamp], prefer: "return=minimal")
+            avatars[mine.id] = jpeg
+            avatarVersions[mine.id] = stamp
+            me?.avatarAt = stamp
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
+    private static func newFriendCode() -> String {
+        "RP-" + String((0..<5).map { _ in codeLetters.randomElement() ?? "A" })
+    }
+
+    // MARK: - friends
+
+    /// sends a request to the person with this code, username or invite link; nil when it worked
+    func addFriend(_ input: String) async -> String? {
+        guard let api, let mine = me else { return "Friends aren't connected yet" }
+        var text = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let slash = text.lastIndex(of: "/") { text = String(text[text.index(after: slash)...]) }
+        if text.hasPrefix("@") { text.removeFirst() }
+        guard !text.isEmpty else { return "Type a code or username" }
+        let target: Profile
+        do {
+            let byCode = try await api.rest("GET", "profiles", ["select": Social.profileColumns, "friend_code": "eq.\(text.uppercased())"])
+            if let found = Profile(byCode[0]) {
+                target = found
+            } else {
+                let byName = try await api.rest("GET", "profiles", ["select": Social.profileColumns, "username": "eq.\(text)"])
+                guard let found = Profile(byName[0]) else { return "Nobody with that code or name" }
+                target = found
+            }
+        } catch {
+            return "Couldn't reach the server"
+        }
+        if target.id == mine.id { return "That's you 😭" }
+        if friends.contains(where: { $0.id == target.id }) { return "You're already friends" }
+        // they already asked you: saying hi back accepts it
+        if requests.contains(where: { $0.incoming && $0.profile.id == target.id }) { return await accept(target.id) }
+        do {
+            try await api.rest("POST", "friendships", body: ["requester": mine.id, "addressee": target.id, "status": "pending"], prefer: "return=minimal")
+            await refreshFriends()
+            return nil
+        } catch {
+            return "Already sent or already friends"
+        }
+    }
+
+    func accept(_ fromId: String) async -> String? {
+        guard let api, let mine = me else { return "Not connected" }
+        do {
+            try await api.rest("PATCH", "friendships", ["requester": "eq.\(fromId)", "addressee": "eq.\(mine.id)"],
+                               body: ["status": "accepted"], prefer: "return=minimal")
+            Haptics.success()
+            await refreshFriends()
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
+    /// unfriends, declines a request, or takes back one you sent
+    func remove(_ otherId: String) async {
+        guard let api, let mine = me else { return }
+        let both = "(and(requester.eq.\(mine.id),addressee.eq.\(otherId)),and(requester.eq.\(otherId),addressee.eq.\(mine.id)))"
+        _ = try? await api.rest("DELETE", "friendships", ["or": both], prefer: "return=minimal")
+        await refreshFriends()
+    }
+
+    func refreshFriends() async {
+        guard let api, let mine = me else { return }
+        do {
+            let links = try await api.rest("GET", "friendships", ["select": "requester,addressee,status"]).array
+            func other(_ link: J) -> String? {
+                guard let requester = link["requester"].string, let addressee = link["addressee"].string else { return nil }
+                return requester == mine.id ? addressee : requester
+            }
+            let otherIds = Array(Set(links.compactMap { other($0) }))
+            var byId: [String: Profile] = [:]
+            if !otherIds.isEmpty {
+                let rows = try await api.rest("GET", "profiles", ["select": Social.profileColumns, "id": "in.(\(otherIds.joined(separator: ",")))"]).array
+                for row in rows {
+                    if let p = Profile(row) { byId[p.id] = p }
+                }
+            }
+            let accepted = links.filter { $0["status"].string == "accepted" }.compactMap { other($0) }.compactMap { byId[$0] }
+            var presenceById: [String: Presence] = [:]
+            if !accepted.isEmpty {
+                let rows = try await api.rest("GET", "presence", ["user_id": "in.(\(accepted.map(\.id).joined(separator: ",")))"]).array
+                for row in rows {
+                    if let p = Presence(row) { presenceById[p.userId] = p }
+                }
+            }
+            let fresh: [FriendRequest] = links.filter { $0["status"].string == "pending" }.compactMap { link in
+                let incoming = link["addressee"].string == mine.id
+                guard let id = other(link), let p = byId[id] else { return nil }
+                return FriendRequest(profile: p, incoming: incoming)
+            }
+            // a heads up when someone asks or says yes, but not for what was already there at launch
+            if loadedOnce {
+                let oldIncoming = Set(requests.filter(\.incoming).map(\.profile.id))
+                for request in fresh where request.incoming && !oldIncoming.contains(request.profile.id) {
+                    Toaster.shared.show("\(request.profile.name) wants to be friends", icon: "person.crop.circle.badge.plus")
+                }
+                let oldFriends = Set(friends.map(\.id))
+                let oldOutgoing = Set(requests.filter { !$0.incoming }.map(\.profile.id))
+                for p in accepted where !oldFriends.contains(p.id) && oldOutgoing.contains(p.id) {
+                    Toaster.shared.show("\(p.name) accepted your request", emoji: "🤝")
+                }
+            }
+            loadedOnce = true
+            friends = Social.sorted(accepted.map { Friend(profile: $0, presence: presenceById[$0.id]) })
+            requests = fresh
+            await fetchAvatars(for: Array(byId.values))
+        } catch {
+            AppLog.note("friends refresh failed: \(error.localizedDescription)")
+        }
+    }
+
+    // listening first, then online, then everyone else, each by name
+    private static func sorted(_ list: [Friend]) -> [Friend] {
+        func rank(_ f: Friend) -> Int { f.listening != nil ? 0 : (f.shownStatus != "offline" ? 1 : 2) }
+        return list.sorted { a, b in
+            let ra = rank(a), rb = rank(b)
+            if ra != rb { return ra < rb }
+            return a.profile.username.lowercased() < b.profile.username.lowercased()
+        }
+    }
+
+    private func scheduleRefresh() {
+        refreshSoon?.cancel()
+        refreshSoon = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 600_000_000)
+            guard !Task.isCancelled else { return }
+            await self?.refreshFriends()
+        }
+    }
+
+    private func fetchAvatars(for people: [Profile]) async {
+        guard let api else { return }
+        let stale = people.filter { $0.avatarAt != nil && avatarVersions[$0.id] != $0.avatarAt }
+        guard !stale.isEmpty else { return }
+        guard let rows = try? await api.rest("GET", "profiles", ["select": "id,avatar", "id": "in.(\(stale.map(\.id).joined(separator: ",")))"]).array else { return }
+        var next = avatars
+        for row in rows {
+            guard let id = row["id"].string else { continue }
+            if let encoded = row["avatar"].string, let data = Data(base64Encoded: encoded, options: .ignoreUnknownCharacters) {
+                next[id] = data
+            } else {
+                next[id] = nil
+            }
+        }
+        for p in stale { avatarVersions[p.id] = p.avatarAt }
+        avatars = next
+    }
+
+    // MARK: - live updates
+
+    private func connectLive() async {
+        guard let api, let mine = me, live == nil else { return }
+        guard let token = try? await api.accessToken() else { return }
+        liveToken = token
+        let socket = Realtime(config: api.config, channel: "social-\(mine.id)", token: token) { [weak self] message in
+            self?.handle(message)
+        }
+        live = socket
+        socket.connect()
+    }
+
+    private func refreshLiveToken() async {
+        guard let api, let live, let token = try? await api.accessToken(), token != liveToken else { return }
+        liveToken = token
+        live.update(token: token)
+    }
+
+    private func handle(_ message: J) {
+        switch message["event"].string {
+        case "broadcast":
+            let body = message["payload"]
+            if body["event"].string == "react" { received(body["payload"]) }
+        case "postgres_changes":
+            let data = message["payload"]["data"]
+            switch data["table"].string {
+            case "presence":
+                guard let row = Presence(data["record"]), friends.contains(where: { $0.id == row.userId }) else { return }
+                friends = Social.sorted(friends.map { $0.id == row.userId ? Friend(profile: $0.profile, presence: row) : $0 })
+            case "friendships":
+                scheduleRefresh()
+            default:
+                break
+            }
+        default:
+            break
+        }
+    }
+
+    private func received(_ body: J) {
+        guard let from = body["from"].string, let emoji = body["emoji"].string, Social.reactions.contains(emoji),
+              let friend = friends.first(where: { $0.id == from }) else { return }
+        let song = body["song"].string.map { String($0.prefix(80)) }
+        lastReaction = IncomingReaction(friendId: from, name: friend.profile.name, emoji: emoji, song: song)
+        Haptics.thud()
+        let title = song.map { "\(friend.profile.name) reacted \(emoji) to \($0)" } ?? "\(friend.profile.name) sent you \(emoji)"
+        Toaster.shared.show(title, emoji: emoji, seconds: 3.5)
+    }
+
+    /// sends an emoji to a friend; false when it was too soon after the last one or didn't go through
+    func react(to friend: Friend, emoji: String) async -> Bool {
+        guard let api, let mine = me, Social.reactions.contains(emoji) else { return false }
+        if let last = reactionSentAt[friend.id], Date().timeIntervalSince(last) < 2.5 { return false }
+        reactionSentAt[friend.id] = Date()
+        var payload: [String: Any] = ["from": mine.id, "emoji": emoji]
+        if friend.shownStatus != "offline", let song = friend.presence?.songTitle { payload["song"] = song }
+        do {
+            try await api.broadcast(topic: "social-\(friend.id)", event: "react", payload: payload)
+            return true
+        } catch {
+            AppLog.note("reaction failed: \(error.localizedDescription)")
+            return false
+        }
+    }
+
+    // MARK: - your status
+
+    func setStatus(_ value: String) {
+        status = value
+        UserDefaults.standard.set(value, forKey: "rp.status")
+        Task { await publish(force: true) }
+    }
+
+    func setShareListening(_ on: Bool) {
+        shareListening = on
+        UserDefaults.standard.set(on, forKey: "rp.shareListening")
+        Task { await publish(force: true) }
+    }
+
+    /// the player says what's on; nothing is sent when it's the same as last time
+    func nowPlaying(_ song: Song?) {
+        playing = song
+        if song != nil { lastPlayingAt = Date() }
+        guard state == .ready else { return }
+        Task { await publish() }
+    }
+
+    private func publish(force: Bool = false) async {
+        guard let api, let mine = me else { return }
+        let quiet = playing == nil && Date().timeIntervalSince(lastPlayingAt) > 10 * 60
+        let shown = (status == "online" && quiet) ? "idle" : status
+        let song = (shareListening && shown != "offline") ? playing : nil
+        let fingerprint = [shown, song?.id ?? "", song?.title ?? ""].joined(separator: "|")
+        if !force, fingerprint == lastSent { return }
+        let row: [String: Any] = [
+            "user_id": mine.id,
+            "status": shown,
+            "song_id": Social.orNull(song?.id),
+            "song_title": Social.orNull(song?.title),
+            "song_artist": Social.orNull(song?.artist),
+            "song_artwork": Social.orNull(song?.artworkSmall?.absoluteString),
+            "jam_code": NSNull(),
+            "updated_at": ISO8601DateFormatter().string(from: Date()),
+        ]
+        do {
+            try await api.rest("POST", "presence", ["on_conflict": "user_id"], body: row, prefer: "resolution=merge-duplicates,return=minimal")
+            lastSent = fingerprint
+        } catch {
+            AppLog.note("status not sent: \(error.localizedDescription)")
+        }
+    }
+
+    private static func orNull(_ value: String?) -> Any {
+        if let value { return value }
+        return NSNull()
+    }
+
+    private func startHeartbeat() {
+        guard heartbeat == nil else { return }
+        heartbeat = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 120_000_000_000)
+                guard !Task.isCancelled, let self else { return }
+                await self.refreshLiveToken()
+                await self.publish(force: true)
+                await self.uploadWeeks()
+            }
+        }
+    }
+
+    // MARK: - weekly leaderboard
+
+    func uploadWeeks() async {
+        guard let api, let mine = me, shareListening else { return }
+        let stamp = ISO8601DateFormatter().string(from: Date())
+        let rows: [[String: Any]] = [0, 1].map { ago in
+            ["user_id": mine.id, "week_start": Library.weekStart(weeksAgo: ago),
+             "minutes": min(Library.shared.minutes(weeksAgo: ago), 10080), "updated_at": stamp]
+        }
+        _ = try? await api.rest("POST", "listening_weeks", ["on_conflict": "user_id,week_start"], body: rows,
+                                prefer: "resolution=merge-duplicates,return=minimal")
+    }
+
+    func refreshBoard() async {
+        guard let api, let mine = me else { return }
+        let thisWeek = Library.weekStart(), lastWeek = Library.weekStart(weeksAgo: 1)
+        let ids = ([mine.id] + friends.map(\.id)).joined(separator: ",")
+        guard let rows = try? await api.rest("GET", "listening_weeks", [
+            "select": "user_id,week_start,minutes",
+            "user_id": "in.(\(ids))",
+            "week_start": "in.(\(thisWeek),\(lastWeek))",
+        ]).array else { return }
+        func ranked(_ week: String) -> [J] {
+            rows.filter { $0["week_start"].string == week && ($0["minutes"].int ?? 0) > 0 }
+                .sorted { ($0["minutes"].int ?? 0) > ($1["minutes"].int ?? 0) }
+        }
+        var before: [String: Int] = [:]
+        for (i, row) in ranked(lastWeek).enumerated() {
+            if let id = row["user_id"].string { before[id] = i + 1 }
+        }
+        board = ranked(thisWeek).enumerated().compactMap { i, row in
+            guard let id = row["user_id"].string else { return nil }
+            guard let profile = id == mine.id ? mine : friends.first(where: { $0.id == id })?.profile else { return nil }
+            return BoardEntry(userId: id, name: profile.name, minutes: row["minutes"].int ?? 0, rank: i + 1,
+                              lastRank: before[id], isMe: id == mine.id, owner: profile.isOwner)
+        }
+    }
+
+    // MARK: - bug reports
+
+    func sendBugReport(_ message: String, device: String?, version: String?) async -> String? {
+        guard let config = SupabaseConfig.current else { return "This build can't send reports" }
+        let api = self.api ?? Supabase(config: config)
+        self.api = api
+        var body: [String: Any] = ["message": String(message.prefix(2000))]
+        if let device { body["device"] = String(device.prefix(300)) }
+        if let version {
+            body["app_version"] = String(version.prefix(80))
+            body["log"] = String(AppLog.text.suffix(60_000))
+        }
+        do {
+            try await api.rest("POST", "bug_reports", body: body, prefer: "return=minimal")
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
+    }
+}

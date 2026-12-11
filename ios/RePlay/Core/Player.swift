@@ -1,0 +1,496 @@
+import AVFoundation
+import MediaPlayer
+import Observation
+import SwiftUI
+import UIKit
+
+enum RepeatMode: Int, Codable {
+    case off, all, one
+}
+
+/// The music player: one queue, background audio, lock screen and Control Center controls,
+/// and YouTube Music radio that keeps the queue going after the song you picked.
+@MainActor
+@Observable
+final class Player {
+    static let shared = Player()
+
+    private(set) var queue: [Song] = []
+    private(set) var index: Int = 0
+    private(set) var isPlaying = false
+    private(set) var isLoading = false
+    private(set) var duration: Double = 0
+    private(set) var shuffled = false
+    private(set) var sleepAt: Date?
+    /// the big cover, also used to tint the player
+    private(set) var cover: UIImage?
+    var position: Double = 0
+    var repeatMode: RepeatMode = .off
+    var showFullPlayer = false
+
+    var current: Song? { queue[safe: index] }
+    var upNext: [Song] { index + 1 < queue.count ? Array(queue[(index + 1)...]) : [] }
+    var progress: Double { duration > 0 ? min(max(position / duration, 0), 1) : 0 }
+
+    @ObservationIgnored private let player = AVPlayer()
+    @ObservationIgnored private var timeObserver: Any?
+    @ObservationIgnored private var itemObservation: NSKeyValueObservation?
+    @ObservationIgnored private var statusObservation: NSKeyValueObservation?
+    @ObservationIgnored private var observers: [NSObjectProtocol] = []
+    @ObservationIgnored private var loadTask: Task<Void, Never>?
+    @ObservationIgnored private var radioTask: Task<Void, Never>?
+    @ObservationIgnored private var sleepTask: Task<Void, Never>?
+    @ObservationIgnored private var streams: [String: (stream: Stream, at: Date)] = [:]
+    @ObservationIgnored private var triedClients: Set<String> = []
+    @ObservationIgnored private var radioOn = false
+    @ObservationIgnored private var coverFor: String?
+    @ObservationIgnored private var seeking = false
+    @ObservationIgnored private var listened: Double = 0
+
+    private init() {
+        configureSession()
+        observePlayer()
+        configureRemote()
+        restore()
+    }
+
+    // MARK: - starting music
+
+    /// plays a song; with a list it plays through that list, without one YouTube Music radio follows it
+    func play(_ song: Song, in list: [Song]? = nil) {
+        if let list, let start = list.firstIndex(where: { $0.id == song.id }) {
+            queue = list
+            index = start
+            radioOn = false
+        } else {
+            queue = [song]
+            index = 0
+            radioOn = true
+            fetchRadio(after: song.id)
+        }
+        shuffled = false
+        load(index)
+    }
+
+    func playAll(_ list: [Song], shuffle: Bool = false) {
+        guard !list.isEmpty else { return }
+        queue = shuffle ? list.shuffled() : list
+        index = 0
+        radioOn = false
+        shuffled = shuffle
+        load(0)
+    }
+
+    func playNext(_ song: Song) {
+        guard current != nil else { play(song); return }
+        if let existing = queue.firstIndex(where: { $0.id == song.id }), existing != index {
+            queue.remove(at: existing)
+            if existing < index { index -= 1 }
+        }
+        queue.insert(song, at: min(index + 1, queue.count))
+        Toaster.shared.show("Plays next", detail: song.title, icon: "text.line.first.and.arrowtriangle.forward")
+    }
+
+    func addToQueue(_ song: Song) {
+        guard current != nil else { play(song); return }
+        if let existing = queue.indices.last(where: { $0 > index && queue[$0].id == song.id }) {
+            queue.remove(at: existing)
+        }
+        queue.append(song)
+        Toaster.shared.show("Added to queue", detail: song.title, icon: "text.append")
+    }
+
+    func jump(to song: Song) {
+        guard let i = queue.firstIndex(of: song) else { return }
+        load(i)
+    }
+
+    func remove(_ song: Song) {
+        guard let i = queue.firstIndex(of: song), i != index else { return }
+        queue.remove(at: i)
+        if i < index { index -= 1 }
+        save()
+    }
+
+    func moveUpNext(from source: IndexSet, to destination: Int) {
+        var rest = upNext
+        rest.move(fromOffsets: source, toOffset: destination)
+        queue.replaceSubrange((index + 1)..., with: rest)
+        save()
+    }
+
+    // MARK: - controls
+
+    func toggle() {
+        guard player.currentItem != nil else {
+            if current != nil { load(index) }
+            return
+        }
+        if player.timeControlStatus == .paused {
+            player.play()
+        } else {
+            player.pause()
+        }
+    }
+
+    func pause() { player.pause() }
+
+    func next() {
+        if index + 1 < queue.count {
+            load(index + 1)
+        } else if repeatMode == .all, !queue.isEmpty {
+            load(0)
+        }
+    }
+
+    func previous() {
+        if position > 3 || index == 0 {
+            seek(to: 0)
+        } else {
+            load(index - 1)
+        }
+    }
+
+    func seek(to seconds: Double) {
+        seeking = true
+        position = seconds
+        player.seek(to: CMTime(seconds: seconds, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
+            Task { @MainActor in
+                self?.seeking = false
+                self?.updateNowPlaying()
+            }
+        }
+    }
+
+    func toggleShuffle() {
+        shuffled.toggle()
+        if shuffled, index + 1 < queue.count {
+            let rest = queue[(index + 1)...].shuffled()
+            queue.replaceSubrange((index + 1)..., with: rest)
+        }
+        Haptics.tap()
+        save()
+    }
+
+    func cycleRepeat() {
+        repeatMode = RepeatMode(rawValue: (repeatMode.rawValue + 1) % 3) ?? .off
+        Haptics.tap()
+        save()
+    }
+
+    /// stops the music after this many minutes; nil turns the timer off
+    func sleep(after minutes: Int?) {
+        sleepTask?.cancel()
+        guard let minutes else {
+            sleepAt = nil
+            return
+        }
+        sleepAt = Date().addingTimeInterval(Double(minutes) * 60)
+        sleepTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(minutes) * 60 * 1_000_000_000)
+            guard !Task.isCancelled else { return }
+            self?.player.pause()
+            self?.sleepAt = nil
+        }
+        Toaster.shared.show("Sleep timer on", detail: "Music stops in \(minutes) min", icon: "moon.zzz.fill")
+    }
+
+    // MARK: - loading a song
+
+    private func load(_ i: Int) {
+        guard let song = queue[safe: i] else { return }
+        index = i
+        position = 0
+        duration = Double(song.duration)
+        isLoading = true
+        triedClients = []
+        player.pause()
+        player.replaceCurrentItem(with: nil)
+        loadCover(for: song)
+        updateNowPlaying()
+        Library.shared.recordPlay(song)
+        Social.shared.nowPlaying(song)
+        save()
+        loadTask?.cancel()
+        loadTask = Task { [weak self] in
+            await self?.start(song)
+        }
+        if radioOn, queue.count - i <= 4 {
+            fetchRadio(after: song.id)
+        }
+    }
+
+    private func start(_ song: Song) async {
+        do {
+            let stream: Stream
+            if let cached = streams[song.id], Date().timeIntervalSince(cached.at) < 3 * 3600, !triedClients.contains(cached.stream.client) {
+                stream = cached.stream
+            } else {
+                stream = try await YouTube.shared.stream(for: song.id, skipping: triedClients)
+                streams[song.id] = (stream, Date())
+            }
+            guard !Task.isCancelled, current?.id == song.id else { return }
+            triedClients.insert(stream.client)
+            attach(stream, for: song)
+            prefetchNext()
+        } catch {
+            guard !Task.isCancelled, current?.id == song.id else { return }
+            failed(song, because: error.localizedDescription)
+        }
+    }
+
+    private func attach(_ stream: Stream, for song: Song) {
+        let asset = AVURLAsset(url: stream.url, options: ["AVURLAssetHTTPHeaderFieldsKey": ["User-Agent": stream.userAgent]])
+        let item = AVPlayerItem(asset: asset)
+        item.preferredForwardBufferDuration = 30
+        let songId = song.id
+        statusObservation = item.observe(\.status, options: [.new]) { [weak self] observed, _ in
+            let status = observed.status
+            let problem = observed.error?.localizedDescription
+            Task { @MainActor in
+                self?.itemStatusChanged(status, problem: problem, songId: songId)
+            }
+        }
+        player.replaceCurrentItem(with: item)
+        player.play()
+    }
+
+    private func itemStatusChanged(_ status: AVPlayerItem.Status, problem: String?, songId: String) {
+        guard let song = current, song.id == songId else { return }
+        switch status {
+        case .readyToPlay:
+            isLoading = false
+            if let seconds = player.currentItem?.duration.seconds, seconds.isFinite, seconds > 0 {
+                duration = seconds
+            }
+            updateNowPlaying()
+        case .failed:
+            // the link was refused: ask YouTube again with the next phone client before giving up
+            streams[songId] = nil
+            if triedClients.count < YouTube.Client.playback.count {
+                loadTask?.cancel()
+                loadTask = Task { [weak self] in
+                    await self?.start(song)
+                }
+            } else {
+                failed(song, because: problem ?? "The song wouldn't load")
+            }
+        default:
+            break
+        }
+    }
+
+    private func failed(_ song: Song, because reason: String) {
+        isLoading = false
+        Toaster.shared.show("Couldn't play \(song.title)", detail: reason, icon: "exclamationmark.triangle.fill")
+        // move on instead of getting stuck on a song that won't play
+        guard index + 1 < queue.count else { return }
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            guard let self, self.current?.id == song.id else { return }
+            self.load(self.index + 1)
+        }
+    }
+
+    private func prefetchNext() {
+        guard let next = queue[safe: index + 1], streams[next.id] == nil else { return }
+        Task { [weak self] in
+            guard let stream = try? await YouTube.shared.stream(for: next.id) else { return }
+            self?.streams[next.id] = (stream, Date())
+        }
+    }
+
+    private func fetchRadio(after videoId: String) {
+        guard radioTask == nil else { return }
+        radioTask = Task { [weak self] in
+            let more = (try? await YouTube.shared.radio(after: videoId)) ?? []
+            guard let self else { return }
+            let known = Set(self.queue.map(\.id))
+            self.queue.append(contentsOf: more.filter { !known.contains($0.id) })
+            self.radioTask = nil
+            self.save()
+        }
+    }
+
+    private func finished() {
+        if repeatMode == .one {
+            player.seek(to: .zero)
+            player.play()
+            return
+        }
+        if index + 1 < queue.count {
+            load(index + 1)
+        } else if repeatMode == .all, !queue.isEmpty {
+            load(0)
+        } else {
+            player.pause()
+            player.seek(to: .zero)
+            position = 0
+        }
+    }
+
+    private func loadCover(for song: Song) {
+        coverFor = nil
+        guard let url = song.artworkLarge else { cover = nil; return }
+        Task { [weak self] in
+            guard let result = try? await URLSession.shared.data(from: url), let image = UIImage(data: result.0) else { return }
+            guard let self, self.current?.id == song.id else { return }
+            self.cover = image
+            self.coverFor = song.id
+            self.updateNowPlaying()
+        }
+    }
+
+    // MARK: - system hooks
+
+    private func configureSession() {
+        let session = AVAudioSession.sharedInstance()
+        try? session.setCategory(.playback, mode: .default, policy: .longFormAudio)
+        try? session.setActive(true)
+        let center = NotificationCenter.default
+        observers.append(center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
+            let info = note.userInfo
+            let rawType = info?[AVAudioSessionInterruptionTypeKey] as? UInt
+            let rawOptions = info?[AVAudioSessionInterruptionOptionKey] as? UInt
+            MainActor.assumeIsolated {
+                guard let rawType, AVAudioSession.InterruptionType(rawValue: rawType) == .ended else { return }
+                if let rawOptions, AVAudioSession.InterruptionOptions(rawValue: rawOptions).contains(.shouldResume) {
+                    self?.player.play()
+                }
+            }
+        })
+        // headphones unplugged: pause like every music app does
+        observers.append(center.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { [weak self] note in
+            let raw = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt
+            MainActor.assumeIsolated {
+                if let raw, AVAudioSession.RouteChangeReason(rawValue: raw) == .oldDeviceUnavailable {
+                    self?.player.pause()
+                }
+            }
+        })
+    }
+
+    private func observePlayer() {
+        player.automaticallyWaitsToMinimizeStalling = true
+        timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.5, preferredTimescale: 600), queue: .main) { [weak self] time in
+            let seconds = time.seconds
+            MainActor.assumeIsolated {
+                self?.tick(seconds)
+            }
+        }
+        itemObservation = player.observe(\.timeControlStatus, options: [.new]) { [weak self] observed, _ in
+            let status = observed.timeControlStatus
+            Task { @MainActor in
+                self?.playbackChanged(status)
+            }
+        }
+        observers.append(NotificationCenter.default.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification, object: nil, queue: .main) { [weak self] note in
+            let ended = note.object as AnyObject?
+            MainActor.assumeIsolated {
+                guard let self, let ended, ended === self.player.currentItem else { return }
+                self.finished()
+            }
+        })
+    }
+
+    private func tick(_ seconds: Double) {
+        guard seconds.isFinite else { return }
+        if !seeking { position = seconds }
+        if let total = player.currentItem?.duration.seconds, total.isFinite, total > 0, abs(total - duration) > 0.5 {
+            duration = total
+            updateNowPlaying()
+        }
+        if player.timeControlStatus == .playing {
+            listened += 0.5
+            if listened >= 30 {
+                Library.shared.addListening(seconds: listened)
+                listened = 0
+            }
+        }
+    }
+
+    private func playbackChanged(_ status: AVPlayer.TimeControlStatus) {
+        let playing = status != .paused
+        if playing != isPlaying {
+            isPlaying = playing
+            Social.shared.nowPlaying(playing ? current : nil)
+        }
+        if status == .playing { isLoading = false }
+        updateNowPlaying()
+    }
+
+    private func configureRemote() {
+        let center = MPRemoteCommandCenter.shared()
+        onRemote(center.playCommand) { $0.player.play() }
+        onRemote(center.pauseCommand) { $0.player.pause() }
+        onRemote(center.togglePlayPauseCommand) { $0.toggle() }
+        onRemote(center.nextTrackCommand) { $0.next() }
+        onRemote(center.previousTrackCommand) { $0.previous() }
+        center.changePlaybackPositionCommand.addTarget { [weak self] event in
+            guard let event = event as? MPChangePlaybackPositionCommandEvent else { return .commandFailed }
+            let time = event.positionTime
+            MainActor.assumeIsolated {
+                self?.seek(to: time)
+            }
+            return .success
+        }
+    }
+
+    private func onRemote(_ command: MPRemoteCommand, _ action: @escaping @MainActor (Player) -> Void) {
+        command.addTarget { [weak self] _ in
+            MainActor.assumeIsolated {
+                if let self { action(self) }
+            }
+            return .success
+        }
+    }
+
+    private func updateNowPlaying() {
+        guard let song = current else {
+            MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+            return
+        }
+        var info: [String: Any] = [
+            MPMediaItemPropertyTitle: song.title,
+            MPMediaItemPropertyArtist: song.artist,
+            MPNowPlayingInfoPropertyElapsedPlaybackTime: position,
+            MPMediaItemPropertyPlaybackDuration: duration,
+            MPNowPlayingInfoPropertyPlaybackRate: player.timeControlStatus == .playing ? 1.0 : 0.0,
+            MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue,
+        ]
+        if let album = song.album { info[MPMediaItemPropertyAlbumTitle] = album }
+        if let cover, coverFor == song.id { info[MPMediaItemPropertyArtwork] = Player.artwork(cover) }
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+    }
+
+    // built outside the main actor: the system asks for the picture from its own thread
+    nonisolated private static func artwork(_ image: UIImage) -> MPMediaItemArtwork {
+        MPMediaItemArtwork(boundsSize: image.size) { _ in image }
+    }
+
+    // MARK: - remembering the queue between launches
+
+    private struct Saved: Codable {
+        var queue: [Song]
+        var index: Int
+        var repeatMode: RepeatMode
+    }
+
+    private func save() {
+        let saved = Saved(queue: Array(queue.prefix(200)), index: min(index, 199), repeatMode: repeatMode)
+        if let data = try? JSONEncoder().encode(saved) {
+            UserDefaults.standard.set(data, forKey: "rp.queue")
+        }
+    }
+
+    private func restore() {
+        guard let data = UserDefaults.standard.data(forKey: "rp.queue"),
+              let saved = try? JSONDecoder().decode(Saved.self, from: data),
+              saved.queue.indices.contains(saved.index) else { return }
+        queue = saved.queue
+        index = saved.index
+        repeatMode = saved.repeatMode
+        duration = Double(saved.queue[saved.index].duration)
+        if let song = current { loadCover(for: song) }
+    }
+}

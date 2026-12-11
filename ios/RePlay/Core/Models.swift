@@ -1,0 +1,96 @@
+import Foundation
+
+/// One song. `id` is the YouTube video id, the same id the Android app puts in your friends status,
+/// so "play along" works across iPhone and Android.
+struct Song: Codable, Hashable, Identifiable {
+    var id: String
+    var title: String
+    var artist: String
+    var album: String? = nil
+    var artwork: String? = nil
+    /// seconds, 0 when unknown
+    var duration: Int = 0
+
+    /// a sharper cover than the tiny one YouTube lists
+    var artworkLarge: URL? {
+        Song.sized(artwork, 720) ?? URL(string: "https://i.ytimg.com/vi/\(id)/hqdefault.jpg")
+    }
+
+    var artworkSmall: URL? {
+        Song.sized(artwork, 226) ?? URL(string: "https://i.ytimg.com/vi/\(id)/mqdefault.jpg")
+    }
+
+    var durationText: String { duration > 0 ? Song.clock(Double(duration)) : "" }
+
+    var shareURL: URL? { URL(string: "https://music.youtube.com/watch?v=\(id)") }
+
+    static func sized(_ raw: String?, _ px: Int) -> URL? {
+        guard var s = raw, !s.isEmpty else { return nil }
+        if s.hasPrefix("//") { s = "https:" + s }
+        // googleusercontent covers carry their size at the end ("=w60-h60-l90-rj")
+        if s.contains("googleusercontent.com") || s.contains("ggpht.com") {
+            if let eq = s.lastIndex(of: "=") {
+                s = String(s[..<eq]) + "=w\(px)-h\(px)-l90-rj"
+            }
+        }
+        return URL(string: s)
+    }
+
+    static func clock(_ seconds: Double) -> String {
+        guard seconds.isFinite, seconds >= 0 else { return "0:00" }
+        let total = Int(seconds.rounded(.down))
+        let h = total / 3600, m = (total % 3600) / 60, s = total % 60
+        return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%d:%02d", m, s)
+    }
+
+    /// "3:41" or "1:02:03" to seconds
+    static func seconds(_ text: String) -> Int? {
+        let parts = text.split(separator: ":").map { Int($0) }
+        guard parts.count >= 2, parts.count <= 3, parts.allSatisfy({ $0 != nil }) else { return nil }
+        return parts.compactMap { $0 }.reduce(0) { $0 * 60 + $1 }
+    }
+}
+
+/// An album or playlist card on the home page; opening it lists its songs.
+struct MusicList: Hashable, Identifiable {
+    var id: String          // browse id
+    var title: String
+    var subtitle: String
+    var artwork: String?
+    var artworkURL: URL? { Song.sized(artwork, 400) }
+}
+
+enum ShelfItem: Hashable, Identifiable {
+    case song(Song)
+    case list(MusicList)
+
+    var id: String {
+        switch self {
+        case .song(let s): return "s:" + s.id
+        case .list(let c): return "c:" + c.id
+        }
+    }
+}
+
+struct Shelf: Hashable, Identifiable {
+    var id: String { title }
+    var title: String
+    var items: [ShelfItem]
+
+    var songs: [Song] {
+        items.compactMap { if case .song(let s) = $0 { return s } else { return nil } }
+    }
+}
+
+/// A playable link for one song.
+struct Stream {
+    var url: URL
+    var userAgent: String
+    var client: String
+}
+
+extension Array {
+    subscript(safe index: Int) -> Element? {
+        indices.contains(index) ? self[index] : nil
+    }
+}

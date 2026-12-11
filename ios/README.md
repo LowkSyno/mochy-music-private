@@ -1,0 +1,50 @@
+# Re:Play for iPhone (early)
+
+> Built on top of **Mochy Music** by realidkroo: https://github.com/realidkroo/mochy-music
+> Mochy grew out of ViviMusic and Metrolist. Please support the real dev!
+
+This is the iPhone version of Re:Play: a SwiftUI app with the same look and the same friends system as the
+Android app, so iPhone and Android friends see each other, react to each other and play along.
+
+## What's in version 0.1
+
+- Search YouTube Music (songs), with suggestions while you type and your recent searches
+- Home: friends who are playing right now, "Jump back in", YouTube Music's own shelves, albums and playlists
+- Player: blurred moving cover background, swipe the cover to skip, synced lyrics (LRCLIB), queue you can
+  reorder, sleep timer, AirPlay, share
+- Radio: after the song you pick, similar songs keep coming
+- Background playback, lock screen and Control Center controls, AirPods buttons, the Dynamic Island shows the song
+- Liked songs, recently played, minutes listened this week
+- Friends: your friend card (tap it for your QR code), add by code / username / link / camera, requests,
+  statuses (online, idle, do not disturb, appear offline), what friends are playing, play along,
+  emoji reactions, the weekly leaderboard, profile pictures
+- Shake to report a bug (goes to the same bug_reports table as Android)
+
+Not yet: downloads, your own playlists, Listen Together rooms, the DJ, widgets.
+
+## Installing with AltStore (Windows PC)
+
+1. On the PC: install iTunes and iCloud **from Apple's website** (not the Microsoft Store), then install
+   AltServer from https://altstore.io and start it (it sits in the tray).
+2. Plug the iPhone in with a cable, tap "Trust" on the phone. In the tray: AltServer → Install AltStore →
+   pick the iPhone → sign in with your Apple ID.
+3. On the iPhone: Settings → General → VPN & Device Management → trust your Apple ID.
+   On iOS 16 and newer also turn on Settings → Privacy & Security → Developer Mode (the phone restarts).
+4. Get `RePlay.ipa` onto the phone (AirDrop, Files, iCloud Drive), open AltStore → My Apps → "+" → pick it.
+5. Free Apple IDs: the app has to be refreshed every 7 days. Keep AltServer running on the PC on the same
+   Wi-Fi and AltStore refreshes it by itself, or tap "Refresh All".
+
+## For testers
+
+- Friends need a username first (Friends tab). Add the Android people with their RP- code.
+- Something broke? Shake the phone, write what happened, keep "Include app info" on, send.
+- Songs that won't play: say which song in the report; YouTube changes things often.
+
+## Building
+
+GitHub builds it on every push that touches `ios/` (workflow: `.github/workflows/ios.yml`) and attaches
+`RePlay.ipa` to the run. On a Mac you can also run `brew install xcodegen && cd ios && xcodegen generate`
+and open `RePlay.xcodeproj`.
+
+The friends server address and its public key come from the repository secrets `SUPABASE_URL` and
+`SUPABASE_ANON_KEY`. Without them the app still plays music; friends just stay off.
