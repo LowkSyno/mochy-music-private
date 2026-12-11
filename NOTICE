@@ -10,3 +10,7 @@ ViviMusic, built on Metrolist; those credits stay too (see the README's credits 
 
 Changes in this build: the Immersive player, album page extras, artist logos via
 fanart.tv, profile banners and GIF profile pictures, and the Re:Play name.
+
+Re:Play for iPhone (the ios/ folder) is a new SwiftUI app, but it carries the same
+Re:Play design and friends system, so it counts as part of this Mochy-based project
+too: credit for the idea and the look goes back to Mochy Music by realidkroo.

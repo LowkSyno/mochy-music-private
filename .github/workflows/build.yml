@@ -9,6 +9,8 @@ on:
       - 'fastlane/**'
       - 'assets/**'
       - '.github/**/*.md'
+      - 'ios/**'
+      - '.github/workflows/ios.yml'
   pull_request:
     branches: [ '**' ]
 
