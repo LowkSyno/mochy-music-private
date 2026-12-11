@@ -206,6 +206,25 @@ internal fun SmoothSection(modifier: Modifier = Modifier) {
     }
 }
 
+// ambient light: the playing song's colour glowing over the app from behind the player bar
+@Composable
+internal fun AmbientLightSection(modifier: Modifier = Modifier) {
+    val (on, setOn) = rememberPreference(com.mochyy.mochymusic.constants.AmbientLightKey, defaultValue = true)
+    EffectCard(
+        title = "Ambient light",
+        checked = on,
+        onCheckedChange = setOn,
+        preview = { AmbientLightPreview(on) },
+        modifier = modifier,
+    ) {
+        Text(
+            text = "The song's colour glows softly up from the player bar, like a room lit by a screen",
+            style = CaptionStyle,
+            color = Color.White.copy(alpha = 0.5f),
+        )
+    }
+}
+
 // blur on things themselves, apart from the glass: lyric lines, the cover zooming away, title morphs, menus, page wipes
 @Composable
 internal fun ElementBlurSection(modifier: Modifier = Modifier) {

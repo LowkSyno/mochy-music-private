@@ -144,6 +144,10 @@ private fun EditProfileContent(currentName: String, currentPhoto: Any?, profileI
                 Text(stringResource(R.string.profile_banner_label), color = Onb.Muted, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(12.dp))
                 ProfileBannerPicker()
+                Spacer(Modifier.height(24.dp))
+                Text("Card finish", color = Onb.Muted, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(14.dp))
+                CardFinishPicker()
                 Spacer(Modifier.height(16.dp))
                 ProfileVerifiedSwitch()
             }

@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.mochyy.mochymusic.R
+import com.mochyy.mochymusic.ui.screens.profile.cardFinish
 import com.mochyy.mochymusic.ui.theme.RoundedCornerShape
 import kotlinx.coroutines.flow.first
 
@@ -112,8 +113,11 @@ internal fun ProfileIdCard(
 ) {
     val name = idCardName(username)
     val shape = RoundedCornerShape(22.dp)
-    val bodyText = if (silver) Color(0xFF111114) else Color.White
-    val mutedText = if (silver) Color(0xFF3A3A40) else Color(0xFFB5B5B5)
+    // the finish picked in edit profile; the onboarding's silver card stays silver
+    val finish = if (silver) com.mochyy.mochymusic.ui.screens.profile.CardFinish.SILVER else com.mochyy.mochymusic.ui.screens.profile.rememberCardFinish()
+    val dark = finish.darkText
+    val bodyText = if (dark) Color(0xFF111114) else Color.White
+    val mutedText = if (dark) Color(0xFF3A3A40) else Color(0xFFB5B5B5)
 
     BoxWithConstraints(
         modifier = modifier
@@ -121,10 +125,15 @@ internal fun ProfileIdCard(
             .aspectRatio(IdCardAspect)
             .then(if (anchors != null) Modifier.onPlaced { anchors.root = it } else Modifier)
             .clip(shape)
-            .then(if (silver) Modifier.silverSurface(sheen) else Modifier.background(Color(0xFF2F2F2F)))
+            .then(
+                when {
+                    silver -> Modifier.silverSurface(sheen)
+                    else -> Modifier.cardFinish(finish, sheen)
+                },
+            )
             .drawWithContent {
                 drawContent()
-                if (pressed()) drawRect(Color.White.copy(alpha = if (silver) 0.28f else 0.14f))
+                if (pressed()) drawRect(Color.White.copy(alpha = if (dark) 0.28f else 0.14f))
             },
     ) {
         // everything scales with the card, so it reads the same on a narrow phone and a tablet
@@ -168,7 +177,7 @@ internal fun ProfileIdCard(
                             .size(unit * 96f)
                             .flyingPart(anchors, photoAlpha) { this.photo = it }
                             .clip(CircleShape)
-                            .background(if (silver) Color(0xFF5A5A60) else Color(0xFF4F4F4F))
+                            .background(if (dark) Color(0xFF5A5A60) else Color(0xFF4F4F4F))
                             .then(if (onPhotoClick != null) Modifier.clickable(onClick = onPhotoClick) else Modifier),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -237,8 +246,12 @@ internal fun ProfileIdCard(
             }
             MarqueeStrip(
                 text = stringResource(R.string.onb_card_of_name, name),
-                color = if (silver) Color(0xFF2B2B30).copy(alpha = 0.75f) else Color(0xFF8A8A8A),
-                background = if (silver) Color.Black.copy(alpha = 0.18f) else Color(0xFF1B1B1B),
+                color = if (dark) Color(0xFF2B2B30).copy(alpha = 0.75f) else Color(0xFF8A8A8A),
+                background = when {
+                    dark -> Color.Black.copy(alpha = 0.18f)
+                    finish == com.mochyy.mochymusic.ui.screens.profile.CardFinish.GRAPHITE -> Color(0xFF1B1B1B)
+                    else -> Color.Black.copy(alpha = 0.3f)
+                },
                 modifier = Modifier
                     .width(unit * 40f)
                     .fillMaxHeight(),

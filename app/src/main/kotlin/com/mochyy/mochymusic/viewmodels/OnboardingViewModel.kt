@@ -111,8 +111,8 @@ class OnboardingViewModel @Inject constructor(
                 prefs[YtReportPlaysKey] = choices.reportPlays
                 prefs[YtPullHistoryKey] = choices.copyHistory
             }
-            // its own scope: keeps going after onboarding closes
-            youTubeSync.syncNow()
+            // its own scope: keeps going after onboarding closes, with its start and result on the top toast since setup moves on
+            youTubeSync.syncNow(announce = true)
         }
     }
 

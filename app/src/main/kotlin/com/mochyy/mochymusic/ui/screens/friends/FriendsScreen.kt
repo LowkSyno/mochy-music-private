@@ -108,6 +108,7 @@ import com.mochyy.mochymusic.social.SocialStatusKey
 import com.mochyy.mochymusic.ui.component.AppSwitch
 import com.mochyy.mochymusic.ui.component.HomeContentInset
 import com.mochyy.mochymusic.ui.component.TopToaster
+import com.mochyy.mochymusic.ui.component.pressBounce
 import com.mochyy.mochymusic.ui.component.rememberDeviceTilt
 import com.mochyy.mochymusic.ui.screens.setup.onboarding.IdCardAspect
 import com.mochyy.mochymusic.ui.screens.setup.onboarding.ProfileIdCard
@@ -182,7 +183,8 @@ fun FriendsScreen(navController: NavController) {
         modifier = Modifier.fillMaxSize(),
         contentPadding = LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Bottom).asPaddingValues(),
     ) {
-        item {
+        // once signed in, the top is a hero like home's; before that, a plain title
+        if (state !is SocialState.Ready) item {
             Text(
                 "Friends",
                 style = Title,
@@ -204,6 +206,8 @@ fun FriendsScreen(navController: NavController) {
             }
             SocialState.NeedsProfile -> item { ClaimUsername(localName, photo) }
             is SocialState.Ready -> {
+                item(key = "hero") { FriendsHero(s.me) }
+                item { Spacer(Modifier.height(8.dp)) }
                 item { MyCard(s.me, localName, photo) }
                 item { ListenTogetherSection() }
                 item { AddFriendSection() }
@@ -265,14 +269,17 @@ private fun Pill(
     onClick: () -> Unit,
 ) {
     val haptics = LocalHapticFeedback.current
+    // squishes under the finger like mochy's other pills
+    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
         modifier = modifier
+            .pressBounce(interaction, pressedScale = 0.92f)
             .height(44.dp)
             .clip(CircleShape)
             .background(if (primary) Color.White.copy(alpha = if (enabled) 1f else 0.35f) else SurfaceHi)
-            .clickable(enabled = enabled) {
+            .clickable(interactionSource = interaction, indication = androidx.compose.material3.ripple(), enabled = enabled) {
                 haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
                 onClick()
             }
@@ -386,8 +393,11 @@ private fun LeaningIdCard(
     var pressed by remember { mutableStateOf(false) }
     val device = rememberDeviceTilt()
     var sway by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(Unit) {
-        val start = withInfiniteAnimationFrameNanos { it }
+    // the idle sway draws a frame every vsync, which also re-blurs the glass bars over it, so smooth mode keeps the card still
+    val (smooth) = com.mochyy.mochymusic.utils.rememberPreference(com.mochyy.mochymusic.constants.SmoothModeKey, defaultValue = false)
+    LaunchedEffect(smooth) {
+        if (smooth) return@LaunchedEffect
+        val start = withInfiniteAnimationFrameNanos { it } - (sway * 1_000_000_000f).toLong()
         while (true) withInfiniteAnimationFrameNanos { sway = (it - start) / 1_000_000_000f }
     }
     LaunchedEffect(Unit) {

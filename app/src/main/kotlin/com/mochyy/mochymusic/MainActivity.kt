@@ -1391,6 +1391,8 @@ class MainActivity : ComponentActivity() {
                                         )
                                     }
                                     }
+                                    // the song's colour glowing over the pages, inside the glass capture so the bars pick it up too
+                                    com.mochyy.mochymusic.ui.component.AmbientLight()
                                     }
                                     }
                                     }
@@ -1425,6 +1427,9 @@ class MainActivity : ComponentActivity() {
 
                     // action feedback ("Added to Queue", "Undo"...) drops in over the sheets too
                     com.mochyy.mochymusic.ui.component.TopToastHost()
+
+                    // what mochy dj is saying, word by word with its voice
+                    com.mochyy.mochymusic.ui.component.DjCaptionHost()
 
                     // "share song" from any menu opens here, over the app and the player
                     com.mochyy.mochymusic.ui.player.share.song.SongShareHost()

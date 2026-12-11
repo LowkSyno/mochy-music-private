@@ -69,6 +69,12 @@ private const val DroppedWindowMs = 10_000L
 // auto never steps below this, a smaller picture than that isn't worth showing
 private const val SmallestStepDown = 360
 
+// what auto assumes the connection can do before it has measured anything, about right for 1080p on wi-fi and 720p on data
+private const val UnmeteredStartBitrate = 6_000_000L
+private const val MeteredStartBitrate = 2_500_000L
+// how much is buffered before auto steps up a size (exoplayer waits 10 s)
+private const val QualityClimbMs = 3_000
+
 private val ManifestUri: Uri = Uri.parse("https://www.youtube.com/mochy-video.mpd")
 
 // the youtube video's own thread: building, loading and letting go of a player never lands on a frame
@@ -266,6 +272,24 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
         // a hardware decoder that won't start (busy, or this tv's can't take the stream) hands over to the next one, it used to leave the ring spinning for good
         ExoPlayer.Builder(appContext, DefaultRenderersFactory(appContext).setEnableDecoderFallback(true))
             .setLooper(handler.looper)
+            // exoplayer's first guess at the connection started every video at 240p or 360p and took ten seconds or more to sharpen:
+            // a braver first guess (braver still on wi-fi) and a quicker climb have it sharp within a few seconds
+            .setBandwidthMeter(
+                androidx.media3.exoplayer.upstream.DefaultBandwidthMeter.Builder(appContext)
+                    .setInitialBitrateEstimate(if (onUnmeteredNetwork()) UnmeteredStartBitrate else MeteredStartBitrate)
+                    .build()
+            )
+            .setTrackSelector(
+                androidx.media3.exoplayer.trackselection.DefaultTrackSelector(
+                    appContext,
+                    androidx.media3.exoplayer.trackselection.AdaptiveTrackSelection.Factory(
+                        QualityClimbMs,
+                        androidx.media3.exoplayer.trackselection.AdaptiveTrackSelection.DEFAULT_MAX_DURATION_FOR_QUALITY_DECREASE_MS,
+                        androidx.media3.exoplayer.trackselection.AdaptiveTrackSelection.DEFAULT_MIN_DURATION_TO_RETAIN_AFTER_DISCARD_MS,
+                        androidx.media3.exoplayer.trackselection.AdaptiveTrackSelection.DEFAULT_BANDWIDTH_FRACTION,
+                    ),
+                )
+            )
             .setLoadControl(
                 DefaultLoadControl.Builder()
                     .setBufferDurationsMs(MinBufferMs, MaxBufferMs, BufferToStartMs, BufferToResumeMs)
@@ -281,6 +305,10 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
                 addListener(listener)
                 addAnalyticsListener(frameWatch)
             }
+
+    private fun onUnmeteredNetwork(): Boolean = runCatching {
+        appContext.getSystemService(android.net.ConnectivityManager::class.java)?.isActiveNetworkMetered == false
+    }.getOrDefault(false)
 
     private fun capLines() = minOf(decoderCap, if (quality == VideoQuality.AUTO) autoCap else quality.shortSide)
 

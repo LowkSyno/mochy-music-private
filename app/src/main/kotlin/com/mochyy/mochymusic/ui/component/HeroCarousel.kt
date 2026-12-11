@@ -376,10 +376,14 @@ internal fun heroCarouselItems(
     showGacha: Boolean,
     speedDial: SpeedDialHeroItem? = null,
     rewrap: RewrapHeroItem? = null,
+    dj: Boolean = false,
 ): List<HeroCarouselItem> = buildList {
     // while the year's story is out it leads the hero
     rewrap?.let(::add)
     lastPlayedSong?.let { add(KeepListeningItem(it, isLastPlayed = true)) }
+
+    // the dj comes second, once there's listening for it to work from
+    if (dj) add(DjHeroItem)
 
     // speed dial and the gacha follow the first card; buried behind the picks, most people never got that far
     speedDial?.let(::add)
@@ -414,7 +418,7 @@ internal fun heroCarouselItems(
 }
 
 // the gacha and speed dial cards aren't picks, so they don't count toward the hero's five
-private val HeroCarouselItem.isSpecialCard: Boolean get() = this is GachaItem || this is SpeedDialHeroItem || this is RewrapHeroItem
+private val HeroCarouselItem.isSpecialCard: Boolean get() = this is GachaItem || this is SpeedDialHeroItem || this is RewrapHeroItem || this is DjHeroItem
 
 // the extra cards, one per related row plus a song on repeat and a forgotten favourite, with an artist row leading as the most personal
 internal fun extraHeroPicks(
@@ -600,8 +604,10 @@ fun HeroCarousel(
         onRepeat?.firstOrNull()?.id,
         forgottenFavorites?.firstOrNull()?.id,
     ) { extraHeroPicks(similarRecommendations, onRepeat, forgottenFavorites) }
-    val carouselItems = remember(keepListening, lastPlayedSong, dailyDiscover, showGacha, starterItems, playlistPicks, extras, speedDial, rewrapItem) {
-        heroCarouselItems(lastPlayedSong, dailyDiscover, extras, playlistPicks, keepListening, starterItems, showGacha, speedDial, rewrapItem)
+    // mochy dj needs some listening to build a set from
+    val showDj = lastPlayedSong != null && !keepListening.isNullOrEmpty()
+    val carouselItems = remember(keepListening, lastPlayedSong, dailyDiscover, showGacha, starterItems, playlistPicks, extras, speedDial, rewrapItem, showDj) {
+        heroCarouselItems(lastPlayedSong, dailyDiscover, extras, playlistPicks, keepListening, starterItems, showGacha, speedDial, rewrapItem, showDj)
     }
 
     val heroHeight = heroHeight()
@@ -831,6 +837,13 @@ private fun HeroPager(
                     held = heroHeld,
                     onView = onOpenRewrap,
                     onShare = onShareRewrap,
+                )
+            } else if (item is DjHeroItem) {
+                DjHeroPage(
+                    pageOffset = { pagerState.offsetOf(page) },
+                    wipeCurve = { wipeCurve },
+                    transitionBlur = edgeBlur,
+                    playerConnection = playerConnection,
                 )
             } else if (item is SpeedDialHeroItem) {
                 SpeedDialHeroPage(
@@ -1262,7 +1275,7 @@ private fun HeroLabelLine(label: HeroLabel) {
     }
 }
 
-internal enum class HeroPillKind { Play, Pause, View, Roll, Rolling, Summon, Random, Picking, Share }
+internal enum class HeroPillKind { Play, Pause, View, Roll, Rolling, Summon, Random, Picking, Share, Join, Switch }
 
 // the 33dp light pill from the figma, it squishes under the finger and new content pops in while the pill eases to its new width
 @Composable
@@ -1292,7 +1305,7 @@ internal fun HeroPill(
                     .padding(
                         start = when (current) {
                             HeroPillKind.Play, HeroPillKind.Pause -> 21.dp
-                            HeroPillKind.View, HeroPillKind.Summon, HeroPillKind.Share -> 17.dp
+                            HeroPillKind.View, HeroPillKind.Summon, HeroPillKind.Share, HeroPillKind.Join, HeroPillKind.Switch -> 17.dp
                             HeroPillKind.Roll, HeroPillKind.Rolling, HeroPillKind.Random, HeroPillKind.Picking -> 11.dp
                         },
                         end = if (current.hasDie) 13.dp else 17.dp,
@@ -1314,7 +1327,7 @@ internal fun HeroPill(
                         GachaDie(spinning = current == HeroPillKind.Rolling || current == HeroPillKind.Picking)
                         Spacer(Modifier.width(8.dp))
                     }
-                    HeroPillKind.View, HeroPillKind.Summon, HeroPillKind.Share -> Unit
+                    HeroPillKind.View, HeroPillKind.Summon, HeroPillKind.Share, HeroPillKind.Join, HeroPillKind.Switch -> Unit
                 }
                 Text(
                     text = when (current) {
@@ -1327,11 +1340,13 @@ internal fun HeroPill(
                         HeroPillKind.Random -> stringResource(R.string.speed_dial_random)
                         HeroPillKind.Picking -> stringResource(R.string.speed_dial_picking)
                         HeroPillKind.Share -> stringResource(R.string.rw_hero_share)
+                        HeroPillKind.Join -> "Join room"
+                        HeroPillKind.Switch -> "Switch it up"
                     },
                     style = HomeLabelStyle,
                     color = HeroPillContent,
                 )
-                if (current == HeroPillKind.View || current == HeroPillKind.Summon) {
+                if (current == HeroPillKind.View || current == HeroPillKind.Summon || current == HeroPillKind.Join || current == HeroPillKind.Switch) {
                     Spacer(Modifier.width(5.dp))
                     Icon(
                         painter = painterResource(R.drawable.arrow_forward),

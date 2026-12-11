@@ -128,6 +128,7 @@ fun GestureScreen(navController: NavController) = CustomisationScreen(navControl
 // the customize page's parts in order, with what a search or a settings result can find each one by
 private enum class CustomiseSection(@StringRes val titleRes: Int, val keys: List<String>, val words: String) {
     SMOOTH(R.string.customise_smooth_mode, listOf("Smooth mode"), "smooth mode performance lag stutter fast speed battery lite light frames fps"),
+    AMBIENT(R.string.customise_ambient_light, listOf("Ambient light"), "ambient light glow colour color lighting room song cover"),
     ICONS(R.string.customise_icons, listOf("Icons", "App icon"), "icon icons app launcher home screen mochy outline anime material you white black dark transparent"),
     FONT(R.string.customise_font, listOf(FontHighlightKey), "font typeface ttf otf import system heading subheading global bold italic light customizer 폰트 글꼴"),
     ROUNDING(R.string.customise_cover_rounding, listOf("Cover rounding"), "cover rounding corner radius square rounded art"),
@@ -273,6 +274,7 @@ private fun CustomiseSectionContent(section: CustomiseSection, fontSectionState:
     val pagerBleed = if (bleedPager) Modifier.bleedHorizontally(CustomisePageMargin) else Modifier
     when (section) {
         CustomiseSection.SMOOTH -> SmoothSection()
+        CustomiseSection.AMBIENT -> AmbientLightSection()
         CustomiseSection.ICONS -> IconsSection()
         CustomiseSection.FONT -> FontSection(fontSectionState)
         CustomiseSection.ROUNDING -> {

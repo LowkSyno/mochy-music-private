@@ -4,7 +4,7 @@ package com.mochyy.mochymusic.ui.player.styles
 
 import android.os.Build
 import androidx.annotation.RequiresApi
-import androidx.compose.foundation.border
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.runtime.Composable
@@ -65,16 +65,34 @@ internal fun LiquidGlass(
     content: @Composable BoxScope.() -> Unit,
 ) {
     val real = glass != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    // like apple's glass, the light on the rim moves as the phone tips; smooth mode keeps it still and the sensor off
+    val (smooth) = com.mochyy.mochymusic.utils.rememberPreference(com.mochyy.mochymusic.constants.SmoothModeKey, defaultValue = false)
+    val light: () -> Offset = if (smooth) {
+        { RestingLight }
+    } else {
+        val tilt = com.mochyy.mochymusic.ui.component.rememberDeviceTilt()
+        remember(tilt) {
+            {
+                val x = RestingLight.x + tilt.rotationY / 14f * 0.9f
+                val y = RestingLight.y + tilt.rotationX / 14f * 0.7f
+                val len = kotlin.math.sqrt(x * x + y * y).coerceAtLeast(0.001f)
+                Offset(x / len, y / len)
+            }
+        }
+    }
     Box(modifier, propagateMinConstraints = false) {
         if (real && glass != null) RealGlassBackdrop(glass, shape, corner, blurPx)
         Box(
             Modifier
                 .matchParentSize()
-                .glassSheen(shape, strength, overBlur = real),
+                .glassSheen(shape, strength, overBlur = real, light = light),
         )
         content()
     }
 }
+
+// where the light comes from with the phone held still: up and a little to the left, as a direction
+private val RestingLight = Offset(-0.45f, -0.89f)
 
 /** the blurred, bent picture of what's behind, cut to the glass's shape */
 @Composable
@@ -181,35 +199,60 @@ half4 main(float2 coord) {
 """
 
 /**
- * the light on the glass: a see-through fill that's brighter at the top, a soft shine in the top left like light caught on a
- * curved edge, and a thin bright rim. over a real blur the fill is lighter, since the blur already reads as glass
+ * the light on the glass, the way apple draws it: a see-through fill that's brighter toward the light, a soft shine where the
+ * light lands, a faint shade on the far side for depth, and a rim that's brightest facing the light with a weaker catch on the
+ * opposite edge. [light] is the direction the light comes from (a unit vector, y down), read while drawing so a tilt only redraws.
+ * over a real blur the fill is lighter, since the blur already reads as glass
  */
-private fun Modifier.glassSheen(shape: Shape, strength: Float, overBlur: Boolean): Modifier {
+private fun Modifier.glassSheen(shape: Shape, strength: Float, overBlur: Boolean, light: () -> Offset): Modifier {
     val fill = if (overBlur) 0.55f else 1f
     return this
         .clip(shape)
         .drawBehind {
+            val l = light()
+            val c = Offset(size.width / 2f, size.height / 2f)
+            val reach = size.maxDimension / 2f
+            val toward = c + Offset(l.x * reach, l.y * size.height / 2f)
+            val away = c - Offset(l.x * reach, l.y * size.height / 2f)
             drawRect(
-                Brush.verticalGradient(
+                Brush.linearGradient(
                     0f to Color.White.copy(alpha = (0.20f * strength + 0.06f) * fill),
                     1f to Color.White.copy(alpha = (0.05f * strength + 0.03f) * fill),
+                    start = toward,
+                    end = away,
                 )
             )
+            // where the light lands
             drawRect(
                 Brush.radialGradient(
                     colors = listOf(Color.White.copy(alpha = 0.22f * strength), Color.Transparent),
-                    center = Offset(size.width * 0.28f, size.height * 0.12f),
+                    center = Offset(size.width * (0.5f + l.x * 0.32f), size.height * (0.5f + l.y * 0.45f)),
                     radius = size.maxDimension * 0.6f,
                 )
             )
+            // a little shade on the far side, what makes it read as a thick piece of glass rather than a sticker
+            drawRect(
+                Brush.linearGradient(
+                    0f to Color.Transparent,
+                    0.7f to Color.Transparent,
+                    1f to Color.Black.copy(alpha = 0.10f * strength),
+                    start = toward,
+                    end = away,
+                )
+            )
+            // the rim: twice the width since the clip keeps only the inside half
+            val outline = shape.createOutline(size, layoutDirection, this)
+            drawOutline(
+                outline = outline,
+                brush = Brush.linearGradient(
+                    0f to Color.White.copy(alpha = 0.62f),
+                    0.45f to Color.White.copy(alpha = 0.12f),
+                    0.6f to Color.White.copy(alpha = 0.10f),
+                    1f to Color.White.copy(alpha = 0.34f),
+                    start = toward,
+                    end = away,
+                ),
+                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.dp.toPx()),
+            )
         }
-        .border(
-            width = 1.dp,
-            brush = Brush.verticalGradient(
-                0f to Color.White.copy(alpha = 0.55f),
-                0.5f to Color.White.copy(alpha = 0.14f),
-                1f to Color.White.copy(alpha = 0.28f),
-            ),
-            shape = shape,
-        )
 }

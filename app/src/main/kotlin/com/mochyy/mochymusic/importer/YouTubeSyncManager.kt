@@ -74,7 +74,8 @@ class YouTubeSyncManager @Inject constructor(
         }
     }
 
-    fun syncNow() = launchTask("Syncing with YouTube Music…") {
+    /** [announce] puts the start and the result on the top toast, for a sync started from somewhere that doesn't show this state (setup) */
+    fun syncNow(announce: Boolean = false) = launchTask("Syncing with YouTube Music…", announce) {
         requireOnlineAndSignedIn()
         context.dataStore.edit { it[YtSyncHoldKey] = false }
         syncUtils.performFullSyncSuspend(manual = true)
@@ -171,11 +172,16 @@ class YouTubeSyncManager @Inject constructor(
         _state.value = _state.value.copy(label = label)
     }
 
-    private fun launchTask(label: String, block: suspend () -> String) {
-        if (job?.isActive == true) return
+    private fun launchTask(label: String, announce: Boolean = false, block: suspend () -> String) {
+        if (job?.isActive == true) {
+            if (announce) com.mochyy.mochymusic.ui.component.TopToaster.show("Already syncing with YouTube Music…", iconRes = R.drawable.sync)
+            return
+        }
         _state.value = _state.value.copy(running = true, label = label, message = null)
+        if (announce) com.mochyy.mochymusic.ui.component.TopToaster.show(label, iconRes = R.drawable.sync, durationMs = 3500L)
         job = scope.launch {
             var message: String? = null
+            var failed = false
             try {
                 message = block()
             } catch (e: CancellationException) {
@@ -183,10 +189,16 @@ class YouTubeSyncManager @Inject constructor(
                 throw e
             } catch (e: SyncPreconditionException) {
                 message = e.message
+                failed = true
             } catch (e: Exception) {
                 Timber.e(e, "YouTube sync task failed")
                 message = "Something went wrong: ${e.message ?: e.javaClass.simpleName}"
+                failed = true
             } finally {
+                if (announce && message != null) {
+                    if (failed) com.mochyy.mochymusic.ui.component.TopToaster.error("YouTube sync: $message", durationMs = 6000L)
+                    else com.mochyy.mochymusic.ui.component.TopToaster.show(message, iconRes = R.drawable.sync, durationMs = 4500L)
+                }
                 val lastSynced = runCatching { context.dataStore.get(LastFullSyncKey, 0L) }.getOrDefault(0L)
                 _state.value = YtSyncState(
                     running = false,

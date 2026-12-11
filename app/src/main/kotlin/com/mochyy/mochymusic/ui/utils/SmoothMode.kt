@@ -38,6 +38,7 @@ object SmoothMode {
         Pair(ImmersiveMotionMediaKey, false),
         Pair(ImmersiveCoverMotionKey, false),
         Pair(HeroMotionKey, false),
+        Pair(com.mochyy.mochymusic.constants.AmbientLightKey, false), // a blended glow over every page
     )
 
     /** turns smooth mode on or off, keeping or putting back what the looks were */

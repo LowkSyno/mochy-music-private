@@ -19,8 +19,9 @@ import com.mochyy.mochymusic.ui.utils.rememberSettled
 /** how long a song has to stay before its video starts */
 private const val VideoSettleMs = 700L
 
-// behind lyrics and under a blur, auto never needs more than this
-private const val BackgroundAutoCap = 720
+// the most auto picks for the player's video: 1080p, sharp on a phone screen, or 720p in smooth mode where decoding less matters more
+private const val BackgroundAutoCap = 1080
+private const val SmoothBackgroundAutoCap = 720
 
 @Composable
 fun YouTubeVideoBackground(
@@ -47,7 +48,8 @@ fun YouTubeVideoBackground(
     }
     androidx.compose.runtime.DisposableEffect(session) { onDispose { currentOnShowing?.invoke(false) } }
     val playing by rememberUpdatedState(isPlaying)
-    DriveYouTubeVideo(session, video, isPlaying, autoCap = BackgroundAutoCap)
+    val (smooth) = com.mochyy.mochymusic.utils.rememberPreference(com.mochyy.mochymusic.constants.SmoothModeKey, defaultValue = false)
+    DriveYouTubeVideo(session, video, isPlaying, autoCap = if (smooth) SmoothBackgroundAutoCap else BackgroundAutoCap)
     Box(modifier = modifier) {
         YouTubeVideoSurface(
             session = session,

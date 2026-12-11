@@ -2,4 +2,5 @@
 <resources>
     <string name="customise_smooth_mode">Smooth mode</string>
     <string name="customise_hero_motion">Moving hero</string>
+    <string name="customise_ambient_light">Ambient light</string>
 </resources>

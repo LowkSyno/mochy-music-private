@@ -882,6 +882,10 @@ val SmoothModeKey = booleanPreferencesKey("smoothMode")
 val SmoothModeBackupKey = stringPreferencesKey("smoothModeBackup")
 // set once the first start has decided whether this phone starts in smooth mode
 val SmoothModeCheckedKey = booleanPreferencesKey("smoothModeChecked")
+// what your id card is made of (graphite, holo, midnight...), picked in edit profile
+val IdCardFinishKey = stringPreferencesKey("idCardFinish")
+// the playing song's colour glowing softly over the app from behind the player bar
+val AmbientLightKey = booleanPreferencesKey("ambientLight")
 
 // the bedside's clock faces, swiped through sideways on the clock or picked in its sheet
 enum class BedsideClockFace { BIG, STACKED, ANALOG, COVER }
