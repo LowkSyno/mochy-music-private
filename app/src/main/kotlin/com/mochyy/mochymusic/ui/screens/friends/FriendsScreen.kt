@@ -958,7 +958,17 @@ fun WeekBoard(horizontalPadding: Dp = HomeContentInset - 12.dp, label: Boolean =
             Box(Modifier.fillMaxWidth().height(1.dp).background(SurfaceHi))
             Spacer(Modifier.height(8.dp))
         }
-        board.forEach { entry ->
+        // the top three stand on a podium that rises in; everyone after is a row
+        val podium = board.size >= 2
+        if (podium) {
+            Podium(board.take(3), photo)
+            if (board.size > 3) {
+                Spacer(Modifier.height(10.dp))
+                Box(Modifier.fillMaxWidth().height(1.dp).background(SurfaceHi))
+                Spacer(Modifier.height(4.dp))
+            }
+        }
+        (if (podium) board.drop(3) else board).forEach { entry ->
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
                 Column(Modifier.width(26.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     val moved = entry.lastRank?.let { it - entry.rank } ?: 0
@@ -985,6 +995,74 @@ fun WeekBoard(horizontalPadding: Dp = HomeContentInset - 12.dp, label: Boolean =
                     "${entry.minutes} min",
                     style = Body.copy(fontWeight = FontWeight.SemiBold, color = if (entry.isMe) Color.White else Muted),
                 )
+            }
+        }
+    }
+}
+
+// ---- podium -----------------------------------------------------------------------------------------------------
+
+private val PodiumHeights = listOf(92.dp, 64.dp, 46.dp)
+private val PodiumGold = Brush.verticalGradient(listOf(Color(0xFFB57BFF), Color(0xFF7FD4FF).copy(alpha = 0.55f)))
+
+/** first in the middle and tallest, second on the left, third on the right; the pillars rise one after another */
+@Composable
+private fun Podium(top: List<com.mochyy.mochymusic.social.BoardEntry>, myPhoto: Any?) {
+    // left to right: 2nd, 1st, 3rd
+    val order = listOf(1, 0, 2).filter { it < top.size }
+    Row(
+        verticalAlignment = Alignment.Bottom,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+    ) {
+        order.forEach { place ->
+            val entry = top[place]
+            val rise = remember(entry.userId) { Animatable(0f) }
+            LaunchedEffect(entry.userId) {
+                kotlinx.coroutines.delay(140L * (2 - place))
+                rise.animateTo(1f, spring(dampingRatio = 0.62f, stiffness = 260f))
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
+                val size = if (place == 0) 64.dp else 50.dp
+                Box(contentAlignment = Alignment.TopCenter) {
+                    if (entry.isMe && myPhoto != null) {
+                        AsyncImage(myPhoto, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.padding(top = 10.dp).size(size).clip(CircleShape))
+                    } else {
+                        Box(Modifier.padding(top = 10.dp)) { Avatar(entry.name, null, size, userId = entry.userId) }
+                    }
+                    if (place == 0) Text("👑", fontSize = 18.sp, modifier = Modifier.graphicsLayer { translationY = -6.dp.toPx() * (1f - rise.value) })
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        if (entry.isMe) "You" else entry.name,
+                        style = Body.copy(fontWeight = FontWeight.Bold, fontSize = 13.sp),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (entry.owner) com.mochyy.mochymusic.ui.screens.profile.OwnerMark(13.dp, Modifier.padding(start = 3.dp))
+                }
+                Text("${entry.minutes} min", style = Small.copy(fontSize = 12.sp))
+                Spacer(Modifier.height(8.dp))
+                Box(
+                    contentAlignment = Alignment.TopCenter,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(PodiumHeights[place])
+                        .graphicsLayer {
+                            transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)
+                            scaleY = rise.value
+                        }
+                        .clip(RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp))
+                        .then(if (place == 0) Modifier.background(PodiumGold) else Modifier.background(SurfaceHi)),
+                ) {
+                    Text(
+                        "${entry.rank}",
+                        style = Body.copy(fontWeight = FontWeight.Black, fontFamily = FontFamily.Monospace, fontSize = 20.sp, color = if (place == 0) Color.Black.copy(alpha = 0.7f) else Color.White.copy(alpha = 0.6f)),
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                }
             }
         }
     }
