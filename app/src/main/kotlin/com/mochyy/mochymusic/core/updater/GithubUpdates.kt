@@ -26,12 +26,16 @@ const val DiscordUrl = "https://discord.gg/NTmqVphbRY"
 // Re:Play's own builds. The Github constants above stay on Mochy, since they're its credit (repo link,
 // licence, contributors), but updates come from Re:Play's public releases-only repo, so a Mochy release
 // never shows up as an update and the app needs no token to read them
-const val ReleasesOwner = "xero345"
+const val ReleasesOwner = "LowkSyno"
 const val ReleasesRepo = "replay-releases"
 const val ReleasesRepoUrl = "https://github.com/$ReleasesOwner/$ReleasesRepo"
 
+// GitHub's own number for that repo. It never changes, so renaming the account or the repo can't break the
+// update check the way a name in the address would
+private const val ReleasesRepoId = 1492954898L
+
 private const val ReleasesApi =
-    "https://api.github.com/repos/$ReleasesOwner/$ReleasesRepo/releases?per_page=20"
+    "https://api.github.com/repositories/$ReleasesRepoId/releases?per_page=20"
 
 data class GithubRelease(
     val title: String,

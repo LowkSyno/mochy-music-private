@@ -5,7 +5,7 @@ Its in-app updater reads Re:Play's own builds, not Mochy's.
 
 ## Where updates come from
 
-- The app reads `https://api.github.com/repos/xero345/replay-releases/releases`. The constants are
+- The app reads `https://api.github.com/repositories/1492954898/releases` (the repo's fixed id, so renames don't matter). The constants are
   `ReleasesOwner` and `ReleasesRepo` in `app/src/main/kotlin/com/mochyy/mochymusic/core/updater/GithubUpdates.kt`.
 - That repo is public and holds releases only, no code. The app can read it with no token, and
   GitHub hosts the downloads for free.
@@ -21,7 +21,7 @@ Its in-app updater reads Re:Play's own builds, not Mochy's.
 3. Sign it with the same key as every build so far. That key is the debug keystore with
    SHA-256 `2E:A9:76:68:...:9F:F6`. Anything else fails the updater's signature check, and Android
    refuses to install it over the old app.
-4. Make a release on `xero345/replay-releases`:
+4. Make a release on `LowkSyno/replay-releases`:
    - tag `v<versionName with spaces as dashes>`
    - title `Re:Play 10.2.0 build#1322`
    - attach the APK, named with `arm64` in it, like `RePlay-10.2.0-1322-arm64.apk`

@@ -63,7 +63,11 @@ object ApkVerifier {
         val host = parsed.host.lowercase().trimEnd('.')
         val repoPrefix = "/$ReleasesOwner/$ReleasesRepo/".lowercase()
         if (host == "github.com") {
-            return parsed.encodedPath.lowercase().startsWith("${repoPrefix}releases/")
+            // any account name in front of Re:Play's repo name, so a renamed account still gets its updates.
+            // The list of releases comes from the repo's fixed id, and nothing installs unless it carries
+            // this app's own signature, so this can't be used to slip in someone else's app
+            val segments = parsed.pathSegments.map { it.lowercase() }
+            return segments.size >= 4 && segments[1] == ReleasesRepo.lowercase() && segments[2] == "releases"
         }
         if (host in GithubReleaseHosts) return true
         if (allowNightlyLink) {
