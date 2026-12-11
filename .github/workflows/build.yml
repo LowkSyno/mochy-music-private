@@ -1,24 +1,23 @@
 name: CI & Debug Build
 
+# Re:Play: only when started by hand from the Actions tab. Every change is already built and checked
+# before it's pushed, so building again on each push only burned about half an hour of the free
+# monthly minutes and mailed a failure whenever the runner ran out of memory.
 on:
   workflow_dispatch:
-  push:
-    branches: [ '**' ]
-    paths-ignore:
-      - 'README.md'
-      - 'fastlane/**'
-      - 'assets/**'
-      - '.github/**/*.md'
-      - 'ios/**'
-      - '.github/workflows/ios.yml'
-  pull_request:
-    branches: [ '**' ]
+
+# starting it again stops the run that's still going instead of stacking them
+concurrency:
+  group: android-debug-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build_debug:
     name: Build Universal FOSS Debug
     runs-on: ubuntu-latest
     if: github.actor != 'dependabot[bot]'
+    # a healthy build takes well under this, so a stuck one can't eat a whole hour
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v5
 
@@ -60,8 +59,14 @@ jobs:
           DISCORD_CLIENT_ID: ${{ secrets.DISCORD_CLIENT_ID }}
           DROPBOX_APP_KEY: ${{ secrets.DROPBOX_APP_KEY }}
           ONEDRIVE_CLIENT_ID: ${{ secrets.ONEDRIVE_CLIENT_ID }}
+        # a private repo's runner has 2 cores and 8 GB, and gradle.properties asks 6 GB for Gradle plus
+        # another 6 GB for the Kotlin compiler, so the machine ran out of memory and got shut down.
+        # Here the compiler runs inside Gradle and the whole build stays under 5 GB.
         run: |
-          ./gradlew assembleUniversalFossDebug --no-configuration-cache --console=plain --warning-mode summary
+          ./gradlew assembleUniversalFossDebug --no-configuration-cache --console=plain --warning-mode summary \
+            --no-daemon --no-parallel --max-workers=2 \
+            -Dorg.gradle.jvmargs="-Xmx5g -XX:+UseParallelGC" \
+            -Pkotlin.compiler.execution.strategy=in-process
 
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4

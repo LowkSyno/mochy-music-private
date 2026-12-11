@@ -5,9 +5,14 @@ on:
     branches:
       - "**"
 
+concurrency:
+  group: android-pr-${{ github.event.number }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
 
     steps:
       - uses: actions/checkout@v6
@@ -45,7 +50,12 @@ jobs:
           fi
 
       - name: Build and Lint Universal FOSS Debug APK
-        run: ./gradlew --console=plain assembleUniversalFossDebug :app:lintUniversalFossDebug --warning-mode summary
+        # same memory limits as the debug build, a private repo's runner only has 8 GB
+        run: >-
+          ./gradlew --console=plain assembleUniversalFossDebug :app:lintUniversalFossDebug --warning-mode summary
+          --no-daemon --no-parallel --max-workers=2
+          -Dorg.gradle.jvmargs="-Xmx5g -XX:+UseParallelGC"
+          -Pkotlin.compiler.execution.strategy=in-process
         env:
           GITHUB_EVENT_NAME: ${{ github.event_name }}
           PULL_REQUEST: "true"
