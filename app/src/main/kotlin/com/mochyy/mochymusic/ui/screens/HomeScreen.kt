@@ -1453,6 +1453,11 @@ fun HomeScreen(
                     }
                 }
 
+                // what friends are playing right now; takes no room when nobody is
+                if (!launchHold) item(key = "friends_playing", contentType = "friendsRow") {
+                    com.mochyy.mochymusic.ui.screens.friends.FriendsPlayingRow(navController)
+                }
+
                 // nothing but bones while the launch intro plays; the rows reveal once it lands
                 if (!launchHold) homeSections.forEach { section ->
                     when (section) {

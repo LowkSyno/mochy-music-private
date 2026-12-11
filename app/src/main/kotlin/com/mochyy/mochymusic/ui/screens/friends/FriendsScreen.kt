@@ -673,13 +673,19 @@ private fun MyCard(me: SocialProfile, localName: String, photo: Any?) {
 
 @Composable
 private fun RowScope.StatusPill(status: SocialStatus, onClick: () -> Unit) {
+    val haptics = LocalHapticFeedback.current
+    val statusInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
+            .pressBounce(statusInteraction, pressedScale = 0.92f)
             .height(44.dp)
             .clip(CircleShape)
             .background(SurfaceHi)
-            .clickable(onClick = onClick)
+            .clickable(interactionSource = statusInteraction, indication = androidx.compose.material3.ripple()) {
+                haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
+                onClick()
+            }
             .padding(horizontal = 16.dp),
     ) {
         Box(Modifier.size(10.dp).clip(CircleShape).background(statusColor(status.wire)))
@@ -918,8 +924,19 @@ private fun RequestRow(req: FriendRequest, onAccept: () -> Unit, onRemove: () ->
 
 @Composable
 private fun RoundIcon(icon: Int, label: String, bg: Color, tint: Color, onClick: () -> Unit) {
+    val haptics = LocalHapticFeedback.current
+    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     Box(
-        Modifier.size(38.dp).clip(CircleShape).background(bg).clickable(onClick = onClick),
+        Modifier
+            .pressBounce(interaction, pressedScale = 0.86f)
+            .size(38.dp)
+            .clip(CircleShape)
+            .background(bg)
+            .clickable(interactionSource = interaction, indication = androidx.compose.material3.ripple()) {
+                // a firm tick for yes, a softer one for no
+                haptics.performHapticFeedback(if (bg == Color.White) HapticFeedbackType.Confirm else HapticFeedbackType.ContextClick)
+                onClick()
+            },
         contentAlignment = Alignment.Center,
     ) { Icon(painterResource(icon), contentDescription = label, tint = tint, modifier = Modifier.size(18.dp)) }
 }
@@ -950,7 +967,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.friendsList(friends: 
     }
 }
 
-private fun playAlong(playerConnection: com.mochyy.mochymusic.playback.PlayerConnection?, friend: Friend) {
+internal fun playAlong(playerConnection: com.mochyy.mochymusic.playback.PlayerConnection?, friend: Friend) {
     val p = friend.presence ?: return
     val id = p.songId ?: return
     playerConnection ?: return
@@ -1037,7 +1054,7 @@ private fun FriendRow(friend: Friend, onOpen: (Friend) -> Unit) {
 
 /** three little bars bouncing like a level meter, only while they can be seen and never in smooth mode */
 @Composable
-private fun EqualizerBars(modifier: Modifier = Modifier, color: Color = StatusOnline) {
+internal fun EqualizerBars(modifier: Modifier = Modifier, color: Color = StatusOnline) {
     val (smooth) = com.mochyy.mochymusic.utils.rememberPreference(com.mochyy.mochymusic.constants.SmoothModeKey, defaultValue = false)
     val onScreen = com.mochyy.mochymusic.ui.screens.audiolab.rememberOnScreen()
     val held = com.mochyy.mochymusic.ui.screens.audiolab.rememberPicturesHeld(onScreen)
