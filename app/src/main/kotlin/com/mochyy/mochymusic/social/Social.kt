@@ -639,6 +639,17 @@ object Social {
         }.onFailure { Timber.w(it, "Couldn't send your taste for Blend") }
     }
 
+    /** several friends' tastes for Blend in one ask, by their id; someone without one yet is just missing */
+    suspend fun tastesOf(userIds: List<String>): Result<Map<String, List<TasteSong>>> {
+        val c = client ?: return Result.failure(IllegalStateException("Not connected"))
+        if (userIds.isEmpty()) return Result.success(emptyMap())
+        return runCatching {
+            c.from("tastes").select { filter { isIn("user_id", userIds) } }.decodeList<TasteRow>()
+                .filter { it.songs.isNotEmpty() }
+                .associate { it.userId to it.songs }
+        }.onFailure { Timber.w(it, "Couldn't load tastes for Blend") }
+    }
+
     /** someone's taste for Blend: their songs, null when they have none yet, or a failure when it couldn't be read */
     suspend fun tasteOf(userId: String): Result<List<TasteSong>?> {
         val c = client ?: return Result.failure(IllegalStateException("Not connected"))

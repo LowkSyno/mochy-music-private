@@ -1091,6 +1091,8 @@ class MusicService :
                 com.mochyy.mochymusic.social.Social.uploadWeeks(this@MusicService, database)
                 // and your most played songs for friends' Blends, which only goes out every few hours
                 com.mochyy.mochymusic.social.Social.uploadTaste(this@MusicService, database)
+                // Blends saved to the library get a fresh mix once a day
+                com.mochyy.mochymusic.social.BlendStore.refreshSaved(this@MusicService, database)
                 delay(15 * 60_000L)
             }
         }

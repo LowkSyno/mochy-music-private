@@ -26,3 +26,6 @@ val SocialCardSentKey = stringPreferencesKey("social_card_sent")
 
 /** which songs Blend last sent and when, so your taste is sent at most every few hours */
 val SocialTasteSentKey = stringPreferencesKey("social_taste_sent")
+
+/** Blends saved to your library, one per line: who's in it, its playlist, and the day it was last mixed */
+val SocialSavedBlendsKey = stringPreferencesKey("social_saved_blends")
