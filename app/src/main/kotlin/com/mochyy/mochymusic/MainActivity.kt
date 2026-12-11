@@ -1443,6 +1443,8 @@ class MainActivity : ComponentActivity() {
 
                     // action feedback ("Added to Queue", "Undo"...) drops in over the sheets too
                     com.mochyy.mochymusic.ui.component.TopToastHost()
+                    // friends starting to listen, or sending you a song, while the app is open
+                    com.mochyy.mochymusic.ui.screens.friends.FriendPingHost()
 
                     // what mochy dj is saying, word by word with its voice
                     com.mochyy.mochymusic.ui.component.DjCaptionHost()

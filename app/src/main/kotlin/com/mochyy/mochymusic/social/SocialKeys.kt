@@ -29,3 +29,12 @@ val SocialTasteSentKey = stringPreferencesKey("social_taste_sent")
 
 /** Blends saved to your library, one per line: who's in it, its playlist, and the day it was last mixed */
 val SocialSavedBlendsKey = stringPreferencesKey("social_saved_blends")
+
+/** a heads up when a friend starts listening */
+val SocialPingsKey = booleanPreferencesKey("social_pings")
+
+/** friends whose pings you muted, by id, comma separated: no heads up when they press play or send you a song */
+val SocialMutedPingsKey = stringPreferencesKey("social_muted_pings")
+
+/** songs friends sent you, newest first, as json (only on this phone) */
+val SocialInboxKey = stringPreferencesKey("social_inbox")

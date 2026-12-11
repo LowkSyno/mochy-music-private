@@ -96,6 +96,7 @@ private data class Friendship(
     val requester: String,
     val addressee: String,
     val status: String,
+    @SerialName("created_at") val createdAt: String? = null,
 )
 
 /** what a friend is up to, as their card shows it */
@@ -143,6 +144,8 @@ enum class SocialStatus(val wire: String) {
 data class Friend(
     val profile: SocialProfile,
     val presence: PresenceRow?,
+    /** when you two became friends (when the request was sent), for "friends since" */
+    val since: String? = null,
 ) {
     /** what their dot shows: someone who stopped checking in a while ago reads as offline, whatever they last said */
     val shownStatus: String
@@ -391,6 +394,8 @@ object Social {
             val presences = if (accepted.isEmpty()) emptyList() else
                 c.from("presence").select { filter { isIn("user_id", accepted.map { it.id }) } }.decodeList<PresenceRow>()
             val presenceById = presences.associateBy { it.userId }
+            val sinceById = links.filter { it.status == "accepted" }
+                .associate { (if (it.requester == me) it.addressee else it.requester) to it.createdAt }
             val newRequests = links.filter { it.status == "pending" }.mapNotNull { link ->
                 val incoming = link.addressee == me
                 byId[if (incoming) link.requester else link.addressee]?.let { FriendRequest(it, incoming) }
@@ -408,7 +413,7 @@ object Social {
                 }
             }
             loadedOnce = true
-            _friends.value = accepted.map { Friend(it, presenceById[it.id]) }.sortedWith(friendOrder)
+            _friends.value = accepted.map { Friend(it, presenceById[it.id], sinceById[it.id]) }.sortedWith(friendOrder)
             fetchAvatars(profiles)
             fetchCards(accepted.map { it.id })
             _requests.value = newRequests
@@ -449,10 +454,15 @@ object Social {
                     is PostgresAction.Update -> runCatching { action.decodeRecord<PresenceRow>() }.getOrNull()
                     else -> null
                 } ?: return@onEach
+                // a friend who just pressed play gets you a heads up (Pings decides if it's worth one)
+                val before = _friends.value.firstOrNull { it.profile.id == row.userId }
+                if (before != null) appContext?.let { Pings.onPresence(it, before, row) }
                 _friends.value = _friends.value.map { if (it.profile.id == row.userId) it.copy(presence = row) else it }.sortedWith(friendOrder)
             }.launchIn(scope)
         // friends' emoji reactions arrive on the same channel
         Reactions.listen(channel, scope)
+        // and songs they send you
+        appContext?.let { Pings.listen(it, channel, scope) }
         runCatching { channel.subscribe() }.onFailure { Timber.w(it, "Live friends updates are off") }
         liveChannel = channel
     }

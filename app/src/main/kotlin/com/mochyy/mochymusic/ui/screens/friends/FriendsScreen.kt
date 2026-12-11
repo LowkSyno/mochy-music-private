@@ -66,6 +66,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -110,6 +111,7 @@ import com.mochyy.mochymusic.social.FriendRequest
 import com.mochyy.mochymusic.social.JamSession
 import com.mochyy.mochymusic.social.ListenTogether
 import com.mochyy.mochymusic.social.Social
+import com.mochyy.mochymusic.social.Pings
 import com.mochyy.mochymusic.social.Reactions
 import com.mochyy.mochymusic.social.SocialProfile
 import com.mochyy.mochymusic.social.SocialShareListeningKey
@@ -727,6 +729,27 @@ private fun MyCard(me: SocialProfile, localName: String, photo: Any?) {
             Text(if (status == SocialStatus.INVISIBLE) "Hidden while you appear offline" else "Friends see your song live", style = Small)
         }
         AppSwitch(checked = share, onCheckedChange = { setShare(it); Social.republish(context) })
+    }
+
+    val (pings, setPings) = rememberPreference(com.mochyy.mochymusic.social.SocialPingsKey, true)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .padding(start = HomeContentInset - 12.dp, end = HomeContentInset - 12.dp, top = 8.dp)
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(22.dp))
+            .background(Surface)
+            .clickable { setPings(!pings) }
+            .padding(horizontal = 18.dp, vertical = 14.dp),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("Listening pings", style = Body)
+            Text(
+                if (status == SocialStatus.DND) "Quiet while you're on do not disturb" else "A heads up when a friend starts listening",
+                style = Small,
+            )
+        }
+        AppSwitch(checked = pings, onCheckedChange = { setPings(it) })
     }
 }
 
@@ -1357,10 +1380,14 @@ private fun Podium(top: List<com.mochyy.mochymusic.social.BoardEntry>, myPhoto: 
 
 // ---- a friend's page ---------------------------------------------------------------------------------------------
 
-/** tapping a friend: who they are, what they're playing, a row of reactions to send, their week, and remove at the bottom */
+/**
+ * tapping a friend: their card glowing in the colours of what they play, what's on now, how alike you are, what they
+ * have on repeat, songs they sent you, reactions and a song to send back, and remove at the bottom
+ */
 @Composable
 private fun FriendSheet(friendId: String, onBlend: () -> Unit, onDismiss: () -> Unit) {
     val context = LocalContext.current
+    val database = com.mochyy.mochymusic.LocalDatabase.current
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
     val playerConnection = LocalPlayerConnection.current
@@ -1375,28 +1402,66 @@ private fun FriendSheet(friendId: String, onBlend: () -> Unit, onDismiss: () -> 
     val status = friend.shownStatus
     val p = friend.presence?.takeIf { status != "offline" }
     val name = friend.profile.displayName.ifBlank { friend.profile.username }
+    val first = name.substringBefore(' ')
     val week = board.firstOrNull { it.userId == friendId }
     var confirmRemove by remember { mutableStateOf(false) }
     val pictures by Social.avatars.collectAsState()
     val cards by Social.cards.collectAsState()
+    val muted by remember(context) { Pings.mutedFriends(context) }.collectAsState(initial = emptySet())
+    val inbox by remember(context) { Pings.inbox(context) }.collectAsState(initial = emptyList())
+    val fromThem = inbox.filter { it.from == friendId }
+    val myNow = playerConnection?.mediaMetadata?.collectAsState()?.value
+
+    // their most played and yours, for the match, the artists you share and their on repeat
+    var theirs by remember { mutableStateOf<List<com.mochyy.mochymusic.social.TasteSong>?>(null) }
+    var mine by remember { mutableStateOf<List<com.mochyy.mochymusic.social.TasteSong>>(emptyList()) }
+    LaunchedEffect(friendId) {
+        mine = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { Social.localTaste(database) }.getOrDefault(emptyList())
+        }
+        theirs = Social.tasteOf(friendId).getOrNull().orEmpty()
+    }
+    val match = theirs?.takeIf { it.isNotEmpty() && mine.isNotEmpty() }?.let { com.mochyy.mochymusic.social.tasteMatch(mine, it) }
+    val shared = remember(mine, theirs) {
+        val t = theirs
+        if (t.isNullOrEmpty() || mine.isEmpty()) emptyList() else com.mochyy.mochymusic.social.sharedArtists(
+            listOf(com.mochyy.mochymusic.social.BlendMember("me", "You", mine), com.mochyy.mochymusic.social.BlendMember(friendId, first, t)),
+        )
+    }
 
     RisingSheet(onDismiss) {
-        // their card in the finish they picked; plain graphite until their app has sent one
-        ProfileIdCard(
-            username = name,
-            photo = pictures[friend.profile.id],
-            cardNumber = friend.profile.friendCode,
-            joinedText = "@${friend.profile.username}",
-            showIdCardOf = true,
-            owner = friend.profile.badge == "owner",
-            look = com.mochyy.mochymusic.ui.screens.profile.cardLookOf(cards[friend.profile.id])
-                ?: com.mochyy.mochymusic.ui.screens.profile.CardLook(
-                    com.mochyy.mochymusic.ui.screens.profile.CardFinish.GRAPHITE,
-                    com.mochyy.mochymusic.ui.screens.profile.CustomFinish.Default,
-                ),
-            modifier = Modifier.padding(horizontal = 2.dp),
-        )
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 12.dp)) {
+        Box {
+            // while they listen, the cover of their song glows out from behind their card
+            val glow = p?.songArtwork?.takeIf { p.songTitle != null }
+            if (glow != null && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                AsyncImage(
+                    model = glow,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .matchParentSize()
+                        .padding(18.dp)
+                        .graphicsLayer { alpha = 0.7f }
+                        .blur(56.dp, androidx.compose.ui.draw.BlurredEdgeTreatment.Unbounded),
+                )
+            }
+            // their card in the finish they picked; plain graphite until their app has sent one
+            ProfileIdCard(
+                username = name,
+                photo = pictures[friend.profile.id],
+                cardNumber = friend.profile.friendCode,
+                joinedText = "@${friend.profile.username}",
+                showIdCardOf = true,
+                owner = friend.profile.badge == "owner",
+                look = com.mochyy.mochymusic.ui.screens.profile.cardLookOf(cards[friend.profile.id])
+                    ?: com.mochyy.mochymusic.ui.screens.profile.CardLook(
+                        com.mochyy.mochymusic.ui.screens.profile.CardFinish.GRAPHITE,
+                        com.mochyy.mochymusic.ui.screens.profile.CustomFinish.Default,
+                    ),
+                modifier = Modifier.padding(horizontal = 2.dp),
+            )
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 4.dp, top = 12.dp)) {
             StatusDot(status, 12.dp, Surface)
             Spacer(Modifier.width(6.dp))
             Text(
@@ -1408,40 +1473,121 @@ private fun FriendSheet(friendId: String, onBlend: () -> Unit, onDismiss: () -> 
                     else -> friend.lastSeen() ?: "Offline"
                 },
                 style = Small.copy(color = if (status == "offline") Faint else statusColor(status)),
+                modifier = Modifier.weight(1f),
             )
+            // pings from just this friend on or off
+            val isMuted = friendId in muted
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(if (isMuted) Color.Transparent else SurfaceHi)
+                    .clickable {
+                        haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                        scope.launch { com.mochyy.mochymusic.social.Pings.setMuted(context, friendId, !isMuted) }
+                        TopToaster.show(
+                            if (isMuted) "You'll get a ping when $first starts listening" else "Muted pings from $first",
+                            iconRes = R.drawable.notification,
+                        )
+                    }
+                    .padding(horizontal = 12.dp, vertical = 7.dp),
+            ) {
+                Icon(
+                    painterResource(R.drawable.notification),
+                    contentDescription = null,
+                    tint = if (isMuted) Faint else Color.White,
+                    modifier = Modifier.size(15.dp),
+                )
+                Spacer(Modifier.width(5.dp))
+                Text(if (isMuted) "Muted" else "Pings on", style = Small.copy(color = if (isMuted) Faint else Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold))
+            }
         }
 
         if (p?.songTitle != null) {
             Spacer(Modifier.height(12.dp))
-            Column(
+            Box(
                 Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(22.dp))
-                    .background(SurfaceHi)
-                    .padding(14.dp),
+                    .background(SurfaceHi),
             ) {
-                RoomNowPlaying(p.songTitle, p.songArtist, p.songArtwork, "$name is playing")
-                Spacer(Modifier.height(12.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Pill("Play along", primary = true, icon = R.drawable.play, modifier = Modifier.weight(1f)) {
-                        playAlong(playerConnection, friend)
-                        onDismiss()
+                // the song's own colours wash over the card
+                if (p.songArtwork != null && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                    AsyncImage(
+                        model = p.songArtwork,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.matchParentSize().graphicsLayer { alpha = 0.35f }.blur(40.dp),
+                    )
+                }
+                Column(Modifier.padding(14.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        EqualizerBars(statusColor("online"))
+                        Spacer(Modifier.width(8.dp))
+                        Text("LIVE", style = Mono.copy(color = statusColor("online"), fontWeight = FontWeight.Bold))
                     }
-                    val jam = p.jamCode
-                    if (jam != null) {
-                        Pill("Join room", icon = R.drawable.group) {
-                            scope.launch { ListenTogether.join(context, jam)?.let { TopToaster.show(it) } }
+                    Spacer(Modifier.height(10.dp))
+                    RoomNowPlaying(p.songTitle, p.songArtist, p.songArtwork, "$name is playing")
+                    Spacer(Modifier.height(12.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Pill("Play along", primary = true, icon = R.drawable.play, modifier = Modifier.weight(1f)) {
+                            playAlong(playerConnection, friend)
                             onDismiss()
+                        }
+                        val jam = p.jamCode
+                        if (jam != null) {
+                            Pill("Join room", icon = R.drawable.group) {
+                                scope.launch { ListenTogether.join(context, jam)?.let { TopToaster.show(it) } }
+                                onDismiss()
+                            }
                         }
                     }
                 }
             }
         }
 
+        FriendStats(match = match, week = week, since = friend.since, modifier = Modifier.padding(top = 12.dp))
+
         Spacer(Modifier.height(12.dp))
         BlendTile(name, onBlend)
 
-        Text("SEND A REACTION", style = Mono, modifier = Modifier.padding(start = 14.dp, top = 18.dp, bottom = 8.dp))
+        if (shared.isNotEmpty()) {
+            Text("YOU BOTH LOVE", style = Mono, modifier = Modifier.padding(start = 14.dp, top = 18.dp, bottom = 8.dp))
+            ArtistChips(shared)
+        }
+
+        val repeat = theirs.orEmpty()
+        if (repeat.isNotEmpty()) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 18.dp, bottom = 8.dp)) {
+                Text("${first.uppercase()} HAS ON REPEAT", style = Mono, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    "Play all",
+                    style = Small.copy(color = Color.White, fontWeight = FontWeight.SemiBold),
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable {
+                            playTaste(playerConnection, "$first's on repeat", repeat)
+                            TopToaster.show("Playing $first's on repeat", iconRes = R.drawable.play)
+                            onDismiss()
+                        }
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                )
+            }
+            OnRepeat(repeat) { index ->
+                playTaste(playerConnection, "$first's on repeat", repeat, index)
+                onDismiss()
+            }
+        }
+
+        if (fromThem.isNotEmpty()) {
+            Text("$first SENT YOU".uppercase(), style = Mono, modifier = Modifier.padding(start = 14.dp, top = 18.dp, bottom = 8.dp))
+            SentToYou(fromThem) { song ->
+                playSent(playerConnection, song)
+                onDismiss()
+            }
+        }
+
+        Text("SEND $first SOMETHING".uppercase(), style = Mono, modifier = Modifier.padding(start = 14.dp, top = 18.dp, bottom = 8.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
         val canReact = status != "offline"
         Row(
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -1455,35 +1601,25 @@ private fun FriendSheet(friendId: String, onBlend: () -> Unit, onDismiss: () -> 
                 }
             }
         }
-        if (!canReact) {
-            Text("Reactions reach friends while their app is open", style = Small.copy(color = Faint, fontSize = 12.sp), modifier = Modifier.padding(start = 14.dp, top = 6.dp))
-        }
-
-        if (week != null && week.minutes > 0) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .padding(top = 16.dp)
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(SurfaceHi)
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-            ) {
-                Text("#${week.rank}", style = Body.copy(fontWeight = FontWeight.Black, fontFamily = FontFamily.Monospace, fontSize = 20.sp))
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("${week.minutes} minutes this week", style = Body.copy(fontWeight = FontWeight.SemiBold))
-                    val moved = week.lastRank?.let { it - week.rank } ?: 0
-                    Text(
-                        when {
-                            moved > 0 -> "Up $moved since last week"
-                            moved < 0 -> "Down ${-moved} since last week"
-                            else -> "On this week's board"
-                        },
-                        style = Small,
+        if (myNow != null && com.mochyy.mochymusic.social.Pings.canSend(myNow.id)) {
+            Spacer(Modifier.height(10.dp))
+            Box(Modifier.graphicsLayer { alpha = if (canReact) 1f else 0.4f }) {
+                SendSongRow(myNow) {
+                    if (!canReact) return@SendSongRow
+                    val song = com.mochyy.mochymusic.social.TasteSong(
+                        myNow.id,
+                        myNow.title,
+                        myNow.artists.joinToString(", ") { it.name },
+                        myNow.thumbnailUrl,
                     )
+                    val sent = com.mochyy.mochymusic.social.Pings.send(friend, song)
+                    haptics.performHapticFeedback(if (sent) HapticFeedbackType.Confirm else HapticFeedbackType.Reject)
+                    if (sent) TopToaster.show("Sent ${myNow.title} to $first", thumbnail = myNow.thumbnailUrl, iconRes = R.drawable.send_chat)
                 }
             }
+        }
+        if (!canReact) {
+            Text("Reactions and songs reach $first while their app is open", style = Small.copy(color = Faint, fontSize = 12.sp), modifier = Modifier.padding(start = 14.dp, top = 6.dp))
         }
 
         // removing takes two taps, so a slip of the thumb doesn't lose a friend
