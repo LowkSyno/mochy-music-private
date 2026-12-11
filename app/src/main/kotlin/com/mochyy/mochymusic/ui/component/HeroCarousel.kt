@@ -949,8 +949,10 @@ private fun HeroPage(
     }
 }
 
-// one sweep of the moving hero's drift, slow enough to read as calm
-private const val HeroDriftMillis = 16_000
+// one sweep of the moving hero's drift: a card shows for 5.5 s, so a sweep has to be short enough to be seen in that
+private const val HeroDriftMillis = 7_000
+// ease in and out like a sine, so the turn at each end is soft but the middle keeps moving
+private val HeroDriftEasing = androidx.compose.animation.core.CubicBezierEasing(0.37f, 0f, 0.63f, 1f)
 
 @Composable
 private fun HeroMedia(
@@ -1023,9 +1025,10 @@ private fun HeroMedia(
                 )
         ) {
             val obscured = com.mochyy.mochymusic.LocalAppContentObscured.current
-            // with the hero moving and no canvas found, the cover drifts and zooms slowly, held still like the canvas while home is scrolled, swiped or covered
+            // with the hero moving, the cover (and its canvas when there is one) drifts and zooms, held still while home is
+            // scrolled, swiped or covered. It drifts under a canvas too, so a song whose canvas fails to load still moves
             val hasCanvas = canvasAttached && canvasEnabled && canvasArtwork?.preferredAnimationUrl != null
-            val driftOn = heroMotion && !hasCanvas
+            val driftOn = heroMotion
             val drift = remember(item.mediaId) { androidx.compose.animation.core.Animatable(0f) }
             if (driftOn) {
                 val mayDrift by remember { derivedStateOf { canvasMayPlay() && heroAtRest && !isPagerMoving() && !obscured.value } }
@@ -1035,10 +1038,20 @@ private fun HeroMedia(
                     while (true) {
                         val target = if (drift.value < 0.5f) 1f else 0f
                         val left = kotlin.math.abs(target - drift.value)
-                        drift.animateTo(target, tween((HeroDriftMillis * left).toInt().coerceAtLeast(400), easing = androidx.compose.animation.core.FastOutSlowInEasing))
+                        drift.animateTo(target, tween((HeroDriftMillis * left).toInt().coerceAtLeast(400), easing = HeroDriftEasing))
                     }
                 }
             }
+            // a zoom from 1.08x to 1.2x with a pan across, big enough to see before the card moves on. The pan stays
+            // under half the zoom's overflow (3% against 4% at the smallest), so no edge of the cover ever shows
+            val driftLayer = if (driftOn) Modifier.graphicsLayer {
+                val t = drift.value
+                val zoom = 1.08f + 0.12f * t
+                scaleX = zoom
+                scaleY = zoom
+                translationX = (t - 0.5f) * size.width * 0.06f
+                translationY = (0.5f - t) * size.height * 0.04f
+            } else Modifier
             val art: @Composable (Modifier) -> Unit = { artModifier ->
                 Box(artModifier) {
                     AsyncImage(
@@ -1049,16 +1062,7 @@ private fun HeroMedia(
                         modifier = Modifier
                             .lookCover()
                             .fillMaxSize()
-                            .then(
-                                if (driftOn) Modifier.graphicsLayer {
-                                    val t = drift.value
-                                    val zoom = 1.06f + 0.06f * t
-                                    scaleX = zoom
-                                    scaleY = zoom
-                                    translationX = (t - 0.5f) * size.width * 0.04f
-                                    translationY = (0.5f - t) * size.height * 0.02f
-                                } else Modifier
-                            )
+                            .then(driftLayer)
                     )
 
                     if (hasCanvas) {
@@ -1067,7 +1071,7 @@ private fun HeroMedia(
                             fallbackUrl = null,
                             // also held while the open player covers home, it kept decoding frames under it and picks up again once home shows
                             isPlaying = canvasMayPlay() && heroAtRest && !isPagerMoving() && !obscured.value,
-                            modifier = Modifier.lookCover().fillMaxSize()
+                            modifier = Modifier.lookCover().fillMaxSize().then(driftLayer)
                         )
                     }
                 }
