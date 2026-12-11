@@ -10,7 +10,15 @@ import android.os.Build
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import androidx.compose.runtime.Immutable
+import androidx.media3.common.MediaItem
+import com.mochyy.mochymusic.backend.CatalogBackend
+import com.mochyy.mochymusic.constants.DjTalkKey
+import com.mochyy.mochymusic.constants.DjVoiceKey
 import com.mochyy.mochymusic.constants.UsernameKey
+import com.mochyy.mochymusic.module.catalog.SongItem
+import com.mochyy.mochymusic.module.catalog.WatchEndpoint
+import com.mochyy.mochymusic.social.Social
+import com.mochyy.mochymusic.utils.OfflineMode
 import com.mochyy.mochymusic.db.MusicDatabase
 import com.mochyy.mochymusic.db.entities.Song
 import com.mochyy.mochymusic.extensions.toMediaItem
@@ -31,6 +39,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneOffset
@@ -46,9 +55,28 @@ object MochyDj {
         Rotation("On repeat"),
         Throwbacks("Throwbacks"),
         Fresh("Fresh finds"),
+        Friends("From your friends"),
         Likes("Deep in your likes"),
         AllTime("All-timers"),
     }
+
+    /** how much the dj talks */
+    enum class Talk(val label: String, val hint: String) {
+        Every("Every new run", "Introduces each run of songs"),
+        Sometimes("Now and then", "Says hi, then talks every other run"),
+        Captions("Captions only", "No voice, the words just show up top"),
+        ;
+
+        companion object {
+            fun of(name: String?): Talk = entries.firstOrNull { it.name == name } ?: Every
+        }
+    }
+
+    // one song the dj can play, from your library or from youtube music
+    private data class Pick(val id: String, val title: String, val artist: String, val cover: String?, val item: () -> MediaItem)
+
+    private fun Song.pick() = Pick(id, song.title, artists.firstOrNull()?.name.orEmpty(), song.thumbnailUrl) { toMediaItem() }
+    private fun SongItem.pick() = Pick(id, title, artists.firstOrNull()?.name.orEmpty(), thumbnail) { toMediaItem() }
 
     @Immutable
     data class Segment(val run: Run, val ids: List<String>, val line: String, val cover: String?)
@@ -87,6 +115,10 @@ object MochyDj {
     private var ttsFailed = false
     private var pendingLine: String? = null
     private var focus: AudioFocusRequest? = null
+    // the settings, read when a set starts and when they're changed
+    @Volatile private var talk = Talk.Every
+    @Volatile private var voiceName = ""
+    private var appliedVoice: String? = null
 
     // songs per run, and the fewest a run needs to be played at all
     private const val RunSize = 5
@@ -100,23 +132,27 @@ object MochyDj {
         _starting.value = true
         try {
             appContext = context.applicationContext
-            val name = context.dataStore.data.first()[UsernameKey].orEmpty().trim().substringBefore(' ')
+            val prefs = context.dataStore.data.first()
+            val name = prefs[UsernameKey].orEmpty().trim().substringBefore(' ')
+            talk = Talk.of(prefs[DjTalkKey])
+            voiceName = prefs[DjVoiceKey].orEmpty()
             val runs = withContext(Dispatchers.IO) { pickRuns(playerConnection.database) }
-            if (runs.sumOf { it.second.size } < 6) return "Play a few more songs first so your DJ gets your taste"
-
-            val segments = runs.map { (run, songs) ->
-                Segment(run, songs.map { it.id }, lineFor(run, songs), songs.firstOrNull()?.song?.thumbnailUrl)
+            if (runs.sumOf { it.picks.size } < 6) {
+                return if (OfflineMode.isOn) "Offline mode is on and not enough songs are downloaded for a set"
+                else "Play a few more songs first so your DJ gets your taste"
             }
+
+            val segments = runs.map { r -> Segment(r.run, r.picks.map { it.id }, r.line, r.picks.firstOrNull()?.cover) }
             val session = Session(segments)
-            val all = runs.flatMap { it.second }
+            val all = runs.flatMap { it.picks }
             stopWatching()
             _session.value = session
             _current.value = segments.first()
             connection = playerConnection
             playerConnection.playQueue(
-                ListQueue(title = "Mochy DJ", items = all.map { it.toMediaItem() }, disableShuffle = true),
+                ListQueue(title = "Mochy DJ", items = all.map { it.item() }, disableShuffle = true),
             )
-            ensureTts(context.applicationContext)
+            if (talk != Talk.Captions) ensureTts(context.applicationContext)
             speak("${opening(name)} ${segments.first().line}")
             watch(playerConnection, session)
             return null
@@ -172,45 +208,82 @@ object MochyDj {
                     }
                     val changed = segment != _current.value
                     _current.value = segment
-                    if (changed && segment.ids.first() == id) speak(segment.line)
+                    // "now and then" skips every other intro; the run's title still changes on the card
+                    val index = session.segments.indexOf(segment)
+                    val quiet = talk == Talk.Sometimes && index % 2 == 1
+                    if (changed && segment.ids.first() == id && !quiet) speak(segment.line)
                 }
         }
     }
 
     // ---- what it plays ----------------------------------------------------------------------------------------------
 
-    private suspend fun pickRuns(db: MusicDatabase): List<Pair<Run, List<Song>>> {
+    private class PickedRun(val run: Run, val picks: List<Pick>, val line: String)
+
+    private suspend fun pickRuns(db: MusicDatabase): List<PickedRun> {
         val now = LocalDateTime.now().toInstant(ZoneOffset.UTC).toEpochMilli()
         val day = 86_400_000L
+        val offline = OfflineMode.isOn
         val used = HashSet<String>()
-        fun List<Song>.fresh(): List<Song> = filter { used.add(it.id) }
+        // offline, only songs that are on the phone can play
+        fun List<Song>.playable(): List<Song> = if (offline) filter { it.song.isDownloaded || it.song.isLocal } else this
+        fun List<Pick>.fresh(): List<Pick> = filter { used.add(it.id) }
 
-        val recent = db.mostPlayedSongs(now - 14 * day, limit = 25).first().shuffled()
-        val rotation = recent.take(RunSize * 2).fresh().take(RunSize)
+        val recent = db.mostPlayedSongs(now - 14 * day, limit = 25).first().playable().shuffled()
+        val rotation = recent.take(RunSize * 2).map { it.pick() }.fresh().take(RunSize)
 
-        val throwbacks = db.forgottenFavorites().first().shuffled().fresh().take(RunSize)
+        val throwbacks = db.forgottenFavorites().first().playable().shuffled().map { it.pick() }.fresh().take(RunSize)
 
-        // songs related to what's on repeat that haven't been played yet
+        // what friends are playing right now, the dj names them
+        val friendsNow = if (offline) emptyList() else Social.friends.value
+            .filter { it.shownStatus != "offline" && it.presence?.songId != null && it.presence?.songTitle != null }
+            .take(RunSize)
+        val friendPicks = friendsNow.mapNotNull { f ->
+            val p = f.presence ?: return@mapNotNull null
+            val id = p.songId ?: return@mapNotNull null
+            val meta = com.mochyy.mochymusic.models.MediaMetadata(
+                id, p.songTitle.orEmpty(), listOf(com.mochyy.mochymusic.models.MediaMetadata.Artist(null, p.songArtist.orEmpty())), -1, p.songArtwork,
+            )
+            Pick(id, p.songTitle.orEmpty(), p.songArtist.orEmpty(), p.songArtwork) { meta.toMediaItem() }
+        }.fresh()
+        val friendNames = friendsNow.filter { f -> friendPicks.any { it.id == f.presence?.songId } }
+            .map { it.profile.displayName.ifBlank { it.profile.username }.substringBefore(' ') }
+
+        // songs related to what's on repeat that you haven't played, topped up from youtube music when online
         val seeds = recent.take(4)
-        val fresh = seeds.flatMap { runCatching { db.relatedSongs(it.id) }.getOrDefault(emptyList()) }
+        val localFresh = seeds.flatMap { runCatching { db.relatedSongs(it.id) }.getOrDefault(emptyList()) }
+            .playable()
             .filter { it.song.totalPlayTime == 0L }
             .distinctBy { it.id }
             .shuffled()
+            .map { it.pick() }
             .fresh()
             .take(RunSize)
+        val fresh = if (localFresh.size >= RunSize || offline) localFresh else {
+            val known = HashSet<String>()
+            val online = seeds.take(2).flatMap { seed ->
+                withTimeoutOrNull(6_000) { CatalogBackend.next(WatchEndpoint(videoId = seed.id)).getOrNull()?.items }.orEmpty()
+            }.filter { item ->
+                // only songs you haven't played yet
+                known.add(item.id) && (db.getSongByIdBlocking(item.id)?.song?.totalPlayTime ?: 0L) == 0L
+            }.shuffled().map { it.pick() }.fresh()
+            (localFresh + online).take(RunSize)
+        }
 
-        val likes = db.likedSongsByPlayTimeAsc().first().take(60).shuffled().fresh().take(RunSize)
-        val allTime = db.mostPlayedSongs(0L, limit = 40).first().shuffled().fresh().take(RunSize)
+        val likes = db.likedSongsByPlayTimeAsc().first().playable().take(60).shuffled().map { it.pick() }.fresh().take(RunSize)
+        val allTime = db.mostPlayedSongs(0L, limit = 40).first().playable().shuffled().map { it.pick() }.fresh().take(RunSize)
 
         val runs = listOf(
             Run.Rotation to rotation,
             Run.Fresh to fresh,
+            Run.Friends to friendPicks,
             Run.Throwbacks to throwbacks,
             Run.Likes to likes,
             Run.AllTime to allTime,
-        ).filter { it.second.size >= RunMinimum }
+        ).filter { (run, picks) -> picks.size >= if (run == Run.Friends) 1 else RunMinimum }
         // never two quiet runs in a row at the start: lead with the strongest
         return runs.sortedByDescending { if (it.first == Run.Rotation) 1 else 0 }
+            .map { (run, picks) -> PickedRun(run, picks, lineFor(run, picks, friendNames)) }
     }
 
     // ---- what it says -----------------------------------------------------------------------------------------------
@@ -231,12 +304,23 @@ object MochyDj {
         ).random()
     }
 
-    private fun lineFor(run: Run, songs: List<Song>): String {
-        val first = songs.firstOrNull()
-        val title = first?.song?.title?.let(::cleanTitle).orEmpty()
-        val artist = first?.artists?.firstOrNull()?.name.orEmpty()
+    private fun lineFor(run: Run, picks: List<Pick>, friendNames: List<String>): String {
+        val first = picks.firstOrNull()
+        val title = first?.title?.let(::cleanTitle).orEmpty()
+        val artist = first?.artist.orEmpty()
         val opener = if (title.isNotBlank() && artist.isNotBlank()) "$title by $artist" else title
+        val who = when (friendNames.size) {
+            0 -> "your friends"
+            1 -> friendNames[0]
+            2 -> "${friendNames[0]} and ${friendNames[1]}"
+            else -> "${friendNames[0]}, ${friendNames[1]} and the others"
+        }
+        val firstFriend = friendNames.firstOrNull() ?: "a friend"
         return when (run) {
+            Run.Friends -> listOf(
+                "Let's see what $who ${if (friendNames.size == 1) "is" else "are"} playing right now. $firstFriend's on $opener.",
+                "Checking in on $who. Here's what $firstFriend has on right now, $opener.",
+            )
             Run.Rotation -> listOf(
                 "Starting with what you've had on repeat lately. Here's $opener.",
                 "You've been looping these all week, so let's start there. $opener.",
@@ -316,8 +400,8 @@ object MochyDj {
         captionClear?.cancel()
         _caption.value = Caption(line, spokenTo = 0)
         val engine = tts
-        // no voice on this phone: the words still show, read at a talking pace
-        if (engine == null || ttsFailed) {
+        // captions only, or no voice on this phone: the words still show, read at a talking pace
+        if (talk == Talk.Captions || engine == null || ttsFailed) {
             readCaptionAlong(line)
             return
         }
@@ -326,8 +410,63 @@ object MochyDj {
             pendingLine = line
             return
         }
+        applyVoice(engine)
         requestFocus()
         engine.speak(line, TextToSpeech.QUEUE_FLUSH, null, "mochy-dj-${System.nanoTime()}")
+    }
+
+    // the voice picked in the dj's settings, set on the engine only when it changed
+    private fun applyVoice(engine: TextToSpeech) {
+        if (voiceName == appliedVoice) return
+        appliedVoice = voiceName
+        if (voiceName.isBlank()) return
+        runCatching { engine.voices?.firstOrNull { it.name == voiceName }?.let { engine.voice = it } }
+    }
+
+    // ---- settings ---------------------------------------------------------------------------------------------------
+
+    /** a voice you can pick: its engine name and a readable label */
+    data class VoiceOption(val name: String, val label: String)
+
+    /** the phone's offline english voices, waking the voice engine if it isn't yet; empty when the phone has none */
+    suspend fun voices(context: Context): List<VoiceOption> {
+        appContext = context.applicationContext
+        ensureTts(context.applicationContext)
+        withTimeoutOrNull(4_000) { while (!ttsReady && !ttsFailed) delay(100) }
+        val engine = tts?.takeIf { ttsReady } ?: return emptyList()
+        val all = runCatching { engine.voices?.toList() }.getOrNull().orEmpty()
+            .filter { it.locale.language == "en" && !it.isNetworkConnectionRequired }
+            .sortedWith(compareBy({ it.locale.displayCountry }, { -it.quality }, { it.name }))
+        // "English (United States) · 2" reads better than "en-us-x-iol-local"
+        val counts = HashMap<String, Int>()
+        return all.take(16).map { v ->
+            val place = v.locale.displayCountry.ifBlank { "English" }
+            val n = (counts[place] ?: 0) + 1
+            counts[place] = n
+            VoiceOption(v.name, "$place · voice $n" + if (v.quality >= android.speech.tts.Voice.QUALITY_HIGH) " · HD" else "")
+        }
+    }
+
+    /** says a short line in [name] so you can hear it before picking it */
+    fun preview(context: Context, name: String) {
+        appContext = context.applicationContext
+        ensureTts(context.applicationContext)
+        val engine = tts?.takeIf { ttsReady } ?: return
+        voiceName = name
+        appliedVoice = null
+        if (name.isBlank()) runCatching { engine.voice = engine.defaultVoice }
+        // always out loud, even with captions only picked: that's the point of a preview
+        val line = "Hey, it's your Mochy DJ. This is how I'll sound."
+        captionClear?.cancel()
+        _caption.value = Caption(line, spokenTo = 0)
+        applyVoice(engine)
+        requestFocus()
+        engine.speak(line, TextToSpeech.QUEUE_FLUSH, null, "mochy-dj-preview-${System.nanoTime()}")
+    }
+
+    /** remembers how much the dj talks, taking effect at its next line */
+    fun setTalk(value: Talk) {
+        talk = value
     }
 
     // the captions without a voice: a word every ~third of a second

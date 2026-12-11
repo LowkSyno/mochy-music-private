@@ -886,6 +886,11 @@ val SmoothModeCheckedKey = booleanPreferencesKey("smoothModeChecked")
 val IdCardFinishKey = stringPreferencesKey("idCardFinish")
 // the playing song's colour glowing softly over the app from behind the player bar
 val AmbientLightKey = booleanPreferencesKey("ambientLight")
+// mochy dj: which phone voice it talks with ("" is the phone's default) and how often it talks
+val DjVoiceKey = stringPreferencesKey("djVoice")
+val DjTalkKey = stringPreferencesKey("djTalk")
+// shake the phone to report a bug
+val ShakeToReportKey = booleanPreferencesKey("shakeToReport")
 
 // the bedside's clock faces, swiped through sideways on the clock or picked in its sheet
 enum class BedsideClockFace { BIG, STACKED, ANALOG, COVER }

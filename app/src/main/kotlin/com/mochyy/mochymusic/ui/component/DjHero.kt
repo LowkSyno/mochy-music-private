@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -34,6 +36,8 @@ import com.mochyy.mochymusic.ui.screens.audiolab.trackOnScreen
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -97,6 +101,7 @@ internal fun DjHeroPage(
     val caption by MochyDj.caption.collectAsState()
     val starting by MochyDj.starting.collectAsState()
     val speaking = caption?.done == false
+    var settingsOpen by remember { mutableStateOf(false) }
 
     PageWipe(pageOffset = pageOffset, curve = wipeCurve, blur = transitionBlur, peek = peek) {
         Box(
@@ -141,6 +146,116 @@ internal fun DjHeroPage(
                     }
                 },
                 modifier = Modifier.align(Alignment.BottomStart),
+            )
+            // the dj's settings: its voice and how much it talks
+            val tuneInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+            Box(
+                Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = HomeContentInset, bottom = 64.dp)
+                    .pressBounce(tuneInteraction, pressedScale = 0.88f)
+                    .size(44.dp)
+                    .clip(androidx.compose.foundation.shape.CircleShape)
+                    .background(Color.White.copy(alpha = 0.16f))
+                    .clickable(interactionSource = tuneInteraction, indication = null) { settingsOpen = true },
+                contentAlignment = Alignment.Center,
+            ) {
+                androidx.compose.material3.Icon(
+                    androidx.compose.ui.res.painterResource(com.mochyy.mochymusic.R.drawable.tune),
+                    contentDescription = "DJ settings",
+                    tint = Color.White,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
+    }
+    if (settingsOpen) DjSettingsSheet { settingsOpen = false }
+}
+
+/** the dj's voice and how often it talks, each voice playable before you pick it */
+@Composable
+private fun DjSettingsSheet(onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val (talkName, setTalk) = com.mochyy.mochymusic.utils.rememberPreference(com.mochyy.mochymusic.constants.DjTalkKey, MochyDj.Talk.Every.name)
+    val (voice, setVoice) = com.mochyy.mochymusic.utils.rememberPreference(com.mochyy.mochymusic.constants.DjVoiceKey, "")
+    val talk = MochyDj.Talk.of(talkName)
+    var voices by remember { mutableStateOf<List<MochyDj.VoiceOption>?>(null) }
+    LaunchedEffect(Unit) { voices = MochyDj.voices(context) }
+
+    com.mochyy.mochymusic.ui.screens.friends.RisingSheet(onDismiss) {
+        androidx.compose.foundation.layout.Column(
+            Modifier
+                .heightIn(max = 560.dp)
+                .verticalScroll(androidx.compose.foundation.rememberScrollState()),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 14.dp, bottom = 12.dp)) {
+                DjOrb(speaking = false, size = 34.dp)
+                androidx.compose.foundation.layout.Spacer(Modifier.width(10.dp))
+                Text("Mochy DJ", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 20.sp)
+            }
+            SheetLabel("HOW MUCH IT TALKS")
+            MochyDj.Talk.entries.forEach { option ->
+                OptionRow(option.label, option.hint, picked = option == talk) {
+                    haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick)
+                    setTalk(option.name)
+                    MochyDj.setTalk(option)
+                }
+            }
+            SheetLabel("VOICE")
+            val list = voices
+            when {
+                list == null -> Text("Waking up the voices…", color = Color.White.copy(alpha = 0.5f), fontSize = 13.sp, modifier = Modifier.padding(start = 14.dp, bottom = 8.dp))
+                list.isEmpty() -> Text(
+                    "This phone has no offline english voice. Install one in Android's text to speech settings, or pick captions only.",
+                    color = Color.White.copy(alpha = 0.5f), fontSize = 13.sp, modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
+                )
+                else -> (listOf(MochyDj.VoiceOption("", "Phone default")) + list).forEach { option ->
+                    OptionRow(option.label, if (option.name == voice) "Tap to hear it again" else "Tap to hear it", picked = option.name == voice) {
+                        haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick)
+                        setVoice(option.name)
+                        MochyDj.preview(context, option.name)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SheetLabel(text: String) {
+    Text(
+        text,
+        color = Color.White.copy(alpha = 0.5f),
+        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+        fontSize = 12.sp,
+        letterSpacing = 0.6.sp,
+        modifier = Modifier.padding(start = 14.dp, top = 12.dp, bottom = 6.dp),
+    )
+}
+
+@Composable
+private fun OptionRow(title: String, hint: String, picked: Boolean, onClick: () -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(if (picked) Color(0xFF2F2F2F) else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+    ) {
+        androidx.compose.foundation.layout.Column(Modifier.weight(1f)) {
+            Text(title, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1)
+            Text(hint, color = Color.White.copy(alpha = 0.55f), fontSize = 12.sp, maxLines = 1)
+        }
+        if (picked) {
+            androidx.compose.material3.Icon(
+                androidx.compose.ui.res.painterResource(com.mochyy.mochymusic.R.drawable.check),
+                contentDescription = "Picked",
+                tint = Color.White,
+                modifier = Modifier.size(20.dp),
             )
         }
     }
