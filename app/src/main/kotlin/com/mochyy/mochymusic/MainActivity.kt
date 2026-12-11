@@ -1430,6 +1430,8 @@ class MainActivity : ComponentActivity() {
 
                     // what mochy dj is saying, word by word with its voice
                     com.mochyy.mochymusic.ui.component.DjCaptionHost()
+                    // shake the phone to report a bug
+                    if (!isTelevision()) com.mochyy.mochymusic.report.ShakeToReportHost()
 
                     // "share song" from any menu opens here, over the app and the player
                     com.mochyy.mochymusic.ui.player.share.song.SongShareHost()

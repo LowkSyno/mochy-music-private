@@ -88,6 +88,8 @@ class App : Application(), SingletonImageLoader.Factory {
         if (BuildConfig.DEBUG || BuildConfig.BUILD_TYPE == "fast") {
             Timber.plant(Timber.DebugTree())
         }
+        // keeps the last warnings in memory for shake to report, in every build
+        Timber.plant(com.mochyy.mochymusic.report.ReportLog)
 
         PreferencesCache.start(this, applicationScope)
         com.mochyy.mochymusic.profiles.ProfileIdentity.start(this, applicationScope)
@@ -252,6 +254,11 @@ class App : Application(), SingletonImageLoader.Factory {
                 if (!initialized || offline != lastOffline) {
                     lastOffline = offline
                     com.mochyy.mochymusic.utils.OfflineMode.set(offline)
+                    // friends go quiet in offline mode and reconnect once it's off
+                    if (initialized && isMainProcess(this@App)) {
+                        if (offline) com.mochyy.mochymusic.social.Social.pauseForOffline()
+                        else com.mochyy.mochymusic.social.Social.start(this@App)
+                    }
                 }
 
                 val visitorData = prefs[VisitorDataKey]

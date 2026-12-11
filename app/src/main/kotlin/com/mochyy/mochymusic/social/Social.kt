@@ -163,6 +163,7 @@ private const val StaleAfterMs = 6 * 60_000L
 private const val AutoIdleMs = 10 * 60_000L
 // how often you check in while the app runs, so friends know you're still there
 private const val HeartbeatMs = 2 * 60_000L
+private const val OfflineMessage = "Offline mode is on. Turn it off in Settings → App behaviour to see your friends."
 // no ambiguous letters, so a code read out loud can't be typed wrong
 private const val CodeLetters = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
@@ -219,6 +220,11 @@ object Social {
                 val cfg = config(app)
                 if (cfg == null) {
                     _state.value = SocialState.NotSetUp
+                    return@withLock
+                }
+                // offline mode means no internet for anything, friends included
+                if (com.mochyy.mochymusic.utils.OfflineMode.isOn) {
+                    _state.value = SocialState.Failed(OfflineMessage)
                     return@withLock
                 }
                 if (_state.value is SocialState.Ready) return@withLock
@@ -432,6 +438,32 @@ object Social {
         playing = if (id != null && title != null) Playing(id, title, artist.orEmpty(), artwork) else null
         if (playing != null) lastPlayingAt = System.currentTimeMillis()
         if (_state.value is SocialState.Ready) scope.launch { publish(context.applicationContext) }
+    }
+
+    /**
+     * Offline mode was turned on: tells friends you've gone offline one last time, then stops checking in and
+     * listening until it's turned off again (which calls [start]).
+     */
+    fun pauseForOffline() {
+        scope.launch {
+            lock.withLock {
+                heartbeat?.cancel()
+                heartbeat = null
+                val c = client
+                val me = myId()
+                if (c != null && me != null && _state.value is SocialState.Ready) {
+                    runCatching {
+                        kotlinx.coroutines.withTimeoutOrNull(5_000) {
+                            c.from("presence").upsert(PresenceRow(userId = me, status = SocialStatus.INVISIBLE.wire, updatedAt = Instant.now().toString()))
+                        }
+                    }
+                }
+                liveChannel?.let { ch -> runCatching { c?.realtime?.removeChannel(ch) } }
+                liveChannel = null
+                lastSent = null
+                _state.value = SocialState.Failed(OfflineMessage)
+            }
+        }
     }
 
     /** sends your status again now, after a setting changed */

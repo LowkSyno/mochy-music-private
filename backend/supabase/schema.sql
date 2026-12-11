@@ -119,3 +119,31 @@ revoke insert, update on public.profiles from authenticated;
 grant insert (id, username, display_name, friend_code) on public.profiles to authenticated;
 grant update (display_name, avatar, avatar_at) on public.profiles to authenticated;
 -- then, once: update public.profiles set badge = 'owner' where username = 'your_username';
+
+-- shake to report: anyone signed in can send a bug report, and nobody can read them back from the app.
+-- you read them in the dashboard (Table Editor → bug_reports), which these rules don't apply to
+create table if not exists public.bug_reports (
+    id bigint generated always as identity primary key,
+    user_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
+    created_at timestamptz not null default now(),
+    message text not null check (char_length(message) between 1 and 2000),
+    device text check (char_length(device) <= 300),
+    app_version text check (char_length(app_version) <= 80),
+    log text check (char_length(log) <= 60000)
+);
+alter table public.bug_reports enable row level security;
+drop policy if exists "bug reports send" on public.bug_reports;
+create policy "bug reports send" on public.bug_reports for insert to authenticated with check (user_id = auth.uid());
+-- at most 20 a day per person, so nobody can flood it
+create or replace function public.bug_reports_limit() returns trigger
+    language plpgsql security definer set search_path = public as $$
+begin
+    if (select count(*) from public.bug_reports where user_id = new.user_id and created_at > now() - interval '1 day') >= 20 then
+        raise exception 'Too many reports today, try again tomorrow';
+    end if;
+    return new;
+end $$;
+drop trigger if exists bug_reports_limit on public.bug_reports;
+create trigger bug_reports_limit before insert on public.bug_reports for each row execute function public.bug_reports_limit();
+revoke all on public.bug_reports from anon, authenticated;
+grant insert (message, device, app_version, log) on public.bug_reports to authenticated;

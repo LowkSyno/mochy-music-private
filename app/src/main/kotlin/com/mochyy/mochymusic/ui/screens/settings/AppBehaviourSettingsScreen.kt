@@ -120,6 +120,7 @@ private fun larpItems(): List<SettingsItem> {
 private fun generalItems(): List<SettingsItem> {
     val context = LocalContext.current
     val (noticeHidden, onNoticeHidden) = rememberPreference(HideUpdateNoticeKey, defaultValue = false)
+    val (shake, onShake) = rememberPreference(com.mochyy.mochymusic.constants.ShakeToReportKey, defaultValue = true)
     // the launch check's notification reads its own switch, so it follows this one too
     val setNoticeHidden = { hidden: Boolean ->
         onNoticeHidden(hidden)
@@ -133,6 +134,15 @@ private fun generalItems(): List<SettingsItem> {
             icon = painterResource(R.drawable.update),
             checked = noticeHidden,
             onCheckedChange = setNoticeHidden,
+        ),
+        // shake the phone anywhere in the app to send a bug report
+        switchItem(
+            key = "Shake to report",
+            title = "Shake to report a bug",
+            icon = painterResource(R.drawable.bug_report),
+            checked = shake,
+            onCheckedChange = onShake,
+            description = "Shake your phone to tell us what went wrong",
         ),
     )
 }

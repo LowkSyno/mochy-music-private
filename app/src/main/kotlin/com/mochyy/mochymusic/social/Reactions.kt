@@ -63,7 +63,7 @@ object Reactions {
 
     /** sends [emoji] to [friend]; false when it was too soon after the last one or couldn't be sent */
     fun send(friend: Friend, emoji: String): Boolean {
-        if (emoji !in Emoji) return false
+        if (emoji !in Emoji || com.mochyy.mochymusic.utils.OfflineMode.isOn) return false
         val me = Social.myId() ?: return false
         val client = Social.client() ?: return false
         val now = System.currentTimeMillis()
