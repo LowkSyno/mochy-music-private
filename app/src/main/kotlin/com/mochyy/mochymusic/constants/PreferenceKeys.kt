@@ -886,6 +886,8 @@ val SmoothModeBackupKey = stringPreferencesKey("smoothModeBackup")
 val SmoothModeCheckedKey = booleanPreferencesKey("smoothModeChecked")
 // what your id card is made of (graphite, holo, midnight...), picked in edit profile
 val IdCardFinishKey = stringPreferencesKey("idCardFinish")
+// the "Yours" finish: two hues and whether they flow, as "top,bottom,live"
+val IdCardCustomKey = stringPreferencesKey("idCardCustom")
 // the playing song's colour glowing softly over the app from behind the player bar
 val AmbientLightKey = booleanPreferencesKey("ambientLight")
 // mochy dj: which phone voice it talks with ("" is the phone's default) and how often it talks

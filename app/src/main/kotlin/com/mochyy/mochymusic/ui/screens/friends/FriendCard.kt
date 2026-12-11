@@ -57,6 +57,7 @@ import com.mochyy.mochymusic.social.SocialProfile
 import com.mochyy.mochymusic.ui.component.TopToaster
 import com.mochyy.mochymusic.ui.screens.profile.cardFinish
 import com.mochyy.mochymusic.ui.screens.profile.rememberCardFinish
+import com.mochyy.mochymusic.ui.screens.audiolab.trackOnScreen
 import com.mochyy.mochymusic.ui.screens.setup.onboarding.IdCardAspect
 import io.nayuki.qrcodegen.QrCode
 import kotlinx.coroutines.launch
@@ -72,6 +73,10 @@ internal fun IdCardBack(me: SocialProfile, sheen: () -> Float) {
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val finish = rememberCardFinish()
+    val custom = com.mochyy.mochymusic.ui.screens.profile.rememberCustomFinish()
+    val onScreen = com.mochyy.mochymusic.ui.screens.audiolab.rememberOnScreen()
+    val held = com.mochyy.mochymusic.ui.screens.audiolab.rememberPicturesHeld(onScreen)
+    val finishTime = com.mochyy.mochymusic.ui.screens.profile.rememberFinishTime(finish.moves(custom), held)
     val ink = if (finish.darkText) Color(0xFF111114) else Color.White
     val muted = if (finish.darkText) Color(0xFF3A3A40) else Color(0xFFB5B5B5)
     val link = remember(me.friendCode) { addLink(me) }
@@ -80,8 +85,9 @@ internal fun IdCardBack(me: SocialProfile, sheen: () -> Float) {
         Modifier
             .fillMaxWidth()
             .aspectRatio(IdCardAspect)
+            .trackOnScreen(onScreen)
             .clip(RoundedCornerShape(22.dp))
-            .cardFinish(finish, sheen),
+            .cardFinish(finish, sheen, { finishTime.value }, custom),
     ) {
         // sizes follow the card, like the front does
         val unit = maxWidth / 332f

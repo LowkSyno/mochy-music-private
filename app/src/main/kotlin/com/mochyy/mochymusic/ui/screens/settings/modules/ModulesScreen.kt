@@ -119,7 +119,8 @@ fun ModulesScreen(navController: NavController, viewModel: ModulesViewModel = hi
                 letterSpacing = (-0.03).em, color = Color.White,
                 modifier = Modifier.padding(top = 10.dp, bottom = 8.dp),
             )
-            WideHubCard(
+            // the store card only shows in a build that has a store; re:play's has none, so it would open a dead end
+            if (com.mochyy.mochymusic.modules.browser.ModuleFeed.FeedUrl.isNotBlank()) WideHubCard(
                 title = stringResource(R.string.settings_module_store),
                 leading = {
                     Image(

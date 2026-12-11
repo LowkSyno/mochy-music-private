@@ -63,6 +63,7 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.mochyy.mochymusic.R
 import com.mochyy.mochymusic.ui.screens.profile.cardFinish
+import com.mochyy.mochymusic.ui.screens.audiolab.trackOnScreen
 import com.mochyy.mochymusic.ui.theme.RoundedCornerShape
 import kotlinx.coroutines.flow.first
 
@@ -116,6 +117,11 @@ internal fun ProfileIdCard(
     val shape = RoundedCornerShape(24.dp)
     // the finish picked in edit profile; the onboarding's silver card stays silver
     val finish = if (silver) com.mochyy.mochymusic.ui.screens.profile.CardFinish.SILVER else com.mochyy.mochymusic.ui.screens.profile.rememberCardFinish()
+    val custom = com.mochyy.mochymusic.ui.screens.profile.rememberCustomFinish()
+    // a live finish only moves while the card can be seen, so a card scrolled away or under the player costs nothing
+    val onScreen = com.mochyy.mochymusic.ui.screens.audiolab.rememberOnScreen()
+    val held = com.mochyy.mochymusic.ui.screens.audiolab.rememberPicturesHeld(onScreen)
+    val finishTime = com.mochyy.mochymusic.ui.screens.profile.rememberFinishTime(finish.moves(custom), held)
     val dark = finish.darkText
     val bodyText = if (dark) Color(0xFF111114) else Color(0xFFE0E0E0)
     val mutedText = if (dark) Color(0xFF3A3A40) else Color(0xFF8A8A8A)
@@ -125,11 +131,12 @@ internal fun ProfileIdCard(
             .fillMaxWidth()
             .aspectRatio(IdCardAspect)
             .then(if (anchors != null) Modifier.onPlaced { anchors.root = it } else Modifier)
+            .trackOnScreen(onScreen)
             .clip(shape)
             .then(
                 when {
                     silver -> Modifier.silverSurface(sheen)
-                    else -> Modifier.cardFinish(finish, sheen)
+                    else -> Modifier.cardFinish(finish, sheen, { finishTime.value }, custom)
                 },
             )
             .drawWithContent {
