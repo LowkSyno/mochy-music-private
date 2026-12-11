@@ -1038,6 +1038,28 @@ fun ProfileScreen(navController: NavController) {
                     }
                 }
             }
+
+            // Re:Play: a gear that's always at the top, since Mochy 10.2 moved settings into a tile further down.
+            // It fades out while the card is opened up, and stops taking taps then too
+            val settingsReachable by remember { derivedStateOf { expand < 0.5f } }
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = statusBarTop + TopBarLogoTop - 4.dp, end = HomeContentInset)
+                    .graphicsLayer { alpha = (1f - expand * 2f).coerceIn(0f, 1f) }
+                    .size(42.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.35f))
+                    .clickable(enabled = settingsReachable) { navController.navigate("mochy_settings") },
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.settings),
+                    contentDescription = stringResource(R.string.profile_open_settings),
+                    tint = Color.White,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
         }
 
         ProfileMorphHost(
