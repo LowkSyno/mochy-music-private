@@ -829,8 +829,10 @@ enum class LockScreenStyle(val displayName: String, val selectorName: String) {
 }
 
 val LockScreenStyleKey = stringPreferencesKey("lockScreenStyle")
-// whether the flagship lock screen shows the transport row under the progress bar (toggled by its circle button)
+// whether the flagship lock screen shows the transport row under the progress bar (legacy key kept for compatibility)
 val LockScreenFlagshipControlsKey = booleanPreferencesKey("lockScreenFlagshipControls")
+// whether the lock screen player keeps the display awake (always on) while showing
+val LockScreenAlwaysOnKey = booleanPreferencesKey("lockScreenAlwaysOn")
 
 // the tv's "flagship square": the flagship with its whole cover as a rounded square
 val TvFlagshipSquareKey = booleanPreferencesKey("tvFlagshipSquare")
@@ -1186,6 +1188,8 @@ enum class SearchSource {
 
 val VisitorDataKey = stringPreferencesKey("visitorData")
 val DataSyncIdKey = stringPreferencesKey("dataSyncId")
+val AuthUserKey = stringPreferencesKey("authUser")
+val PageIdKey = stringPreferencesKey("pageId")
 val InnerTubeCookieKey = stringPreferencesKey("innerTubeCookie")
 val AccountNameKey = stringPreferencesKey("accountName")
 val AccountEmailKey = stringPreferencesKey("accountEmail")
@@ -1533,3 +1537,6 @@ val AppFontModeKey = stringPreferencesKey("appFontMode")
 val CustomFontIdKey = stringPreferencesKey("customFontId")
 val CustomFontNameKey = stringPreferencesKey("customFontName")
 val FontCustomizerConfigKey = stringPreferencesKey("fontCustomizerConfig")
+
+// true = redesigned grid settings layout (default), false = classic list layout
+val SettingsGridViewKey = booleanPreferencesKey("settingsGridView")

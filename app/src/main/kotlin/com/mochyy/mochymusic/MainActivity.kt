@@ -948,6 +948,7 @@ class MainActivity : ComponentActivity() {
                 // with more than one profile, who's listening is asked before the intro plays
                 var choosingProfile by remember { mutableStateOf(com.mochyy.mochymusic.ui.screens.profiles.ProfileGate.needed(context)) }
                 val profileSheet = remember { com.mochyy.mochymusic.ui.screens.profiles.ProfileSheetController() }
+                val profileQuickPopup = remember { com.mochyy.mochymusic.ui.screens.profiles.ProfileQuickPopupController() }
                 // a restore from setup restarts mochy with setup already marked done, so setup comes back once for the tutorial and the card
                 var finishingSetup by remember { mutableStateOf(com.mochyy.mochymusic.viewmodels.OnboardingViewModel.isResumingAfterRestore(context)) }
                 var showModulePackPrompt by remember { mutableStateOf(false) }
@@ -994,6 +995,7 @@ class MainActivity : ComponentActivity() {
                     LocalLaunchIntro provides launchIntro,
                     com.mochyy.mochymusic.ui.component.LocalBlurQuality provides blurQuality,
                     com.mochyy.mochymusic.ui.screens.profiles.LocalProfileSheet provides profileSheet,
+                    com.mochyy.mochymusic.ui.screens.profiles.LocalProfileQuickPopup provides profileQuickPopup,
                 ) {
                     val menuStateLocal = com.mochyy.mochymusic.ui.component.LocalMenuState.current
                     val bottomSheetPageStateLocal = com.mochyy.mochymusic.ui.component.LocalBottomSheetPageState.current
@@ -1302,8 +1304,8 @@ class MainActivity : ComponentActivity() {
                                         Modifier
                                             .fillMaxSize()
                                             .windowInsetsPadding(WindowInsets.stableSystemBars.only(WindowInsetsSides.Horizontal))
-                                            // stop capturing the app behind the sheet once the nav bar hits alpha 0 at 0.6
-                                            .glassRoot(glassState, isActive = { playerBottomSheetState.progress < 0.6f })
+                                            // freeze the captured glass RenderNode as soon as the player starts moving so the Offscreen app layer stays cached instead of redrawing the entire viewport every frame
+                                            .glassRoot(glassState, isActive = { playerBottomSheetState.progress <= 0.001f })
                                     ) {
                                     com.mochyy.mochymusic.ui.screens.settings.modules.ModuleAppBackground(
                                         currentRoute = currentRoute,
@@ -1345,9 +1347,9 @@ class MainActivity : ComponentActivity() {
                                                 val previousRouteIndex = tabOwnership.indexOf(initialState, stack)
 
                                                 if (currentRouteIndex == -1 || currentRouteIndex >= previousRouteIndex)
-                                                    slideInHorizontally { it / 8 } + fadeIn(tween(200))
+                                                    slideInHorizontally(com.mochyy.mochymusic.ui.utils.MochyMotion.NavSlide) { it / 8 } + fadeIn(com.mochyy.mochymusic.ui.utils.MochyMotion.NavFade)
                                                 else
-                                                    slideInHorizontally { -it / 8 } + fadeIn(tween(200))
+                                                    slideInHorizontally(com.mochyy.mochymusic.ui.utils.MochyMotion.NavSlide) { -it / 8 } + fadeIn(com.mochyy.mochymusic.ui.utils.MochyMotion.NavFade)
                                             }
                                         },
 
@@ -1358,9 +1360,9 @@ class MainActivity : ComponentActivity() {
                                                 val targetRouteIndex = tabOwnership.indexOf(targetState, stack)
 
                                                 if (targetRouteIndex == -1 || targetRouteIndex >= currentRouteIndex)
-                                                    slideOutHorizontally { -it / 8 } + fadeOut(tween(200))
+                                                    slideOutHorizontally(com.mochyy.mochymusic.ui.utils.MochyMotion.NavSlide) { -it / 8 } + fadeOut(com.mochyy.mochymusic.ui.utils.MochyMotion.NavFade)
                                                 else
-                                                    slideOutHorizontally { it / 8 } + fadeOut(tween(200))
+                                                    slideOutHorizontally(com.mochyy.mochymusic.ui.utils.MochyMotion.NavSlide) { it / 8 } + fadeOut(com.mochyy.mochymusic.ui.utils.MochyMotion.NavFade)
                                             }
                                         },
 
@@ -1371,9 +1373,9 @@ class MainActivity : ComponentActivity() {
                                                 val previousRouteIndex = tabOwnership.indexOf(initialState, stack)
 
                                                 if (previousRouteIndex != -1 && previousRouteIndex < currentRouteIndex)
-                                                    slideInHorizontally { it / 8 } + fadeIn(tween(200))
+                                                    slideInHorizontally(com.mochyy.mochymusic.ui.utils.MochyMotion.NavSlide) { it / 8 } + fadeIn(com.mochyy.mochymusic.ui.utils.MochyMotion.NavFade)
                                                 else
-                                                    slideInHorizontally { -it / 8 } + fadeIn(tween(200))
+                                                    slideInHorizontally(com.mochyy.mochymusic.ui.utils.MochyMotion.NavSlide) { -it / 8 } + fadeIn(com.mochyy.mochymusic.ui.utils.MochyMotion.NavFade)
                                             }
                                         },
 
@@ -1384,9 +1386,9 @@ class MainActivity : ComponentActivity() {
                                                 val targetRouteIndex = tabOwnership.indexOf(targetState, stack)
 
                                                 if (currentRouteIndex != -1 && currentRouteIndex < targetRouteIndex)
-                                                    slideOutHorizontally { -it / 8 } + fadeOut(tween(200))
+                                                    slideOutHorizontally(com.mochyy.mochymusic.ui.utils.MochyMotion.NavSlide) { -it / 8 } + fadeOut(com.mochyy.mochymusic.ui.utils.MochyMotion.NavFade)
                                                 else
-                                                    slideOutHorizontally { it / 8 } + fadeOut(tween(200))
+                                                    slideOutHorizontally(com.mochyy.mochymusic.ui.utils.MochyMotion.NavSlide) { it / 8 } + fadeOut(com.mochyy.mochymusic.ui.utils.MochyMotion.NavFade)
                                             }
                                         },
                                         modifier = Modifier.weight(1f).lookTransitionGlitch(currentRoute)
@@ -1456,6 +1458,9 @@ class MainActivity : ComponentActivity() {
 
                     // holding the id card on the Mochy page opens this, the card flies into it
                     com.mochyy.mochymusic.ui.screens.profiles.ProfileSheetHost(profileSheet)
+
+                    // tapping the top-bar profile icon expands this anchored popup out of the avatar
+                    com.mochyy.mochymusic.ui.screens.profiles.ProfileQuickPopupHost(profileQuickPopup)
 
                     sharedSong?.let { song ->
                         playerConnection?.let {

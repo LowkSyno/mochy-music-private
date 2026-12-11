@@ -906,6 +906,10 @@ class MusicService :
     private val playReporter by lazy { YouTubePlayReporter({ scope }, { player.currentPosition }) }
 
     val automixItems = MutableStateFlow<List<MediaItem>>(emptyList())
+    val queueMoodChips = MutableStateFlow<List<com.mochyy.mochymusic.module.catalog.QueueChip>>(emptyList())
+    val queueMoodLoading = MutableStateFlow(false)
+    private var queueMoodSeedId: String? = null
+    private var queueMoodJob: Job? = null
 
     private var originalQueueSize: Int = 0
 
@@ -1290,6 +1294,16 @@ class MusicService :
 
         // the hand edits from the song edit sheet, kept in memory for building queue items and the player
         com.mochyy.mochymusic.songedit.SongEdits.follow(database, scope)
+        scope.launch {
+            com.mochyy.mochymusic.songedit.SongEdits.all.collect {
+                val raw = player.currentMetadata ?: return@collect
+                val applied = com.mochyy.mochymusic.songedit.SongEdits.applyTo(raw)
+                if (currentMediaMetadata.value != applied) {
+                    currentMediaMetadata.value = applied
+                    publishPresence()
+                }
+            }
+        }
 
         scope.launch {
             connectivityObserver.networkStatus.collect { isConnected ->
@@ -3039,7 +3053,93 @@ class MusicService :
         radioByChoice = true
         queueTitle = getString(R.string.radio_queue_title, title)
         showBanner(getString(R.string.radio_started, title))
+        if (CatalogBackend.queueMoodsEnabled.value && radioQueue.lastQueueChips.isNotEmpty()) {
+            queueMoodSeedId = currentMediaId
+            queueMoodChips.value = radioQueue.lastQueueChips
+        }
         if (dataStore.get(PersistentQueueKey, true)) saveQueueToDisk()
+    }
+
+    /** Lazily loads pack-provided Up Next mood chips (e.g. All, Familiar, Discover, Chill) when enabled in the active pack. */
+    fun refreshQueueMoods() {
+        if (!CatalogBackend.queueMoodsEnabled.value) {
+            queueMoodChips.value = emptyList()
+            queueMoodSeedId = null
+            return
+        }
+        if (!playerInitialized.value) return
+        val currentId = player.currentMediaItem?.mediaId ?: return
+        if (currentId.startsWith("LOCAL_")) {
+            queueMoodChips.value = emptyList()
+            queueMoodSeedId = null
+            return
+        }
+        if (queueMoodSeedId == currentId && queueMoodChips.value.isNotEmpty()) return
+        val fromCurrentQueue = (currentQueue as? YouTubeQueue)?.lastQueueChips.orEmpty()
+        if (fromCurrentQueue.isNotEmpty()) {
+            queueMoodSeedId = currentId
+            queueMoodChips.value = fromCurrentQueue
+            return
+        }
+        queueMoodJob?.cancel()
+        queueMoodJob = scope.launch(SilentHandler) {
+            val chips = withContext(Dispatchers.IO) {
+                CatalogBackend.next(WatchEndpoint(videoId = currentId, playlistId = "RDAMVM$currentId"))
+                    .getOrNull()?.chips.orEmpty()
+            }
+            if (player.currentMediaItem?.mediaId == currentId && CatalogBackend.queueMoodsEnabled.value) {
+                queueMoodSeedId = currentId
+                queueMoodChips.value = chips
+            }
+        }
+    }
+
+    /** Switches upcoming non-manual queue tracks to a pack-provided mood chip while keeping the current song & manual queue intact. */
+    fun selectQueueMood(chip: com.mochyy.mochymusic.module.catalog.QueueChip) {
+        if (!CatalogBackend.queueMoodsEnabled.value || !playerInitialized.value) return
+        val endpoint = chip.endpoint ?: return
+        val currentId = player.currentMediaItem?.mediaId ?: return
+        if (currentId.startsWith("LOCAL_")) return
+        queueMoodJob?.cancel()
+        // Optimistically reflect selected pill immediately for instant feedback
+        queueMoodChips.value = queueMoodChips.value.map { it.copy(isSelected = it.title == chip.title) }
+        queueMoodLoading.value = true
+        val generation = queueGeneration
+        queueMoodJob = scope.launch(SilentHandler) {
+            try {
+                val hideExplicit = dataStore.get(HideExplicitKey, false)
+                val hideVideoSongs = dataStore.get(HideVideoSongsKey, false)
+                val result = withContext(Dispatchers.IO) {
+                    CatalogBackend.next(endpoint).getOrNull()
+                } ?: return@launch
+                if (generation != queueGeneration || player.currentMediaItem?.mediaId != currentId) return@launch
+                val filtered = result.items
+                    .map { it.toMediaItem() }
+                    .filter { it.mediaId != currentId && it.mediaId !in NotRecommended }
+                    .withoutAi()
+                    .let { list ->
+                        val noExplicit = list.filterExplicit(hideExplicit)
+                        val noVideo = noExplicit.filterVideoSongs(hideVideoSongs)
+                        noVideo.ifEmpty { noExplicit }.distinctBy { it.mediaId }
+                    }
+                if (filtered.isNotEmpty()) {
+                    removeUpcomingExceptManual()
+                    player.addMediaItems(player.mediaItemCount, filtered)
+                    if (player.shuffleModeEnabled) {
+                        val shufflePlaylistFirst = dataStore.get(ShufflePlaylistFirstKey, false)
+                        applyShuffleOrder(player.currentMediaItemIndex, player.mediaItemCount, shufflePlaylistFirst)
+                    }
+                    currentQueue = YouTubeQueue(result.endpoint)
+                    radioByChoice = true
+                    if (dataStore.get(PersistentQueueKey, true)) saveQueueToDisk()
+                }
+                if (result.chips.isNotEmpty()) {
+                    queueMoodChips.value = result.chips
+                }
+            } finally {
+                queueMoodLoading.value = false
+            }
+        }
     }
 
     // the songs youtube lists as related to [songId], for when its station won't load
@@ -4315,12 +4415,13 @@ class MusicService :
         val presenceActive = discordPresence.isActive
         // skip presence work in the background when discord is off, while keeping the foreground preview current
         if (!presenceActive && !appInForegroundFlow.value) return
-        val metadata = player.currentMetadata
+        val rawMetadata = player.currentMetadata
         val state = player.playbackState
-        if (metadata == null || state == Player.STATE_IDLE || state == Player.STATE_ENDED) {
+        if (rawMetadata == null || state == Player.STATE_IDLE || state == Player.STATE_ENDED) {
             discordPresence.update(null)
             return
         }
+        val metadata = com.mochyy.mochymusic.songedit.SongEdits.applyTo(rawMetadata)
         // the library's record lags a moment behind a song change; use it only once it's this song
         val song = currentSong.value?.takeIf { it.id == metadata.id }
         val facts = streamFacts.value[metadata.id]
@@ -4329,7 +4430,7 @@ class MusicService :
                 mediaId = metadata.id,
                 title = metadata.title,
                 artist = metadata.artists.joinToString { it.name },
-                album = metadata.album?.title ?: song?.song?.albumName,
+                album = metadata.album?.title?.takeIf { it.isNotBlank() } ?: song?.song?.albumName?.takeIf { it.isNotBlank() },
                 artworkUrl = metadata.thumbnailUrl,
                 artistArtworkUrl = song?.artists?.firstNotNullOfOrNull { it.thumbnailUrl }
                     ?: if (presenceActive) artistPhotoFor(song?.artists) else null,

@@ -78,7 +78,7 @@ class YouTubeSyncManager @Inject constructor(
     fun syncNow(announce: Boolean = false) = launchTask("Syncing with YouTube Music…", announce) {
         requireOnlineAndSignedIn()
         context.dataStore.edit { it[YtSyncHoldKey] = false }
-        syncUtils.performFullSyncSuspend(manual = true)
+        syncUtils.performFullSyncSuspend(manual = true, includeHistory = false)
         if (context.dataStore.get(YtPullHistoryKey, true)) {
             setLabel("Syncing YouTube listening history…")
             val copied = syncUtils.pullYouTubeHistory(SyncUtils.HISTORY_PAGES_FULL, manual = true)
@@ -131,7 +131,7 @@ class YouTubeSyncManager @Inject constructor(
         val failed = mutableListOf<String>()
         locals.forEachIndexed { index, playlist ->
             setLabel("Uploading \"${playlist.playlist.name}\" (${index + 1}/${locals.size})")
-            if (YouTubePlaylistMirror.mirror(database, playlist.playlist.id, playlist.playlist.name)) {
+            if (YouTubePlaylistMirror.mirror(context, database, playlist.playlist.id, playlist.playlist.name)) {
                 PendingYouTubePlaylists.confirmCreate(context, playlist.playlist.id)
                 created++
             } else {

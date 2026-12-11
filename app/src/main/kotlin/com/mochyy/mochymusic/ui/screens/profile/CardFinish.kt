@@ -63,7 +63,8 @@ internal fun rememberCardFinish(): CardFinish {
 internal fun Modifier.cardFinish(finish: CardFinish, sheen: () -> Float): Modifier = drawWithCache {
     val diagonal = Offset(size.width, size.height)
     val base: Brush = when (finish) {
-        CardFinish.GRAPHITE -> Brush.linearGradient(listOf(Color(0xFF2F2F2F), Color(0xFF2F2F2F)))
+        // the same deep grey as mochy 10.2's plain card
+        CardFinish.GRAPHITE -> Brush.linearGradient(listOf(Color(0xFF171717), Color(0xFF171717)))
         CardFinish.HOLO -> Brush.linearGradient(listOf(Color(0xFF2C2B36), Color(0xFF1E1D26)), Offset.Zero, diagonal)
         CardFinish.MIDNIGHT -> Brush.linearGradient(listOf(Color(0xFF243B6B), Color(0xFF111A33), Color(0xFF0A0F1F)), Offset.Zero, diagonal)
         CardFinish.SAKURA -> Brush.linearGradient(listOf(Color(0xFF7A3553), Color(0xFF4A2035), Color(0xFF2A1420)), Offset.Zero, diagonal)
