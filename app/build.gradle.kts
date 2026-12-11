@@ -455,6 +455,7 @@ dependencies {
     implementation(libs.coil)
     implementation(libs.coil.svg)
     implementation(libs.coil.network.okhttp)
+    implementation(libs.qrcodegen)
 
     implementation(libs.shimmer)
 

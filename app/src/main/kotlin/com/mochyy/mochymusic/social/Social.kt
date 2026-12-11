@@ -412,6 +412,8 @@ object Social {
                 } ?: return@onEach
                 _friends.value = _friends.value.map { if (it.profile.id == row.userId) it.copy(presence = row) else it }.sortedWith(friendOrder)
             }.launchIn(scope)
+        // friends' emoji reactions arrive on the same channel
+        Reactions.listen(channel, scope)
         runCatching { channel.subscribe() }.onFailure { Timber.w(it, "Live friends updates are off") }
         liveChannel = channel
     }

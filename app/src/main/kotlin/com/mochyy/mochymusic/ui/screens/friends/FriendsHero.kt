@@ -39,6 +39,7 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -75,7 +76,7 @@ private const val FriendHeroMillis = 7_000L
  * listening it glows in your friends' colours and asks you to bring more people in.
  */
 @Composable
-internal fun FriendsHero(me: SocialProfile) {
+internal fun FriendsHero(me: SocialProfile, titleCollapse: () -> Float = { 0f }) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val playerConnection = LocalPlayerConnection.current
@@ -120,7 +121,15 @@ internal fun FriendsHero(me: SocialProfile) {
             modifier = Modifier
                 .windowInsetsPadding(WindowInsets.statusBars)
                 .padding(start = HomeContentInset, end = HomeContentInset, top = 14.dp)
-                .fillMaxWidth(),
+                .fillMaxWidth()
+                // shrinks and fades towards its left edge as you scroll, where the little friends pill takes over
+                .graphicsLayer {
+                    val c = titleCollapse()
+                    alpha = 1f - c
+                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f)
+                    scaleX = 1f - 0.3f * c
+                    scaleY = 1f - 0.3f * c
+                },
         ) {
             Text(
                 "Friends",

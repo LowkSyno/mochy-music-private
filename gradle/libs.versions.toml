@@ -19,6 +19,8 @@ supabase = "3.6.0"
 ksp = "2.3.5"
 jsoup = "1.22.1"
 coil = "3.3.0"
+# draws the qr code on the back of the friends card (MIT, tiny, no other libraries)
+qrcodegen = "1.8.0"
 ucrop = "2.2.11"
 guava = "33.5.0-jre"
 coroutinesGuava = "1.10.2"
@@ -84,6 +86,7 @@ appcompat = { module = "androidx.appcompat:appcompat", version.ref = "appcompat"
 coil = { module = "io.coil-kt.coil3:coil-compose", version.ref = "coil" }
 coil-network-okhttp = { module = "io.coil-kt.coil3:coil-network-okhttp", version.ref = "coil" }
 coil-svg = { module = "io.coil-kt.coil3:coil-svg", version.ref = "coil" }
+qrcodegen = { module = "io.nayuki:qrcodegen", version.ref = "qrcodegen" }
 ucrop = { module = "com.github.yalantis:ucrop", version.ref = "ucrop" }
 
 shimmer = { module = "com.valentinilk.shimmer:compose-shimmer", version.ref = "shimmer" }
