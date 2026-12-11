@@ -147,3 +147,28 @@ drop trigger if exists bug_reports_limit on public.bug_reports;
 create trigger bug_reports_limit before insert on public.bug_reports for each row execute function public.bug_reports_limit();
 revoke all on public.bug_reports from anon, authenticated;
 grant insert (message, device, app_version, log) on public.bug_reports to authenticated;
+
+-- ============================================================================================================
+-- Friends extras: your card's look on friends' phones, and Blend. Added after everything above, safe to run again.
+-- ============================================================================================================
+
+-- the card look friends see: a finish like AURORA, or CUSTOM|280,200,1 for your own colours (top hue, bottom hue, flowing)
+alter table public.profiles add column if not exists card text check (card is null or char_length(card) <= 40);
+grant update (display_name, avatar, avatar_at, card) on public.profiles to authenticated;
+
+-- Blend: up to 50 of your most played songs (id, title, artist, cover link). You and your friends can read it,
+-- only you write it, and it's kept small so nobody can stuff it
+create table if not exists public.tastes (
+    user_id uuid primary key references public.profiles (id) on delete cascade,
+    songs jsonb not null default '[]'::jsonb
+        check (jsonb_typeof(songs) = 'array' and jsonb_array_length(songs) <= 50 and octet_length(songs::text) <= 60000),
+    updated_at timestamptz not null default now()
+);
+alter table public.tastes enable row level security;
+drop policy if exists "tastes friends" on public.tastes;
+create policy "tastes friends" on public.tastes for select to authenticated using (user_id = auth.uid() or public.are_friends(auth.uid(), user_id));
+drop policy if exists "tastes own insert" on public.tastes;
+create policy "tastes own insert" on public.tastes for insert to authenticated with check (user_id = auth.uid());
+drop policy if exists "tastes own update" on public.tastes;
+create policy "tastes own update" on public.tastes for update to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
+grant select, insert, update on public.tastes to authenticated;

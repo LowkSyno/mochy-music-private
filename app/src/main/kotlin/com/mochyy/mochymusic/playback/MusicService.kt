@@ -1089,6 +1089,8 @@ class MusicService :
             delay(20_000)
             while (isActive) {
                 com.mochyy.mochymusic.social.Social.uploadWeeks(this@MusicService, database)
+                // and your most played songs for friends' Blends, which only goes out every few hours
+                com.mochyy.mochymusic.social.Social.uploadTaste(this@MusicService, database)
                 delay(15 * 60_000L)
             }
         }

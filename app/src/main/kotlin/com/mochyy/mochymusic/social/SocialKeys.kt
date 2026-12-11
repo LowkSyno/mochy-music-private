@@ -20,3 +20,9 @@ val SocialAvatarSentKey = stringPreferencesKey("social_avatar_sent")
 
 /** the badge the server gave this account ("owner" for re:play's owner), kept so it shows before friends connects */
 val SocialBadgeKey = stringPreferencesKey("social_badge")
+
+/** the card look friends already have (like AURORA, or CUSTOM|280,200,1), so it's only sent again after a change */
+val SocialCardSentKey = stringPreferencesKey("social_card_sent")
+
+/** which songs Blend last sent and when, so your taste is sent at most every few hours */
+val SocialTasteSentKey = stringPreferencesKey("social_taste_sent")

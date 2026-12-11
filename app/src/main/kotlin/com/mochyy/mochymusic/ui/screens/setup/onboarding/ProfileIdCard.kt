@@ -112,12 +112,20 @@ internal fun ProfileIdCard(
     pressed: () -> Boolean = { false },
     /** re:play's owner: the holographic seal after the name and OWNER after the number */
     owner: Boolean = false,
+    /** a friend's card shows the look they picked instead of yours */
+    look: com.mochyy.mochymusic.ui.screens.profile.CardLook? = null,
 ) {
     val name = idCardName(username)
     val shape = RoundedCornerShape(24.dp)
     // the finish picked in edit profile; the onboarding's silver card stays silver
-    val finish = if (silver) com.mochyy.mochymusic.ui.screens.profile.CardFinish.SILVER else com.mochyy.mochymusic.ui.screens.profile.rememberCardFinish()
-    val custom = com.mochyy.mochymusic.ui.screens.profile.rememberCustomFinish()
+    val ownFinish = com.mochyy.mochymusic.ui.screens.profile.rememberCardFinish()
+    val ownCustom = com.mochyy.mochymusic.ui.screens.profile.rememberCustomFinish()
+    val finish = when {
+        silver -> com.mochyy.mochymusic.ui.screens.profile.CardFinish.SILVER
+        look != null -> look.finish
+        else -> ownFinish
+    }
+    val custom = look?.custom ?: ownCustom
     // a live finish only moves while the card can be seen, so a card scrolled away or under the player costs nothing
     val onScreen = com.mochyy.mochymusic.ui.screens.audiolab.rememberOnScreen()
     val held = com.mochyy.mochymusic.ui.screens.audiolab.rememberPicturesHeld(onScreen)

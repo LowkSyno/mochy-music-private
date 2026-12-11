@@ -92,6 +92,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
 import coil3.compose.AsyncImage
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.heightIn
+import com.mochyy.mochymusic.extensions.toMediaItem
 import com.mochyy.mochymusic.LocalPlayerAwareWindowInsets
 import com.mochyy.mochymusic.LocalPlayerConnection
 import com.mochyy.mochymusic.R
@@ -910,6 +914,8 @@ internal fun RisingSheet(onDismiss: () -> Unit, content: @Composable androidx.co
                     .clip(RoundedCornerShape(30.dp))
                     .background(Surface)
                     .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) {}
+                    // a friend's sheet with their card on top can be taller than a small phone
+                    .verticalScroll(rememberScrollState())
                     .padding(10.dp),
             ) {
                 Box(Modifier.align(Alignment.CenterHorizontally).padding(top = 4.dp, bottom = 10.dp).size(36.dp, 4.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.2f)))
@@ -1140,6 +1146,8 @@ private fun StatusPicker(current: SocialStatus, onDismiss: () -> Unit, onPick: (
                     .clip(RoundedCornerShape(30.dp))
                     .background(Surface)
                     .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) {}
+                    // a friend's sheet with their card on top can be taller than a small phone
+                    .verticalScroll(rememberScrollState())
                     .padding(10.dp),
             ) {
                 Box(Modifier.align(Alignment.CenterHorizontally).padding(top = 4.dp, bottom = 10.dp).size(36.dp, 4.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.2f)))
@@ -1347,28 +1355,39 @@ private fun FriendSheet(friendId: String, onDismiss: () -> Unit) {
     val name = friend.profile.displayName.ifBlank { friend.profile.username }
     val week = board.firstOrNull { it.userId == friendId }
     var confirmRemove by remember { mutableStateOf(false) }
+    var blending by remember { mutableStateOf(false) }
+    val pictures by Social.avatars.collectAsState()
+    val cards by Social.cards.collectAsState()
 
     RisingSheet(onDismiss) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
-            Avatar(name, status, 64.dp, Surface, userId = friend.profile.id)
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(name, style = Title.copy(fontSize = 22.sp, lineHeight = 26.sp), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                    if (friend.profile.badge == "owner") com.mochyy.mochymusic.ui.screens.profile.OwnerMark(18.dp, Modifier.padding(start = 6.dp))
-                }
-                Text("@${friend.profile.username}", style = Small)
-                Text(
-                    when {
-                        p?.songTitle != null -> "Listening now"
-                        status == "online" -> "Online"
-                        status == "idle" -> "Idle"
-                        status == "dnd" -> "Do not disturb"
-                        else -> friend.lastSeen() ?: "Offline"
-                    },
-                    style = Small.copy(color = if (status == "offline") Faint else statusColor(status), fontSize = 12.sp),
-                )
-            }
+        // their card in the finish they picked; plain graphite until their app has sent one
+        ProfileIdCard(
+            username = name,
+            photo = pictures[friend.profile.id],
+            cardNumber = friend.profile.friendCode,
+            joinedText = "@${friend.profile.username}",
+            showIdCardOf = true,
+            owner = friend.profile.badge == "owner",
+            look = com.mochyy.mochymusic.ui.screens.profile.cardLookOf(cards[friend.profile.id])
+                ?: com.mochyy.mochymusic.ui.screens.profile.CardLook(
+                    com.mochyy.mochymusic.ui.screens.profile.CardFinish.GRAPHITE,
+                    com.mochyy.mochymusic.ui.screens.profile.CustomFinish.Default,
+                ),
+            modifier = Modifier.padding(horizontal = 2.dp),
+        )
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 12.dp)) {
+            StatusDot(status, 12.dp, Surface)
+            Spacer(Modifier.width(6.dp))
+            Text(
+                when {
+                    p?.songTitle != null -> "Listening now"
+                    status == "online" -> "Online"
+                    status == "idle" -> "Idle"
+                    status == "dnd" -> "Do not disturb"
+                    else -> friend.lastSeen() ?: "Offline"
+                },
+                style = Small.copy(color = if (status == "offline") Faint else statusColor(status)),
+            )
         }
 
         if (p?.songTitle != null) {
@@ -1397,6 +1416,9 @@ private fun FriendSheet(friendId: String, onDismiss: () -> Unit) {
                 }
             }
         }
+
+        Spacer(Modifier.height(12.dp))
+        BlendTile(name) { blending = true }
 
         Text("SEND A REACTION", style = Mono, modifier = Modifier.padding(start = 14.dp, top = 18.dp, bottom = 8.dp))
         val canReact = status != "offline"
@@ -1465,6 +1487,7 @@ private fun FriendSheet(friendId: String, onDismiss: () -> Unit) {
                 .padding(vertical = 12.dp),
         )
     }
+    if (blending) BlendSheet(friend) { blending = false }
 }
 
 /** a big emoji that squishes when pressed and throws a few copies of itself up when it's sent */
@@ -1514,6 +1537,184 @@ private fun EmojiBurst(emoji: String, onDone: () -> Unit) {
                 scaleX = pop
                 scaleY = pop
             },
+        )
+    }
+}
+
+// ---- Blend: a mix of what you and a friend play most ----
+
+/** the way into a Blend from a friend's sheet */
+@Composable
+private fun BlendTile(name: String, onClick: () -> Unit) {
+    val first = name.substringBefore(' ')
+    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .pressBounce(interaction, pressedScale = 0.97f)
+            .clip(RoundedCornerShape(22.dp))
+            .background(BlendBrush)
+            .clickable(interactionSource = interaction, indication = androidx.compose.material3.ripple(), onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+    ) {
+        Box(Modifier.size(40.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
+            Icon(painterResource(R.drawable.ic_mix_it), contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text("Blend with $first", style = Body.copy(fontWeight = FontWeight.Bold))
+            Text("One mix of what you both play most", style = Small.copy(color = Color.White.copy(alpha = 0.75f)))
+        }
+        Icon(painterResource(R.drawable.play), contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+    }
+}
+
+private val BlendBrush = Brush.linearGradient(listOf(Color(0xFF7B4DFF), Color(0xFF2F8CFF), Color(0xFF14C2A3)))
+
+private sealed interface BlendLoad {
+    data object Loading : BlendLoad
+    data class Note(val title: String, val body: String) : BlendLoad
+    data class Ready(val songs: List<com.mochyy.mochymusic.social.BlendSong>, val match: Int) : BlendLoad
+}
+
+@Composable
+private fun BlendSheet(friend: Friend, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val database = com.mochyy.mochymusic.LocalDatabase.current
+    val playerConnection = LocalPlayerConnection.current
+    val name = friend.profile.displayName.ifBlank { friend.profile.username }
+    val first = name.substringBefore(' ')
+    val (photoPref) = rememberPreference(ProfilePicUriKey, "")
+    val myPhoto: Any? = photoPref.takeIf { it.isNotBlank() }?.let { if (it.contains("://")) it else "file://$it" }
+    var load by remember { mutableStateOf<BlendLoad>(BlendLoad.Loading) }
+
+    LaunchedEffect(friend.profile.id) {
+        val mine = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { Social.localTaste(database) }.getOrDefault(emptyList())
+        }
+        // yours goes up as well, so their Blend with you is just as fresh
+        launch(kotlinx.coroutines.Dispatchers.IO) { Social.uploadTaste(context, database, force = true) }
+        val theirs = Social.tasteOf(friend.profile.id)
+        val theirSongs = theirs.getOrNull()
+        val problem = theirs.exceptionOrNull()?.message.orEmpty()
+        load = when {
+            theirs.isFailure && ("tastes" in problem || "does not exist" in problem || "schema cache" in problem) ->
+                BlendLoad.Note("Blend isn't switched on yet", "Re:Play's server needs its Blend update first: the newest part of schema.sql, run once in Supabase.")
+            theirs.isFailure -> BlendLoad.Note("Couldn't load $first's side", "Check your internet and try again.")
+            mine.isEmpty() -> BlendLoad.Note("Play a few songs first", "Blend mixes what you both play most, so it needs a bit of your listening.")
+            theirSongs == null -> BlendLoad.Note("$first's side isn't here yet", "It fills in once $first opens the new Re:Play and plays some music.")
+            else -> BlendLoad.Ready(com.mochyy.mochymusic.social.mixBlend(mine, theirSongs), com.mochyy.mochymusic.social.tasteMatch(mine, theirSongs))
+        }
+    }
+
+    fun play(songs: List<com.mochyy.mochymusic.social.BlendSong>, shuffle: Boolean) {
+        val connection = playerConnection ?: return
+        val items = (if (shuffle) songs.shuffled() else songs).map { b ->
+            MediaMetadata(b.song.id, b.song.title, listOf(MediaMetadata.Artist(null, b.song.artist)), -1, b.song.art).toMediaItem()
+        }
+        if (items.isEmpty()) return
+        connection.playQueue(com.mochyy.mochymusic.playback.queues.ListQueue(title = "Blend · You + $first", items = items))
+        TopToaster.show("Playing your Blend with $first", iconRes = R.drawable.ic_mix_it)
+        onDismiss()
+    }
+
+    RisingSheet(onDismiss) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
+            // your picture and theirs, overlapping like the two halves of the mix
+            Box(Modifier.size(width = 92.dp, height = 56.dp)) {
+                Box(Modifier.size(56.dp).clip(CircleShape).background(SurfaceHi), contentAlignment = Alignment.Center) {
+                    Text("You".take(1), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 22.sp)
+                    if (myPhoto != null) AsyncImage(myPhoto, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
+                }
+                Box(Modifier.align(Alignment.CenterEnd).border(3.dp, Surface, CircleShape).padding(3.dp)) {
+                    Avatar(name, null, 50.dp, Surface, userId = friend.profile.id)
+                }
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("You + $first", style = Title.copy(fontSize = 22.sp, lineHeight = 26.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val ready = load as? BlendLoad.Ready
+                Text(
+                    if (ready != null) "${ready.songs.size} songs · ${ready.match}% taste match" else "Your Blend",
+                    style = Small,
+                )
+            }
+        }
+
+        when (val l = load) {
+            BlendLoad.Loading -> Box(Modifier.fillMaxWidth().height(160.dp), contentAlignment = Alignment.Center) {
+                Text("Mixing…", style = Small)
+            }
+            is BlendLoad.Note -> Column(
+                Modifier
+                    .padding(top = 14.dp)
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(SurfaceHi)
+                    .padding(16.dp),
+            ) {
+                Text(l.title, style = Body.copy(fontWeight = FontWeight.SemiBold))
+                Spacer(Modifier.height(4.dp))
+                Text(l.body, style = Small)
+            }
+            is BlendLoad.Ready -> {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 14.dp)) {
+                    Pill("Play Blend", primary = true, icon = R.drawable.play, modifier = Modifier.weight(1f)) { play(l.songs, shuffle = false) }
+                    Pill("Shuffle", icon = R.drawable.shuffle) { play(l.songs, shuffle = true) }
+                }
+                Spacer(Modifier.height(10.dp))
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 420.dp)
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(SurfaceHi)
+                        .verticalScroll(rememberScrollState())
+                        .padding(vertical = 6.dp),
+                ) {
+                    l.songs.forEachIndexed { index, b ->
+                        BlendRow(b, first) { play(l.songs.drop(index) + l.songs.take(index), shuffle = false) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** one song of a Blend, with whose taste it came from */
+@Composable
+private fun BlendRow(b: com.mochyy.mochymusic.social.BlendSong, first: String, onClick: () -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+    ) {
+        AsyncImage(
+            model = b.song.art,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)).background(Surface),
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(b.song.title, style = Body.copy(fontWeight = FontWeight.SemiBold, fontSize = 14.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (b.song.artist.isNotBlank()) Text(b.song.artist, style = Small.copy(fontSize = 12.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Spacer(Modifier.width(8.dp))
+        val (label, bg) = when (b.side) {
+            com.mochyy.mochymusic.social.BlendSide.BOTH -> "Both" to Color(0xFF7B4DFF)
+            com.mochyy.mochymusic.social.BlendSide.ME -> "You" to Color.White.copy(alpha = 0.12f)
+            com.mochyy.mochymusic.social.BlendSide.THEM -> first to Color.White.copy(alpha = 0.12f)
+        }
+        Text(
+            label,
+            style = Small.copy(color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.widthIn(max = 72.dp).clip(CircleShape).background(bg).padding(horizontal = 8.dp, vertical = 3.dp),
         )
     }
 }

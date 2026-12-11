@@ -28,6 +28,10 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.isActive
@@ -63,6 +67,26 @@ private data class NewProfile(
 
 @Serializable
 private data class AvatarRow(val id: String, val avatar: String? = null)
+
+@Serializable
+private data class CardRow(val id: String, val card: String? = null)
+
+/** one of someone's most played songs, as Blend mixes them */
+@Serializable
+data class TasteSong(
+    val id: String,
+    val title: String,
+    val artist: String = "",
+    val art: String? = null,
+)
+
+/** someone's taste for Blend: up to 50 of their most played songs, most played first */
+@Serializable
+private data class TasteRow(
+    @SerialName("user_id") val userId: String,
+    val songs: List<TasteSong>,
+    @SerialName("updated_at") val updatedAt: String? = null,
+)
 
 // every profile read leaves the picture out; pictures are fetched separately and only when they changed
 private val ProfileColumns = io.github.jan.supabase.postgrest.query.Columns.raw("id,username,display_name,friend_code,avatar_at,badge")
@@ -189,6 +213,11 @@ object Social {
 
     private val _board = MutableStateFlow<List<BoardEntry>>(emptyList())
     val board: StateFlow<List<BoardEntry>> = _board
+
+    private val _cards = MutableStateFlow<Map<String, String>>(emptyMap())
+    /** friends' card looks by their id, as cardLookOf reads them; missing until they open the new Re:Play */
+    val cards: StateFlow<Map<String, String>> = _cards
+    private var cardWatch: Job? = null
 
     private var liveChannel: RealtimeChannel? = null
     @Volatile private var loadedOnce = false
@@ -381,6 +410,7 @@ object Social {
             loadedOnce = true
             _friends.value = accepted.map { Friend(it, presenceById[it.id]) }.sortedWith(friendOrder)
             fetchAvatars(profiles)
+            fetchCards(accepted.map { it.id })
             _requests.value = newRequests
         }.onFailure { Timber.w(it, "Couldn't load friends") }
     }
@@ -395,7 +425,10 @@ object Social {
         // remember the badge on the phone, so the owner's seal shows on the card even before friends connects
         val badge = (_state.value as? SocialState.Ready)?.me?.badge.orEmpty()
         appContext?.dataStore?.edit { it[SocialBadgeKey] = badge }
-        appContext?.let { uploadAvatar(it) }
+        appContext?.let {
+            uploadAvatar(it)
+            watchCard(it)
+        }
         refreshFriends()
         listenLive()
         startHeartbeat()
@@ -525,6 +558,93 @@ object Social {
             stale.forEach { avatarVersions[it.id] = it.avatarAt }
             _avatars.value = next
         }.onFailure { Timber.w(it, "Couldn't load friends' pictures") }
+    }
+
+    // the friends extras below fail quietly when the server hasn't had their part of schema.sql yet,
+    // so an older server just means plain cards and no Blend, never a broken friends tab
+
+    private suspend fun fetchCards(ids: List<String>) {
+        val c = client ?: return
+        if (ids.isEmpty()) return
+        runCatching {
+            val rows = c.from("profiles").select(io.github.jan.supabase.postgrest.query.Columns.raw("id,card")) {
+                filter { isIn("id", ids) }
+            }.decodeList<CardRow>()
+            _cards.value = rows.mapNotNull { row -> row.card?.takeIf { it.isNotBlank() }?.let { row.id to it } }.toMap()
+        }.onFailure { Timber.w(it, "Couldn't load friends' cards") }
+    }
+
+    /** sends your card's look whenever you change it in edit profile, a moment after you stop picking */
+    private fun watchCard(context: Context) {
+        if (cardWatch?.isActive == true) return
+        cardWatch = scope.launch {
+            context.dataStore.data
+                .map { cardWire(it[com.mochyy.mochymusic.constants.IdCardFinishKey], it[com.mochyy.mochymusic.constants.IdCardCustomKey]) }
+                .distinctUntilChanged()
+                .collectLatest { wire ->
+                    delay(1_500)
+                    uploadCard(context, wire)
+                }
+        }
+    }
+
+    private fun cardWire(finish: String?, custom: String?): String {
+        val name = finish?.takeIf { it.isNotBlank() } ?: "GRAPHITE"
+        return if (name == "CUSTOM") "CUSTOM|${custom.orEmpty()}" else name
+    }
+
+    private suspend fun uploadCard(context: Context, wire: String) {
+        val c = client ?: return
+        val me = (_state.value as? SocialState.Ready)?.me ?: return
+        val prefs = context.dataStore
+        if (wire == prefs.get(SocialCardSentKey, "")) return
+        runCatching {
+            c.from("profiles").update({ set("card", wire.take(40)) }) { filter { eq("id", me.id) } }
+            prefs.edit { it[SocialCardSentKey] = wire }
+        }.onFailure { Timber.w(it, "Couldn't send your card") }
+    }
+
+    /** your 50 most played songs of the last month, or of all time when the month is quiet, most played first */
+    suspend fun localTaste(database: com.mochyy.mochymusic.db.MusicDatabase): List<TasteSong> {
+        val now = System.currentTimeMillis()
+        val month = database.mostPlayedSongs(fromTimeStamp = now - 30L * 24 * 60 * 60_000L, limit = 50).first()
+        val picked = if (month.size >= 15) month else database.mostPlayedSongs(fromTimeStamp = 0L, limit = 50).first()
+        return picked.map { song ->
+            TasteSong(
+                id = song.id,
+                title = song.title.take(120),
+                artist = song.artists.joinToString(", ") { it.name }.take(120),
+                art = song.thumbnailUrl?.take(400),
+            )
+        }
+    }
+
+    /** sends your taste for friends' Blends, at most every six hours unless [force]d, and only when it changed */
+    suspend fun uploadTaste(context: Context, database: com.mochyy.mochymusic.db.MusicDatabase, force: Boolean = false) {
+        val c = client ?: return
+        val me = (_state.value as? SocialState.Ready)?.me ?: return
+        val prefs = context.dataStore
+        val now = System.currentTimeMillis()
+        val sent = prefs.get(SocialTasteSentKey, "").split('|', limit = 2)
+        val sentAt = sent.getOrNull(0)?.toLongOrNull() ?: 0L
+        if (!force && now - sentAt < 6 * 60 * 60_000L) return
+        runCatching {
+            val songs = localTaste(database)
+            if (songs.isEmpty()) return
+            val ids = songs.joinToString(",") { it.id }.hashCode().toString()
+            if (ids != sent.getOrNull(1)) {
+                c.from("tastes").upsert(TasteRow(userId = me.id, songs = songs, updatedAt = Instant.now().toString()))
+            }
+            prefs.edit { it[SocialTasteSentKey] = "$now|$ids" }
+        }.onFailure { Timber.w(it, "Couldn't send your taste for Blend") }
+    }
+
+    /** someone's taste for Blend: their songs, null when they have none yet, or a failure when it couldn't be read */
+    suspend fun tasteOf(userId: String): Result<List<TasteSong>?> {
+        val c = client ?: return Result.failure(IllegalStateException("Not connected"))
+        return runCatching {
+            c.from("tastes").select { filter { eq("user_id", userId) } }.decodeSingleOrNull<TasteRow>()?.songs?.takeIf { it.isNotEmpty() }
+        }.onFailure { Timber.w(it, "Couldn't load a taste for Blend") }
     }
 
     /** sends a small copy of your profile picture when it changed; gifs send their first frame */

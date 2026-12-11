@@ -132,11 +132,23 @@ data class CustomFinish(val hueTop: Float, val hueBottom: Float, val live: Boole
         fun decode(raw: String?): CustomFinish {
             val parts = raw?.split(',') ?: return Default
             if (parts.size < 3) return Default
-            val top = parts[0].toFloatOrNull() ?: return Default
-            val bottom = parts[1].toFloatOrNull() ?: return Default
+            // a friend's look comes from the server, so anything odd in it just falls back
+            val top = parts[0].toFloatOrNull()?.takeIf { it.isFinite() } ?: return Default
+            val bottom = parts[1].toFloatOrNull()?.takeIf { it.isFinite() } ?: return Default
             return CustomFinish(top.coerceIn(0f, 360f), bottom.coerceIn(0f, 360f), parts[2] == "1")
         }
     }
+}
+
+/** a card's look as friends see it: the finish, and the colours when it's "Yours" */
+data class CardLook(val finish: CardFinish, val custom: CustomFinish)
+
+/** reads a friend's look from the server (AURORA, or CUSTOM|280,200,1), null when they haven't sent one */
+fun cardLookOf(wire: String?): CardLook? {
+    if (wire.isNullOrBlank()) return null
+    val finish = CardFinish.entries.firstOrNull { it.name == wire.substringBefore('|') } ?: return null
+    val custom = if (finish == CardFinish.CUSTOM) CustomFinish.decode(wire.substringAfter('|', "")) else CustomFinish.Default
+    return CardLook(finish, custom)
 }
 
 private fun hsl(hue: Float, saturation: Float, lightness: Float): Color =

@@ -23,8 +23,15 @@ const val ThreadsUrl = "https://www.threads.net/@furfurrfoxx"
 // dev spaces hides the discord row while this is blank
 const val DiscordUrl = "https://discord.gg/NTmqVphbRY"
 
+// Re:Play's own builds. The Github constants above stay on Mochy, since they're its credit (repo link,
+// licence, contributors), but updates come from Re:Play's public releases-only repo, so a Mochy release
+// never shows up as an update and the app needs no token to read them
+const val ReleasesOwner = "xero345"
+const val ReleasesRepo = "replay-releases"
+const val ReleasesRepoUrl = "https://github.com/$ReleasesOwner/$ReleasesRepo"
+
 private const val ReleasesApi =
-    "https://api.github.com/repos/$GithubOwner/$GithubRepo/releases?per_page=20"
+    "https://api.github.com/repos/$ReleasesOwner/$ReleasesRepo/releases?per_page=20"
 
 data class GithubRelease(
     val title: String,
@@ -150,7 +157,7 @@ private suspend fun fetchReleases(): Result<List<ParsedRelease>> = withContext(D
             connectTimeout = 12_000
             readTimeout = 12_000
             setRequestProperty("Accept", "application/vnd.github+json")
-            setRequestProperty("User-Agent", "mochy-android")
+            setRequestProperty("User-Agent", "replay-android")
         }
         val json = connection.inputStream.bufferedReader().use { it.readText() }
         val releases = JSONArray(json)
@@ -223,7 +230,7 @@ private suspend fun fetchReleases(): Result<List<ParsedRelease>> = withContext(D
                             tag = tag,
                             version = displayVersion,
                             body = release.optString("body").orEmpty(),
-                            htmlUrl = release.optString("html_url").orEmpty().ifBlank { "$GithubRepoUrl/releases" },
+                            htmlUrl = release.optString("html_url").orEmpty().ifBlank { "$ReleasesRepoUrl/releases" },
                             apkUrl = apkUrl,
                             apkName = apkName,
                             apkSizeBytes = apkSize,
