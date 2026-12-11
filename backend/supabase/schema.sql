@@ -109,3 +109,13 @@ create policy "weeks own insert" on public.listening_weeks for insert to authent
 drop policy if exists "weeks own update" on public.listening_weeks;
 create policy "weeks own update" on public.listening_weeks for update to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
 grant select, insert, update on public.listening_weeks to authenticated;
+
+-- friends' pictures: a small jpeg as base64, and when it last changed
+alter table public.profiles add column if not exists avatar text, add column if not exists avatar_at text;
+
+-- badges like "owner" are set only from the dashboard; the app may write just these columns, so nobody can give themselves one
+alter table public.profiles add column if not exists badge text;
+revoke insert, update on public.profiles from authenticated;
+grant insert (id, username, display_name, friend_code) on public.profiles to authenticated;
+grant update (display_name, avatar, avatar_at) on public.profiles to authenticated;
+-- then, once: update public.profiles set badge = 'owner' where username = 'your_username';

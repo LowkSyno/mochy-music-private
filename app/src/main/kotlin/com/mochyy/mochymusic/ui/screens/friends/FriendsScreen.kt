@@ -378,6 +378,7 @@ private fun LeaningIdCard(
     number: String,
     caption: String,
     onClick: (() -> Unit)? = null,
+    owner: Boolean = false,
 ) {
     val tiltX = remember { Animatable(0f) }
     val tiltY = remember { Animatable(0f) }
@@ -439,6 +440,7 @@ private fun LeaningIdCard(
             joinedText = caption,
             showIdCardOf = true,
             pressed = { pressed },
+            owner = owner,
         )
     }
 }
@@ -496,6 +498,7 @@ private fun MyCard(me: SocialProfile, localName: String, photo: Any?) {
             number = me.friendCode,
             caption = "@${me.username} · ${status.label().lowercase()}",
             onClick = { menu = true },
+            owner = me.badge == "owner",
         )
     }
     // tap the card (or the status pill) to change your status, like the dot on discord
@@ -798,7 +801,10 @@ private fun FriendRow(friend: Friend) {
             Avatar(name, status, 48.dp, Surface, userId = friend.profile.id)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(name, style = Body.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(name, style = Body.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    if (friend.profile.badge == "owner") com.mochyy.mochymusic.ui.screens.profile.OwnerMark(16.dp, Modifier.padding(start = 5.dp))
+                }
                 if (listening) {
                     Text(p.songTitle.orEmpty(), style = Small.copy(color = Color.White.copy(alpha = 0.85f)), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (!p.songArtist.isNullOrBlank()) Text(p.songArtist, style = Small.copy(color = Faint, fontSize = 12.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -952,11 +958,14 @@ fun WeekBoard(horizontalPadding: Dp = HomeContentInset - 12.dp, label: Boolean =
                     Avatar(entry.name, null, 44.dp, userId = entry.userId)
                 }
                 Spacer(Modifier.width(12.dp))
-                Text(
-                    if (entry.isMe) "You" else entry.name,
-                    style = Body.copy(fontWeight = if (entry.isMe) FontWeight.Bold else FontWeight.Medium, color = if (entry.isMe) Color.White else Color.White.copy(alpha = 0.75f)),
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
-                )
+                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        if (entry.isMe) "You" else entry.name,
+                        style = Body.copy(fontWeight = if (entry.isMe) FontWeight.Bold else FontWeight.Medium, color = if (entry.isMe) Color.White else Color.White.copy(alpha = 0.75f)),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (entry.owner) com.mochyy.mochymusic.ui.screens.profile.OwnerMark(16.dp, Modifier.padding(start = 5.dp))
+                }
                 Text(
                     "${entry.minutes} min",
                     style = Body.copy(fontWeight = FontWeight.SemiBold, color = if (entry.isMe) Color.White else Muted),

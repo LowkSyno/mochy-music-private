@@ -107,6 +107,8 @@ internal fun ProfileIdCard(
     showEditHint: Boolean = false,
     /** true while a finger is down on the card, the whole card lights up a little */
     pressed: () -> Boolean = { false },
+    /** re:play's owner: the holographic seal after the name and OWNER after the number */
+    owner: Boolean = false,
 ) {
     val name = idCardName(username)
     val shape = RoundedCornerShape(22.dp)
@@ -144,6 +146,19 @@ internal fun ProfileIdCard(
                         onTextLayout = { anchors?.numberLayout = it },
                         modifier = Modifier.flyingPart(anchors, partsAlpha) { number = it },
                     )
+                    if (owner) {
+                        Text(
+                            text = " · OWNER",
+                            style = androidx.compose.ui.text.TextStyle(
+                                brush = Brush.linearGradient(listOf(Color(0xFFB57BFF), Color(0xFF7FD4FF), Color(0xFF8CF5C8), Color(0xFFFFD27A))),
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = (unit.value * 11f).sp,
+                            ),
+                            maxLines = 1,
+                            modifier = Modifier.graphicsLayer { alpha = partsAlpha() },
+                        )
+                    }
                     if (showEditHint) EditHint(mutedText, unit * 10f, partsAlpha)
                 }
                 Spacer(Modifier.weight(1f))
@@ -201,7 +216,13 @@ internal fun ProfileIdCard(
                                     .weight(1f, fill = false)
                                     .flyingPart(anchors, nameAlpha) { this.name = it },
                             )
-                            if (showEditHint && !nameCut) EditHint(bodyText.copy(alpha = 0.7f), unit * 12f, nameAlpha)
+                            if (owner) {
+                                com.mochyy.mochymusic.ui.screens.profile.OwnerMark(
+                                    size = unit * 22f,
+                                    modifier = Modifier.padding(start = unit * 6f).graphicsLayer { alpha = nameAlpha() },
+                                )
+                            }
+                            if (showEditHint && !nameCut && !owner) EditHint(bodyText.copy(alpha = 0.7f), unit * 12f, nameAlpha)
                         }
                         Text(
                             text = joinedText,

@@ -17,3 +17,6 @@ val SocialShareListeningKey = booleanPreferencesKey("social_share_listening")
 
 /** which version of your profile picture friends already have, so it's only sent again after a change */
 val SocialAvatarSentKey = stringPreferencesKey("social_avatar_sent")
+
+/** the badge the server gave this account ("owner" for re:play's owner), kept so it shows before friends connects */
+val SocialBadgeKey = stringPreferencesKey("social_badge")

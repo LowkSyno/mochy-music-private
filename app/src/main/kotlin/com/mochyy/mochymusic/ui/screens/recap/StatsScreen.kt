@@ -1225,11 +1225,14 @@ private fun FriendsWeekCard(expanded: MutableMap<String, Boolean>, profilePicUri
                 com.mochyy.mochymusic.ui.screens.friends.Avatar(entry.name, null, 48.dp, userId = entry.userId)
             }
             Spacer(Modifier.width(14.dp))
-            Text(
-                if (entry.isMe) "You" else entry.name,
-                style = statsText(16f, if (entry.isMe) FontWeight.Bold else FontWeight.SemiBold, if (entry.isMe) StatsInk else StatsInkMuted, -0.3f),
-                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
-            )
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (entry.isMe) "You" else entry.name,
+                    style = statsText(16f, if (entry.isMe) FontWeight.Bold else FontWeight.SemiBold, if (entry.isMe) StatsInk else StatsInkMuted, -0.3f),
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+                )
+                if (entry.owner) com.mochyy.mochymusic.ui.screens.profile.OwnerMark(16.dp, Modifier.padding(start = 5.dp))
+            }
             Text("${entry.minutes} min", style = statsText(15f, FontWeight.SemiBold, if (entry.isMe) StatsInk else StatsInkMuted, -0.3f))
         }
     }

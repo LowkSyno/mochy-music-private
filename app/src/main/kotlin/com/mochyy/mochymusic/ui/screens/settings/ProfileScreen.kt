@@ -719,6 +719,7 @@ fun ProfileScreen(navController: NavController) {
                                     marqueeRunning = { !profile.holdsPage && !profileSheet.isOpen && !obscured.value },
                                     showEditHint = true,
                                     pressed = { cardPressed && stage == HeaderStage.Collapsed && !profileSheet.isOpen },
+                                    owner = com.mochyy.mochymusic.ui.screens.profile.rememberIsOwner(),
                                 )
                             } else {
                                 val range = (recap as? RecapAvailability.Ready)?.stats?.range

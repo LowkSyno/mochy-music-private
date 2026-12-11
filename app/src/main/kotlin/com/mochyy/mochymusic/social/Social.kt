@@ -48,6 +48,8 @@ data class SocialProfile(
     @SerialName("friend_code") val friendCode: String,
     /** when their picture last changed, so it's only downloaded again when it did */
     @SerialName("avatar_at") val avatarAt: String? = null,
+    /** set only from supabase's dashboard: "owner" marks re:play's owner, the app can't write it */
+    val badge: String? = null,
 )
 
 // what a new profile sends: the picture comes later, on its own
@@ -63,7 +65,7 @@ private data class NewProfile(
 private data class AvatarRow(val id: String, val avatar: String? = null)
 
 // every profile read leaves the picture out; pictures are fetched separately and only when they changed
-private val ProfileColumns = io.github.jan.supabase.postgrest.query.Columns.raw("id,username,display_name,friend_code,avatar_at")
+private val ProfileColumns = io.github.jan.supabase.postgrest.query.Columns.raw("id,username,display_name,friend_code,avatar_at,badge")
 
 @Serializable
 private data class Friendship(
@@ -101,6 +103,7 @@ data class BoardEntry(
     val minutes: Int,
     val rank: Int,
     val lastRank: Int?,
+    val owner: Boolean = false,
 )
 
 /** the four statuses: online green, idle yellow, do not disturb red, and appear offline (which hides your music too) */
@@ -383,6 +386,9 @@ object Social {
     )
 
     private suspend fun afterReady() {
+        // remember the badge on the phone, so the owner's seal shows on the card even before friends connects
+        val badge = (_state.value as? SocialState.Ready)?.me?.badge.orEmpty()
+        appContext?.dataStore?.edit { it[SocialBadgeKey] = badge }
         appContext?.let { uploadAvatar(it) }
         refreshFriends()
         listenLive()
@@ -567,7 +573,7 @@ object Social {
             val byId = people.associateBy { it.id }
             _board.value = now.mapIndexedNotNull { i, r ->
                 val p = byId[r.userId] ?: return@mapIndexedNotNull null
-                BoardEntry(r.userId, p.displayName.ifBlank { p.username }, r.userId == me.id, r.minutes, i + 1, before[r.userId])
+                BoardEntry(r.userId, p.displayName.ifBlank { p.username }, r.userId == me.id, r.minutes, i + 1, before[r.userId], p.badge == "owner")
             }
         }.onFailure { Timber.w(it, "Couldn't load the leaderboard") }
     }

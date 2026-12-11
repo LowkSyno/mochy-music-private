@@ -192,6 +192,11 @@ internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawBanner(painter
 @Composable
 internal fun ProfileVerifiedMark(size: androidx.compose.ui.unit.Dp, modifier: Modifier = Modifier) {
     val on by rememberPreference(com.mochyy.mochymusic.constants.ProfileVerifiedKey, false)
+    // the owner gets the server-given seal instead of the self-given gold check
+    if (rememberIsOwner()) {
+        OwnerMark(size, modifier)
+        return
+    }
     if (!on) return
     androidx.compose.foundation.Image(
         painter = painterResource(R.drawable.profile_verified),
