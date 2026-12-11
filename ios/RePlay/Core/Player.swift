@@ -234,6 +234,7 @@ final class Player {
             }
             guard !Task.isCancelled, current?.id == song.id else { return }
             triedClients.insert(stream.client)
+            AppLog.note("play \(song.id) via \(stream.client)\(stream.isHLS ? " (hls)" : "")")
             attach(stream, for: song)
             prefetchNext()
         } catch {
@@ -282,6 +283,7 @@ final class Player {
             } else {
                 failed(song, because: problem ?? "The song wouldn't load")
             }
+            AppLog.note("link refused for \(songId): \(problem ?? "no reason")")
         default:
             break
         }

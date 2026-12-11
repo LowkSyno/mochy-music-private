@@ -18,16 +18,20 @@ struct RootView: View {
         @Bindable var playerState = Player.shared
         TabView(selection: $tab) {
             HomeView(tab: $tab)
+                .miniPlayerSpace()
                 .tabItem { Label("Home", systemImage: "house.fill") }
                 .tag(AppTab.home)
             SearchView()
+                .miniPlayerSpace()
                 .tabItem { Label("Search", systemImage: "magnifyingglass") }
                 .tag(AppTab.search)
             FriendsView()
+                .miniPlayerSpace()
                 .tabItem { Label("Friends", systemImage: "person.2.fill") }
                 .tag(AppTab.friends)
                 .badge(social.pendingIncoming.count)
             LibraryView()
+                .miniPlayerSpace()
                 .tabItem { Label("Library", systemImage: "square.stack.fill") }
                 .tag(AppTab.library)
         }
@@ -91,6 +95,21 @@ struct RootView: View {
             }
         }
     }
+}
+
+/// Leaves room at the bottom of every tab so the mini player never hides the last row.
+private struct MiniPlayerSpace: ViewModifier {
+    func body(content: Content) -> some View {
+        content.safeAreaInset(edge: .bottom, spacing: 0) {
+            if Player.shared.current != nil {
+                Color.clear.frame(height: 66).allowsHitTesting(false)
+            }
+        }
+    }
+}
+
+extension View {
+    func miniPlayerSpace() -> some View { modifier(MiniPlayerSpace()) }
 }
 
 struct MiniPlayer: View {

@@ -179,6 +179,7 @@ actor YouTube {
                 let status = json["playabilityStatus"]["status"].string ?? ""
                 guard status == "OK" else {
                     reason = json["playabilityStatus"]["reason"].string ?? reason
+                    await AppLog.note("\(client.name) said \(status): \(reason)")
                     continue
                 }
                 let formats = json["streamingData"]["adaptiveFormats"].array
@@ -201,6 +202,7 @@ actor YouTube {
                 }
             } catch {
                 reason = error.localizedDescription
+                await AppLog.note("\(client.name) failed: \(reason)")
             }
         }
         throw YouTubeError.noStream(reason)
@@ -349,7 +351,11 @@ actor YouTube {
         let page = nav["browseEndpoint"]["browseEndpointContextSupportedConfigs"]["browseEndpointContextMusicConfig"]["pageType"].string ?? ""
         let isList = page == "MUSIC_PAGE_TYPE_ALBUM" || page == "MUSIC_PAGE_TYPE_PLAYLIST" || browseId.hasPrefix("VL") || browseId.hasPrefix("MPRE")
         guard isList else { return nil }
-        let subtitle = subtitleRuns.compactMap { $0["text"].string }.joined()
+        var subtitle = subtitleRuns.compactMap { $0["text"].string }.joined()
+        // "Album • Artist" reads better as just "Artist"
+        for kind in ["Album", "Single", "EP", "Playlist"] where subtitle.hasPrefix(kind + " • ") {
+            subtitle = String(subtitle.dropFirst(kind.count + 3))
+        }
         return .list(MusicList(id: browseId, title: title, subtitle: subtitle, artwork: art))
     }
 }
