@@ -6,7 +6,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.withInfiniteAnimationFrameMillis
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -31,10 +30,9 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.LaunchedEffect
+import com.mochyy.mochymusic.ui.screens.audiolab.trackOnScreen
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -112,6 +110,7 @@ internal fun DjHeroPage(
                 DjOrb(
                     speaking = speaking || starting,
                     size = orb,
+                    active = { kotlin.math.abs(pageOffset()) < 0.99f },
                     modifier = Modifier
                         .align(Alignment.Center)
                         .offset(x = maxWidth * 0.12f, y = -maxHeight * 0.1f),
@@ -152,18 +151,19 @@ internal fun DjHeroPage(
  * going out while the dj talks. Held still in smooth mode.
  */
 @Composable
-fun DjOrb(speaking: Boolean, size: Dp, modifier: Modifier = Modifier) {
+fun DjOrb(speaking: Boolean, size: Dp, modifier: Modifier = Modifier, active: () -> Boolean = { true }) {
     val (smooth) = com.mochyy.mochymusic.utils.rememberPreference(com.mochyy.mochymusic.constants.SmoothModeKey, defaultValue = false)
-    var time by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(smooth) {
-        if (smooth) return@LaunchedEffect
-        val start = withInfiniteAnimationFrameMillis { it } - (time * 1000f).toLong()
-        while (true) withInfiniteAnimationFrameMillis { time = (it - start) / 1000f }
-    }
+    // the blobs only move while the orb can be seen: off screen, under a sheet, on a page swiped away or in
+    // smooth mode the clock stops, so it costs nothing there
+    val onScreen = com.mochyy.mochymusic.ui.screens.audiolab.rememberOnScreen()
+    val held = com.mochyy.mochymusic.ui.screens.audiolab.rememberPicturesHeld(onScreen)
+    val currentSmooth by androidx.compose.runtime.rememberUpdatedState(smooth)
+    val currentActive by androidx.compose.runtime.rememberUpdatedState(active)
+    val clock = com.mochyy.mochymusic.ui.screens.audiolab.rememberLabTime(held) { !currentSmooth && currentActive() }
     val talk by animateFloatAsState(if (speaking) 1f else 0f, spring(dampingRatio = 0.6f, stiffness = 120f), label = "djTalk")
     val path = remember { Path() }
-    Canvas(modifier.size(size)) {
-        val t = time
+    Canvas(modifier.size(size).trackOnScreen(onScreen).damageBoundary()) {
+        val t = clock.value
         val center = Offset(this.size.width / 2f, this.size.height / 2f)
         val base = this.size.minDimension * 0.3f * (1f + 0.08f * talk + 0.03f * talk * sin(t * 9f))
 

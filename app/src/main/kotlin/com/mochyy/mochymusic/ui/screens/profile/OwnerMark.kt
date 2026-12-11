@@ -27,6 +27,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import com.mochyy.mochymusic.social.SocialBadgeKey
+import com.mochyy.mochymusic.ui.component.damageBoundary
 import com.mochyy.mochymusic.utils.rememberPreference
 import kotlin.math.PI
 import kotlin.math.cos
@@ -50,7 +51,8 @@ fun OwnerMark(size: Dp, modifier: Modifier = Modifier) {
     val spin = rememberInfiniteTransition(label = "ownerMark")
     val turn by spin.animateFloat(0f, 360f, infiniteRepeatable(tween(7_000, easing = LinearEasing)), label = "ownerTurn")
     val glint by spin.animateFloat(0.55f, 1f, infiniteRepeatable(tween(1_600), RepeatMode.Reverse), label = "ownerGlint")
-    Canvas(modifier.size(size).semantics { contentDescription = "Re:Play owner" }) {
+    // its own repaint boundary: the seal turns forever, and without one every frame would redraw the window and its glass
+    Canvas(modifier.size(size).damageBoundary().semantics { contentDescription = "Re:Play owner" }) {
         val c = center
         val outer = this.size.minDimension / 2f
         // a scalloped rosette: 24 points stepping between two radii, softened by the round stroke under it
