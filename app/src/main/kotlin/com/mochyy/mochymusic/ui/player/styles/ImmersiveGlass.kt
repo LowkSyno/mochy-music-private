@@ -71,14 +71,18 @@ internal fun LiquidGlass(
         { RestingLight }
     } else {
         val tilt = com.mochyy.mochymusic.ui.component.rememberDeviceTilt()
-        remember(tilt) {
-            {
-                val x = RestingLight.x + tilt.rotationY / 14f * 0.9f
-                val y = RestingLight.y + tilt.rotationX / 14f * 0.7f
+        // in half degree steps: a phone in the hand jitters all the time, and redrawing the bars for every hundredth of a degree kept the screen busy for nothing
+        val quantized by remember(tilt) {
+            androidx.compose.runtime.derivedStateOf {
+                val ry = kotlin.math.round(tilt.rotationY * 2f) / 2f
+                val rx = kotlin.math.round(tilt.rotationX * 2f) / 2f
+                val x = RestingLight.x + ry / 14f * 0.9f
+                val y = RestingLight.y + rx / 14f * 0.7f
                 val len = kotlin.math.sqrt(x * x + y * y).coerceAtLeast(0.001f)
                 Offset(x / len, y / len)
             }
         }
+        remember(tilt) { { quantized } }
     }
     Box(modifier, propagateMinConstraints = false) {
         if (real && glass != null) RealGlassBackdrop(glass, shape, corner, blurPx)

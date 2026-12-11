@@ -291,6 +291,8 @@ internal fun RowScope.NavTab(
     val viewConfiguration = LocalViewConfiguration.current
     val interactionSource = remember { MutableInteractionSource() }
     val lastTap = remember { longArrayOf(0L) }
+    // a light tick when the tab changes, so a tap is felt as well as seen
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val lit = animateFloatAsState(
         targetValue = if (isSelected) 1f else 0f,
         animationSpec = tween(200),
@@ -311,6 +313,7 @@ internal fun RowScope.NavTab(
                 interactionSource = interactionSource,
                 indication = RemoteFocus,
                 onClick = {
+                    if (!isSelected) haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick)
                     tabTapped(lastTap, viewConfiguration.doubleTapTimeoutMillis, onDoubleTap) {
                         onItemClick(screen, isSelected)
                     }

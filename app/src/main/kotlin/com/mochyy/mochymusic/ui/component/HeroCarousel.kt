@@ -798,7 +798,9 @@ private fun HeroPager(
     }
 
     val (disableBlur) = rememberPreference(DisableBlurKey, defaultValue = false)
-    val edgeBlur = !disableBlur && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    // smooth mode drops the hero's blur bands too: they blur the card again on every frame a card slides or moves
+    val (smooth) = rememberPreference(com.mochyy.mochymusic.constants.SmoothModeKey, defaultValue = false)
+    val edgeBlur = !disableBlur && !smooth && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
     var canvasAttached by remember { mutableStateOf(false) }
     LaunchedEffect(navSettledState) {

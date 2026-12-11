@@ -258,6 +258,27 @@ fun DjCaptionHost(modifier: Modifier = Modifier) {
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f),
                 )
+                // switch it up from wherever you are, the player included
+                if (MochyDj.session.collectAsState().value != null) {
+                    Spacer(Modifier.width(8.dp))
+                    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .pressBounce(interaction)
+                            .size(36.dp)
+                            .clip(androidx.compose.foundation.shape.CircleShape)
+                            .background(Color.White.copy(alpha = 0.12f))
+                            .clickable(interactionSource = interaction, indication = null) { MochyDj.switchItUp() },
+                    ) {
+                        androidx.compose.material3.Icon(
+                            androidx.compose.ui.res.painterResource(com.mochyy.mochymusic.R.drawable.shuffle),
+                            contentDescription = "Switch it up",
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
             }
         }
     }
