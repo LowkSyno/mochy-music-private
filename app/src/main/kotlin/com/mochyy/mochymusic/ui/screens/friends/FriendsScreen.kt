@@ -496,7 +496,7 @@ private fun Color.compositeOver(bg: Color): Color {
 
 /** the profile page's id card: leans after your finger, follows the phone's tilt and sways a little on its own */
 @Composable
-private fun LeaningIdCard(
+internal fun LeaningIdCard(
     name: String,
     photo: Any?,
     number: String,
@@ -506,6 +506,8 @@ private fun LeaningIdCard(
     /** turned over: the card spins round to [back] */
     flipped: Boolean = false,
     back: (@Composable (sheen: () -> Float) -> Unit)? = null,
+    /** room on each side of the card */
+    inset: Dp = HomeContentInset,
 ) {
     // a springy half turn with a little overshoot, so the card lands with weight instead of stopping dead
     val flip by androidx.compose.animation.core.animateFloatAsState(
@@ -564,7 +566,7 @@ private fun LeaningIdCard(
 
     Box(
         Modifier
-            .padding(horizontal = HomeContentInset)
+            .padding(horizontal = inset)
             .widthIn(max = 380.dp)
             .fillMaxWidth()
             .aspectRatio(IdCardAspect)

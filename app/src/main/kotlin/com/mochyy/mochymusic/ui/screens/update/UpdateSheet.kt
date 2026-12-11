@@ -28,6 +28,14 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import com.mochyy.mochymusic.constants.ProfilePicUriKey
+import com.mochyy.mochymusic.constants.UsernameKey
+import com.mochyy.mochymusic.ui.component.PopupSheetHandleHeight
+import com.mochyy.mochymusic.ui.screens.donate.NameMarquee
+import com.mochyy.mochymusic.ui.screens.friends.LeaningIdCard
+import com.mochyy.mochymusic.ui.screens.setup.onboarding.IdCardAspect
+import com.mochyy.mochymusic.utils.rememberPreference
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -128,7 +136,8 @@ private suspend fun checkUpdate(channel: UpdateChannel, force: Boolean): UpdateS
 /** shows the app version sheet as a PopupSheet, see docs/popup-sheet.skill.md */
 fun PopupSheetState.showUpdateSheet(updateState: UpdateState, onOpenDevSpace: (Int) -> Unit = {}) {
     val popup = this
-    show(buttonBar = { SheetPrimaryButton(text = stringResource(R.string.done), onClick = popup::dismiss) }) {
+    // full bleed so the RE:PLAY band runs edge to edge, like mochy's support sheet
+    show(fullBleed = true, topFade = false, buttonBar = { SheetPrimaryButton(text = stringResource(R.string.done), onClick = popup::dismiss) }) {
         UpdateSheetContent(initialState = updateState, popup = popup, onOpenDevSpace = onOpenDevSpace)
     }
 }
@@ -164,6 +173,13 @@ internal fun SheetPrimaryButton(text: String, onClick: () -> Unit) {
 }
 
 private val StableGreen = Color(0xFF9CF58A)
+
+// the version sheet's top: Re:Play's own lilac band with RE:PLAY gliding along it, and your card over it
+private val ReplayBand = Color(0xFFB3A6EC)
+private val ReplayInk = Color(0xFFEDE9FB)
+private val HeroTop = 24.dp
+private val HeroCardInset = 28.dp
+private const val BandEndsOnCard = 0.55f
 private const val StableLabel = "STABLE"
 
 /** "8.1.0 build#1165" -> "8.1.0", "8.0.2 (1100)" -> "8.0.2" */
@@ -205,122 +221,136 @@ private fun ColumnScope.UpdateSheetContent(
     }
 
     val installed = shortVersion(BuildConfig.VERSION_NAME)
-    // the page starts under the sheet's handle now, so the ring and the first row sit that much lower
-    val room = sheetHandleRoom()
-    Box(Modifier.fillMaxWidth()) {
-        // centred just inside the sheet's top-right corner so its edge cuts the ring off, no size of its own so it never pushes content around
-        VersionRing(
-            text = "MOCHY $installed",
+    val build = BuildConfig.VERSION_NAME.substringAfter("build#", "").takeIf { it.isNotBlank() }
+    // the card on top is your own Re:Play card: your name, picture and finish, with the build you're on as its number
+    val (localName) = rememberPreference(UsernameKey, "")
+    val (photoPref) = rememberPreference(ProfilePicUriKey, "")
+    val (badge) = rememberPreference(com.mochyy.mochymusic.social.SocialBadgeKey, "")
+    val photo: Any? = photoPref.takeIf { it.isNotBlank() }?.let { if (it.contains("://")) it else "file://$it" }
+    val caption = when (val s = state) {
+        is UpdateState.Available -> "update ready · ${shortVersion(s.release.version)}"
+        UpdateState.Checking -> "checking for updates…"
+        UpdateState.UpToDate -> "on the latest ✓"
+        is UpdateState.Failed -> "offline right now"
+    }
+    val scroll = rememberScrollState()
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        // the card is as wide as the leaning card makes it, and the band stops about halfway down it
+        val cardWidth = (maxWidth - HeroCardInset * 2).coerceAtMost(380.dp)
+        val bandHeight = PopupSheetHandleHeight + HeroTop + cardWidth / IdCardAspect * BandEndsOnCard
+
+        NameMarquee(
+            text = "RE:PLAY",
+            band = ReplayBand,
+            ink = ReplayInk,
             modifier = Modifier
-                .align(Alignment.TopEnd)
+                // starts up behind the handle so the colour runs right to the sheet's top edge, and takes no room of its own
                 .layout { measurable, constraints ->
-                    val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0, maxWidth = Constraints.Infinity, maxHeight = Constraints.Infinity))
-                    layout(0, 0) {
-                        placeable.place(x = (-195).dp.roundToPx(), y = (room - 134.dp).roundToPx())
-                    }
-                },
+                    val placeable = measurable.measure(Constraints.fixed(constraints.maxWidth, bandHeight.roundToPx()))
+                    layout(constraints.maxWidth, 0) { placeable.place(0, -PopupSheetHandleHeight.roundToPx()) }
+                }
+                // rides along when the page scrolls, read at draw time so scrolling never recomposes
+                .graphicsLayer { translationY = -scroll.value.toFloat() },
         )
 
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(top = room)) {
-            Spacer(Modifier.height(6.dp))
-            Box(
-                modifier = Modifier
-                    .size(76.dp)
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(MenuRowSurface),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_mochy_mark),
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(38.dp),
-                )
-            }
-
-            Spacer(Modifier.height(14.dp))
-            Text("Re:Play", fontSize = 17.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp)
-            // Re:Play's updates come from its own releases, the code underneath is still Mochy's
-            Text("grown out of Mochy Music", fontSize = 12.sp, color = LocalContentColor.current.copy(alpha = 0.55f))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    installed,
-                    fontSize = 44.sp,
-                    lineHeight = 46.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = (-2).sp,
-                )
-                Spacer(Modifier.width(14.dp))
-                ChannelBadge(latestRelease)
-            }
-
-            Spacer(Modifier.height(16.dp))
-            UpdateStatusCard(
-                state = state,
-                onUpdate = { popup.showUpdateDetailSheet(it) },
-                onRetry = checkAgain,
+        Column(Modifier.fillMaxWidth().verticalScroll(scroll)) {
+            Spacer(Modifier.height(HeroTop))
+            LeaningIdCard(
+                name = localName.ifBlank { "Re:Play" },
+                photo = photo,
+                number = build?.let { "BUILD #$it" } ?: installed,
+                caption = caption,
+                owner = badge == "owner",
+                inset = HeroCardInset,
             )
 
-            Spacer(Modifier.height(22.dp))
-            Text(stringResource(R.string.update_actions), fontSize = 17.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp)
-            Spacer(Modifier.height(10.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                ActionRow(
-                    icon = R.drawable.refresh,
-                    label = if (state is UpdateState.Checking) stringResource(
-                                R.string.update_checking,
-                            ) else stringResource(R.string.update_check_for_update),
-                    spinning = state is UpdateState.Checking,
-                    onClick = checkAgain,
+            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
+                Spacer(Modifier.height(18.dp))
+                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("You're on Re:Play", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color.White.copy(alpha = 0.72f))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            installed,
+                            fontSize = 44.sp,
+                            lineHeight = 46.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = (-2).sp,
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        ChannelBadge(latestRelease)
+                    }
+                    // Re:Play's updates come from its own releases, the code underneath is still Mochy's
+                    Text("grown out of Mochy Music", fontSize = 12.sp, color = LocalContentColor.current.copy(alpha = 0.55f))
+                }
+
+                Spacer(Modifier.height(16.dp))
+                UpdateStatusCard(
+                    state = state,
+                    onUpdate = { popup.showUpdateDetailSheet(it) },
+                    onRetry = checkAgain,
                 )
-                AnimatedVisibility(
-                    visible = previous != null,
-                    enter = expandVertically(spring(dampingRatio = 0.85f, stiffness = 420f)) + fadeIn(),
-                    exit = shrinkVertically() + fadeOut(),
-                ) {
-                    previous?.let { older ->
+
+                Spacer(Modifier.height(22.dp))
+                Text(stringResource(R.string.update_actions), fontSize = 17.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp)
+                Spacer(Modifier.height(10.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ActionRow(
+                        icon = R.drawable.refresh,
+                        label = if (state is UpdateState.Checking) stringResource(
+                                    R.string.update_checking,
+                                ) else stringResource(R.string.update_check_for_update),
+                        spinning = state is UpdateState.Checking,
+                        onClick = checkAgain,
+                    )
+                    AnimatedVisibility(
+                        visible = previous != null,
+                        enter = expandVertically(spring(dampingRatio = 0.85f, stiffness = 420f)) + fadeIn(),
+                        exit = shrinkVertically() + fadeOut(),
+                    ) {
+                        previous?.let { older ->
+                            ActionRow(
+                                icon = R.drawable.history,
+                                label = stringResource(R.string.update_downgrade_to, shortVersion(older.version)),
+                                onClick = { popup.showUpdateDetailSheet(older) },
+                            )
+                        }
+                    }
+                    if (channel == UpdateChannel.Release) {
                         ActionRow(
-                            icon = R.drawable.history,
-                            label = stringResource(R.string.update_downgrade_to, shortVersion(older.version)),
-                            onClick = { popup.showUpdateDetailSheet(older) },
+                            icon = R.drawable.bedtime,
+                            label = stringResource(R.string.channel_switch_to_nightly),
+                            onClick = { popup.showPathChangeSheet(toNightly = true) { switchTo(UpdateChannel.Nightly) } },
+                        )
+                    } else {
+                        val canLeave = canLeaveNightly(latestRelease)
+                        ActionRow(
+                            icon = R.drawable.update,
+                            label = stringResource(R.string.channel_switch_to_release),
+                            hint = if (canLeave) null else stringResource(R.string.channel_release_waits),
+                            enabled = canLeave,
+                            onClick = {
+                                // nothing nightly installed yet, so there's nothing to warn about
+                                if (installedIsNightly) {
+                                    popup.showPathChangeSheet(toNightly = false) { switchTo(UpdateChannel.Release) }
+                                } else {
+                                    switchTo(UpdateChannel.Release)
+                                }
+                            },
                         )
                     }
-                }
-                if (channel == UpdateChannel.Release) {
                     ActionRow(
-                        icon = R.drawable.bedtime,
-                        label = stringResource(R.string.channel_switch_to_nightly),
-                        onClick = { popup.showPathChangeSheet(toNightly = true) { switchTo(UpdateChannel.Nightly) } },
+                        icon = R.drawable.info,
+                        label = stringResource(R.string.about_app),
+                        onClick = { popup.showAboutSheet(onOpenDevSpace = onOpenDevSpace) },
                     )
-                } else {
-                    val canLeave = canLeaveNightly(latestRelease)
                     ActionRow(
-                        icon = R.drawable.update,
-                        label = stringResource(R.string.channel_switch_to_release),
-                        hint = if (canLeave) null else stringResource(R.string.channel_release_waits),
-                        enabled = canLeave,
-                        onClick = {
-                            // nothing nightly installed yet, so there's nothing to warn about
-                            if (installedIsNightly) {
-                                popup.showPathChangeSheet(toNightly = false) { switchTo(UpdateChannel.Release) }
-                            } else {
-                                switchTo(UpdateChannel.Release)
-                            }
-                        },
+                        icon = R.drawable.favorite,
+                        label = stringResource(R.string.update_help_us),
+                        onClick = { popup.showSupportSheet() },
                     )
                 }
-                ActionRow(
-                    icon = R.drawable.info,
-                    label = stringResource(R.string.about_app),
-                    onClick = { popup.showAboutSheet(onOpenDevSpace = onOpenDevSpace) },
-                )
-                ActionRow(
-                    icon = R.drawable.favorite,
-                    label = stringResource(R.string.update_help_us),
-                    onClick = { popup.showSupportSheet() },
-                )
+                Spacer(Modifier.height(6.dp))
             }
-            Spacer(Modifier.height(6.dp))
         }
     }
 }

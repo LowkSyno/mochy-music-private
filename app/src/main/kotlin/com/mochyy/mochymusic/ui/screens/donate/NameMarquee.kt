@@ -61,16 +61,25 @@ private val MarqueeInk = Color(0xFFE6F0F7)
 @Immutable
 private class MarqueeStrip(val image: ImageBitmap, val capHeight: Float, val margin: Float)
 
-/** two rows of MOCHY MUSIC on the blue band, the top one drifting right and the bottom one left, forever */
+/**
+ * two rows of MOCHY MUSIC on the blue band, the top one drifting right and the bottom one left, forever. Re:Play's
+ * version sheet borrows it with its own [text] and colours
+ */
 @Composable
-fun NameMarquee(modifier: Modifier = Modifier, speed: Dp = 34.dp) {
+fun NameMarquee(
+    modifier: Modifier = Modifier,
+    speed: Dp = 34.dp,
+    text: String = MarqueeText,
+    band: Color = MarqueeBlue,
+    ink: Color = MarqueeInk,
+) {
     val context = LocalContext.current
     val speedPx = with(LocalDensity.current) { speed.toPx() }
     var bandHeight by remember { mutableStateOf(0) }
 
     // the words are drawn into a picture once, off the main thread, so every frame after that only slides the picture
-    val strip by produceState<MarqueeStrip?>(null, bandHeight) {
-        if (bandHeight > 0) value = withContext(Dispatchers.Default) { buildStrip(context, bandHeight) }
+    val strip by produceState<MarqueeStrip?>(null, bandHeight, text, ink) {
+        if (bandHeight > 0) value = withContext(Dispatchers.Default) { buildStrip(context, bandHeight, text, ink) }
     }
 
     val elapsedNanos = remember { mutableLongStateOf(0L) }
@@ -91,7 +100,7 @@ fun NameMarquee(modifier: Modifier = Modifier, speed: Dp = 34.dp) {
             // only this band repaints each frame, not the whole sheet
             .damageBoundary()
             .drawBehind {
-                drawRect(MarqueeBlue)
+                drawRect(band)
                 val ready = strip ?: return@drawBehind
                 val elapsed = elapsedNanos.longValue
                 // in doubles, a float would start to wobble after the sheet sat open for a few hours
@@ -119,11 +128,11 @@ private fun DrawScope.drawRow(strip: MarqueeStrip, startX: Float, capTop: Float,
     }
 }
 
-private fun buildStrip(context: Context, bandHeight: Int): MarqueeStrip {
+private fun buildStrip(context: Context, bandHeight: Int, text: String, ink: Color): MarqueeStrip {
     val capHeight = bandHeight / BandInCaps
     val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = ResourcesCompat.getFont(context, R.font.inter_extrabold)
-        color = MarqueeInk.toArgb()
+        color = ink.toArgb()
         letterSpacing = -0.03f
         textSize = 100f
     }
@@ -133,10 +142,10 @@ private fun buildStrip(context: Context, bandHeight: Int): MarqueeStrip {
 
     // round letters dip a little past the baseline and the cap line, the margin keeps them whole
     val margin = ceil(capHeight * 0.05f) + 2f
-    val width = ceil(paint.measureText(MarqueeText) + margin * 2).toInt()
+    val width = ceil(paint.measureText(text) + margin * 2).toInt()
     val height = ceil(capHeight + margin * 2).toInt()
     val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-    Canvas(bitmap).drawText(MarqueeText, margin, margin + capHeight, paint)
+    Canvas(bitmap).drawText(text, margin, margin + capHeight, paint)
     bitmap.prepareToDraw()
     return MarqueeStrip(bitmap.asImageBitmap(), capHeight, margin)
 }
