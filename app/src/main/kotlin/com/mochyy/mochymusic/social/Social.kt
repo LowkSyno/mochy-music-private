@@ -126,6 +126,20 @@ data class Friend(
         }
 }
 
+/** for an offline friend whose app went quiet: how long ago they were last around, or null when they chose to look offline */
+fun Friend.lastSeen(): String? {
+    val p = presence ?: return null
+    if (p.status == "offline") return null
+    val seen = runCatching { Instant.parse(p.updatedAt) }.getOrNull() ?: return null
+    val mins = (Instant.now().toEpochMilli() - seen.toEpochMilli()) / 60_000L
+    return when {
+        mins < 60 -> "Last seen ${mins}m ago"
+        mins < 24 * 60 -> "Last seen ${mins / 60}h ago"
+        mins < 7 * 24 * 60 -> "Last seen ${mins / (24 * 60)}d ago"
+        else -> null
+    }
+}
+
 /** a request someone sent you, or one you sent that's still waiting */
 data class FriendRequest(val profile: SocialProfile, val incoming: Boolean)
 
@@ -142,6 +156,8 @@ sealed interface SocialState {
 
 // a friend who hasn't checked in for this long is shown offline (the app was closed or lost its connection)
 private const val StaleAfterMs = 6 * 60_000L
+// online with nothing playing for this long reads as idle
+private const val AutoIdleMs = 10 * 60_000L
 // how often you check in while the app runs, so friends know you're still there
 private const val HeartbeatMs = 2 * 60_000L
 // no ambiguous letters, so a code read out loud can't be typed wrong
@@ -399,11 +415,14 @@ object Social {
     private data class Playing(val id: String, val title: String, val artist: String, val artwork: String?)
 
     @Volatile private var playing: Playing? = null
+    // when music last played, so an "online" with nothing on for a while shows as idle, like discord does
+    @Volatile private var lastPlayingAt = System.currentTimeMillis()
     @Volatile private var lastSent: PresenceRow? = null
 
     /** the player tells this what's on; nothing is sent when it's the same as last time */
     fun nowPlaying(context: Context, id: String?, title: String?, artist: String?, artwork: String?) {
         playing = if (id != null && title != null) Playing(id, title, artist.orEmpty(), artwork) else null
+        if (playing != null) lastPlayingAt = System.currentTimeMillis()
         if (_state.value is SocialState.Ready) scope.launch { publish(context.applicationContext) }
     }
 
@@ -415,7 +434,9 @@ object Social {
     private suspend fun publish(context: Context, force: Boolean = false) {
         val c = client ?: return
         val me = myId() ?: return
-        val status = SocialStatus.of(context.dataStore.get(SocialStatusKey, SocialStatus.ONLINE.name))
+        val picked = SocialStatus.of(context.dataStore.get(SocialStatusKey, SocialStatus.ONLINE.name))
+        val quiet = playing == null && System.currentTimeMillis() - lastPlayingAt > AutoIdleMs
+        val status = if (picked == SocialStatus.ONLINE && quiet) SocialStatus.IDLE else picked
         val share = context.dataStore.get(SocialShareListeningKey, true)
         val song = playing.takeIf { share && status != SocialStatus.INVISIBLE }
         val jam = ListenTogether.hostingCode().takeIf { status != SocialStatus.INVISIBLE }

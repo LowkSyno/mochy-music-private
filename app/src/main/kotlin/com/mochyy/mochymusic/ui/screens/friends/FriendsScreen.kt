@@ -95,6 +95,7 @@ import com.mochyy.mochymusic.models.MediaMetadata
 import com.mochyy.mochymusic.module.catalog.WatchEndpoint
 import com.mochyy.mochymusic.playback.queues.YouTubeQueue
 import com.mochyy.mochymusic.social.Friend
+import com.mochyy.mochymusic.social.lastSeen
 import com.mochyy.mochymusic.social.FriendRequest
 import com.mochyy.mochymusic.social.JamSession
 import com.mochyy.mochymusic.social.ListenTogether
@@ -803,7 +804,7 @@ private fun FriendRow(friend: Friend) {
                     if (!p.songArtist.isNullOrBlank()) Text(p.songArtist, style = Small.copy(color = Faint, fontSize = 12.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 } else {
                     Text(
-                        when (status) { "online" -> "Online"; "idle" -> "Idle"; "dnd" -> "Do not disturb"; else -> "Offline" },
+                        when (status) { "online" -> "Online"; "idle" -> "Idle"; "dnd" -> "Do not disturb"; else -> friend.lastSeen() ?: "Offline" },
                         style = Small.copy(color = if (status == "offline") Faint else statusColor(status)),
                     )
                 }
