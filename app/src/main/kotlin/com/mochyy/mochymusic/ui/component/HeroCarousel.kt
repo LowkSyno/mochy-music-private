@@ -268,7 +268,8 @@ data class KeepListeningItem(val item: MediaMetadata, val isLastPlayed: Boolean 
     override val albumTitle: String? = item.album?.title
 
     override fun onPlay(playerConnection: PlayerConnection, navController: NavController) {
-        if (isLastPlayed) {
+        // continue picks up the queue that's loaded, but after a restart with nothing loaded play() did nothing, so the song starts fresh then
+        if (isLastPlayed && playerConnection.player.currentMediaItem?.mediaId == item.id) {
             playerConnection.play()
         } else {
             playerConnection.playQueue(YouTubeQueue(WatchEndpoint(videoId = item.id), item))
@@ -995,9 +996,11 @@ private fun HeroMedia(
     // derived so scrolling only recomposes when the hero starts moving, and the video stpos then so the scroll blur works from a still frame
     val heroAtRest by remember { derivedStateOf { heroScrollProgressProvider() < HeroStillFrom } }
 
-    val imageRequest = remember(item.thumbnailUrl, context) {
+    // youtube has no maxres picture for some videos and the hero stayed blank, so a failed big one falls back to the standard size
+    var smallerArt by remember(item.thumbnailUrl) { mutableStateOf(false) }
+    val imageRequest = remember(item.thumbnailUrl, context, smallerArt) {
         ImageRequest.Builder(context)
-            .data(item.thumbnailUrl?.resize(1200, 1200))
+            .data(item.thumbnailUrl?.resize(if (smallerArt) 544 else 1200, if (smallerArt) 544 else 1200))
             .crossfade(300)
             .build()
     }
@@ -1040,6 +1043,7 @@ private fun HeroMedia(
                         model = imageRequest,
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
+                        onError = { if (!smallerArt && item.thumbnailUrl?.contains("i.ytimg.com") == true) smallerArt = true },
                         modifier = Modifier
                             .lookCover()
                             .fillMaxSize()

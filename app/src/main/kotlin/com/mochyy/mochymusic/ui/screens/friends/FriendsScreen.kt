@@ -50,6 +50,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -162,12 +163,16 @@ fun FriendsScreen(navController: NavController) {
     val (photoPref) = rememberPreference(ProfilePicUriKey, "")
     val photo: Any? = photoPref.takeIf { it.isNotBlank() }?.let { if (it.contains("://")) it else "file://$it" }
 
-    LaunchedEffect(Unit) {
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lifecycle) {
         Social.start(context)
-        // while the tab is open, check every half minute so someone who closed the app turns offline here too
-        while (true) {
-            Social.refreshFriends()
-            kotlinx.coroutines.delay(30_000)
+        // while the tab is open and on screen, check every half minute so someone who closed the app turns offline here too;
+        // with the app in the background it stops, it used to keep asking the server for as long as the tab stayed open
+        lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+            while (true) {
+                Social.refreshFriends()
+                kotlinx.coroutines.delay(30_000)
+            }
         }
     }
     // a new profile picture goes out to friends too

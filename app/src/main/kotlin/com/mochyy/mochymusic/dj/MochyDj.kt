@@ -95,6 +95,8 @@ object MochyDj {
     /** builds a set and starts it; null when it's playing, otherwise why it couldn't */
     suspend fun start(context: Context, playerConnection: PlayerConnection): String? {
         if (_starting.value) return null
+        // a guest's player follows the room's host, a dj set would fight it
+        if (com.mochyy.mochymusic.social.ListenTogether.isGuest()) return "Leave the listening room first, the host is picking the songs"
         _starting.value = true
         try {
             appContext = context.applicationContext
