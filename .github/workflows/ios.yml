@@ -13,6 +13,10 @@ concurrency:
   group: ios-${{ github.ref }}
   cancel-in-progress: true
 
+# lets the job put the newest .ipa on the "ios-latest" pre-release
+permissions:
+  contents: write
+
 jobs:
   build:
     name: Build unsigned IPA
@@ -62,10 +66,24 @@ jobs:
           cp -R "$APP" Payload/
           codesign --force --sign - --timestamp=none Payload/RePlay.app || true
           zip -qry RePlay.ipa Payload
-          ls -la RePlay.ipa
+          ls -la RePlay.ipa Payload/RePlay.app/RePlay
+          plutil -p Payload/RePlay.app/Info.plist | grep -v -i supabase | head -40
 
       - uses: actions/upload-artifact@v4
         with:
           name: RePlay-iOS
           path: ios/RePlay.ipa
           retention-days: 14
+
+      - name: Put it on the iPhone pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          TAG=ios-latest
+          NOTES="Unsigned Re:Play for iPhone, for AltStore / SideStore. Built from ${GITHUB_SHA::7} (${GITHUB_REF_NAME}) on $(date -u '+%Y-%m-%d %H:%M UTC')."
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --prerelease --target "$GITHUB_SHA" --title "Re:Play for iPhone (latest build)" --notes "$NOTES"
+          fi
+          gh release upload "$TAG" ios/RePlay.ipa --clobber
+          gh release edit "$TAG" --notes "$NOTES"

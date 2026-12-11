@@ -54,7 +54,7 @@ actor YouTube {
         )
 
         /// the order playback tries them in; if one is refused the next one usually works
-        static let playback: [Client] = [.ios, .vr, .iosMusic]
+        static let playback: [Client] = [.vr, .ios, .iosMusic]
     }
 
     /// YouTube's filter for "songs only" in search
@@ -186,17 +186,47 @@ actor YouTube {
                 let audio = formats.filter { ($0["mimeType"].string ?? "").hasPrefix("audio/mp4") && $0["url"].string != nil }
                 let best = audio.first { $0["itag"].int == 140 }
                     ?? audio.max { ($0["bitrate"].int ?? 0) < ($1["bitrate"].int ?? 0) }
+                let hls = json["streamingData"]["hlsManifestUrl"].string.flatMap { URL(string: $0) }
+                // the iPhone client's direct links can be refused without extra tokens; its HLS ones play fine
+                if client.name == "IOS", let hls {
+                    let audioOnly = await audioPlaylist(in: hls, userAgent: client.userAgent)
+                    return Stream(url: audioOnly ?? hls, userAgent: client.userAgent, client: client.name, isHLS: true)
+                }
                 if let link = best?["url"].string, let url = URL(string: link) {
                     return Stream(url: url, userAgent: client.userAgent, client: client.name)
                 }
-                if let hls = json["streamingData"]["hlsManifestUrl"].string, let url = URL(string: hls) {
-                    return Stream(url: url, userAgent: client.userAgent, client: client.name)
+                if let hls {
+                    let audioOnly = await audioPlaylist(in: hls, userAgent: client.userAgent)
+                    return Stream(url: audioOnly ?? hls, userAgent: client.userAgent, client: client.name, isHLS: true)
                 }
             } catch {
                 reason = error.localizedDescription
             }
         }
         throw YouTubeError.noStream(reason)
+    }
+
+    /// YouTube's HLS lists video and audio separately; this finds the best audio-only one so no video is downloaded
+    private func audioPlaylist(in master: URL, userAgent: String) async -> URL? {
+        var request = URLRequest(url: master)
+        request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        guard let result = try? await session.data(for: request), let text = String(data: result.0, encoding: .utf8) else { return nil }
+        return YouTube.bestAudio(inManifest: text, relativeTo: master)
+    }
+
+    static func bestAudio(inManifest text: String, relativeTo master: URL) -> URL? {
+        let lines = text.components(separatedBy: .newlines).filter { $0.hasPrefix("#EXT-X-MEDIA:") && $0.contains("TYPE=AUDIO") }
+        func uri(_ line: String) -> URL? {
+            guard let start = line.range(of: "URI=\"") else { return nil }
+            let rest = line[start.upperBound...]
+            guard let end = rest.firstIndex(of: "\"") else { return nil }
+            return URL(string: String(rest[..<end]), relativeTo: master)?.absoluteURL
+        }
+        // 234 is the 128k AAC track, 233 the 48k one
+        let preferred = lines.first { $0.contains("GROUP-ID=\"234\"") && $0.contains("DEFAULT=YES") }
+            ?? lines.first { $0.contains("GROUP-ID=\"234\"") }
+            ?? lines.last
+        return preferred.flatMap { uri($0) }
     }
 
     // MARK: - reading YouTube's answers

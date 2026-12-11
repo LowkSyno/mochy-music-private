@@ -87,6 +87,7 @@ struct Stream {
     var url: URL
     var userAgent: String
     var client: String
+    var isHLS = false
 }
 
 extension Array {
