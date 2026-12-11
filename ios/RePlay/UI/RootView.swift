@@ -1,7 +1,7 @@
 import Combine
 import SwiftUI
 
-enum AppTab: Hashable {
+enum AppTab: String, Hashable {
     case home, search, friends, library
 }
 
@@ -59,7 +59,21 @@ struct RootView: View {
             }
         }
         .task {
+            applyLaunchOptions()
             await Social.shared.start()
+        }
+    }
+
+    // only for the automatic screenshots: `-rpTab search`, `-rpPlaySearch "song"`, `-rpOpenPlayer YES`
+    private func applyLaunchOptions() {
+        let options = UserDefaults.standard
+        if let raw = options.string(forKey: "rpTab"), let picked = AppTab(rawValue: raw) { tab = picked }
+        if let query = options.string(forKey: "rpPlaySearch") {
+            Task {
+                guard let first = try? await YouTube.shared.search(query).first else { return }
+                Player.shared.play(first)
+                if options.bool(forKey: "rpOpenPlayer") { Player.shared.showFullPlayer = true }
+            }
         }
     }
 

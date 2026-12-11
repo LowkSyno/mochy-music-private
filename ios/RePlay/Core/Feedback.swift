@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import os
 import UIKit
 
 /// The little pill that drops in from the top: "Added to queue", a friend's reaction, an error.
@@ -57,7 +58,10 @@ enum Haptics {
 enum AppLog {
     @MainActor private static var lines: [String] = []
 
+    private static let logger = Logger(subsystem: "com.replay.music", category: "app")
+
     @MainActor static func note(_ text: String) {
+        logger.notice("\(text, privacy: .public)")
         let stamp = ISO8601DateFormatter().string(from: Date())
         lines.append("\(stamp) \(text)")
         if lines.count > 120 { lines.removeFirst(lines.count - 120) }

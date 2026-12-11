@@ -85,6 +85,11 @@ struct SearchView: View {
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Songs, artists, vibes")
             .onSubmit(of: .search) { run(query) }
             .onChange(of: query) { _, text in typed(text) }
+            .task {
+                if query.isEmpty, let preset = UserDefaults.standard.string(forKey: "rpSearch") {
+                    query = preset
+                }
+            }
         }
     }
 

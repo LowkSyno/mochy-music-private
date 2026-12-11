@@ -3,7 +3,7 @@ import SwiftUI
 /// The full screen player: the cover over a slowly moving blur of itself, like Re:Play's immersive player.
 struct PlayerView: View {
     @Environment(\.dismiss) private var dismiss
-    @State private var showLyrics = false
+    @State private var showLyrics = UserDefaults.standard.bool(forKey: "rpLyrics")
     @State private var showQueue = false
     @State private var scrubbing: Double?
     @State private var drift = false

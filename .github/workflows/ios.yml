@@ -87,3 +87,61 @@ jobs:
           fi
           gh release upload "$TAG" ios/RePlay.ipa --clobber
           gh release edit "$TAG" --notes "$NOTES"
+
+  # runs the app in the iPhone simulator and photographs each screen; only for commits that say [screens]
+  screens:
+    name: Simulator screenshots
+    if: contains(github.event.head_commit.message, '[screens]')
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+          HOMEBREW_NO_INSTALL_CLEANUP: 1
+        run: brew install xcodegen
+
+      - name: Build for the simulator
+        working-directory: ios
+        run: |
+          xcodegen generate
+          xcodebuild -project RePlay.xcodeproj -scheme RePlay -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build -quiet \
+            CODE_SIGNING_ALLOWED=NO build > sim.log 2>&1 || { grep -E "error:" sim.log | sort -u | head -80; exit 1; }
+
+      - name: Photograph the screens
+        working-directory: ios
+        run: |
+          DEVICE=$(xcrun simctl list devices available | grep -E "iPhone 16 Pro \(" | head -1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
+          [ -n "$DEVICE" ] || DEVICE=$(xcrun simctl list devices available | grep -E "iPhone" | head -1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
+          echo "device $DEVICE"
+          xcrun simctl boot "$DEVICE"
+          xcrun simctl bootstatus "$DEVICE" -b
+          xcrun simctl status_bar "$DEVICE" override --time 9:41 --batteryState charged --batteryLevel 100 || true
+          xcrun simctl install "$DEVICE" build/Build/Products/Debug-iphonesimulator/RePlay.app
+          mkdir -p shots
+          shot() {
+            name=$1; shift
+            xcrun simctl launch "$DEVICE" com.replay.music "$@" > /dev/null
+            sleep 12
+            xcrun simctl io "$DEVICE" screenshot "shots/$name.png" > /dev/null 2>&1
+            xcrun simctl terminate "$DEVICE" com.replay.music || true
+          }
+          shot 1-home -rpTab home
+          shot 2-search -rpTab search -rpSearch "the weeknd"
+          shot 3-friends -rpTab friends
+          shot 4-library -rpTab library
+          shot 5-player -rpTab home -rpPlaySearch "blinding lights" -rpOpenPlayer YES
+          shot 6-lyrics -rpTab home -rpPlaySearch "blinding lights" -rpOpenPlayer YES -rpLyrics YES
+          shot 7-home-playing -rpTab home
+          xcrun simctl spawn "$DEVICE" log show --last 3m --predicate 'subsystem == "com.replay.music"' --style compact 2>/dev/null | tail -80 > shots/app-log.txt || true
+          ls -la shots
+          zip -qr screens.zip shots
+
+      - name: Put the screenshots on the iPhone pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release upload ios-latest ios/screens.zip --clobber

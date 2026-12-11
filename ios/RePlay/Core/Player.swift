@@ -46,6 +46,8 @@ final class Player {
     @ObservationIgnored private var coverFor: String?
     @ObservationIgnored private var seeking = false
     @ObservationIgnored private var listened: Double = 0
+    /// where to pick up again after a broken link was swapped for a fresh one
+    @ObservationIgnored private var resumeAt: Double?
 
     private init() {
         configureSession()
@@ -204,6 +206,7 @@ final class Player {
         duration = Double(song.duration)
         isLoading = true
         triedClients = []
+        resumeAt = nil
         player.pause()
         player.replaceCurrentItem(with: nil)
         loadCover(for: song)
@@ -262,6 +265,10 @@ final class Player {
             isLoading = false
             if let seconds = player.currentItem?.duration.seconds, seconds.isFinite, seconds > 0 {
                 duration = seconds
+            }
+            if let resume = resumeAt, resume > 1 {
+                resumeAt = nil
+                seek(to: resume)
             }
             updateNowPlaying()
         case .failed:
@@ -384,6 +391,20 @@ final class Player {
                 self?.playbackChanged(status)
             }
         }
+        // the link broke halfway (expired or refused): get a fresh one and carry on from the same spot
+        observers.append(NotificationCenter.default.addObserver(forName: AVPlayerItem.failedToPlayToEndTimeNotification, object: nil, queue: .main) { [weak self] note in
+            let broken = note.object as AnyObject?
+            MainActor.assumeIsolated {
+                guard let self, let broken, broken === self.player.currentItem, let song = self.current else { return }
+                self.resumeAt = self.position
+                self.streams[song.id] = nil
+                self.isLoading = true
+                self.loadTask?.cancel()
+                self.loadTask = Task { [weak self] in
+                    await self?.start(song)
+                }
+            }
+        })
         observers.append(NotificationCenter.default.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification, object: nil, queue: .main) { [weak self] note in
             let ended = note.object as AnyObject?
             MainActor.assumeIsolated {
