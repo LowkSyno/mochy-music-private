@@ -9,6 +9,9 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.Looper
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -75,17 +78,29 @@ fun ShakeToReportHost() {
         LifecycleResumeEffect(Unit) {
             val manager = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
             val sensor = manager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+            val main = Handler(Looper.getMainLooper())
             val detector = ShakeDetector {
-                if (!currentOpen) {
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    open = true
+                main.post {
+                    if (!currentOpen) {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        open = true
+                    }
                 }
             }
-            if (sensor != null) manager.registerListener(detector, sensor, SensorManager.SENSOR_DELAY_UI)
+            // the readings arrive on a thread of their own, so the main thread never stops drawing to look at them
+            if (sensor != null) manager.registerListener(detector, sensor, SensorManager.SENSOR_DELAY_UI, ShakeSensorThread.handler)
             onPauseOrDispose { manager?.unregisterListener(detector) }
         }
     }
     if (open) ReportSheet { open = false }
+}
+
+// one quiet background thread for the accelerometer, started the first time it's needed
+private object ShakeSensorThread {
+    val handler: Handler by lazy {
+        val thread = HandlerThread("MochyShake", android.os.Process.THREAD_PRIORITY_BACKGROUND).apply { start() }
+        Handler(thread.looper)
+    }
 }
 
 /** three hard jolts within a second is a shake; walking, a bus or a phone dropped on a bed isn't */
@@ -94,7 +109,9 @@ private class ShakeDetector(private val onShake: () -> Unit) : SensorEventListen
     private var lastShake = 0L
 
     override fun onSensorChanged(event: SensorEvent) {
-        val (x, y, z) = Triple(event.values[0], event.values[1], event.values[2])
+        val x = event.values[0]
+        val y = event.values[1]
+        val z = event.values[2]
         val g = sqrt(x * x + y * y + z * z) / SensorManager.GRAVITY_EARTH
         if (g < 2.6f) return
         val now = System.currentTimeMillis()

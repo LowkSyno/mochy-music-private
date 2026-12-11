@@ -122,6 +122,7 @@ import com.mochyy.mochymusic.ui.component.rememberDeviceTilt
 import com.mochyy.mochymusic.ui.screens.setup.onboarding.IdCardAspect
 import com.mochyy.mochymusic.ui.screens.setup.onboarding.ProfileIdCard
 import com.mochyy.mochymusic.utils.rememberPreference
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.cos
 import kotlin.math.sin
@@ -154,6 +155,9 @@ private fun SocialStatus.hint(): String = when (this) {
 }
 
 // the same greys the id card uses, so everything under it reads as one set
+// how long the card keeps swaying after it shows up or gets touched, before it settles and lets the screen rest
+private const val CardAwakeMillis = 10_000L
+
 private val Surface = Color(0xFF1C1C1E)
 private val SurfaceHi = Color(0xFF2F2F2F)
 private val Muted = Color(0xFFB5B5B5)
@@ -487,12 +491,35 @@ private fun LeaningIdCard(
     var pressed by remember { mutableStateOf(false) }
     val device = rememberDeviceTilt()
     var sway by remember { mutableFloatStateOf(0f) }
-    // the idle sway draws a frame every vsync, which also re-blurs the glass bars over it, so smooth mode keeps the card still
+    // the idle sway and the side strip draw a frame every vsync, which also re-blurs the glass bars over them. So
+    // they only run while the card can be seen (not under the player, not scrolled away, not mid page change) and
+    // for a little while after it shows up or gets touched, then the card eases to rest and the screen goes quiet
     val (smooth) = com.mochyy.mochymusic.utils.rememberPreference(com.mochyy.mochymusic.constants.SmoothModeKey, defaultValue = false)
-    LaunchedEffect(smooth) {
+    val onScreen = com.mochyy.mochymusic.ui.screens.audiolab.rememberOnScreen()
+    val held = com.mochyy.mochymusic.ui.screens.audiolab.rememberPicturesHeld(onScreen)
+    var wokenAt by remember { mutableStateOf(0L) }
+    var awake by remember { mutableStateOf(true) }
+    val swayAmount = remember { Animatable(0f) }
+    LaunchedEffect(wokenAt, flipped) {
+        awake = true
+        swayAmount.animateTo(1f, tween(700))
+        kotlinx.coroutines.delay(CardAwakeMillis)
+        awake = false
+        swayAmount.animateTo(0f, tween(1400))
+    }
+    LaunchedEffect(smooth, held) {
         if (smooth) return@LaunchedEffect
-        val start = withInfiniteAnimationFrameNanos { it } - (sway * 1_000_000_000f).toLong()
-        while (true) withInfiniteAnimationFrameNanos { sway = (it - start) / 1_000_000_000f }
+        var last = 0L
+        while (true) {
+            if (held.value || (!awake && swayAmount.value == 0f)) {
+                snapshotFlow { !held.value && (awake || swayAmount.value > 0f) }.first { it }
+                last = 0L
+            }
+            withInfiniteAnimationFrameNanos { now ->
+                if (last != 0L) sway += ((now - last) / 1_000_000_000f).coerceAtMost(0.05f)
+                last = now
+            }
+        }
     }
     LaunchedEffect(Unit) {
         snapshotFlow { target }.collect { t ->
@@ -502,7 +529,10 @@ private fun LeaningIdCard(
         }
     }
     val pressScale = remember { Animatable(1f) }
-    LaunchedEffect(pressed) { pressScale.animateTo(if (pressed) 0.965f else 1f, spring(dampingRatio = 0.72f, stiffness = 500f)) }
+    LaunchedEffect(pressed) {
+        if (pressed) wokenAt = android.os.SystemClock.uptimeMillis()
+        pressScale.animateTo(if (pressed) 0.965f else 1f, spring(dampingRatio = 0.72f, stiffness = 500f))
+    }
 
     Box(
         Modifier
@@ -510,9 +540,11 @@ private fun LeaningIdCard(
             .widthIn(max = 380.dp)
             .fillMaxWidth()
             .aspectRatio(IdCardAspect)
+            .trackOnScreen(onScreen)
             .graphicsLayer {
-                rotationX = tiltX.value + device.rotationX + cos(sway * 0.7f) * 2f
-                rotationY = tiltY.value + device.rotationY + sin(sway * 0.9f) * 3f + flip
+                val amount = swayAmount.value
+                rotationX = tiltX.value + device.rotationX + cos(sway * 0.7f) * 2f * amount
+                rotationY = tiltY.value + device.rotationY + sin(sway * 0.9f) * 3f * amount + flip
                 // it dips back a touch mid turn, like a card flipped between two fingers
                 val mid = sin(Math.toRadians(flip.toDouble()).toFloat().coerceIn(0f, Math.PI.toFloat()))
                 scaleX = pressScale.value * (1f - 0.06f * mid)
@@ -557,6 +589,7 @@ private fun LeaningIdCard(
                 pressed = { pressed },
                 owner = owner,
                 sheen = sheen,
+                marqueeRunning = { !held.value && awake },
             )
         } else {
             // drawn turned round once more, so it reads the right way once the card has flipped

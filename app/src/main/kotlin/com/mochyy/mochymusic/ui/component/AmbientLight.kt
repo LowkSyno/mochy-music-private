@@ -14,7 +14,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -66,29 +67,31 @@ fun AmbientLight(modifier: Modifier = Modifier) {
     Spacer(
         modifier
             .fillMaxSize()
-            .drawBehind {
-                if (glow.alpha < 0.01f) return@drawBehind
+            // a layer of its own, so the pages scrolling under it never make it record its drawing again
+            .graphicsLayer()
+            .drawWithCache {
+                // the two gradients are built once per colour, not on every frame the app draws
+                val c = glow
+                if (c.alpha < 0.01f) return@drawWithCache onDrawBehind { }
                 // up from the player bar: the strongest part, where the music "is"
-                drawRect(
-                    brush = Brush.radialGradient(
-                        0f to glow.copy(alpha = glow.alpha * 0.34f),
-                        0.55f to glow.copy(alpha = glow.alpha * 0.1f),
-                        1f to Color.Transparent,
-                        center = Offset(size.width / 2f, size.height + 60.dp.toPx()),
-                        radius = size.width * 1.05f,
-                    ),
-                    blendMode = BlendMode.Screen,
+                val rise = Brush.radialGradient(
+                    0f to c.copy(alpha = c.alpha * 0.34f),
+                    0.55f to c.copy(alpha = c.alpha * 0.1f),
+                    1f to Color.Transparent,
+                    center = Offset(size.width / 2f, size.height + 60.dp.toPx()),
+                    radius = size.width * 1.05f,
                 )
                 // a fainter wash at the top corner, so the light reads as filling the room
-                drawRect(
-                    brush = Brush.radialGradient(
-                        0f to glow.copy(alpha = glow.alpha * 0.16f),
-                        1f to Color.Transparent,
-                        center = Offset(size.width * 0.1f, -40.dp.toPx()),
-                        radius = size.width * 0.9f,
-                    ),
-                    blendMode = BlendMode.Screen,
+                val wash = Brush.radialGradient(
+                    0f to c.copy(alpha = c.alpha * 0.16f),
+                    1f to Color.Transparent,
+                    center = Offset(size.width * 0.1f, -40.dp.toPx()),
+                    radius = size.width * 0.9f,
                 )
+                onDrawBehind {
+                    drawRect(brush = rise, blendMode = BlendMode.Screen)
+                    drawRect(brush = wash, blendMode = BlendMode.Screen)
+                }
             },
     )
 }

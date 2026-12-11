@@ -121,6 +121,7 @@ private fun generalItems(): List<SettingsItem> {
     val context = LocalContext.current
     val (noticeHidden, onNoticeHidden) = rememberPreference(HideUpdateNoticeKey, defaultValue = false)
     val (shake, onShake) = rememberPreference(com.mochyy.mochymusic.constants.ShakeToReportKey, defaultValue = true)
+    val (lagMeter, onLagMeter) = rememberPreference(com.mochyy.mochymusic.constants.LagMeterKey, defaultValue = false)
     // the launch check's notification reads its own switch, so it follows this one too
     val setNoticeHidden = { hidden: Boolean ->
         onNoticeHidden(hidden)
@@ -143,6 +144,15 @@ private fun generalItems(): List<SettingsItem> {
             checked = shake,
             onCheckedChange = onShake,
             description = "Shake your phone to tell us what went wrong",
+        ),
+        // the live frame meter, for showing exactly where it stutters
+        switchItem(
+            key = "Lag meter",
+            title = "Lag meter",
+            icon = painterResource(R.drawable.speed),
+            checked = lagMeter,
+            onCheckedChange = onLagMeter,
+            description = "A small pill at the top that shows how smooth the app runs. Bug reports include it either way",
         ),
     )
 }

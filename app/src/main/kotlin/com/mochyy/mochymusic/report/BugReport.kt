@@ -8,9 +8,12 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import com.mochyy.mochymusic.BuildConfig
+import com.mochyy.mochymusic.constants.SmoothModeKey
 import com.mochyy.mochymusic.social.Social
 import com.mochyy.mochymusic.utils.CrashHandler
 import com.mochyy.mochymusic.utils.OfflineMode
+import com.mochyy.mochymusic.utils.dataStore
+import com.mochyy.mochymusic.utils.get
 import io.github.jan.supabase.postgrest.from
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -76,6 +79,13 @@ data class BugReport(val message: String, val device: String, val appVersion: St
                 if (crash.exists() && System.currentTimeMillis() - crash.lastModified() < 3 * 86_400_000L) {
                     appendLine("--- last crash ---")
                     appendLine(runCatching { crash.readText() }.getOrDefault("").take(20_000))
+                }
+                // how smooth each screen ran, so "it lags" says where and how badly
+                val lag = LagMeter.summary()
+                if (lag.isNotBlank()) {
+                    appendLine("--- smoothness ---")
+                    appendLine("Smooth mode: ${if (context.dataStore.get(SmoothModeKey, false)) "on" else "off"}")
+                    appendLine(lag)
                 }
                 val recent = ReportLog.recent()
                 if (recent.isNotBlank()) {

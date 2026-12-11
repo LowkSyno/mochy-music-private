@@ -891,6 +891,8 @@ val DjVoiceKey = stringPreferencesKey("djVoice")
 val DjTalkKey = stringPreferencesKey("djTalk")
 // shake the phone to report a bug
 val ShakeToReportKey = booleanPreferencesKey("shakeToReport")
+// a small pill at the top showing how smooth the app runs right now, for finding where it lags
+val LagMeterKey = booleanPreferencesKey("lagMeter")
 
 // the bedside's clock faces, swiped through sideways on the clock or picked in its sheet
 enum class BedsideClockFace { BIG, STACKED, ANALOG, COVER }

@@ -82,6 +82,7 @@ import com.mochyy.mochymusic.ui.utils.stableSystemBars
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
@@ -731,6 +732,13 @@ class MainActivity : ComponentActivity() {
 
                 val currentRoute by remember {
                     derivedStateOf { navBackStackEntry?.destination?.route }
+                }
+                // the lag meter counts frames per page; read in a flow so a page change never recomposes this scope
+                LaunchedEffect(Unit) {
+                    snapshotFlow { currentRoute }.collect { route ->
+                        com.mochyy.mochymusic.report.LagMeter.screen =
+                            route?.substringBefore('?')?.substringBefore('/')?.takeIf { it.isNotBlank() } ?: "start"
+                    }
                 }
 
                 // the tab lit in the bar is read off the back stack every time and never remembered, since a page belongs to the tab page under it however it was reached
@@ -1405,6 +1413,12 @@ class MainActivity : ComponentActivity() {
                     // kept in its own scope so crossing progress 0.2 mid-spring never recomposes the root scaffold
                     com.mochyy.mochymusic.ui.utils.OwnScope {
                         val playerOpen by remember { derivedStateOf { playerBottomSheetState.progress > 0.2f } }
+                        // the lag meter files frames under "player" while the full player covers the page
+                        LaunchedEffect(Unit) {
+                            snapshotFlow { playerBottomSheetState.progress > 0.5f }.collect {
+                                com.mochyy.mochymusic.report.LagMeter.playerOpen = it
+                            }
+                        }
                         val steerPillLift = androidx.compose.animation.core.animateDpAsState(
                             targetValue = 8.dp + when {
                                 wideBar != null -> bottomInset + navRowHeight
@@ -1432,6 +1446,8 @@ class MainActivity : ComponentActivity() {
                     com.mochyy.mochymusic.ui.component.DjCaptionHost()
                     // shake the phone to report a bug
                     if (!isTelevision()) com.mochyy.mochymusic.report.ShakeToReportHost()
+                    // times every frame per screen for bug reports, and shows the lag meter pill when it's on
+                    com.mochyy.mochymusic.report.LagMeterHost()
 
                     // "share song" from any menu opens here, over the app and the player
                     com.mochyy.mochymusic.ui.player.share.song.SongShareHost()
