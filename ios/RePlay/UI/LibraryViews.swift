@@ -190,8 +190,12 @@ struct MusicListView: View {
     }
 }
 
-enum SongSource {
+enum SongSource: Equatable {
     case liked, recent
+    /// every song in the library
+    case all
+    /// one album's songs, by LibraryAlbum.id
+    case album(String)
 }
 
 /// Liked songs or recently played, always up to date with the library.
@@ -201,12 +205,27 @@ struct SongsListView: View {
 
     private var library: Library { Library.shared }
     private var player: Player { Player.shared }
-    private var songs: [Song] { source == .liked ? library.liked : library.recent }
+    private var songs: [Song] {
+        switch source {
+        case .liked: library.liked
+        case .recent: library.recent
+        case .all: LibraryContent.songs
+        case .album(let id): LibraryContent.albums(in: LibraryContent.songs).first { $0.id == id }?.songs ?? []
+        }
+    }
+
+    private var emptyText: String {
+        switch source {
+        case .liked: "Tap ♡ on a song and it lands here."
+        case .recent: "Songs you play show up here."
+        case .all, .album: "Like a song, save it or add it to a playlist and it lands here."
+        }
+    }
 
     var body: some View {
         List {
             if songs.isEmpty {
-                Text(source == .liked ? "Tap ♡ on a song and it lands here." : "Songs you play show up here.")
+                Text(emptyText)
                     .foregroundStyle(Theme.muted)
                     .listRowBackground(Color.clear)
             } else {
@@ -255,130 +274,6 @@ struct SongsListView: View {
                 }
             }
         }
-    }
-}
-
-struct LibraryView: View {
-    private var library: Library { Library.shared }
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(spacing: 12) {
-                    MochyPageHeader(title: "Library")
-                        .padding(.horizontal, -4)
-                        .padding(.bottom, 6)
-                    NavigationLink {
-                        StatsView()
-                    } label: {
-                        weekCard
-                    }
-                    NavigationLink {
-                        SongsListView(title: "Liked songs", source: .liked)
-                    } label: {
-                        tile(icon: "heart.fill", title: "Liked songs", detail: "\(library.liked.count) songs", colors: [])
-                    }
-                    NavigationLink {
-                        SongsListView(title: "Recently played", source: .recent)
-                    } label: {
-                        tile(icon: "clock.fill", title: "Recently played", detail: "\(library.recent.count) songs", colors: [])
-                    }
-                    NavigationLink {
-                        DownloadsView()
-                    } label: {
-                        tile(icon: "arrow.down.circle.fill", title: "Downloads", detail: downloadsDetail, colors: [])
-                    }
-                    NavigationLink {
-                        FollowedArtistsView()
-                    } label: {
-                        tile(icon: "music.mic", title: "Artists", detail: artistsDetail, colors: [])
-                    }
-                    NavigationLink {
-                        PodcastsView()
-                    } label: {
-                        tile(icon: "mic.fill", title: "Podcasts", detail: podcastsDetail, colors: [])
-                    }
-                    PlaylistsSection()
-                        .padding(.top, 10)
-                        .padding(.bottom, 6)
-                }
-                .buttonStyle(Pressable(scale: 0.97))
-                .padding(.horizontal, 20)
-                .padding(.top, 8)
-            }
-            .contentMargins(.bottom, 20, for: .scrollContent)
-            .background(Theme.background.ignoresSafeArea())
-            .toolbar(.hidden, for: .navigationBar)
-            .navigationTitle("Library")
-            .musicDestinations()
-        }
-    }
-
-    private var downloadsDetail: String {
-        let downloads = Downloads.shared
-        if downloads.savingCount > 0 { return "Saving \(downloads.savingCount) · plays without internet" }
-        if downloads.songs.isEmpty { return "Songs that play without internet" }
-        return "\(downloads.songs.count) songs · \(downloads.sizeText)"
-    }
-
-    private var artistsDetail: String {
-        let count = FollowedArtists.shared.artists.count
-        return count == 0 ? "Follow artists to keep them here" : "\(count) artist\(count == 1 ? "" : "s") you follow"
-    }
-
-    private var podcastsDetail: String {
-        let podcasts = Podcasts.shared
-        let fresh = podcasts.newEpisodes.filter { podcasts.isNew($0) && podcasts.progress[$0.id] == nil }.count
-        if fresh > 0 { return "\(fresh) new episode\(fresh == 1 ? "" : "s")" }
-        if podcasts.follows.isEmpty { return "Follow shows, resume episodes" }
-        return "\(podcasts.follows.count) show\(podcasts.follows.count == 1 ? "" : "s") you follow"
-    }
-
-    private var weekCard: some View {
-        let now = library.minutes()
-        let before = library.minutes(weeksAgo: 1)
-        return HStack(alignment: .firstTextBaseline) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("This week, you've been listening for").font(.inter(14, .semibold)).tracking(-0.4).foregroundStyle(Theme.label)
-                HStack(alignment: .firstTextBaseline, spacing: 2) {
-                    Text("\(now / 60)").font(.inter(44, .bold)).tracking(-2)
-                    Text("h").font(.inter(20, .bold)).foregroundStyle(Theme.muted)
-                    Text(":").font(.inter(44, .bold)).padding(.horizontal, 2)
-                    Text(String(format: "%02d", now % 60)).font(.inter(44, .bold)).tracking(-2)
-                    Text("m").font(.inter(20, .bold)).foregroundStyle(Theme.muted)
-                }
-                .foregroundStyle(.white)
-            }
-            Spacer()
-            if before > 0 {
-                Text(now >= before ? "▲ vs last week" : "▼ vs last week")
-                    .font(.inter(.caption, .semibold))
-                    .foregroundStyle(now >= before ? Color.green : Color.orange)
-            }
-            Image(systemName: "chevron.right").font(.inter(.footnote, .bold)).foregroundStyle(Theme.muted)
-        }
-        .padding(20)
-        .card(26)
-    }
-
-    private func tile(icon: String, title: String, detail: String, colors: [Color]) -> some View {
-        HStack(spacing: 14) {
-            // Mochy keeps it grey: a soft glass square with a white icon
-            ZStack {
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(Color.white.opacity(0.1))
-                Image(systemName: icon).font(.system(size: 20, weight: .semibold)).foregroundStyle(.white)
-            }
-            .frame(width: 52, height: 52)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.inter(16, .semibold)).tracking(-0.5).foregroundStyle(.white)
-                Text(detail).font(.inter(13, .medium)).tracking(-0.2).foregroundStyle(Theme.muted)
-            }
-            Spacer()
-            Image(systemName: "chevron.right").font(.inter(.footnote, .bold)).foregroundStyle(Theme.muted)
-        }
-        .padding(12)
-        .card(22)
     }
 }
 

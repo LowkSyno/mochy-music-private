@@ -76,16 +76,12 @@ struct ProfileView: View {
                     .frame(width: 32, height: 32)
                     .foregroundStyle(.white)
                 Spacer()
-                NavigationLink { SettingsView() } label: {
-                    SettingsIcon(name: "gearshape.fill", size: 38)
-                }
-                .buttonStyle(Pressable())
             }
             .padding(.top, 8)
 
             Text("\(greeting), \(name)!")
-                .font(.inter(28, .bold))
-                .tracking(-1.2)
+                .font(.inter(23, .bold))
+                .tracking(-0.6)
                 .foregroundStyle(.white)
                 .lineLimit(2)
                 .padding(.top, 24)
@@ -388,7 +384,8 @@ private struct IdCard: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
                 .padding(.trailing, 12)
         }
-        .aspectRatio(1.62, contentMode: .fit)
+        // Android's card is 1.89 times as wide as it is tall
+        .aspectRatio(1.89, contentMode: .fit)
         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 }
