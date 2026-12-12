@@ -45,6 +45,7 @@ struct PlayerView: View {
             QueueView()
                 .presentationDetents([.medium, .large])
         }
+        .newPlaylistPrompt(host: "player")
         .onAppear { drift = true }
     }
 
@@ -351,7 +352,18 @@ struct QueueView: View {
             .background(Theme.background)
             .navigationTitle("Queue")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { EditButton() }
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Menu {
+                        AddToPlaylistMenu(songs: player.queue, title: "Save queue to a playlist")
+                    } label: {
+                        Image(systemName: "text.badge.plus")
+                    }
+                    .disabled(player.queue.isEmpty)
+                }
+                ToolbarItem(placement: .topBarTrailing) { EditButton() }
+            }
         }
+        .newPlaylistPrompt(host: "queue")
     }
 }

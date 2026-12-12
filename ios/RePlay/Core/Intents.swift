@@ -60,6 +60,82 @@ struct FriendsPlayingIntent: AppIntent {
     }
 }
 
+struct PlaySongIntent: AppIntent {
+    static let title: LocalizedStringResource = "Play a song"
+    static let description = IntentDescription("Finds a song on YouTube Music and plays it in Re:Play, with a radio of similar songs after it.")
+    static let openAppWhenRun = true
+
+    @Parameter(title: "Song", requestValueDialog: "What should I play?")
+    var query: String
+
+    static var parameterSummary: some ParameterSummary {
+        Summary("Play \(\.$query) in Re:Play")
+    }
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        guard let song = try? await YouTube.shared.search(query).first else {
+            return .result(dialog: "I couldn't find \(query) 🥀")
+        }
+        Player.shared.play(song)
+        return .result(dialog: "Playing \(song.title) by \(song.artist)")
+    }
+}
+
+/// one of your playlists, so Siri can say "play Gym in Re:Play"
+struct PlaylistEntity: AppEntity {
+    static var typeDisplayRepresentation: TypeDisplayRepresentation = "Playlist"
+    static var defaultQuery = PlaylistQuery()
+
+    var id: String
+    var name: String
+
+    var displayRepresentation: DisplayRepresentation {
+        DisplayRepresentation(title: "\(name)")
+    }
+}
+
+struct PlaylistQuery: EntityStringQuery {
+    @MainActor
+    func entities(for identifiers: [String]) async throws -> [PlaylistEntity] {
+        identifiers.compactMap { id in Library.shared.playlist(id).map { PlaylistEntity(id: $0.id, name: $0.name) } }
+    }
+
+    @MainActor
+    func entities(matching string: String) async throws -> [PlaylistEntity] {
+        Library.shared.playlists
+            .filter { $0.name.localizedCaseInsensitiveContains(string) }
+            .map { PlaylistEntity(id: $0.id, name: $0.name) }
+    }
+
+    @MainActor
+    func suggestedEntities() async throws -> [PlaylistEntity] {
+        Library.shared.playlists.map { PlaylistEntity(id: $0.id, name: $0.name) }
+    }
+}
+
+struct PlayPlaylistIntent: AppIntent {
+    static let title: LocalizedStringResource = "Play a playlist"
+    static let description = IntentDescription("Plays one of your Re:Play playlists.")
+    static let openAppWhenRun = true
+
+    @Parameter(title: "Playlist")
+    var playlist: PlaylistEntity
+
+    @Parameter(title: "Shuffle", default: false)
+    var shuffle: Bool
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        guard let found = Library.shared.playlist(playlist.id), !found.songs.isEmpty else {
+            Toaster.shared.show("That playlist is empty", icon: "music.note.list")
+            return .result()
+        }
+        Player.shared.playAll(found.songs, shuffle: shuffle)
+        return .result()
+    }
+}
+
 struct RePlayShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(
@@ -67,6 +143,18 @@ struct RePlayShortcuts: AppShortcutsProvider {
             phrases: ["Shuffle my likes in \(.applicationName)", "Play my liked songs in \(.applicationName)"],
             shortTitle: "Shuffle likes",
             systemImageName: "heart.fill"
+        )
+        AppShortcut(
+            intent: PlayPlaylistIntent(),
+            phrases: ["Play \(\.$playlist) in \(.applicationName)", "Put on \(\.$playlist) in \(.applicationName)"],
+            shortTitle: "Play a playlist",
+            systemImageName: "music.note.list"
+        )
+        AppShortcut(
+            intent: PlaySongIntent(),
+            phrases: ["Play a song in \(.applicationName)", "Find a song in \(.applicationName)"],
+            shortTitle: "Play a song",
+            systemImageName: "magnifyingglass"
         )
         AppShortcut(
             intent: FriendsPlayingIntent(),

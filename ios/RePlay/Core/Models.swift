@@ -16,6 +16,17 @@ struct Song: Codable, Hashable, Identifiable {
         Song.sized(artwork, 720) ?? URL(string: "https://i.ytimg.com/vi/\(id)/hqdefault.jpg")
     }
 
+    /// the sharpest covers to try for the lock screen, best first: a big square cover, or a video still to crop square
+    var artworkCandidates: [URL] {
+        var out: [URL] = []
+        if let raw = artwork, raw.contains("googleusercontent.com") || raw.contains("ggpht.com") {
+            if let huge = Song.sized(raw, 1200) { out.append(huge) }
+        }
+        out.append(contentsOf: ["maxresdefault", "sddefault", "hqdefault"].compactMap { URL(string: "https://i.ytimg.com/vi/\(id)/\($0).jpg") })
+        if let large = artworkLarge, !out.contains(large) { out.append(large) }
+        return out
+    }
+
     var artworkSmall: URL? {
         Song.sized(artwork, 226) ?? URL(string: "https://i.ytimg.com/vi/\(id)/mqdefault.jpg")
     }
@@ -48,6 +59,26 @@ struct Song: Codable, Hashable, Identifiable {
         let parts = text.split(separator: ":").map { Int($0) }
         guard parts.count >= 2, parts.count <= 3, parts.allSatisfy({ $0 != nil }) else { return nil }
         return parts.compactMap { $0 }.reduce(0) { $0 * 60 + $1 }
+    }
+}
+
+/// A playlist you made on this phone.
+struct Playlist: Codable, Hashable, Identifiable {
+    var id: String = UUID().uuidString
+    var name: String
+    var songs: [Song] = []
+    var created: Date = Date()
+    var updated: Date = Date()
+
+    /// the first few covers, for the mosaic
+    var covers: [URL] { Array(songs.prefix(4).compactMap(\.artworkSmall)) }
+    var seconds: Int { songs.reduce(0) { $0 + $1.duration } }
+
+    var detail: String {
+        let count = songs.count == 1 ? "1 song" : "\(songs.count) songs"
+        let minutes = seconds / 60
+        guard minutes > 0 else { return count }
+        return minutes >= 60 ? "\(count) • \(minutes / 60) hr \(minutes % 60) min" : "\(count) • \(minutes) min"
     }
 }
 

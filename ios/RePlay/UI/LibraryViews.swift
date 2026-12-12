@@ -64,6 +64,7 @@ struct SongMenuItems: View {
         Button { Player.shared.addToQueue(song) } label: {
             Label("Add to queue", systemImage: "text.append")
         }
+        AddToPlaylistMenu(songs: [song])
         Button { Player.shared.play(song) } label: {
             Label("Start radio", systemImage: "dot.radiowaves.left.and.right")
         }
@@ -137,6 +138,24 @@ struct MusicListView: View {
         .contentMargins(.bottom, 90, for: .scrollContent)
         .background(Theme.background.ignoresSafeArea())
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Button {
+                        Library.shared.createPlaylist(list.title, with: songs)
+                    } label: {
+                        Label("Save as a playlist", systemImage: "square.and.arrow.down")
+                    }
+                    AddToPlaylistMenu(songs: songs, title: "Add all to a playlist")
+                    Button { for song in songs.reversed() { player.playNext(song) } } label: {
+                        Label("Play next", systemImage: "text.line.first.and.arrowtriangle.forward")
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                }
+                .disabled(songs.isEmpty)
+            }
+        }
         .task {
             guard songs.isEmpty else { return }
             do {
@@ -229,6 +248,9 @@ struct LibraryView: View {
                     } label: {
                         tile(icon: "clock.fill", title: "Recently played", detail: "\(library.recent.count) songs", colors: [.orange, .pink])
                     }
+                    PlaylistsSection()
+                        .padding(.top, 10)
+                        .padding(.bottom, 6)
                     NavigationLink {
                         SettingsView()
                     } label: {

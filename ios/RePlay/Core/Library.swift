@@ -13,14 +13,36 @@ final class Library {
     private(set) var searches: [String] = []
     /// seconds listened, by the monday that starts the week ("2026-12-07")
     private(set) var listening: [String: Double] = [:]
+    /// playlists you made, newest change first
+    private(set) var playlists: [Playlist] = []
 
     @ObservationIgnored private var saveTask: Task<Void, Never>?
+    @ObservationIgnored private var playlistNames: [String]?
 
     private struct Stored: Codable {
         var liked: [Song] = []
         var recent: [Song] = []
         var searches: [String] = []
         var listening: [String: Double] = [:]
+        var playlists: [Playlist] = []
+
+        init(liked: [Song], recent: [Song], searches: [String], listening: [String: Double], playlists: [Playlist]) {
+            self.liked = liked
+            self.recent = recent
+            self.searches = searches
+            self.listening = listening
+            self.playlists = playlists
+        }
+
+        // every field is optional when reading, so a file from an older version still opens
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            liked = (try? c.decodeIfPresent([Song].self, forKey: .liked)) ?? []
+            recent = (try? c.decodeIfPresent([Song].self, forKey: .recent)) ?? []
+            searches = (try? c.decodeIfPresent([String].self, forKey: .searches)) ?? []
+            listening = (try? c.decodeIfPresent([String: Double].self, forKey: .listening)) ?? [:]
+            playlists = (try? c.decodeIfPresent([Playlist].self, forKey: .playlists)) ?? []
+        }
     }
 
     private static var fileURL: URL {
@@ -36,9 +58,71 @@ final class Library {
         recent = stored.recent
         searches = stored.searches
         listening = stored.listening
+        playlists = stored.playlists
     }
 
     func isLiked(_ song: Song) -> Bool { liked.contains { $0.id == song.id } }
+
+    // MARK: - your playlists
+
+    func playlist(_ id: String) -> Playlist? { playlists.first { $0.id == id } }
+
+    @discardableResult
+    func createPlaylist(_ name: String, with songs: [Song] = []) -> Playlist {
+        let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let playlist = Playlist(name: clean.isEmpty ? "My playlist" : String(clean.prefix(80)), songs: Library.unique(songs))
+        playlists.insert(playlist, at: 0)
+        Haptics.success()
+        Toaster.shared.show("Playlist made", detail: playlist.name, icon: "music.note.list")
+        save()
+        return playlist
+    }
+
+    func rename(_ id: String, to name: String) {
+        let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { return }
+        change(id) { $0.name = String(clean.prefix(80)) }
+    }
+
+    func deletePlaylist(_ id: String) {
+        playlists.removeAll { $0.id == id }
+        save()
+    }
+
+    func add(_ song: Song, to id: String) {
+        guard let playlist = playlist(id) else { return }
+        if playlist.songs.contains(where: { $0.id == song.id }) {
+            Toaster.shared.show("Already in \(playlist.name)", detail: song.title, icon: "checkmark.circle")
+            return
+        }
+        change(id) { $0.songs.append(song) }
+        Haptics.tap()
+        Toaster.shared.show("Added to \(playlist.name)", detail: song.title, icon: "text.badge.plus")
+    }
+
+    func removeSongs(at offsets: IndexSet, from id: String) {
+        change(id) { $0.songs.remove(atOffsets: offsets) }
+    }
+
+    func moveSongs(in id: String, from source: IndexSet, to destination: Int) {
+        change(id) { $0.songs.move(fromOffsets: source, toOffset: destination) }
+    }
+
+    /// edits one playlist and moves it to the top, the most recently changed first
+    private func change(_ id: String, _ edit: (inout Playlist) -> Void) {
+        guard let i = playlists.firstIndex(where: { $0.id == id }) else { return }
+        var playlist = playlists[i]
+        edit(&playlist)
+        playlist.updated = Date()
+        playlists.remove(at: i)
+        playlists.insert(playlist, at: 0)
+        save()
+    }
+
+    private static func unique(_ songs: [Song]) -> [Song] {
+        var seen = Set<String>()
+        return songs.filter { seen.insert($0.id).inserted }
+    }
 
     func toggleLike(_ song: Song) {
         if let i = liked.firstIndex(where: { $0.id == song.id }) {
@@ -109,7 +193,12 @@ final class Library {
     // writes a moment later, so a burst of changes is one write
     private func save() {
         saveTask?.cancel()
-        let stored = Stored(liked: liked, recent: recent, searches: searches, listening: listening)
+        let stored = Stored(liked: liked, recent: recent, searches: searches, listening: listening, playlists: playlists)
+        Spotlight.update(liked: liked, playlists: playlists)
+        if playlistNames != playlists.map(\.name) {
+            playlistNames = playlists.map(\.name)
+            RePlayShortcuts.updateAppShortcutParameters()
+        }
         saveTask = Task {
             try? await Task.sleep(nanoseconds: 400_000_000)
             guard !Task.isCancelled else { return }

@@ -88,6 +88,32 @@ jobs:
           gh release upload "$TAG" ios/RePlay.ipa --clobber
           gh release edit "$TAG" --notes "$NOTES"
 
+      # leaves the result where it can be read with plain git (no GitHub login needed):
+      # a one-commit branch "ios-build-log" holding "status: success" or the compile errors
+      - name: Save the build result
+        if: always()
+        env:
+          RESULT: ${{ job.status }}
+        run: |
+          {
+            echo "status: $RESULT"
+            echo "commit: $GITHUB_SHA"
+            echo "when: $(date -u '+%Y-%m-%d %H:%M UTC')"
+            if [ -f ios/build.log ]; then
+              echo "---- errors ----"
+              grep -E "error:" ios/build.log | sed "s|$GITHUB_WORKSPACE/||g" | sort -u | head -200 || true
+              echo "---- warnings ----"
+              grep -E "warning:" ios/build.log | grep -v "appintents" | sed "s|$GITHUB_WORKSPACE/||g" | sort -u | head -80 || true
+            fi
+          } > "$RUNNER_TEMP/result.txt"
+          git config user.name "iPhone build"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch --orphan ios-build-log
+          cp "$RUNNER_TEMP/result.txt" result.txt
+          git add result.txt
+          git commit -qm "iPhone build ${RESULT} for ${GITHUB_SHA::7}"
+          git push -qf origin ios-build-log
+
   # runs the app in the iPhone simulator and photographs each screen; only for commits that say [screens]
   screens:
     name: Simulator screenshots
@@ -145,3 +171,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: gh release upload ios-latest ios/screens.zip --clobber
+
+      # the same pictures on a one-commit branch "ios-screens", readable with plain git
+      - name: Save the screenshots to a branch
+        run: |
+          cp -R ios/shots "$RUNNER_TEMP/shots"
+          git config user.name "iPhone build"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch --orphan ios-screens
+          cp -R "$RUNNER_TEMP/shots/." .
+          echo "$GITHUB_SHA" > commit.txt
+          git add -- *.png commit.txt $(ls app-log.txt 2>/dev/null)
+          git commit -qm "iPhone screenshots for ${GITHUB_SHA::7}"
+          git push -qf origin ios-screens

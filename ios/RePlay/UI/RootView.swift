@@ -1,4 +1,5 @@
 import Combine
+import CoreSpotlight
 import SwiftUI
 
 enum AppTab: String, Hashable {
@@ -53,7 +54,14 @@ struct RootView: View {
         .sheet(isPresented: $showReport) {
             ReportSheet()
         }
+        .newPlaylistPrompt(host: "root")
         .onOpenURL { open($0) }
+        // a liked song or playlist tapped in the home screen's search
+        .onContinueUserActivity(CSSearchableItemActionType) { activity in
+            if let id = activity.userInfo?[CSSearchableItemActivityIdentifier] as? String {
+                Spotlight.open(id)
+            }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .deviceDidShake)) { _ in
             if shakeToReport && !showReport { showReport = true }
         }

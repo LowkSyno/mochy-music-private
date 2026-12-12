@@ -340,9 +340,9 @@ final class Player {
 
     private func loadCover(for song: Song) {
         coverFor = nil
-        guard let url = song.artworkLarge else { cover = nil; return }
         Task { [weak self] in
-            guard let result = try? await URLSession.shared.data(from: url), let image = UIImage(data: result.0) else { return }
+            // the sharpest square cover there is: the lock screen shows it full screen
+            guard let image = await Covers.lockScreenCover(for: song) else { return }
             guard let self, self.current?.id == song.id else { return }
             self.cover = image
             self.coverFor = song.id
