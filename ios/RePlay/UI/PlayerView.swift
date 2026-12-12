@@ -16,6 +16,7 @@ struct PlayerView: View {
     @State private var showLyrics = UserDefaults.standard.bool(forKey: "rpLyrics")
     @State private var showQueue = false
     @State private var lyricCard: LyricShareRequest?
+    @State private var wallpaper: Song?
     @State private var artistLookup: ArtistLookup?
     @State private var scrubbing: Double?
     @State private var drift = false
@@ -61,6 +62,9 @@ struct PlayerView: View {
         }
         .sheet(item: $lyricCard) { request in
             LyricShareSheet(song: request.song, firstLine: request.line)
+        }
+        .sheet(item: $wallpaper) { song in
+            WallpaperSheet(song: song)
         }
         .sheet(item: $artistLookup) { lookup in
             ArtistSheet(name: lookup.name)
@@ -327,6 +331,9 @@ struct PlayerView: View {
                         Button { lyricCard = LyricShareRequest(song: song, line: nil) } label: {
                             Label("Lyrics card", systemImage: "quote.bubble")
                         }
+                    }
+                    Button { wallpaper = song } label: {
+                        Label("Make wallpaper", systemImage: "photo.on.rectangle.angled")
                     }
                 } label: {
                     Image(systemName: "square.and.arrow.up").frame(width: 44, height: 44)

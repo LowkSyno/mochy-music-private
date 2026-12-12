@@ -60,7 +60,9 @@ Android app, so iPhone and Android friends see each other, react to each other a
 - Spatial audio: with AirPods, Control Center → Spatialize Stereo works in Re:Play, head tracking included
 - Follow artists from their page; they wait for you in Library → Artists
 - Browse (Search with nothing typed): Charts, New releases and every mood and genre as a tile, each opening its
-  playlists and albums
+  playlists and albums; Charts also ranks the top artists
+- Song wallpapers (player → Share → Make wallpaper): four looks (Glow, Poster, Cover, Minimal) shown under a
+  lock screen clock, saved to Photos. In Shortcuts, "Get song wallpaper" + "Set Wallpaper" swaps it for you
 - Touch and hold the app icon: Shuffle likes, My DJ, Continue podcast, Search
 - Your listening (Library → This week): minutes for the last 6 weeks, what's on repeat, top artists, most played,
   and a "My week on Re:Play" story card to share

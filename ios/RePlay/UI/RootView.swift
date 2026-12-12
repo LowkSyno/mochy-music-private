@@ -9,6 +9,8 @@ enum AppTab: String, Hashable {
 struct RootView: View {
     @State private var tab: AppTab = .home
     @State private var showReport = false
+    // TEMP: screenshot check of the wallpaper looks; comes out next commit
+    @State private var wallpaperCheck: Song?
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("rp.shakeToReport") private var shakeToReport = true
 
@@ -57,6 +59,7 @@ struct RootView: View {
         .sheet(isPresented: $playerState.showFullPlayer) {
             PlayerView()
         }
+        .fullScreenCover(item: $wallpaperCheck) { WallpaperCheckGrid(song: $0) }
         .sheet(isPresented: $showReport) {
             ReportSheet()
         }
@@ -106,6 +109,20 @@ struct RootView: View {
     private func applyLaunchOptions() {
         let options = UserDefaults.standard
         if let raw = options.string(forKey: "rpTab"), let picked = AppTab(rawValue: raw) { tab = picked }
+        #if DEBUG
+        // TEMP: the lyrics shot leaves a note so the next shot shows the wallpaper looks
+        if ProcessInfo.processInfo.arguments.contains("-rpLyrics") {
+            options.set(true, forKey: "rpCheckWallpaper")
+        } else if options.bool(forKey: "rpCheckWallpaper") {
+            options.removeObject(forKey: "rpCheckWallpaper")
+            Task {
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                var song = Player.shared.current
+                if song == nil { song = try? await YouTube.shared.search("blinding lights").first }
+                wallpaperCheck = song
+            }
+        }
+        #endif
         if let query = options.string(forKey: "rpPlaySearch") {
             Task {
                 guard let first = try? await YouTube.shared.search(query).first else { return }

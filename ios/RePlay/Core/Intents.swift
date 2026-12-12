@@ -228,5 +228,11 @@ struct RePlayShortcuts: AppShortcutsProvider {
             shortTitle: "Next song",
             systemImageName: "forward.fill"
         )
+        AppShortcut(
+            intent: SongWallpaperIntent(),
+            phrases: ["Make a wallpaper of this song in \(.applicationName)", "Song wallpaper in \(.applicationName)"],
+            shortTitle: "Song wallpaper",
+            systemImageName: "photo.on.rectangle.angled"
+        )
     }
 }
