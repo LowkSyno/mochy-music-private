@@ -141,8 +141,6 @@ struct RootView: View {
     private func applyLaunchOptions() {
         let options = UserDefaults.standard
         if let raw = options.string(forKey: "rpTab"), let picked = AppTab(rawValue: raw) { tab = picked }
-        // TEMP screenshot check of the new Browse tiles: the friends shot shows Search with nothing typed
-        if options.string(forKey: "rpTab") == "friends" { tab = .search }
         if let query = options.string(forKey: "rpPlaySearch") {
             Task {
                 guard let first = try? await YouTube.shared.search(query).first else { return }

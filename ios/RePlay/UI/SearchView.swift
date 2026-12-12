@@ -26,93 +26,67 @@ struct SearchView: View {
                     .padding(.horizontal, 24)
                     .padding(.top, 14)
                     .padding(.bottom, 8)
-            List {
                 if query.trimmingCharacters(in: .whitespaces).isEmpty {
-                    if library.searches.isEmpty {
-                        if moods.isEmpty { emptyHint }
-                    } else {
-                        Section {
-                            ForEach(Array(library.searches.prefix(6)), id: \.self) { past in
-                                Button {
-                                    query = past
-                                    run(past)
-                                } label: {
-                                    Label(past, systemImage: "clock.arrow.circlepath")
-                                        .foregroundStyle(.white)
-                                }
-                                .swipeActions {
-                                    Button(role: .destructive) { library.forget(search: past) } label: {
-                                        Label("Remove", systemImage: "trash")
-                                    }
-                                }
-                            }
-                        } header: {
-                            Text("Recent searches")
-                        }
-                        .listRowBackground(Color.clear)
-                    }
-                    BrowseGrid(sections: moods) { path.append($0) }
-                        .listRowBackground(Color.clear)
-                        .listRowSeparator(.hidden)
-                        .listRowInsets(EdgeInsets(top: 18, leading: 24, bottom: 14, trailing: 24))
+                    browsePage
                 } else {
-                    if !suggestions.isEmpty && searched != query {
-                        ForEach(suggestions, id: \.self) { suggestion in
-                            Button {
-                                query = suggestion
-                                run(suggestion)
-                            } label: {
-                                Label(suggestion, systemImage: "magnifyingglass").foregroundStyle(.white)
+                    List {
+                            if !suggestions.isEmpty && searched != query {
+                                ForEach(suggestions, id: \.self) { suggestion in
+                                    Button {
+                                        query = suggestion
+                                        run(suggestion)
+                                    } label: {
+                                        Label(suggestion, systemImage: "magnifyingglass").foregroundStyle(.white)
+                                    }
+                                    .listRowBackground(Color.clear)
+                                }
                             }
-                            .listRowBackground(Color.clear)
-                        }
+                            if searching && results.isEmpty {
+                                HStack { Spacer(); ProgressView(); Spacer() }
+                                    .listRowBackground(Color.clear)
+                                    .listRowSeparator(.hidden)
+                            }
+                            if let problem {
+                                Text(problem).foregroundStyle(Theme.muted)
+                                    .listRowBackground(Color.clear)
+                            }
+                            if let top = finds.top {
+                                topArtist(top)
+                            }
+                            if !finds.artists.isEmpty {
+                                artistsRow
+                            }
+                            if !finds.albums.isEmpty {
+                                albumsRow
+                            }
+                            if !results.isEmpty && (finds.top != nil || !finds.albums.isEmpty) {
+                                Text("Songs")
+                                    .font(.inter(.title3, .bold))
+                                    .padding(.top, 6)
+                                    .listRowBackground(Color.clear)
+                                    .listRowSeparator(.hidden)
+                                    .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+                            }
+                            ForEach(results) { song in
+                                SongRow(song: song) {
+                                    Library.shared.remember(search: searched)
+                                    player.play(song)
+                                }
+                                .listRowBackground(Color.clear)
+                                .listRowSeparator(.hidden)
+                                .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 8))
+                            }
+                            if !searching && results.isEmpty && problem == nil && searched == query && !searched.isEmpty {
+                                Text("Nothing found for \"\(searched)\" 🥀")
+                                    .foregroundStyle(Theme.muted)
+                                    .listRowBackground(Color.clear)
+                            }
                     }
-                    if searching && results.isEmpty {
-                        HStack { Spacer(); ProgressView(); Spacer() }
-                            .listRowBackground(Color.clear)
-                            .listRowSeparator(.hidden)
-                    }
-                    if let problem {
-                        Text(problem).foregroundStyle(Theme.muted)
-                            .listRowBackground(Color.clear)
-                    }
-                    if let top = finds.top {
-                        topArtist(top)
-                    }
-                    if !finds.artists.isEmpty {
-                        artistsRow
-                    }
-                    if !finds.albums.isEmpty {
-                        albumsRow
-                    }
-                    if !results.isEmpty && (finds.top != nil || !finds.albums.isEmpty) {
-                        Text("Songs")
-                            .font(.inter(.title3, .bold))
-                            .padding(.top, 6)
-                            .listRowBackground(Color.clear)
-                            .listRowSeparator(.hidden)
-                            .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
-                    }
-                    ForEach(results) { song in
-                        SongRow(song: song) {
-                            Library.shared.remember(search: searched)
-                            player.play(song)
-                        }
-                        .listRowBackground(Color.clear)
-                        .listRowSeparator(.hidden)
-                        .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 8))
-                    }
-                    if !searching && results.isEmpty && problem == nil && searched == query && !searched.isEmpty {
-                        Text("Nothing found for \"\(searched)\" 🥀")
-                            .foregroundStyle(Theme.muted)
-                            .listRowBackground(Color.clear)
-                    }
+                    .listStyle(.plain)
+                    .scrollContentBackground(.hidden)
+                    .scrollDismissesKeyboard(.immediately)
+                    .contentMargins(.bottom, 20, for: .scrollContent)
                 }
-            }
-            .listStyle(.plain)
-            .scrollContentBackground(.hidden)
-            .scrollDismissesKeyboard(.immediately)
-            .contentMargins(.bottom, 20, for: .scrollContent)
             }
             .background(Theme.background.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
@@ -126,6 +100,67 @@ struct SearchView: View {
                 }
                 await loadBrowse()
             }
+        }
+    }
+
+    /// nothing typed yet: your last searches, then Charts and every mood as Mochy tiles
+    private var browsePage: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                if !library.searches.isEmpty {
+                    SearchSectionTitle(title: "Recent searches")
+                    VStack(spacing: 8) {
+                        ForEach(Array(library.searches.prefix(6)), id: \.self) { past in
+                            recentRow(past)
+                        }
+                    }
+                    .padding(.bottom, 30)
+                } else if moods.isEmpty {
+                    emptyHint
+                        .padding(.top, 60)
+                }
+                BrowseGrid(sections: moods) { path.append($0) }
+            }
+            .padding(.horizontal, 24)
+            .padding(.top, 18)
+        }
+        .scrollIndicators(.hidden)
+        .scrollDismissesKeyboard(.immediately)
+        .contentMargins(.bottom, 20, for: .scrollContent)
+    }
+
+    /// one past search as a dark pill, like Android's; the cross forgets it
+    private func recentRow(_ past: String) -> some View {
+        HStack(spacing: 14) {
+            Image(systemName: "clock.arrow.circlepath")
+                .font(.system(size: 16, weight: .medium))
+                .foregroundStyle(Color(red: 0x9A / 255, green: 0x9A / 255, blue: 0xA0 / 255))
+            Text(past)
+                .font(.inter(15, .medium))
+                .tracking(-0.3)
+                .foregroundStyle(.white)
+                .lineLimit(1)
+            Spacer(minLength: 8)
+            Button {
+                withAnimation(.easeOut(duration: 0.2)) { library.forget(search: past) }
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Theme.muted)
+                    .frame(width: 32, height: 32)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.leading, 16)
+        .padding(.trailing, 8)
+        .padding(.vertical, 6)
+        .frame(minHeight: 48)
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color(red: 0x12 / 255, green: 0x12 / 255, blue: 0x14 / 255)))
+        .contentShape(Rectangle())
+        .onTapGesture {
+            query = past
+            run(past)
         }
     }
 
