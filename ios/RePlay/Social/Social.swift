@@ -519,6 +519,47 @@ final class Social {
         try? await api?.accessToken()
     }
 
+    // MARK: - blend
+
+    /// stores your taste for friends' Blends; false when it didn't go through
+    func saveTaste(_ songs: [TasteSong]) async -> Bool {
+        guard let api, let mine = me,
+              let data = try? JSONEncoder().encode(songs),
+              let list = try? JSONSerialization.jsonObject(with: data) else { return false }
+        let row: [String: Any] = [
+            "user_id": mine.id,
+            "songs": list,
+            "updated_at": ISO8601DateFormatter().string(from: Date()),
+        ]
+        do {
+            try await api.rest("POST", "tastes", ["on_conflict": "user_id"], body: row, prefer: "resolution=merge-duplicates,return=minimal")
+            return true
+        } catch {
+            AppLog.note("taste not sent: \(error.localizedDescription)")
+            return false
+        }
+    }
+
+    /// friends' tastes by their id; someone without one yet is just missing; nil when it couldn't be read
+    func tastes(of ids: [String]) async -> [String: [TasteSong]]? {
+        guard let api else { return nil }
+        guard !ids.isEmpty else { return [:] }
+        do {
+            let rows = try await api.rest("GET", "tastes", ["select": "user_id,songs", "user_id": "in.(\(ids.joined(separator: ",")))"]).array
+            var out: [String: [TasteSong]] = [:]
+            for row in rows {
+                guard let id = row["user_id"].string, let raw = row["songs"].raw, JSONSerialization.isValidJSONObject(raw),
+                      let data = try? JSONSerialization.data(withJSONObject: raw),
+                      let songs = try? JSONDecoder().decode([TasteSong].self, from: data), !songs.isEmpty else { continue }
+                out[id] = songs
+            }
+            return out
+        } catch {
+            AppLog.note("tastes not read: \(error.localizedDescription)")
+            return nil
+        }
+    }
+
     /// sends your status again now (a room started or ended)
     func republish() {
         Task { await publish(force: true) }

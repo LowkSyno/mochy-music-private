@@ -78,11 +78,18 @@ struct RootView: View {
                 LiveLyrics.shared.appCameForward()
                 // downloads pause in the background; pick them back up
                 Downloads.shared.resume()
+                // your taste for friends' Blends, and saved Blends mixed again once a day
+                Task {
+                    await Tastes.upload()
+                    await BlendStore.refreshSaved()
+                }
             }
         }
         .task {
             applyLaunchOptions()
             await Social.shared.start()
+            await Tastes.upload()
+            await BlendStore.refreshSaved()
         }
     }
 

@@ -39,7 +39,11 @@ Android app, so iPhone and Android friends see each other, react to each other a
 - Listen together (Friends tab): start a room, share its code or link, and everyone who joins hears the same
   song at the same moment; friends hosting a room get a Join button. Same rooms as the Android app
 
-Not yet: Home Screen widgets, podcasts, Blend.
+- Blend (Friends tab, or a friend's card): one mix from what you and your friends play most, with your taste
+  match and the artists you share. New every day and the very same mix on everyone's phone, iPhone or Android;
+  save it and the playlist mixes itself again each day
+
+Not yet: Home Screen widgets, podcasts.
 
 ## Installing with AltStore (Windows PC)
 

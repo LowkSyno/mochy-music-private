@@ -18,6 +18,7 @@ private struct OpenFriend: Identifiable {
 struct FriendsView: View {
     @State private var opened: OpenFriend?
     @State private var showAdd = false
+    @State private var showBlendPicker = false
 
     private var social: Social { Social.shared }
 
@@ -51,6 +52,9 @@ struct FriendsView: View {
         }
         .sheet(isPresented: $showAdd) {
             AddFriendSheet()
+        }
+        .sheet(isPresented: $showBlendPicker) {
+            BlendPickerSheet()
         }
     }
 
@@ -156,6 +160,11 @@ struct FriendsView: View {
                 }
                 ShareLink(item: me.inviteText) {
                     Pill(title: "Invite", icon: "paperplane.fill")
+                }
+                if !social.friends.isEmpty {
+                    Button { showBlendPicker = true } label: {
+                        Pill(title: "Blend", icon: "circle.hexagongrid.fill")
+                    }
                 }
             }
             .buttonStyle(Pressable())
@@ -415,6 +424,7 @@ struct FriendSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var bursts: [Burst] = []
     @State private var confirmRemove = false
+    @State private var showBlend = false
 
     private var social: Social { Social.shared }
     private var friend: Friend? { social.friends.first { $0.id == friendId } }
@@ -458,6 +468,15 @@ struct FriendSheet: View {
                     }
                     .buttonStyle(Pressable())
                 }
+                HStack(spacing: 10) {
+                    Button { showBlend = true } label: {
+                        Pill(title: "Blend with \(friend.profile.name)", icon: "circle.hexagongrid.fill")
+                    }
+                    if let room = friend.presence?.jamCode, friend.shownStatus != "offline" {
+                        JoinRoomButton(code: room)
+                    }
+                }
+                .buttonStyle(Pressable())
                 VStack(spacing: 10) {
                     Text("Send a reaction").font(.caption.weight(.semibold)).foregroundStyle(Theme.muted)
                     HStack(spacing: 10) {
@@ -508,6 +527,9 @@ struct FriendSheet: View {
         .background(Theme.background.ignoresSafeArea())
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
+        .sheet(isPresented: $showBlend) {
+            BlendView(friendIds: [friendId])
+        }
     }
 
     private func send(_ emoji: String, to friend: Friend) {

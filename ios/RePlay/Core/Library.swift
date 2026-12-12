@@ -106,6 +106,21 @@ final class Library {
         Toaster.shared.show("Added to \(playlist.name)", detail: song.title, icon: "text.badge.plus")
     }
 
+    /// swaps a playlist's songs for new ones (a Blend mixed again)
+    func replaceSongs(of id: String, with songs: [Song], quietly: Bool = false) {
+        guard playlist(id) != nil else { return }
+        let fresh = Library.unique(songs)
+        if quietly {
+            // a daily refresh shouldn't jump the playlist to the top of your list
+            guard let i = playlists.firstIndex(where: { $0.id == id }) else { return }
+            playlists[i].songs = fresh
+            playlists[i].updated = Date()
+            save()
+        } else {
+            change(id) { $0.songs = fresh }
+        }
+    }
+
     func removeSongs(at offsets: IndexSet, from id: String) {
         change(id) { $0.songs.remove(atOffsets: offsets) }
     }
