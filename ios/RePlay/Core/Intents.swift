@@ -2,43 +2,27 @@ import AppIntents
 import Foundation
 
 // Siri, Spotlight, the Shortcuts app and the Action Button can all run these.
+// Play/pause, next, previous and shuffle likes live in Shared/PlaybackIntents.swift, because the
+// lock screen card and Control Center use them too.
 
-struct ShuffleLikesIntent: AppIntent {
-    static let title: LocalizedStringResource = "Shuffle liked songs"
-    static let description = IntentDescription("Shuffles the songs you liked in Re:Play.")
-    static let openAppWhenRun = true
-
-    @MainActor
-    func perform() async throws -> some IntentResult {
-        let liked = Library.shared.liked
-        if liked.isEmpty {
-            Toaster.shared.show("No liked songs yet", detail: "Tap ♡ on songs you love", icon: "heart")
-        } else {
-            Player.shared.playAll(liked, shuffle: true)
+extension PlaybackBridge {
+    /// hooks the shared intents up to the player; called once when the app starts
+    static func connect() {
+        run = { command in
+            let player = Player.shared
+            switch command {
+            case .toggle: player.toggle()
+            case .next: player.next()
+            case .previous: player.previous()
+            case .shuffleLikes:
+                let liked = Library.shared.liked
+                if liked.isEmpty {
+                    Toaster.shared.show("No liked songs yet", detail: "Tap ♡ on songs you love", icon: "heart")
+                } else {
+                    player.playAll(liked, shuffle: true)
+                }
+            }
         }
-        return .result()
-    }
-}
-
-struct PlayPauseIntent: AudioPlaybackIntent {
-    static let title: LocalizedStringResource = "Play or pause Re:Play"
-    static let description = IntentDescription("Pauses the music, or plays it again.")
-
-    @MainActor
-    func perform() async throws -> some IntentResult {
-        Player.shared.toggle()
-        return .result()
-    }
-}
-
-struct NextSongIntent: AudioPlaybackIntent {
-    static let title: LocalizedStringResource = "Skip to the next song"
-    static let description = IntentDescription("Skips to the next song in Re:Play.")
-
-    @MainActor
-    func perform() async throws -> some IntentResult {
-        Player.shared.next()
-        return .result()
     }
 }
 

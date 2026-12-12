@@ -43,3 +43,60 @@ enum Covers {
         }
     }
 }
+
+extension Covers {
+    struct Palette: Equatable {
+        var tint: String
+        var deep: String
+        var glow: String
+
+        static let plain = Palette(tint: "#3A2440", deep: "#140C18", glow: "#E7C6FF")
+    }
+
+    /// the cover's main colour, made dark enough for white text, plus a darker and a brighter version
+    static func palette(of image: UIImage) -> Palette {
+        guard let cg = image.cgImage else { return .plain }
+        let side = 16
+        var pixels = [UInt8](repeating: 0, count: side * side * 4)
+        let drawn: Bool = pixels.withUnsafeMutableBytes { raw in
+            guard let context = CGContext(data: raw.baseAddress, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4,
+                                          space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            context.interpolationQuality = .medium
+            context.draw(cg, in: CGRect(x: 0, y: 0, width: side, height: side))
+            return true
+        }
+        guard drawn else { return .plain }
+        // colourful pixels count more than grey ones, so a bright cover on black still gives its colour
+        var r = 0.0, g = 0.0, b = 0.0, total = 0.0
+        for i in stride(from: 0, to: pixels.count, by: 4) {
+            let pr = Double(pixels[i]) / 255, pg = Double(pixels[i + 1]) / 255, pb = Double(pixels[i + 2]) / 255
+            let high = max(pr, pg, pb), low = min(pr, pg, pb)
+            let weight = 0.15 + (high - low) * 2 + high * 0.3
+            r += pr * weight; g += pg * weight; b += pb * weight; total += weight
+        }
+        guard total > 0 else { return .plain }
+        var hue: CGFloat = 0, saturation: CGFloat = 0, brightness: CGFloat = 0, alpha: CGFloat = 0
+        UIColor(red: r / total, green: g / total, blue: b / total, alpha: 1).getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: &alpha)
+        let rich = min(saturation * 1.25, 0.85)
+        return Palette(
+            tint: hex(hue, rich, min(max(brightness, 0.32), 0.52)),
+            deep: hex(hue, min(rich * 1.1, 0.9), min(max(brightness * 0.4, 0.1), 0.2)),
+            glow: hex(hue, min(rich, 0.45), 0.95)
+        )
+    }
+
+    /// a cover small enough to ride along in a Live Activity update
+    static func tinyJPEG(_ image: UIImage) -> Data? {
+        for (side, quality) in [(64.0, 0.6), (52.0, 0.55), (40.0, 0.5)] {
+            let small = image.squareThumbnail(side)
+            if let data = small.jpegData(compressionQuality: quality), data.count <= 1700 { return data }
+        }
+        return nil
+    }
+
+    private static func hex(_ hue: CGFloat, _ saturation: CGFloat, _ brightness: CGFloat) -> String {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        UIColor(hue: hue, saturation: saturation, brightness: brightness, alpha: 1).getRed(&r, green: &g, blue: &b, alpha: &a)
+        return String(format: "#%02X%02X%02X", Int(r * 255), Int(g * 255), Int(b * 255))
+    }
+}

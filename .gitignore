@@ -106,5 +106,6 @@ lint/
 # iOS: the Xcode project and Info.plist are generated from ios/project.yml
 ios/RePlay.xcodeproj/
 ios/Support/Info.plist
+ios/Support/Widgets-Info.plist
 ios/build/
 ios/*.ipa

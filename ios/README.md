@@ -20,7 +20,17 @@ Android app, so iPhone and Android friends see each other, react to each other a
   emoji reactions, the weekly leaderboard, profile pictures
 - Shake to report a bug (goes to the same bug_reports table as Android)
 
-Not yet: downloads, your own playlists, Listen Together rooms, the DJ, widgets.
+## New since 0.1
+
+- The song's cover fills the whole Lock Screen, as sharp as YouTube has it and cut square (no black bars)
+- Live lyrics on the Lock Screen and in the Dynamic Island: the line being sung, the next one, a moving
+  progress bar and play / pause / skip, in the cover's colours (Settings → Lock Screen turns it off)
+- Your own playlists: make one from any song's menu, the queue or a whole list; rename, reorder, delete
+- Spotlight: your liked songs and playlists show up when you swipe down on the Home Screen and search
+- Siri and Shortcuts: "Play Gym in Re:Play", "Play a song in Re:Play", "Shuffle my likes in Re:Play"
+- iOS 18: Re:Play buttons for Control Center and the Action Button (play/pause, next song, shuffle likes)
+
+Not yet: downloads, Home Screen widgets, podcasts, Listen Together rooms, the DJ, Blend.
 
 ## Installing with AltStore (Windows PC)
 

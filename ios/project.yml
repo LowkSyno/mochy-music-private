@@ -17,6 +17,10 @@ targets:
     platform: iOS
     sources:
       - path: RePlay
+      # the live lyrics card's data and its buttons, shared with the widget extension
+      - path: Shared
+    dependencies:
+      - target: RePlayWidgets
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.replay.music
@@ -39,6 +43,7 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
         UIBackgroundModes: [audio]
+        NSSupportsLiveActivities: true
         UIUserInterfaceStyle: Dark
         UIRequiresFullScreen: false
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
@@ -55,3 +60,27 @@ targets:
         RPSupabaseURL: $(SUPABASE_URL)
         RPSupabaseKey: $(SUPABASE_ANON_KEY)
     scheme: {}
+  # the live lyrics card (Lock Screen and Dynamic Island) and the Control Center buttons
+  RePlayWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Widgets
+      - path: Shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.replay.music.widgets
+        PRODUCT_NAME: RePlayWidgets
+        TARGETED_DEVICE_FAMILY: "1,2"
+        APPLICATION_EXTENSION_API_ONLY: YES
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_IDENTITY: ""
+        DEVELOPMENT_TEAM: ""
+    info:
+      path: Support/Widgets-Info.plist
+      properties:
+        CFBundleDisplayName: "Re:Play"
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension

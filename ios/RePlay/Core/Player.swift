@@ -347,6 +347,8 @@ final class Player {
             self.cover = image
             self.coverFor = song.id
             self.updateNowPlaying()
+            // the live lyrics card takes its colours and little cover from it
+            LiveLyrics.shared.cover(image, for: song.id)
         }
     }
 
@@ -424,6 +426,10 @@ final class Player {
             updateNowPlaying()
         }
         if player.timeControlStatus == .playing {
+            // moves the live lyrics card on to the next line when it's time
+            if let song = current {
+                LiveLyrics.shared.update(song: song, position: position, duration: duration, isPlaying: isPlaying)
+            }
             listened += 0.5
             if listened >= 30 {
                 Library.shared.addListening(seconds: listened)
@@ -471,6 +477,7 @@ final class Player {
     private func updateNowPlaying() {
         guard let song = current else {
             MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+            LiveLyrics.shared.update(song: nil, position: 0, duration: 0, isPlaying: false)
             return
         }
         var info: [String: Any] = [
@@ -484,6 +491,7 @@ final class Player {
         if let album = song.album { info[MPMediaItemPropertyAlbumTitle] = album }
         if let cover, coverFor == song.id { info[MPMediaItemPropertyArtwork] = Player.artwork(cover) }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+        LiveLyrics.shared.update(song: song, position: position, duration: duration, isPlaying: isPlaying)
     }
 
     // built outside the main actor: the system asks for the picture from its own thread

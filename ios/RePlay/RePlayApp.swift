@@ -11,6 +11,8 @@ struct RePlayApp: App {
         URLCache.shared = URLCache(memoryCapacity: 64 * 1024 * 1024, diskCapacity: 512 * 1024 * 1024)
         // sets up background audio and the lock screen controls right away
         _ = Player.shared
+        // the lock screen card's and Control Center's buttons reach the player through this
+        PlaybackBridge.connect()
     }
 
     var body: some Scene {

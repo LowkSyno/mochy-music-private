@@ -4,6 +4,7 @@ import UIKit
 
 struct SettingsView: View {
     @AppStorage("rp.shakeToReport") private var shakeToReport = true
+    @AppStorage(LiveLyrics.settingKey) private var liveLyrics = true
     @State private var showReport = false
     @State private var pickedPhoto: PhotosPickerItem?
     @State private var nameDraft = ""
@@ -44,6 +45,15 @@ struct SettingsView: View {
                 } else {
                     Text(friendsLine).foregroundStyle(Theme.muted)
                 }
+            }
+
+            Section {
+                Toggle("Live lyrics on the Lock Screen", isOn: $liveLyrics)
+                    .onChange(of: liveLyrics) { _, _ in LiveLyrics.shared.settingChanged() }
+            } header: {
+                Text("Lock Screen")
+            } footer: {
+                Text("Shows the line being sung, with play, pause and skip, on your Lock Screen and in the Dynamic Island. The cover fills the Lock Screen either way.")
             }
 
             Section {

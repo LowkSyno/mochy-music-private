@@ -68,6 +68,8 @@ struct RootView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 Task { await Social.shared.appBecameActive() }
+                // the live lyrics card can only be put up while the app is on screen
+                LiveLyrics.shared.appCameForward()
             }
         }
         .task {
@@ -89,8 +91,12 @@ struct RootView: View {
         }
     }
 
-    /// replay://add/RP-ABCDE, from a friend's QR code or invite link
+    /// replay://add/RP-ABCDE, from a friend's QR code or invite link; replay://player, from the live lyrics card
     private func open(_ url: URL) {
+        if url.scheme == "replay", url.host == "player" {
+            if player.current != nil { Player.shared.showFullPlayer = true }
+            return
+        }
         guard url.scheme == "replay", url.host == "add",
               let code = url.pathComponents.last(where: { $0 != "/" }), !code.isEmpty else { return }
         tab = .friends
