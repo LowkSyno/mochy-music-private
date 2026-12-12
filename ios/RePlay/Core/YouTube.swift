@@ -208,6 +208,44 @@ actor YouTube {
         throw YouTubeError.noStream(reason)
     }
 
+    /// a plain audio file link (not HLS) that can be saved to the phone in pieces
+    struct DownloadLink: Sendable {
+        var url: URL
+        var userAgent: String
+        var client: String
+        var size: Int64?
+    }
+
+    func downloadLink(for videoId: String, skipping: Set<String> = []) async throws -> DownloadLink {
+        var reason = "This song can't be downloaded right now"
+        // the VR and YouTube Music clients hand out plain links that work without extra tokens
+        for client in [Client.vr, .iosMusic, .ios] where !skipping.contains(client.name) {
+            do {
+                let json = try await post("player", client: client, body: [
+                    "videoId": videoId,
+                    "contentCheckOk": true,
+                    "racyCheckOk": true,
+                ])
+                let status = json["playabilityStatus"]["status"].string ?? ""
+                guard status == "OK" else {
+                    reason = json["playabilityStatus"]["reason"].string ?? reason
+                    continue
+                }
+                let audio = json["streamingData"]["adaptiveFormats"].array
+                    .filter { ($0["mimeType"].string ?? "").hasPrefix("audio/mp4") && $0["url"].string != nil }
+                let best = audio.first { $0["itag"].int == 140 }
+                    ?? audio.max { ($0["bitrate"].int ?? 0) < ($1["bitrate"].int ?? 0) }
+                if let link = best?["url"].string, let url = URL(string: link) {
+                    let size = best?["contentLength"].string.flatMap { Int64($0) }
+                    return DownloadLink(url: url, userAgent: client.userAgent, client: client.name, size: size)
+                }
+            } catch {
+                reason = error.localizedDescription
+            }
+        }
+        throw YouTubeError.noStream(reason)
+    }
+
     /// YouTube's HLS lists video and audio separately; this finds the best audio-only one so no video is downloaded
     private func audioPlaylist(in master: URL, userAgent: String) async -> URL? {
         var request = URLRequest(url: master)

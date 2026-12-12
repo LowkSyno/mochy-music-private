@@ -218,6 +218,7 @@ struct PlaylistView: View {
                         Button { for song in playlist.songs.reversed() { player.playNext(song) } } label: {
                             Label("Play next", systemImage: "text.line.first.and.arrowtriangle.forward")
                         }
+                        DownloadAllButton(songs: playlist.songs, title: "Download playlist")
                     }
                     Button(role: .destructive) { confirmDelete = true } label: {
                         Label("Delete playlist", systemImage: "trash")

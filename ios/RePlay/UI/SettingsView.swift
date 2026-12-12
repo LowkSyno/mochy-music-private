@@ -5,6 +5,7 @@ import UIKit
 struct SettingsView: View {
     @AppStorage("rp.shakeToReport") private var shakeToReport = true
     @AppStorage(LiveLyrics.settingKey) private var liveLyrics = true
+    @AppStorage(Downloads.autoLikesKey) private var downloadLikes = false
     @State private var showReport = false
     @State private var pickedPhoto: PhotosPickerItem?
     @State private var nameDraft = ""
@@ -54,6 +55,18 @@ struct SettingsView: View {
                 Text("Lock Screen")
             } footer: {
                 Text("Shows the line being sung, with play, pause and skip, on your Lock Screen and in the Dynamic Island. The cover fills the Lock Screen either way.")
+            }
+
+            Section {
+                Toggle("Download songs I like", isOn: $downloadLikes)
+                    .onChange(of: downloadLikes) { _, on in
+                        if on { Downloads.shared.download(Library.shared.liked, quietly: true) }
+                    }
+                NavigationLink("Downloads") { DownloadsView() }
+            } header: {
+                Text("Downloads")
+            } footer: {
+                Text("Every song you ♡ gets saved to this iPhone, so it plays without internet.")
             }
 
             Section {

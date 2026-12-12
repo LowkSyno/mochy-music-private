@@ -224,6 +224,14 @@ final class Player {
     }
 
     private func start(_ song: Song) async {
+        // a downloaded song plays from the phone: no internet needed
+        if let file = Downloads.shared.localAudio(for: song.id), !triedClients.contains("offline") {
+            triedClients.insert("offline")
+            AppLog.note("play \(song.id) from the phone")
+            attach(Stream(url: file, userAgent: "", client: "offline"), for: song)
+            prefetchNext()
+            return
+        }
         do {
             let stream: Stream
             if let cached = streams[song.id], Date().timeIntervalSince(cached.at) < 3 * 3600, !triedClients.contains(cached.stream.client) {
@@ -275,7 +283,7 @@ final class Player {
         case .failed:
             // the link was refused: ask YouTube again with the next phone client before giving up
             streams[songId] = nil
-            if triedClients.count < YouTube.Client.playback.count {
+            if triedClients.subtracting(["offline"]).count < YouTube.Client.playback.count {
                 loadTask?.cancel()
                 loadTask = Task { [weak self] in
                     await self?.start(song)
@@ -302,7 +310,7 @@ final class Player {
     }
 
     private func prefetchNext() {
-        guard let next = queue[safe: index + 1], streams[next.id] == nil else { return }
+        guard let next = queue[safe: index + 1], streams[next.id] == nil, Downloads.shared.localAudio(for: next.id) == nil else { return }
         Task { [weak self] in
             guard let stream = try? await YouTube.shared.stream(for: next.id) else { return }
             self?.streams[next.id] = (stream, Date())

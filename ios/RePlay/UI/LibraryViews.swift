@@ -26,10 +26,13 @@ struct SongRow: View {
                     .font(.body.weight(.medium))
                     .foregroundStyle(isCurrent ? Theme.accent : Color.white)
                     .lineLimit(1)
-                Text(subtitle)
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.muted)
-                    .lineLimit(1)
+                HStack(spacing: 5) {
+                    DownloadBadge(id: song.id)
+                    Text(subtitle)
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.muted)
+                        .lineLimit(1)
+                }
             }
             Spacer(minLength: 4)
             Menu {
@@ -65,6 +68,7 @@ struct SongMenuItems: View {
             Label("Add to queue", systemImage: "text.append")
         }
         AddToPlaylistMenu(songs: [song])
+        DownloadMenuItem(song: song)
         Button { Player.shared.play(song) } label: {
             Label("Start radio", systemImage: "dot.radiowaves.left.and.right")
         }
@@ -147,6 +151,7 @@ struct MusicListView: View {
                         Label("Save as a playlist", systemImage: "square.and.arrow.down")
                     }
                     AddToPlaylistMenu(songs: songs, title: "Add all to a playlist")
+                    DownloadAllButton(songs: songs)
                     Button { for song in songs.reversed() { player.playNext(song) } } label: {
                         Label("Play next", systemImage: "text.line.first.and.arrowtriangle.forward")
                     }
@@ -224,6 +229,12 @@ struct SongsListView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 if source == .recent && !songs.isEmpty {
                     Button("Clear") { library.clearRecent() }
+                } else if source == .liked && !songs.isEmpty {
+                    Menu {
+                        DownloadAllButton(songs: songs)
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                    }
                 }
             }
         }
@@ -248,6 +259,11 @@ struct LibraryView: View {
                     } label: {
                         tile(icon: "clock.fill", title: "Recently played", detail: "\(library.recent.count) songs", colors: [.orange, .pink])
                     }
+                    NavigationLink {
+                        DownloadsView()
+                    } label: {
+                        tile(icon: "arrow.down.circle.fill", title: "Downloads", detail: downloadsDetail, colors: [.teal, .blue])
+                    }
                     PlaylistsSection()
                         .padding(.top, 10)
                         .padding(.bottom, 6)
@@ -265,6 +281,13 @@ struct LibraryView: View {
             .background(Theme.background.ignoresSafeArea())
             .navigationTitle("Library")
         }
+    }
+
+    private var downloadsDetail: String {
+        let downloads = Downloads.shared
+        if downloads.savingCount > 0 { return "Saving \(downloads.savingCount) · plays without internet" }
+        if downloads.songs.isEmpty { return "Songs that play without internet" }
+        return "\(downloads.songs.count) songs · \(downloads.sizeText)"
     }
 
     private var weekCard: some View {

@@ -6,6 +6,8 @@ import UIKit
 enum Covers {
     /// tries the candidates in order and returns the first picture that loads, made square
     static func lockScreenCover(for song: Song) async -> UIImage? {
+        // a downloaded song brought its cover along, so the Lock Screen has it with no internet too
+        if let saved = OfflineFiles.savedCover(song.id) { return saved }
         for url in song.artworkCandidates {
             guard let (data, response) = try? await URLSession.shared.data(from: url),
                   (response as? HTTPURLResponse)?.statusCode == 200,

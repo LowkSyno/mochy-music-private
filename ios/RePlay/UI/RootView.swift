@@ -70,6 +70,8 @@ struct RootView: View {
                 Task { await Social.shared.appBecameActive() }
                 // the live lyrics card can only be put up while the app is on screen
                 LiveLyrics.shared.appCameForward()
+                // downloads pause in the background; pick them back up
+                Downloads.shared.resume()
             }
         }
         .task {

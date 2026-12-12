@@ -130,6 +130,8 @@ final class Library {
         } else {
             liked.insert(song, at: 0)
             Toaster.shared.show("Added to Liked songs", detail: song.title, icon: "heart.fill")
+            // Settings → "Download songs I like"
+            if Downloads.autoLikes { Downloads.shared.download([song], quietly: true) }
         }
         Haptics.tap()
         save()

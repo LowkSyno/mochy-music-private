@@ -29,8 +29,10 @@ Android app, so iPhone and Android friends see each other, react to each other a
 - Spotlight: your liked songs and playlists show up when you swipe down on the Home Screen and search
 - Siri and Shortcuts: "Play Gym in Re:Play", "Play a song in Re:Play", "Shuffle my likes in Re:Play"
 - iOS 18: Re:Play buttons for Control Center and the Action Button (play/pause, next song, shuffle likes)
+- Downloads: save a song, a playlist or all your likes to the phone and play them with no internet
+  (Library → Downloads; Settings → "Download songs I like" saves every ♡ by itself). Free, like everything here
 
-Not yet: downloads, Home Screen widgets, podcasts, Listen Together rooms, the DJ, Blend.
+Not yet: Home Screen widgets, podcasts, Listen Together rooms, the DJ, Blend.
 
 ## Installing with AltStore (Windows PC)
 
