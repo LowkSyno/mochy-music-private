@@ -410,6 +410,9 @@ struct ReplayCredits: View {
                 .foregroundStyle(Theme.muted)
             Text("Free forever: no ads, no paywalls, no tracking.")
                 .foregroundStyle(Theme.muted)
+            // the font's license asks for this; its full text ships in the app as Inter-OFL.txt
+            Text("Type set in Inter by Rasmus Andersson and the Inter Project Authors, under the SIL Open Font License 1.1.")
+                .foregroundStyle(Theme.muted)
         }
         .font(.inter(.subheadline))
     }
