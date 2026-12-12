@@ -145,6 +145,8 @@ struct RootView: View {
     private func applyLaunchOptions() {
         let options = UserDefaults.standard
         if let raw = options.string(forKey: "rpTab"), let picked = AppTab(rawValue: raw) { tab = picked }
+        // TEMP screenshot check, see TempShots
+        if let temp = TempShots.mode { tab = temp == "claim" ? .friends : .settings }
         if let query = options.string(forKey: "rpPlaySearch") {
             Task {
                 guard let first = try? await YouTube.shared.search(query).first else { return }

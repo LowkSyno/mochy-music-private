@@ -6,6 +6,9 @@ struct ProfileView: View {
     @State private var greeting = ProfileView.greetings.randomElement() ?? "Hello again"
     @State private var showReport = false
     @State private var showAbout = false
+    @State private var editProfile = false
+    // TEMP screenshot check, see TempShots
+    @State private var tempSettings = TempShots.opensSettings
 
     private var social: Social { Social.shared }
     private var library: Library { Library.shared }
@@ -62,6 +65,8 @@ struct ProfileView: View {
         .toolbar(.hidden, for: .navigationBar)
         .sheet(isPresented: $showReport) { ReportSheet() }
         .sheet(isPresented: $showAbout) { AboutSheet() }
+        .navigationDestination(isPresented: $editProfile) { SettingsGroupPage(group: .profile) }
+        .navigationDestination(isPresented: $tempSettings) { SettingsView() } // TEMP
     }
 
     // MARK: - the top: logo, settings, greeting and the ID card on a darker sheet
@@ -86,10 +91,12 @@ struct ProfileView: View {
                 .lineLimit(2)
                 .padding(.top, 24)
 
-            NavigationLink { SettingsGroupPage(group: .profile) } label: {
-                IdCard(name: name, id: profileId, joined: Self.joinedText)
+            // Mochy's ID card: lean it with your finger, tip the phone, tap it to edit your profile
+            ProfileLeaningCard(name: name, number: profileId, caption: "joined at \(Self.joinedText)") {
+                Haptics.tap()
+                editProfile = true
             }
-            .buttonStyle(Pressable(scale: 0.98))
+            .frame(maxWidth: .infinity)
             .padding(.top, 20)
 
             Image(systemName: "chevron.down")
@@ -102,13 +109,15 @@ struct ProfileView: View {
         .padding(.horizontal, 20)
         .background(alignment: .top) {
             ZStack(alignment: .topTrailing) {
+                // Android's header sheet: near black #0A0A0A with a faint dot grid, so the card stands out on it
                 UnevenRoundedRectangle(bottomLeadingRadius: 32, bottomTrailingRadius: 32, style: .continuous)
-                    .fill(Color(white: 0.085))
+                    .fill(Color(red: 0x0A / 255, green: 0x0A / 255, blue: 0x0A / 255))
+                DotGrid()
                 // a giant faint word down the side, like the Android sheet's watermark
                 Text("RE:PLAY")
                     .font(.inter(150, .black))
                     .tracking(-8)
-                    .foregroundStyle(.white.opacity(0.04))
+                    .foregroundStyle(Color(red: 0x12 / 255, green: 0x12 / 255, blue: 0x12 / 255))
                     .fixedSize()
                     .rotationEffect(.degrees(90))
                     .frame(width: 170)
@@ -327,66 +336,27 @@ private struct VersionCard: View {
     }
 }
 
-/// the profile ID card: your picture, name and the day you joined, with the card's owner down the side
-private struct IdCard: View {
-    let name: String
-    let id: String
-    let joined: String
-
-    private var social: Social { Social.shared }
+/// a faint grid of dots, 17pt apart, like the Android profile sheet
+struct DotGrid: View {
+    var color = Color(red: 0x16 / 255, green: 0x16 / 255, blue: 0x16 / 255)
+    var spacing: CGFloat = 17
+    var radius: CGFloat = 1.3
 
     var body: some View {
-        ZStack(alignment: .topLeading) {
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .fill(Color(white: 0.16))
-                .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Color.white.opacity(0.06), lineWidth: 1))
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 6) {
-                    Text("PROFILE USR#\(id)")
-                    Image(systemName: "pencil")
+        Canvas { context, size in
+            var dots = Path()
+            var y = spacing / 2
+            while y < size.height {
+                var x = spacing / 2
+                while x < size.width {
+                    dots.addEllipse(in: CGRect(x: x - radius, y: y - radius, width: radius * 2, height: radius * 2))
+                    x += spacing
                 }
-                .font(.system(size: 10, weight: .medium, design: .monospaced))
-                .foregroundStyle(.white.opacity(0.6))
-                Spacer(minLength: 12)
-                HStack(spacing: 16) {
-                    if let me = social.me {
-                        Avatar(name: me.name, data: social.avatars[me.id], size: 78)
-                    } else {
-                        Circle().fill(Color(white: 0.3)).frame(width: 78, height: 78)
-                    }
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("ID CARD OF")
-                            .font(.system(size: 9, weight: .medium, design: .monospaced))
-                            .foregroundStyle(.white.opacity(0.5))
-                        HStack(spacing: 6) {
-                            Text(name).font(.inter(22, .bold)).tracking(-0.8).lineLimit(1)
-                            Image(systemName: "pencil").font(.system(size: 11, weight: .semibold)).foregroundStyle(.white.opacity(0.6))
-                        }
-                        Text("joined at \(joined)")
-                            .font(.inter(11, .medium))
-                            .foregroundStyle(.white.opacity(0.6))
-                    }
-                    .foregroundStyle(.white)
-                }
-                Spacer(minLength: 12)
+                y += spacing
             }
-            .padding(18)
-            .padding(.trailing, 28)
-            // "<name>'s CARD" running down the right edge
-            Text("\(name.uppercased())'S CARD")
-                .font(.system(size: 11, weight: .bold, design: .monospaced))
-                .tracking(2)
-                .foregroundStyle(.white.opacity(0.45))
-                .lineLimit(1)
-                .fixedSize()
-                .rotationEffect(.degrees(90))
-                .frame(width: 20)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
-                .padding(.trailing, 12)
+            context.fill(dots, with: .color(color))
         }
-        // Android's card is 1.89 times as wide as it is tall
-        .aspectRatio(1.89, contentMode: .fit)
-        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .allowsHitTesting(false)
     }
 }
 

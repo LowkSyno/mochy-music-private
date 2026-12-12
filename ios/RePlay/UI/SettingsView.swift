@@ -2,13 +2,19 @@ import PhotosUI
 import SwiftUI
 import UIKit
 
-/// Settings, laid out like Mochy's on Android: the logo and a big title, a search field,
-/// one recommended setting, then a round bubble for each group that opens its own page.
+/// Settings, laid out like Mochy's newer Android design: the logo, your picture and a big title, a search pill
+/// that sticks to the top as you scroll (with your picture beside it), two recommended settings, then the groups as
+/// tiles with a soft shape in their corner. A "view" switch at the bottom turns the tiles into a plain list.
 struct SettingsView: View {
     @State private var query = ""
     @FocusState private var searching: Bool
+    /// where the search pill sits before it starts sticking, and whether it's sticking now
+    @State private var markerY: CGFloat = 0
+    @State private var pinned = false
     @AppStorage(LiveLyrics.settingKey) private var liveLyrics = true
     @AppStorage(Downloads.autoLikesKey) private var downloadLikes = false
+    @AppStorage("rp.settingsGridView") private var gridView = true
+    @Environment(\.dismiss) private var dismiss
 
     private var social: Social { Social.shared }
 
@@ -23,140 +29,544 @@ struct SettingsView: View {
         .init(title: "Version", group: .about), .init(title: "Credits", group: .about), .init(title: "Mochy Music", group: .about),
     ]
 
+    /// the tiles, in the sections Android groups them into
+    private static let sections: [SettingsSection] = [
+        .init(label: "You & friends", tiles: [.init(spot: .group(.profile), art: .crowd, wide: true)]),
+        .init(label: "Audio stuff", tiles: [.init(spot: .group(.dj), art: .bars), .init(spot: .group(.lockScreen), art: .roundedSquare)]),
+        .init(label: "App usage", tiles: [.init(spot: .group(.downloads), art: .slabs), .init(spot: .stats, art: .target)]),
+        .init(label: "Help & about", tiles: [.init(spot: .group(.help), art: .hexagon), .init(spot: .group(.about), art: .triangle)]),
+    ]
+
+    private var searchText: String { query.trimmingCharacters(in: .whitespaces) }
+
     private var matches: [SettingEntry] {
-        let words = query.trimmingCharacters(in: .whitespaces).lowercased()
+        let words = searchText.lowercased()
         return Self.catalog.filter { $0.title.lowercased().contains(words) || $0.group.title.lowercased().contains(words) }
     }
 
-    /// the one setting worth a look right now, like Android's "Recommended item"
-    private var recommended: (title: String, group: SettingsGroup, icon: String) {
-        if !liveLyrics { return ("Turn on live lyrics", .lockScreen, "lock.iphone") }
-        if !downloadLikes { return ("Download songs you like", .downloads, "arrow.down.circle.fill") }
-        if social.me != nil, !social.shareListening { return ("Show friends what you play", .profile, "person.2.fill") }
-        return ("Pick how the DJ talks", .dj, "waveform")
+    /// the two settings worth a look right now
+    private var picks: [SettingsPick] {
+        var list: [SettingsPick] = []
+        if !liveLyrics { list.append(.init(title: "Turn on live lyrics", group: .lockScreen, icon: "music.note.list")) }
+        if !downloadLikes { list.append(.init(title: "Download songs you like", group: .downloads, icon: "arrow.down.circle")) }
+        if social.me != nil, !social.shareListening { list.append(.init(title: "Show friends what you play", group: .profile, icon: "person.2")) }
+        list.append(.init(title: "Pick how the DJ talks", group: .dj, icon: "waveform"))
+        list.append(.init(title: "Shake to report a bug", group: .help, icon: "iphone.radiowaves.left.and.right"))
+        return Array(list.prefix(2))
     }
 
     var body: some View {
+        ScrollViewReader { tempProxy in // TEMP reader, see TempShots
         ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                VStack(alignment: .leading, spacing: 6) {
-                    // Android's top row: the logo on the left, your picture on the right
-                    HStack {
-                        Image("navLogo")
-                            .renderingMode(.template)
-                            .resizable()
-                            .scaledToFit()
-                            .frame(width: 32, height: 32)
-                            .foregroundStyle(.white)
-                        Spacer()
-                        NavigationLink { SettingsGroupPage(group: .profile) } label: {
-                            ProfileBubble(size: 40)
-                        }
-                        .buttonStyle(Pressable())
-                    }
-                    Text("Settings")
-                        .font(.inter(34, .bold))
-                        .tracking(-1.7)
-                        .foregroundStyle(.white)
-                }
-                .padding(.top, 4)
-
-                searchField
-                    .padding(.top, 16)
-                    .padding(.bottom, 18)
-
-                if query.trimmingCharacters(in: .whitespaces).isEmpty {
-                    recommendedCard
-                    Rectangle()
-                        .fill(Color.white.opacity(0.1))
-                        .frame(height: 0.8)
-                        .padding(.vertical, 18)
-                    VStack(spacing: 12) {
-                        ForEach(SettingsGroup.allCases) { group in
-                            NavigationLink(value: group) { CategoryBubble(title: group.title, icon: group.icon) }
-                                .buttonStyle(Pressable(scale: 0.97))
+            LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
+                header
+                    .padding(.horizontal, 20)
+                // marks where the search pill would sit if it didn't stick, so we know when it's riding along
+                Color.clear
+                    .frame(height: 0)
+                    .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("settingsPage")).minY } action: { markerY = $0 }
+                Section {
+                    VStack(alignment: .leading, spacing: 0) {
+                        if searchText.isEmpty {
+                            home
+                        } else {
+                            results
                         }
                     }
-                } else if matches.isEmpty {
-                    Text("Nothing matches \"\(query)\"")
-                        .font(.inter(15, .medium))
-                        .foregroundStyle(.white.opacity(0.6))
-                        .padding(.horizontal, 4)
-                        .padding(.vertical, 12)
-                } else {
-                    VStack(spacing: 10) {
-                        ForEach(matches, id: \.self) { match in
-                            NavigationLink(value: match.group) {
-                                SettingsResultRow(title: match.title, path: "Settings › \(match.group.title)", icon: match.group.icon)
-                            }
-                            .buttonStyle(Pressable(scale: 0.97))
-                        }
-                    }
+                    .padding(.horizontal, 20)
+                } header: {
+                    // a stuck header slides down the page as you scroll, so it's sticking once it's below its own spot
+                    stickyBar
+                        .onGeometryChange(for: Bool.self) { [markerY] proxy in
+                            proxy.frame(in: .named("settingsPage")).minY > markerY + 1
+                        } action: { pinned = $0 }
                 }
             }
-            .padding(.horizontal, 20)
+            .coordinateSpace(name: "settingsPage")
         }
         .scrollIndicators(.hidden)
         .scrollDismissesKeyboard(.immediately)
-        .contentMargins(.bottom, 20, for: .scrollContent)
+        .contentMargins(.bottom, 24, for: .scrollContent)
         .background(Theme.background.ignoresSafeArea())
-        .navigationTitle("")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(.hidden, for: .navigationBar)
+        .navigationTitle("Settings")
+        .toolbar(.hidden, for: .navigationBar)
+        .background(SwipeBackEnabler())
         .navigationDestination(for: SettingsGroup.self) { group in
             SettingsGroupPage(group: group)
+        }
+        // TEMP screenshot check of the sticky search pill, see TempShots
+        .task {
+            guard TempShots.mode == "settingsScrolled" else { return }
+            try? await Task.sleep(for: .seconds(3))
+            withAnimation { tempProxy.scrollTo("tempBottom", anchor: .bottom) }
+        }
+        }
+    }
+
+    // MARK: - the top
+
+    /// back, the logo and your picture, then the big title
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            HStack(spacing: 12) {
+                backButton
+                Image("navLogo")
+                    .renderingMode(.template)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 28, height: 28)
+                    .foregroundStyle(.white)
+                Spacer()
+                profileButton
+            }
+            Text("Settings")
+                .font(.inter(34, .bold))
+                .tracking(-1.7)
+                .foregroundStyle(.white)
+        }
+        .padding(.top, 6)
+        .padding(.bottom, 16)
+    }
+
+    private var backButton: some View {
+        Button { dismiss() } label: {
+            Image(systemName: "chevron.left")
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 44, height: 44)
+                .glassBubble(Circle(), fallback: SettingsLook.bubble)
+        }
+        .buttonStyle(Pressable(scale: 0.9))
+        .accessibilityLabel("Back")
+    }
+
+    private var profileButton: some View {
+        NavigationLink(value: SettingsGroup.profile) {
+            ProfileBubble(size: 44)
+        }
+        .buttonStyle(Pressable())
+        .accessibilityLabel("Profile & friends")
+    }
+
+    /// the search pill; once it reaches the top it sticks there with back on its left and your picture on its right
+    private var stickyBar: some View {
+        GlassGroup(spacing: 8) {
+            HStack(spacing: 8) {
+                if pinned {
+                    backButton
+                        .transition(.move(edge: .leading).combined(with: .opacity))
+                }
+                searchField
+                if pinned {
+                    profileButton
+                        .transition(.move(edge: .trailing).combined(with: .opacity))
+                }
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 8)
+        .animation(.spring(response: 0.35, dampingFraction: 0.85), value: pinned)
+        .background(alignment: .top) {
+            // the page fades out under the pill instead of cutting off hard
+            LinearGradient(stops: [.init(color: Theme.background, location: 0),
+                                   .init(color: Theme.background, location: 0.62),
+                                   .init(color: Theme.background.opacity(0), location: 1)],
+                           startPoint: .top, endPoint: .bottom)
+                .padding(.top, -90)
+                .padding(.bottom, -26)
+                .opacity(pinned ? 1 : 0)
+                .allowsHitTesting(false)
         }
     }
 
     private var searchField: some View {
         HStack(spacing: 10) {
-            TextField("", text: $query, prompt: Text("Search settings").foregroundStyle(Color(red: 0x77 / 255, green: 0x77 / 255, blue: 0x7D / 255)))
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(SettingsLook.placeholder)
+            TextField("", text: $query, prompt: Text("Search settings").foregroundStyle(SettingsLook.placeholder))
                 .font(.inter(15, .medium))
                 .tracking(-0.3)
                 .foregroundStyle(.white)
+                .tint(.white)
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
+                .submitLabel(.search)
                 .focused($searching)
             if !query.isEmpty {
                 Button { query = "" } label: {
                     Image(systemName: "xmark").font(.system(size: 13, weight: .semibold)).foregroundStyle(.white.opacity(0.7))
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("Clear search")
             }
         }
         .padding(.horizontal, 16)
-        .frame(height: 48)
-        .background(Capsule().fill(SettingsLook.bubble))
+        .frame(height: 44)
+        .frame(maxWidth: .infinity)
+        .glassBubble(Capsule(), fallback: SettingsLook.bubble)
         .contentShape(Capsule())
         .onTapGesture { searching = true }
     }
 
-    private var recommendedCard: some View {
-        let pick = recommended
-        return NavigationLink(value: pick.group) {
-            VStack(alignment: .leading, spacing: 14) {
-                Text("Recommended item")
-                    .font(.inter(13, .medium))
-                    .foregroundStyle(.white.opacity(0.55))
-                HStack(spacing: 12) {
-                    SettingsIcon(name: pick.icon, size: 40)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(pick.title)
-                            .font(.inter(16, .bold))
-                            .tracking(-0.4)
-                            .foregroundStyle(.white)
-                        Text("Settings › \(pick.group.title)")
-                            .font(.inter(12, .medium))
-                            .foregroundStyle(.white.opacity(0.55))
+    // MARK: - the page
+
+    @ViewBuilder private var home: some View {
+        SettingsSectionLabel(text: "Recommendations")
+        recommendations
+        ForEach(Self.sections) { section in
+            SettingsSectionLabel(text: section.label)
+            if gridView {
+                tileGrid(section.tiles)
+            } else {
+                VStack(spacing: 10) {
+                    ForEach(section.tiles) { tile in
+                        link(tile.spot) { CategoryBubble(title: tile.spot.title, icon: tile.spot.filledIcon) }
+                            .buttonStyle(Pressable(scale: 0.97))
                     }
-                    Spacer(minLength: 0)
                 }
             }
-            .padding(16)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(SettingsLook.bubble))
         }
-        .buttonStyle(Pressable(scale: 0.97))
+        viewSwitch
+            .padding(.top, 28)
+            .id("tempBottom") // TEMP
+    }
+
+    private var recommendations: some View {
+        let list = picks
+        return VStack(spacing: 0) {
+            ForEach(Array(list.enumerated()), id: \.offset) { index, pick in
+                NavigationLink(value: pick.group) {
+                    HStack(spacing: 14) {
+                        Image(systemName: pick.icon)
+                            .font(.system(size: 19, weight: .regular))
+                            .foregroundStyle(.white)
+                            .frame(width: 28)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(pick.title)
+                                .font(.inter(16, .semibold))
+                                .tracking(-0.4)
+                                .foregroundStyle(.white)
+                            Text(pick.group.path)
+                                .font(.inter(12, .medium))
+                                .foregroundStyle(SettingsLook.path)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 15)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(Pressable(scale: 0.98))
+                if index < list.count - 1 {
+                    Rectangle()
+                        .fill(Color.white.opacity(0.08))
+                        .frame(height: 1)
+                        .padding(.leading, 60)
+                        .padding(.trailing, 18)
+                }
+            }
+        }
+        .background(RoundedRectangle(cornerRadius: 26, style: .continuous).fill(SettingsLook.tile))
+    }
+
+    /// wide tiles take a whole row, the rest go two to a row
+    private func tileGrid(_ tiles: [SettingsTileSpec]) -> some View {
+        var rows: [[SettingsTileSpec]] = []
+        for tile in tiles {
+            if tile.wide || rows.last.map({ $0.count == 2 || $0.first?.wide == true }) ?? true {
+                rows.append([tile])
+            } else {
+                rows[rows.count - 1].append(tile)
+            }
+        }
+        return VStack(spacing: 12) {
+            ForEach(rows.indices, id: \.self) { r in
+                HStack(spacing: 12) {
+                    ForEach(rows[r]) { tile in
+                        link(tile.spot) { SettingsTile(title: tile.spot.title, icon: tile.spot.icon, art: tile.art) }
+                            .buttonStyle(Pressable(scale: 0.96))
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func link<Label: View>(_ spot: SettingsSpot, @ViewBuilder label: () -> Label) -> some View {
+        switch spot {
+        case .group(let group):
+            NavigationLink(value: group, label: label)
+        case .stats:
+            NavigationLink(destination: { StatsView() }, label: label)
+        }
+    }
+
+    /// "view" with a grid and a list button, like the switch at the bottom of Android's settings
+    private var viewSwitch: some View {
+        HStack {
+            Text("view")
+                .font(.inter(14, .medium))
+                .foregroundStyle(SettingsLook.path)
+            Spacer()
+            HStack(spacing: 4) {
+                viewButton(grid: true, icon: "square.grid.2x2")
+                viewButton(grid: false, icon: "list.bullet")
+            }
+            .padding(4)
+            .background(Capsule().fill(SettingsLook.tile))
+        }
+        .padding(.horizontal, 4)
+    }
+
+    private func viewButton(grid: Bool, icon: String) -> some View {
+        Button {
+            Haptics.tap()
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { gridView = grid }
+        } label: {
+            Image(systemName: icon)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(gridView == grid ? .white : SettingsLook.path)
+                .frame(width: 44, height: 32)
+                .background(Capsule().fill(gridView == grid ? SettingsLook.selected : .clear))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(grid ? "Show as tiles" : "Show as a list")
+        .accessibilityAddTraits(gridView == grid ? .isSelected : [])
+    }
+
+    @ViewBuilder private var results: some View {
+        if matches.isEmpty {
+            Text("Nothing matches \"\(query)\"")
+                .font(.inter(15, .medium))
+                .foregroundStyle(.white.opacity(0.6))
+                .padding(.horizontal, 4)
+                .padding(.vertical, 16)
+        } else {
+            VStack(spacing: 10) {
+                ForEach(matches, id: \.self) { match in
+                    NavigationLink(value: match.group) {
+                        SettingsResultRow(title: match.title, path: match.group.path, icon: match.group.icon)
+                    }
+                    .buttonStyle(Pressable(scale: 0.97))
+                }
+            }
+            .padding(.top, 8)
+        }
+    }
+}
+
+/// a small grey label over a group of settings
+struct SettingsSectionLabel: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.inter(14, .medium))
+            .foregroundStyle(SettingsLook.path)
+            .padding(.leading, 4)
+            .padding(.top, 24)
+            .padding(.bottom, 10)
+    }
+}
+
+/// one recommended setting
+struct SettingsPick {
+    let title: String
+    let group: SettingsGroup
+    let icon: String
+}
+
+/// where a tile goes: one of the settings groups, or your listening stats
+enum SettingsSpot: Hashable {
+    case group(SettingsGroup)
+    case stats
+
+    var title: String {
+        switch self {
+        case .group(let group): return group.title
+        case .stats: return "Listening stats"
+        }
+    }
+
+    /// the thin icon on a tile
+    var icon: String {
+        switch self {
+        case .group(let group): return group.outlineIcon
+        case .stats: return "chart.bar"
+        }
+    }
+
+    /// the filled icon in list view
+    var filledIcon: String {
+        switch self {
+        case .group(let group): return group.icon
+        case .stats: return "chart.bar.fill"
+        }
+    }
+}
+
+struct SettingsTileSpec: Identifiable {
+    let spot: SettingsSpot
+    let art: SettingsTileArt
+    var wide = false
+    var id: String { spot.title }
+}
+
+struct SettingsSection: Identifiable {
+    let label: String
+    let tiles: [SettingsTileSpec]
+    var id: String { label }
+}
+
+/// a settings tile: a soft shape tucked in its top right corner, its icon and name in the bottom left
+struct SettingsTile: View {
+    let title: String
+    let icon: String
+    let art: SettingsTileArt
+
+    var body: some View {
+        ZStack(alignment: .bottomLeading) {
+            SettingsLook.tile
+            art
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                .allowsHitTesting(false)
+            VStack(alignment: .leading, spacing: 8) {
+                Image(systemName: icon)
+                    .font(.system(size: 22, weight: .regular))
+                    .foregroundStyle(.white)
+                Text(title)
+                    .font(.inter(16, .medium))
+                    .tracking(-0.3)
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            .padding(.horizontal, 18)
+            .padding(.bottom, 16)
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: 108)
+        .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+    }
+}
+
+/// the soft shapes in the tiles' corners, in muted colours, each half tucked out of sight
+enum SettingsTileArt: View {
+    case crowd, bars, roundedSquare, slabs, target, hexagon, triangle
+
+    private static func rgb(_ r: Int, _ g: Int, _ b: Int) -> Color {
+        Color(red: Double(r) / 255, green: Double(g) / 255, blue: Double(b) / 255)
+    }
+
+    var body: some View {
+        switch self {
+        case .crowd:
+            // circles on a navy blob, for you and your friends
+            ZStack {
+                RoundedRectangle(cornerRadius: 44, style: .continuous)
+                    .fill(Self.rgb(0x1E, 0x27, 0x45))
+                    .frame(width: 170, height: 110)
+                    .rotationEffect(.degrees(-8))
+                Circle().fill(Self.rgb(0x2E, 0x3D, 0x66)).frame(width: 58).offset(x: -40, y: 18)
+                Circle().fill(Self.rgb(0x3A, 0x4C, 0x7E)).frame(width: 58).offset(x: 0, y: 10)
+                Circle().fill(Self.rgb(0x48, 0x5C, 0x92)).frame(width: 58).offset(x: 40, y: 2)
+            }
+            .offset(x: 46, y: -34)
+        case .bars:
+            // green slanted bars, like a level meter
+            HStack(alignment: .bottom, spacing: 9) {
+                ForEach(0..<4, id: \.self) { i in
+                    Capsule()
+                        .fill(Self.rgb(0x2C + i * 4, 0x4A + i * 6, 0x2A + i * 3))
+                        .frame(width: 16, height: 46 + CGFloat(i) * 16)
+                }
+            }
+            .rotationEffect(.degrees(24))
+            .offset(x: 20, y: -26)
+        case .roundedSquare:
+            // a teal rounded square with a smaller one inside, like a lock screen
+            ZStack {
+                RoundedRectangle(cornerRadius: 26, style: .continuous)
+                    .fill(Self.rgb(0x1D, 0x46, 0x47))
+                    .frame(width: 96, height: 96)
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(Self.rgb(0x2C, 0x63, 0x63), lineWidth: 6)
+                    .frame(width: 46, height: 46)
+            }
+            .rotationEffect(.degrees(14))
+            .offset(x: 28, y: -26)
+        case .slabs:
+            // stacked blue-grey slabs, like drives on a shelf
+            VStack(spacing: 7) {
+                ForEach(0..<3, id: \.self) { i in
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(Self.rgb(0x2B + i * 9, 0x34 + i * 10, 0x40 + i * 12))
+                        .frame(width: 104, height: 24)
+                        .offset(x: CGFloat(i) * -10)
+                }
+            }
+            .rotationEffect(.degrees(-10))
+            .offset(x: 34, y: -10)
+        case .target:
+            // an olive target
+            ZStack {
+                Circle().fill(Self.rgb(0x33, 0x38, 0x1C)).frame(width: 110)
+                Circle().fill(Self.rgb(0x45, 0x4C, 0x26)).frame(width: 74)
+                Circle().fill(Self.rgb(0x5A, 0x63, 0x31)).frame(width: 38)
+            }
+            .offset(x: 34, y: -34)
+        case .hexagon:
+            // a brown hexagon
+            Image(systemName: "hexagon.fill")
+                .font(.system(size: 104))
+                .foregroundStyle(Self.rgb(0x4A, 0x33, 0x22))
+                .rotationEffect(.degrees(12))
+                .offset(x: 30, y: -30)
+        case .triangle:
+            // a purple triangle
+            Image(systemName: "triangle.fill")
+                .font(.system(size: 96))
+                .foregroundStyle(Self.rgb(0x3A, 0x2D, 0x5C))
+                .rotationEffect(.degrees(-16))
+                .offset(x: 30, y: -24)
+        }
+    }
+}
+
+/// Settings hides the bar at the top and draws its own back button; this keeps the swipe from the left edge
+/// working while it's on screen, and hands the swipe back to iOS as soon as you leave.
+private struct SwipeBackEnabler: UIViewControllerRepresentable {
+    func makeUIViewController(context: Context) -> Controller { Controller() }
+    func updateUIViewController(_ controller: Controller, context: Context) {}
+
+    final class Controller: UIViewController, UIGestureRecognizerDelegate {
+        private weak var saved: UIGestureRecognizerDelegate?
+        private weak var pop: UIGestureRecognizer?
+
+        override func viewDidLoad() {
+            super.viewDidLoad()
+            view.isUserInteractionEnabled = false
+            view.backgroundColor = .clear
+        }
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            guard let gesture = navigationController?.interactivePopGestureRecognizer else { return }
+            if gesture.delegate !== self { saved = gesture.delegate }
+            pop = gesture
+            gesture.delegate = self
+            gesture.isEnabled = true
+        }
+
+        override func viewWillDisappear(_ animated: Bool) {
+            super.viewWillDisappear(animated)
+            if let pop, pop.delegate === self { pop.delegate = saved }
+        }
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            (navigationController?.viewControllers.count ?? 0) > 1
+        }
     }
 }
 
@@ -173,6 +583,30 @@ enum SettingsGroup: String, CaseIterable, Identifiable, Hashable {
         case .downloads: return "Downloads"
         case .help: return "Help & feedback"
         case .about: return "About"
+        }
+    }
+
+    /// where it lives, written like a path: "settings/lock-screen"
+    var path: String {
+        switch self {
+        case .profile: return "settings/profile"
+        case .lockScreen: return "settings/lock-screen"
+        case .dj: return "settings/dj"
+        case .downloads: return "settings/downloads"
+        case .help: return "settings/help"
+        case .about: return "settings/about"
+        }
+    }
+
+    /// the thin icon a tile shows
+    var outlineIcon: String {
+        switch self {
+        case .profile: return "person.2"
+        case .lockScreen: return "lock.iphone"
+        case .dj: return "waveform"
+        case .downloads: return "arrow.down.circle"
+        case .help: return "questionmark.bubble"
+        case .about: return "info.circle"
         }
     }
 
@@ -200,6 +634,14 @@ enum SettingsLook {
     static let bubble = Color(red: 0x1C / 255, green: 0x1C / 255, blue: 0x1E / 255)
     /// the circle behind an icon, #333338
     static let iconCircle = Color(red: 0x33 / 255, green: 0x33 / 255, blue: 0x38 / 255)
+    /// the tiles and the recommendations card, #1B1B1B
+    static let tile = Color(red: 0x1B / 255, green: 0x1B / 255, blue: 0x1B / 255)
+    /// the grey under a title and over each group, #8A8A8E
+    static let path = Color(red: 0x8A / 255, green: 0x8A / 255, blue: 0x8E / 255)
+    /// the search pill's grey writing, #77777D
+    static let placeholder = Color(red: 0x77 / 255, green: 0x77 / 255, blue: 0x7D / 255)
+    /// the picked side of the view switch, #3D3D41
+    static let selected = Color(red: 0x3D / 255, green: 0x3D / 255, blue: 0x41 / 255)
 }
 
 struct SettingsIcon: View {

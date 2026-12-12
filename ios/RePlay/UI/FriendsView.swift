@@ -19,12 +19,20 @@ struct FriendsView: View {
     @State private var opened: OpenFriend?
     @State private var showAdd = false
     @State private var showBlendPicker = false
+    @State private var cardFlipped = false
 
     private var social: Social { Social.shared }
 
     var body: some View {
         NavigationStack {
             Group {
+                // TEMP screenshot check of the claim page, see TempShots
+                if TempShots.mode == "claim" {
+                    VStack(alignment: .leading, spacing: 0) {
+                        pageTitle
+                        CreateProfileView()
+                    }
+                } else {
                 switch social.state {
                 case .off:
                     ScrollView {
@@ -60,6 +68,7 @@ struct FriendsView: View {
                 case .ready:
                     ready
                 }
+                }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .background(Theme.background.ignoresSafeArea())
@@ -93,9 +102,10 @@ struct FriendsView: View {
             VStack(alignment: .leading, spacing: 0) {
                 pageTitle
                 if let me = social.me {
-                    IDCard(me: me, avatar: social.avatars[me.id])
+                    IDCard(me: me, avatar: social.avatars[me.id], flipped: $cardFlipped)
+                        .frame(maxWidth: .infinity)
                         .padding(.horizontal, 20)
-                    Text("Tap your card for your QR code")
+                    Text(cardFlipped ? "Tap to flip back" : "Tap your card for your QR code")
                         .font(.system(size: 12, design: .monospaced))
                         .foregroundStyle(FriendsLook.faint)
                         .frame(maxWidth: .infinity)
@@ -230,127 +240,23 @@ struct FriendsView: View {
     }
 }
 
-/// Your friend card: name and code on the front, a QR code friends can scan on the back.
+/// Your friend card: Mochy's leaning ID card with your name and @ on the front, and a QR code friends can scan on the back.
 struct IDCard: View {
     let me: Profile
     let avatar: Data?
-    @State private var flipped = false
+    @Binding var flipped: Bool
 
     var body: some View {
-        let angle: Double = flipped ? 180 : 0
-        ZStack {
-            front
-                .modifier(FlipFace(angle: angle, isFront: true))
-            back
-                .rotation3DEffect(.degrees(180), axis: (x: 0, y: 1, z: 0))
-                .modifier(FlipFace(angle: angle, isFront: false))
-        }
-        .frame(height: 220)
-        .rotation3DEffect(.degrees(angle), axis: (x: 0, y: 1, z: 0), perspective: 0.5)
-        .shadow(color: Theme.accent.opacity(0.25), radius: 26, y: 12)
-        .onTapGesture {
+        LeaningCard(flipped: flipped, hasBack: true, onTap: {
             Haptics.tap()
-            withAnimation(.spring(response: 0.65, dampingFraction: 0.72)) { flipped.toggle() }
+            flipped.toggle()
+        }) { moment in
+            MochyCardFace(name: me.name, avatar: avatar, number: me.friendCode, caption: "@\(me.username)",
+                          owner: me.isOwner, pressed: moment.pressed, sheen: moment.sheen, marquee: moment.marquee)
+        } back: {
+            MochyCardBack(me: me)
         }
-    }
-
-    private var front: some View {
-        ZStack(alignment: .topLeading) {
-            RoundedRectangle(cornerRadius: 26, style: .continuous)
-                .fill(LinearGradient(colors: [Theme.accent.opacity(0.95), Theme.accent2.opacity(0.9), Color(red: 0.12, green: 0.1, blue: 0.2)],
-                                     startPoint: .topLeading, endPoint: .bottomTrailing))
-            RoundedRectangle(cornerRadius: 26, style: .continuous)
-                .fill(LinearGradient(colors: [Color.white.opacity(0.25), .clear], startPoint: .top, endPoint: .center))
-            VStack(alignment: .leading, spacing: 0) {
-                HStack {
-                    Text("RE:PLAY").font(.inter(.caption, .heavy)).kerning(2)
-                    Spacer()
-                    Text("FRIEND CARD").font(.inter(.caption2, .bold)).kerning(1.5).opacity(0.8)
-                }
-                Spacer()
-                HStack(alignment: .bottom, spacing: 14) {
-                    Avatar(name: me.name, data: avatar, size: 64)
-                        .overlay(Circle().stroke(Color.white.opacity(0.7), lineWidth: 2))
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 6) {
-                            Text(me.name).font(.inter(.title2, .bold)).lineLimit(1)
-                            if me.isOwner {
-                                Image(systemName: "checkmark.seal.fill").font(.inter(.headline))
-                            }
-                        }
-                        Text("@\(me.username)").font(.inter(.subheadline, .medium)).opacity(0.85)
-                    }
-                    Spacer()
-                }
-                Text(me.friendCode)
-                    .font(.system(.headline, design: .monospaced).weight(.bold))
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(Color.black.opacity(0.25), in: Capsule())
-                    .padding(.top, 14)
-            }
-            .padding(20)
-        }
-        .foregroundStyle(.white)
-    }
-
-    private var back: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 26, style: .continuous)
-                .fill(Color(red: 0.1, green: 0.09, blue: 0.14))
-            RoundedRectangle(cornerRadius: 26, style: .continuous)
-                .stroke(Theme.gradient, lineWidth: 2)
-            HStack(spacing: 18) {
-                if let qr = QRCode.image(for: me.addLink) {
-                    Image(uiImage: qr)
-                        .interpolation(.none)
-                        .resizable()
-                        .scaledToFit()
-                        .padding(10)
-                        .background(Color.white, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        .frame(width: 150, height: 150)
-                }
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("SCAN TO ADD ME").font(.inter(.caption, .heavy)).kerning(1.5).foregroundStyle(Theme.accent)
-                    Text("@\(me.username)").font(.inter(.headline))
-                    Text(me.friendCode).font(.system(.subheadline, design: .monospaced))
-                    HStack(spacing: 8) {
-                        Button {
-                            UIPasteboard.general.string = me.addLink
-                            Haptics.success()
-                            Toaster.shared.show("Link copied", detail: me.addLink, icon: "link")
-                        } label: {
-                            Image(systemName: "link").frame(width: 38, height: 38).background(Theme.surfaceStrong, in: Circle())
-                        }
-                        ShareLink(item: me.inviteText) {
-                            Image(systemName: "square.and.arrow.up").frame(width: 38, height: 38).background(Theme.surfaceStrong, in: Circle())
-                        }
-                    }
-                    .buttonStyle(Pressable(scale: 0.85))
-                    .padding(.top, 4)
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(18)
-        }
-        .foregroundStyle(.white)
-    }
-}
-
-/// shows the front for the first half of a flip and the back for the second half
-private struct FlipFace: ViewModifier, Animatable {
-    var angle: Double
-    let isFront: Bool
-
-    var animatableData: Double {
-        get { angle }
-        set { angle = newValue }
-    }
-
-    func body(content: Content) -> some View {
-        content
-            .opacity((angle < 90) == isFront ? 1 : 0)
-            .allowsHitTesting((angle < 90) == isFront)
+        .frame(maxWidth: 380)
     }
 }
 
@@ -648,57 +554,111 @@ struct AddFriendSheet: View {
     }
 }
 
+/// Android's "Claim your @": your card leaning up top, filling in as you type, then the @ field with Claim inside it.
 struct CreateProfileView: View {
-    @State private var username = ""
+    @State private var handle = ""
     @State private var displayName = ""
     @State private var saving = false
     @State private var problem: String?
+    @FocusState private var typing: Field?
+
+    private enum Field { case handle, name }
+
+    /// Android's do-not-disturb red, for a name that didn't work
+    private static let errorRed = Color(red: 0xF2 / 255, green: 0x3F / 255, blue: 0x43 / 255)
+
+    private var canClaim: Bool { handle.count >= 3 && !saving }
+
+    private var cardName: String {
+        let name = displayName.trimmingCharacters(in: .whitespaces)
+        if !name.isEmpty { return name }
+        return handle.isEmpty ? "{username}" : handle
+    }
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 18) {
-                Image(systemName: "person.crop.circle.badge.plus")
-                    .font(.system(size: 54))
-                    .foregroundStyle(Theme.gradient)
-                    .padding(.top, 40)
-                Text("Pick your username").font(.inter(.title2, .bold))
-                Text("Friends find you by this, on iPhone and Android. 3 to 24 letters, numbers, _ or .")
-                    .font(.inter(.subheadline))
-                    .foregroundStyle(Theme.muted)
-                    .multilineTextAlignment(.center)
-                VStack(spacing: 12) {
-                    TextField("username", text: $username)
+            VStack(alignment: .leading, spacing: 0) {
+                LeaningCard { moment in
+                    MochyCardFace(name: cardName, avatar: nil, number: "RP-?????",
+                                  caption: handle.isEmpty ? "pick your @" : "@\(handle)",
+                                  pressed: moment.pressed, sheen: moment.sheen, marquee: moment.marquee)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 20)
+
+                FriendsSectionLabel(text: "Claim your @")
+                HStack(spacing: 0) {
+                    Text("@")
+                        .font(.inter(15))
+                        .foregroundStyle(FriendsLook.faint)
+                    TextField("", text: $handle, prompt: Text("username").foregroundStyle(FriendsLook.faint))
+                        .font(.inter(15))
+                        .foregroundStyle(.white)
+                        .tint(.white)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                        .padding(14)
-                        .card(14)
-                    TextField("Display name (optional)", text: $displayName)
-                        .padding(14)
-                        .card(14)
-                }
-                if let problem {
-                    Text(problem).font(.inter(.subheadline)).foregroundStyle(.red)
-                }
-                Button {
-                    Task {
-                        saving = true
-                        problem = await Social.shared.createProfile(username: username, displayName: displayName)
-                        saving = false
+                        .submitLabel(.go)
+                        .focused($typing, equals: .handle)
+                        .onSubmit(claim)
+                    Button(action: claim) {
+                        FriendsPill(title: saving ? "…" : "Claim", primary: true)
+                            .opacity(canClaim || saving ? 1 : 0.6)
                     }
-                } label: {
-                    HStack(spacing: 8) {
-                        if saving { ProgressView().tint(.black) }
-                        Text("Let's go").fontWeight(.semibold)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 14)
-                    .background(Theme.gradient, in: Capsule())
-                    .foregroundStyle(.black)
+                    .buttonStyle(Pressable())
+                    .disabled(!canClaim)
+                    .padding(.leading, 8)
                 }
-                .buttonStyle(Pressable(scale: 0.97))
-                .disabled(username.count < 3 || saving)
+                .padding(.leading, 20)
+                .padding(.trailing, 4)
+                .frame(height: 52)
+                .background(FriendsLook.surfaceHi, in: Capsule())
+                .contentShape(Capsule())
+                .onTapGesture { typing = .handle }
+                .padding(.horizontal, 12)
+                .onChange(of: handle) { _, typed in
+                    // the same rule as Android: letters, numbers, _ and . only, up to 24
+                    let clean = String(typed.filter { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "_" || $0 == ".") }.prefix(24))
+                    if clean != typed { handle = clean }
+                    problem = nil
+                }
+                Text(problem ?? "Friends find you by this, on iPhone and Android. 3 to 24 letters, numbers, _ or .")
+                    .font(.inter(13))
+                    .foregroundStyle(problem == nil ? FriendsLook.faint : Self.errorRed)
+                    .padding(.horizontal, 32)
+                    .padding(.top, 10)
+
+                FriendsSectionLabel(text: "Card name", trailing: "OPTIONAL")
+                TextField("", text: $displayName, prompt: Text("Display name").foregroundStyle(FriendsLook.faint))
+                    .font(.inter(15))
+                    .foregroundStyle(.white)
+                    .tint(.white)
+                    .submitLabel(.done)
+                    .focused($typing, equals: .name)
+                    .padding(.horizontal, 20)
+                    .frame(height: 52)
+                    .background(FriendsLook.surfaceHi, in: Capsule())
+                    .contentShape(Capsule())
+                    .onTapGesture { typing = .name }
+                    .padding(.horizontal, 12)
+                Text("The big name on your card. Leave it empty and your @ goes there.")
+                    .font(.inter(13))
+                    .foregroundStyle(FriendsLook.faint)
+                    .padding(.horizontal, 32)
+                    .padding(.top, 10)
             }
-            .padding(24)
+            .padding(.bottom, 24)
+        }
+        .scrollDismissesKeyboard(.interactively)
+    }
+
+    private func claim() {
+        guard canClaim else { return }
+        typing = nil
+        Task {
+            saving = true
+            problem = await Social.shared.createProfile(username: handle, displayName: displayName)
+            saving = false
+            if problem == nil { Haptics.success() }
         }
     }
 }
