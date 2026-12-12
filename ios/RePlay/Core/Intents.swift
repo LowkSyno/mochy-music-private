@@ -26,6 +26,19 @@ extension PlaybackBridge {
     }
 }
 
+struct StartDJIntent: AudioPlaybackIntent {
+    static let title: LocalizedStringResource = "Start my DJ"
+    static let description = IntentDescription("Starts a DJ set built from your own listening, with a voice between the runs.")
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        if let problem = await DJ.shared.start() {
+            return .result(dialog: "\(problem)")
+        }
+        return .result(dialog: "Your DJ is on 🎧")
+    }
+}
+
 struct FriendsPlayingIntent: AppIntent {
     static let title: LocalizedStringResource = "Play what a friend is playing"
     static let description = IntentDescription("Listens along with the first friend who's playing something right now.")
@@ -139,6 +152,12 @@ struct RePlayShortcuts: AppShortcutsProvider {
             phrases: ["Play a song in \(.applicationName)", "Find a song in \(.applicationName)"],
             shortTitle: "Play a song",
             systemImageName: "magnifyingglass"
+        )
+        AppShortcut(
+            intent: StartDJIntent(),
+            phrases: ["Start my DJ in \(.applicationName)", "DJ in \(.applicationName)"],
+            shortTitle: "Start my DJ",
+            systemImageName: "headphones"
         )
         AppShortcut(
             intent: FriendsPlayingIntent(),

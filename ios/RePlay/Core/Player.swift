@@ -46,6 +46,10 @@ final class Player {
     @ObservationIgnored private var coverFor: String?
     @ObservationIgnored private var seeking = false
     @ObservationIgnored private var listened: Double = 0
+    /// seconds of the current song heard; at 30 it counts as a play (for the DJ)
+    @ObservationIgnored private var songListened: Double = 0
+    /// the DJ turns the music down while it talks
+    @ObservationIgnored private var volumeTask: Task<Void, Never>?
     /// where to pick up again after a broken link was swapped for a fresh one
     @ObservationIgnored private var resumeAt: Double?
 
@@ -137,6 +141,21 @@ final class Player {
 
     func pause() { player.pause() }
 
+    /// turns the music down under the DJ's voice (true) and back up after (false), smoothly
+    func duck(_ down: Bool) {
+        volumeTask?.cancel()
+        let target: Float = down ? 0.22 : 1
+        volumeTask = Task { [weak self] in
+            guard let self else { return }
+            let start = self.player.volume
+            for step in 1...8 {
+                try? await Task.sleep(nanoseconds: 40_000_000)
+                guard !Task.isCancelled else { return }
+                self.player.volume = start + (target - start) * Float(step) / 8
+            }
+        }
+    }
+
     func next() {
         if index + 1 < queue.count {
             load(index + 1)
@@ -212,6 +231,8 @@ final class Player {
         loadCover(for: song)
         updateNowPlaying()
         Library.shared.recordPlay(song)
+        songListened = 0
+        DJ.shared.songStarted(song)
         Social.shared.nowPlaying(song)
         save()
         loadTask?.cancel()
@@ -437,6 +458,10 @@ final class Player {
             // moves the live lyrics card on to the next line when it's time
             if let song = current {
                 LiveLyrics.shared.update(song: song, position: position, duration: duration, isPlaying: isPlaying)
+            }
+            songListened += 0.5
+            if songListened == 30, let song = current {
+                Library.shared.countPlay(song)
             }
             listened += 0.5
             if listened >= 30 {

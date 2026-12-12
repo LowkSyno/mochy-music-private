@@ -27,6 +27,8 @@ final class LiveLyrics {
     private var updates: Task<Void, Never>?
     private var lastTry = Date.distantPast
     private var snapshot: Snapshot?
+    /// what the DJ is saying right now; it takes the lyric's place on the card while it talks
+    private var djLine: String?
 
     struct Snapshot {
         var song: Song
@@ -82,6 +84,12 @@ final class LiveLyrics {
         send()
     }
 
+    /// the DJ started (or stopped, with nil) talking
+    func djSays(_ text: String?) {
+        djLine = text.map { String($0.prefix(130)) }
+        send()
+    }
+
     /// the switch in Settings changed
     func settingChanged() {
         if Self.isOn {
@@ -122,6 +130,10 @@ final class LiveLyrics {
                 line = "♪"
                 next = lines[0].text
             }
+        }
+        if let djLine {
+            line = "🎙 \(djLine)"
+            next = ""
         }
         return NowPlayingAttributes.ContentState(
             title: String(now.song.title.prefix(80)),

@@ -57,6 +57,8 @@ struct SettingsView: View {
                 Text("Shows the line being sung, with play, pause and skip, on your Lock Screen and in the Dynamic Island. The cover fills the Lock Screen either way.")
             }
 
+            DJSettingsSection()
+
             Section {
                 Toggle("Download songs I like", isOn: $downloadLikes)
                     .onChange(of: downloadLikes) { _, on in

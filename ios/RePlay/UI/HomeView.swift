@@ -15,6 +15,7 @@ struct HomeView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 30) {
                     header
+                    DJCard()
                     if !social.listeningNow.isEmpty {
                         friendsPlaying
                     }

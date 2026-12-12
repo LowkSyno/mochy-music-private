@@ -48,6 +48,12 @@ struct RootView: View {
         .overlay(alignment: .top) {
             ToastView()
         }
+        // what the DJ is saying, just above the mini player
+        .overlay(alignment: .bottom) {
+            DJCaptionView()
+                .padding(.bottom, 132)
+                .animation(.spring(duration: 0.35), value: DJ.shared.caption == nil)
+        }
         .sheet(isPresented: $playerState.showFullPlayer) {
             PlayerView()
         }

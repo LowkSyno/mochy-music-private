@@ -32,7 +32,11 @@ Android app, so iPhone and Android friends see each other, react to each other a
 - Downloads: save a song, a playlist or all your likes to the phone and play them with no internet
   (Library → Downloads; Settings → "Download songs I like" saves every ♡ by itself). Free, like everything here
 
-Not yet: Home Screen widgets, podcasts, Listen Together rooms, the DJ, Blend.
+- The DJ (Home → Your DJ, or "Start my DJ in Re:Play"): a set from your own listening in short runs (on repeat,
+  fresh finds, what friends are playing, throwbacks, deep likes, all-timers) with a voice between them; the music
+  dips while it talks, its words show as captions and on the Lock Screen card. Pick its voice in Settings → DJ
+
+Not yet: Home Screen widgets, podcasts, Listen Together rooms, Blend.
 
 ## Installing with AltStore (Windows PC)
 

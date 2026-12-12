@@ -46,6 +46,11 @@ struct PlayerView: View {
                 .presentationDetents([.medium, .large])
         }
         .newPlaylistPrompt(host: "player")
+        .overlay(alignment: .top) {
+            DJCaptionView()
+                .padding(.top, 60)
+                .animation(.spring(duration: 0.35), value: DJ.shared.caption == nil)
+        }
         .onAppear { drift = true }
     }
 

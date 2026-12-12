@@ -126,3 +126,17 @@ extension Array {
         indices.contains(index) ? self[index] : nil
     }
 }
+
+/// How much a song gets played: all time, and "heat", which halves every week so it shows what's on repeat now.
+struct PlayStat: Codable, Hashable {
+    var song: Song
+    var count: Int
+    var heat: Double
+    var first: Date
+    var last: Date
+
+    func heat(at now: Date) -> Double {
+        let weeks = max(now.timeIntervalSince(last), 0) / (7 * 86_400)
+        return heat * pow(0.5, weeks)
+    }
+}

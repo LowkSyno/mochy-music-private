@@ -188,10 +188,8 @@ final class Downloads {
                 let link = try await YouTube.shared.downloadLink(for: song.id, skipping: skipping)
                 lastClient = link.client
                 let id = song.id
-                try await Self.fetch(link, to: OfflineFiles.audio(id)) { [weak self] done in
-                    await MainActor.run {
-                        if self?.status[id] != nil { self?.status[id] = .saving(done) }
-                    }
+                try await Self.fetch(link, to: OfflineFiles.audio(id)) { done in
+                    await Downloads.shared.progress(id, done)
                 }
                 guard status[song.id] != nil else {
                     // cancelled while it was saving
@@ -223,6 +221,10 @@ final class Downloads {
         AppLog.note("download of \(song.id) failed: \(problem)")
         if status[song.id] != nil { status[song.id] = .failed(problem) }
         return false
+    }
+
+    private func progress(_ id: String, _ done: Double) {
+        if status[id] != nil { status[id] = .saving(done) }
     }
 
     /// downloads in 2 MB pieces into a .part file, then moves it into place

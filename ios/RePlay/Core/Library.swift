@@ -15,6 +15,8 @@ final class Library {
     private(set) var listening: [String: Double] = [:]
     /// playlists you made, newest change first
     private(set) var playlists: [Playlist] = []
+    /// how often each song got a real listen (30 seconds or more), for the DJ
+    private(set) var plays: [String: PlayStat] = [:]
 
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     @ObservationIgnored private var playlistNames: [String]?
@@ -25,13 +27,15 @@ final class Library {
         var searches: [String] = []
         var listening: [String: Double] = [:]
         var playlists: [Playlist] = []
+        var plays: [String: PlayStat] = [:]
 
-        init(liked: [Song], recent: [Song], searches: [String], listening: [String: Double], playlists: [Playlist]) {
+        init(liked: [Song], recent: [Song], searches: [String], listening: [String: Double], playlists: [Playlist], plays: [String: PlayStat]) {
             self.liked = liked
             self.recent = recent
             self.searches = searches
             self.listening = listening
             self.playlists = playlists
+            self.plays = plays
         }
 
         // every field is optional when reading, so a file from an older version still opens
@@ -42,6 +46,7 @@ final class Library {
             searches = (try? c.decodeIfPresent([String].self, forKey: .searches)) ?? []
             listening = (try? c.decodeIfPresent([String: Double].self, forKey: .listening)) ?? [:]
             playlists = (try? c.decodeIfPresent([Playlist].self, forKey: .playlists)) ?? []
+            plays = (try? c.decodeIfPresent([String: PlayStat].self, forKey: .plays)) ?? [:]
         }
     }
 
@@ -59,6 +64,7 @@ final class Library {
         searches = stored.searches
         listening = stored.listening
         playlists = stored.playlists
+        plays = stored.plays
     }
 
     func isLiked(_ song: Song) -> Bool { liked.contains { $0.id == song.id } }
@@ -144,6 +150,23 @@ final class Library {
         save()
     }
 
+    /// a song got a real listen
+    func countPlay(_ song: Song) {
+        let now = Date()
+        var stat = plays[song.id] ?? PlayStat(song: song, count: 0, heat: 0, first: now, last: now)
+        stat.song = song
+        stat.heat = stat.heat(at: now) + 1
+        stat.count += 1
+        stat.last = now
+        plays[song.id] = stat
+        // keep the file small: the songs played least and longest ago go first
+        if plays.count > 1500 {
+            let drop = plays.values.sorted { ($0.count, $0.last) < ($1.count, $1.last) }.prefix(plays.count - 1500)
+            for old in drop { plays[old.song.id] = nil }
+        }
+        save()
+    }
+
     func clearRecent() {
         recent = []
         save()
@@ -195,7 +218,7 @@ final class Library {
     // writes a moment later, so a burst of changes is one write
     private func save() {
         saveTask?.cancel()
-        let stored = Stored(liked: liked, recent: recent, searches: searches, listening: listening, playlists: playlists)
+        let stored = Stored(liked: liked, recent: recent, searches: searches, listening: listening, playlists: playlists, plays: plays)
         Spotlight.update(liked: liked, playlists: playlists)
         if playlistNames != playlists.map(\.name) {
             playlistNames = playlists.map(\.name)
