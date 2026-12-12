@@ -84,7 +84,9 @@ object MochyDj {
     @Immutable
     data class Session(val segments: List<Segment>) {
         val ids: Set<String> = segments.flatMap { it.ids }.toSet()
-        fun segmentOf(id: String?): Segment? = segments.firstOrNull { id in it.ids }
+        // a song can come back in a later set, so look from where the set is now first
+        fun segmentOf(id: String?, from: Int = 0): Segment? =
+            segments.drop(from.coerceAtLeast(0)).firstOrNull { id in it.ids } ?: segments.firstOrNull { id in it.ids }
     }
 
     /** what the dj is saying, and how far into it the voice is (in characters) for the captions */
@@ -105,6 +107,8 @@ object MochyDj {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var watch: Job? = null
+    // picking the next set while the last run of this one plays, so the dj never runs out
+    private var extending: Job? = null
     private var captionClear: Job? = null
     private var connection: PlayerConnection? = null
     private var appContext: Context? = null
@@ -169,6 +173,7 @@ object MochyDj {
         val playerConnection = connection ?: return
         val now = _current.value
         val index = session.segments.indexOf(now)
+        if (index == session.segments.lastIndex) extend(playerConnection)
         val next = session.segments.getOrNull(index + 1) ?: session.segments.firstOrNull() ?: return
         val player = playerConnection.player
         val first = next.ids.first()
@@ -190,9 +195,12 @@ object MochyDj {
     private fun stopWatching() {
         watch?.cancel()
         watch = null
+        extending?.cancel()
+        extending = null
     }
 
-    // follows what plays: a run's first song gets its intro, and a song from outside the set ends the dj
+    // follows what plays: a run's first song gets its intro, the last run lines up the next set,
+    // and a song from outside the set ends the dj
     private fun watch(playerConnection: PlayerConnection, session: Session) {
         watch = scope.launch {
             playerConnection.service.currentMediaMetadata
@@ -201,7 +209,9 @@ object MochyDj {
                 .drop(1)
                 .collect { id ->
                     if (id == null) return@collect
-                    val segment = session.segmentOf(id)
+                    // the set grows as it plays, so always read the latest one
+                    val live = _session.value ?: session
+                    val segment = live.segmentOf(id, from = live.segments.indexOf(_current.value))
                     if (segment == null) {
                         stop()
                         return@collect
@@ -209,10 +219,39 @@ object MochyDj {
                     val changed = segment != _current.value
                     _current.value = segment
                     // "now and then" skips every other intro; the run's title still changes on the card
-                    val index = session.segments.indexOf(segment)
+                    val index = live.segments.indexOf(segment)
                     val quiet = talk == Talk.Sometimes && index % 2 == 1
                     if (changed && segment.ids.first() == id && !quiet) speak(segment.line)
+                    if (index == live.segments.lastIndex) extend(playerConnection)
                 }
+        }
+    }
+
+    /** picks the next set and puts it right behind this one, so the dj keeps going like a radio station */
+    private fun extend(playerConnection: PlayerConnection) {
+        if (extending?.isActive == true) return
+        val before = _session.value ?: return
+        extending = scope.launch {
+            val played = before.segments.flatMap { it.ids }
+            val runs = withContext(Dispatchers.IO) {
+                runCatching {
+                    pickRuns(playerConnection.database, avoid = played.toSet())
+                        .takeIf { r -> r.sumOf { it.picks.size } >= 6 }
+                        // a small library runs dry: older songs from the set may come back, never the latest ones
+                        ?: pickRuns(playerConnection.database, avoid = played.takeLast(15).toSet())
+                }.getOrNull()
+            }
+            // stopped, or a new set started, while this one was being picked
+            if (_session.value !== before) return@launch
+            if (runs == null || runs.sumOf { it.picks.size } < RunMinimum) return@launch
+            val player = playerConnection.player
+            val last = (player.mediaItemCount - 1 downTo 0).firstOrNull { player.getMediaItemAt(it).mediaId in before.ids }
+                ?: return@launch
+            val added = runs.map { r -> Segment(r.run, r.picks.map { it.id }, r.line, r.picks.firstOrNull()?.cover) }
+            // the first new run says the set carries on
+            val linked = listOf(added.first().let { it.copy(line = "${carryOn()} ${it.line}") }) + added.drop(1)
+            _session.value = Session(before.segments + linked)
+            player.addMediaItems(last + 1, runs.flatMap { it.picks }.map { it.item() })
         }
     }
 
@@ -220,17 +259,26 @@ object MochyDj {
 
     private class PickedRun(val run: Run, val picks: List<Pick>, val line: String)
 
-    private suspend fun pickRuns(db: MusicDatabase): List<PickedRun> {
+    private suspend fun pickRuns(db: MusicDatabase, avoid: Set<String> = emptySet()): List<PickedRun> {
         val now = LocalDateTime.now().toInstant(ZoneOffset.UTC).toEpochMilli()
         val day = 86_400_000L
         val offline = OfflineMode.isOn
-        val used = HashSet<String>()
+        // songs already in the set (when it's growing) aren't picked again
+        val used = HashSet(avoid)
         // offline, only songs that are on the phone can play
         fun List<Song>.playable(): List<Song> = if (offline) filter { it.song.isDownloaded || it.song.isLocal } else this
-        fun List<Pick>.fresh(): List<Pick> = filter { used.add(it.id) }
+        // up to a run's worth not picked yet; only the songs taken are marked, the rest stay free for other runs
+        fun List<Pick>.fresh(): List<Pick> {
+            val out = ArrayList<Pick>()
+            for (p in this) {
+                if (out.size == RunSize) break
+                if (used.add(p.id)) out += p
+            }
+            return out
+        }
 
         val recent = db.mostPlayedSongs(now - 14 * day, limit = 25).first().playable().shuffled()
-        val rotation = recent.take(RunSize * 2).map { it.pick() }.fresh().take(RunSize)
+        val rotation = recent.map { it.pick() }.fresh()
 
         val throwbacks = db.forgottenFavorites().first().playable().shuffled().map { it.pick() }.fresh().take(RunSize)
 
@@ -304,6 +352,14 @@ object MochyDj {
         ).random()
     }
 
+    // said before the first run of each new set
+    private fun carryOn(): String = listOf(
+        "Still here, keeping it going.",
+        "We're not done yet.",
+        "Let's keep this going.",
+        "Staying on the decks a little longer.",
+    ).random()
+
     private fun lineFor(run: Run, picks: List<Pick>, friendNames: List<String>): String {
         val first = picks.firstOrNull()
         val title = first?.title?.let(::cleanTitle).orEmpty()
@@ -339,7 +395,7 @@ object MochyDj {
             )
             Run.AllTime -> listOf(
                 "And these are your all-timers. You know every word. $opener.",
-                "Closing on your all-time favourites. Here's $opener.",
+                "Your all-time favourites now. Here's $opener.",
             )
         }.random()
     }
