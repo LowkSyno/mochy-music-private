@@ -105,6 +105,17 @@ struct RootView: View {
             if player.current != nil { Player.shared.showFullPlayer = true }
             return
         }
+        // replay://jam/ABC123, a listen together invite
+        if url.scheme == "replay", url.host == "jam", let code = url.pathComponents.last(where: { $0 != "/" }) {
+            tab = .friends
+            Task {
+                if Social.shared.state != .ready { await Social.shared.start() }
+                if let problem = await ListenTogether.shared.join(code) {
+                    Toaster.shared.show("Couldn't join", detail: problem, icon: "person.2.slash")
+                }
+            }
+            return
+        }
         guard url.scheme == "replay", url.host == "add",
               let code = url.pathComponents.last(where: { $0 != "/" }), !code.isEmpty else { return }
         tab = .friends

@@ -17,12 +17,20 @@ final class Realtime {
     private var ref = 0
     private var retryDelay: Double = 2
     private var closed = false
+    /// false for a listen together room, which only passes messages between phones
+    private let watchesTables: Bool
 
-    init(config: SupabaseConfig, channel: String, token: String, onMessage: @escaping @MainActor (J) -> Void) {
+    init(config: SupabaseConfig, channel: String, token: String, watchesTables: Bool = true, onMessage: @escaping @MainActor (J) -> Void) {
         self.config = config
         self.topic = "realtime:\(channel)"
         self.token = token
+        self.watchesTables = watchesTables
         self.onMessage = onMessage
+    }
+
+    /// sends a message to everyone else on this channel
+    func send(event: String, payload: [String: Any]) {
+        push(topic: topic, event: "broadcast", payload: ["type": "broadcast", "event": event, "payload": payload])
     }
 
     var isConnected: Bool { task?.state == .running }
@@ -68,14 +76,15 @@ final class Realtime {
     }
 
     private func join() {
+        let tables: [[String: Any]] = watchesTables ? [
+            ["event": "*", "schema": "public", "table": "friendships"],
+            ["event": "*", "schema": "public", "table": "presence"],
+        ] : []
         let payload: [String: Any] = [
             "config": [
                 "broadcast": ["self": false, "ack": false],
                 "presence": ["key": ""],
-                "postgres_changes": [
-                    ["event": "*", "schema": "public", "table": "friendships"],
-                    ["event": "*", "schema": "public", "table": "presence"],
-                ],
+                "postgres_changes": tables,
                 "private": false,
             ] as [String: Any],
             "access_token": token,

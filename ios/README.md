@@ -36,7 +36,10 @@ Android app, so iPhone and Android friends see each other, react to each other a
   fresh finds, what friends are playing, throwbacks, deep likes, all-timers) with a voice between them; the music
   dips while it talks, its words show as captions and on the Lock Screen card. Pick its voice in Settings → DJ
 
-Not yet: Home Screen widgets, podcasts, Listen Together rooms, Blend.
+- Listen together (Friends tab): start a room, share its code or link, and everyone who joins hears the same
+  song at the same moment; friends hosting a room get a Join button. Same rooms as the Android app
+
+Not yet: Home Screen widgets, podcasts, Blend.
 
 ## Installing with AltStore (Windows PC)
 

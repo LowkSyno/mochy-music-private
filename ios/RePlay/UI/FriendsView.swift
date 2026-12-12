@@ -76,6 +76,7 @@ struct FriendsView: View {
                         .frame(maxWidth: .infinity)
                         .padding(.top, -14)
                     actions(me)
+                    ListenTogetherCard()
                 }
                 if !social.requests.isEmpty {
                     requests
@@ -357,7 +358,10 @@ struct FriendRowView: View {
                 }
             }
             Spacer(minLength: 6)
-            if let song = friend.listening {
+            if let room = friend.presence?.jamCode, friend.shownStatus != "offline",
+               ListenTogether.shared.session?.code != room {
+                JoinRoomButton(code: room)
+            } else if let song = friend.listening {
                 Button {
                     FriendsActions.playAlong(friend)
                 } label: {

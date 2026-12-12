@@ -89,6 +89,8 @@ final class DJ {
     @discardableResult
     func start() async -> String? {
         guard !starting else { return nil }
+        // a guest's player follows the room's host; a DJ set would fight it
+        if ListenTogether.shared.isGuest { return "Leave the listening room first, the host is picking the songs" }
         starting = true
         defer { starting = false }
         let runs = await pickRuns()

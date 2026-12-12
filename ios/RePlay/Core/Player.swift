@@ -141,6 +141,11 @@ final class Player {
 
     func pause() { player.pause() }
 
+    /// plays again after a pause (a listen together guest following the host)
+    func resume() {
+        if player.currentItem != nil { player.play() } else if current != nil { load(index) }
+    }
+
     /// turns the music down under the DJ's voice (true) and back up after (false), smoothly
     func duck(_ down: Bool) {
         volumeTask?.cancel()
@@ -525,6 +530,8 @@ final class Player {
         if let cover, coverFor == song.id { info[MPMediaItemPropertyArtwork] = Player.artwork(cover) }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
         LiveLyrics.shared.update(song: song, position: position, duration: duration, isPlaying: isPlaying)
+        // a listen together host tells the room
+        ListenTogether.shared.playerChanged()
     }
 
     // built outside the main actor: the system asks for the picture from its own thread

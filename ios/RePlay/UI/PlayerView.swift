@@ -2,6 +2,15 @@ import SwiftUI
 
 /// The full screen player: the cover over a slowly moving blur of itself, like Re:Play's immersive player.
 struct PlayerView: View {
+    /// "LISTENING TOGETHER · ABC123" while you're in a room
+    private var roomLabel: String? {
+        guard let session = ListenTogether.shared.session else { return nil }
+        if session.hosting {
+            return session.listeners > 0 ? "HOSTING · \(session.listeners) LISTENING" : "HOSTING ROOM \(session.code)"
+        }
+        return session.hostName.isEmpty ? "ROOM \(session.code)" : "WITH \(session.hostName.uppercased())"
+    }
+
     @Environment(\.dismiss) private var dismiss
     @State private var showLyrics = UserDefaults.standard.bool(forKey: "rpLyrics")
     @State private var showQueue = false
@@ -86,7 +95,7 @@ struct PlayerView: View {
             }
             Spacer()
             VStack(spacing: 1) {
-                Text("NOW PLAYING").font(.caption2.weight(.bold)).foregroundStyle(Theme.muted)
+                Text(roomLabel ?? "NOW PLAYING").font(.caption2.weight(.bold)).foregroundStyle(roomLabel == nil ? Theme.muted : Theme.accent)
                 if let album = player.current?.album {
                     Text(album).font(.caption.weight(.semibold)).lineLimit(1)
                 }

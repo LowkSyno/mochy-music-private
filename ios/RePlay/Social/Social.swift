@@ -33,6 +33,8 @@ struct Presence: Hashable {
     var songTitle: String?
     var songArtist: String?
     var songArtwork: String?
+    /// the listen together room they're hosting, if any
+    var jamCode: String?
     var updatedAt: Date?
 
     init?(_ json: J) {
@@ -43,6 +45,7 @@ struct Presence: Hashable {
         songTitle = json["song_title"].string
         songArtist = json["song_artist"].string
         songArtwork = json["song_artwork"].string
+        jamCode = json["jam_code"].string.flatMap { $0.isEmpty ? nil : $0 }
         updatedAt = Presence.date(json["updated_at"].string)
     }
 
@@ -501,6 +504,26 @@ final class Social {
         }
     }
 
+    // MARK: - listen together
+
+    /// a live channel for a listen together room; nil when friends isn't connected
+    func openRoom(_ name: String, onMessage: @escaping @MainActor (J) -> Void) async -> Realtime? {
+        guard let api, me != nil, let token = try? await api.accessToken() else { return nil }
+        let socket = Realtime(config: api.config, channel: name, token: token, watchesTables: false, onMessage: onMessage)
+        socket.connect()
+        return socket
+    }
+
+    /// a current sign-in token, for a room that lasts longer than an hour
+    func freshToken() async -> String? {
+        try? await api?.accessToken()
+    }
+
+    /// sends your status again now (a room started or ended)
+    func republish() {
+        Task { await publish(force: true) }
+    }
+
     // MARK: - your status
 
     func setStatus(_ value: String) {
@@ -528,7 +551,9 @@ final class Social {
         let quiet = playing == nil && Date().timeIntervalSince(lastPlayingAt) > 10 * 60
         let shown = (status == "online" && quiet) ? "idle" : status
         let song = (shareListening && shown != "offline") ? playing : nil
-        let fingerprint = [shown, song?.id ?? "", song?.title ?? ""].joined(separator: "|")
+        // a room you host shows on your friends' screens, unless you're hiding
+        let room = shown == "offline" ? nil : ListenTogether.shared.hostingCode
+        let fingerprint = [shown, song?.id ?? "", song?.title ?? "", room ?? ""].joined(separator: "|")
         if !force, fingerprint == lastSent { return }
         let row: [String: Any] = [
             "user_id": mine.id,
@@ -537,7 +562,7 @@ final class Social {
             "song_title": Social.orNull(song?.title),
             "song_artist": Social.orNull(song?.artist),
             "song_artwork": Social.orNull(song?.artworkSmall?.absoluteString),
-            "jam_code": NSNull(),
+            "jam_code": Social.orNull(room),
             "updated_at": ISO8601DateFormatter().string(from: Date()),
         ]
         do {
