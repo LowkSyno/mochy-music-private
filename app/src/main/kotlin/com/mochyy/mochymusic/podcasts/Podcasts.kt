@@ -30,11 +30,21 @@ object Podcasts {
         val showTitle: String = "",
         val title: String = "",
         val thumbnail: String? = null,
+        /** the show's square cover, what the player and home show */
+        val cover: String? = null,
         val durationMs: Long = 0,
         val positionMs: Long = 0,
         val played: Boolean = false,
         val touchedAt: Long = 0,
+        /** when it last played, for continue listening */
+        val lastPlayedAt: Long = 0,
+        val chapters: List<Chapter> = emptyList(),
     ) {
+        val inProgress: Boolean get() = !played && positionMs >= ContinueFromMs
+
+        /** whole minutes left, at least 1 */
+        val minutesLeft: Long get() = ((durationMs - positionMs) / 60_000).coerceAtLeast(1)
+
         /** 0..1 of the way through, 1 once played */
         val progress: Float
             get() = when {
@@ -44,12 +54,41 @@ object Podcasts {
             }
     }
 
+    /** a recent episode of a show you follow, as last checked */
+    @Serializable
+    data class Fresh(
+        val id: String,
+        val showId: String,
+        val title: String,
+        val thumbnail: String? = null,
+        val durationSec: Int? = null,
+        /** roughly when it came out, from youtube's "3d ago" */
+        val publishedAt: Long = 0,
+        val chapters: List<Chapter> = emptyList(),
+    )
+
     @Serializable
     data class Data(
         val follows: List<PodcastShow> = emptyList(),
         val episodes: Map<String, Episode> = emptyMap(),
         val speed: Float = 1f,
+        /** each followed show's newest few episodes */
+        val fresh: Map<String, List<Fresh>> = emptyMap(),
+        /** when each followed show was last checked */
+        val checkedAt: Map<String, Long> = emptyMap(),
     )
+
+    /** an episode this far in shows up in continue listening */
+    const val ContinueFromMs = 15_000L
+    /** an episode out this recently gets the NEW pill */
+    const val NewForMs = 7L * 24 * 60 * 60 * 1000
+    // a followed show is asked again after this long
+    private const val CheckEveryMs = 3L * 60 * 60 * 1000
+    private const val FreshPerShow = 5
+    private const val DayMs = 24L * 60 * 60 * 1000
+
+    /** how a sent episode's show is marked in the song's artist line, so a friend's app knows it's a podcast */
+    const val SentMark = "🎙 "
 
     /** the speeds the pill steps through */
     val Speeds = listOf(1f, 1.25f, 1.5f, 2f)
@@ -78,6 +117,20 @@ object Podcasts {
             .onFailure { Timber.w(it, "podcasts file unreadable, starting fresh") }
     }
 
+    // an episode started at a chosen spot (a chapter) skips the resume jump once
+    @Volatile
+    private var exactStart: String? = null
+
+    fun startExactly(id: String) {
+        exactStart = id
+    }
+
+    internal fun consumeExactStart(id: String): Boolean {
+        if (exactStart != id) return false
+        exactStart = null
+        return true
+    }
+
     fun isEpisode(id: String?): Boolean = id != null && state.value.episodes.containsKey(id)
 
     fun episode(id: String?): Episode? = id?.let { state.value.episodes[it] }
@@ -98,10 +151,13 @@ object Podcasts {
                     showTitle = show.title,
                     title = e.title,
                     thumbnail = e.thumbnail ?: old?.thumbnail,
+                    cover = show.thumbnail ?: old?.cover,
                     durationMs = e.durationSec?.let { it * 1000L }?.takeIf { it > 0 } ?: old?.durationMs ?: 0,
                     positionMs = old?.positionMs ?: 0,
                     played = old?.played ?: false,
                     touchedAt = old?.touchedAt ?: now,
+                    lastPlayedAt = old?.lastPlayedAt ?: 0,
+                    chapters = e.chapters.ifEmpty { old?.chapters.orEmpty() },
                 )
             }
             data.copy(episodes = trimmed(merged))
@@ -136,13 +192,109 @@ object Podcasts {
         save()
     }
 
-    fun toggleFollow(show: PodcastShow) {
+    /** an episode a friend sent, known only by its name and its show's */
+    fun rememberSent(id: String, title: String, showTitle: String, art: String?) {
+        if (isEpisode(id)) return
         state.update { data ->
-            if (data.follows.any { it.id == show.id }) data.copy(follows = data.follows.filterNot { it.id == show.id })
-            else data.copy(follows = listOf(show) + data.follows)
+            data.copy(
+                episodes = trimmed(data.episodes + (id to Episode(
+                    id = id, showTitle = showTitle, title = title, thumbnail = art, cover = art,
+                    touchedAt = System.currentTimeMillis(),
+                ))),
+            )
         }
         save()
     }
+
+    /** follows or unfollows; a page already loaded hands over its episodes so the shelf and home fill at once */
+    fun toggleFollow(show: PodcastShow, latest: List<PodcastEpisode> = emptyList()) {
+        val now = System.currentTimeMillis()
+        state.update { data ->
+            if (data.follows.any { it.id == show.id }) {
+                data.copy(
+                    follows = data.follows.filterNot { it.id == show.id },
+                    fresh = data.fresh - show.id,
+                    checkedAt = data.checkedAt - show.id,
+                )
+            } else {
+                val fresh = freshOf(show, latest, now)
+                data.copy(
+                    follows = listOf(show) + data.follows,
+                    fresh = if (fresh.isEmpty()) data.fresh else data.fresh + (show.id to fresh),
+                    checkedAt = if (fresh.isEmpty()) data.checkedAt else data.checkedAt + (show.id to now),
+                )
+            }
+        }
+        save()
+    }
+
+    /** a followed show's page was just loaded: keeps its newest episodes without asking again */
+    fun noteLatest(show: PodcastShow, latest: List<PodcastEpisode>) {
+        if (!isFollowing(show.id) || latest.isEmpty()) return
+        val now = System.currentTimeMillis()
+        state.update { data ->
+            data.copy(
+                // the follow keeps its newest name and cover too
+                follows = data.follows.map { if (it.id == show.id) show else it },
+                fresh = data.fresh + (show.id to freshOf(show, latest, now)),
+                checkedAt = data.checkedAt + (show.id to now),
+            )
+        }
+        save()
+    }
+
+    private val refreshing = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /** asks youtube for the newest episodes of every followed show not checked in a while, one show at a time */
+    suspend fun refreshFollows(force: Boolean = false) {
+        if (!refreshing.compareAndSet(false, true)) return
+        try {
+            val now = System.currentTimeMillis()
+            val due = state.value.follows.filter { force || now - (state.value.checkedAt[it.id] ?: 0) > CheckEveryMs }
+            for (show in due) {
+                val page = PodcastApi.show(show.id).getOrNull() ?: continue
+                noteLatest(page.show.copy(id = show.id), page.episodes)
+                delay(400)
+            }
+        } finally {
+            refreshing.set(false)
+        }
+    }
+
+    private fun freshOf(show: PodcastShow, latest: List<PodcastEpisode>, now: Long): List<Fresh> =
+        latest.take(FreshPerShow).mapIndexed { index, e ->
+            Fresh(
+                id = e.videoId,
+                showId = show.id,
+                title = e.title,
+                thumbnail = e.thumbnail,
+                durationSec = e.durationSec,
+                // an age youtube didn't give counts as old (never NEW), kept in the page's order
+                publishedAt = PodcastParse.ageDays(e.date)?.let { now - it * DayMs } ?: (now - (index + 1) * 30 * DayMs),
+                chapters = e.chapters,
+            )
+        }
+
+    /** half-heard episodes, the last one played first */
+    fun continueListening(data: Data): List<Episode> =
+        data.episodes.values.filter { it.inProgress }.sortedByDescending { it.lastPlayedAt.takeIf { at -> at > 0 } ?: it.touchedAt }
+
+    /** the newest unplayed episodes across the shows you follow, newest first */
+    fun newEpisodes(data: Data, perShow: Int = 2): List<Pair<PodcastShow, Fresh>> {
+        val shows = data.follows.associateBy { it.id }
+        return data.fresh.flatMap { (showId, list) ->
+            val show = shows[showId] ?: return@flatMap emptyList()
+            list.filter { data.episodes[it.id]?.let { e -> !e.played && !e.inProgress } ?: true }
+                .take(perShow)
+                .map { show to it }
+        }.sortedByDescending { it.second.publishedAt }
+    }
+
+    fun isNew(fresh: Fresh, now: Long = System.currentTimeMillis()): Boolean = now - fresh.publishedAt <= NewForMs
+
+    /** a followed show with an episode out this week that you haven't played */
+    fun hasNew(data: Data, showId: String, now: Long = System.currentTimeMillis()): Boolean =
+        data.fresh[showId].orEmpty().any { isNew(it, now) && data.episodes[it.id]?.played != true }
 
     fun setSpeed(value: Float) {
         state.update { it.copy(speed = value.coerceIn(0.5f, 3f)) }
@@ -166,6 +318,7 @@ object Podcasts {
             positionMs = position,
             played = old.played || done,
             touchedAt = now,
+            lastPlayedAt = now,
         )
     }
 

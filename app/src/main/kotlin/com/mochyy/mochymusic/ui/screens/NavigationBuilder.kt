@@ -1048,6 +1048,11 @@ fun NavGraphBuilder.navigationBuilder(
         com.mochyy.mochymusic.ui.screens.library.LibraryAlbumsScreen(navController = navController)
     }
 
+    // the podcasts you follow, from the library's podcasts card and home's new episodes
+    coverSourceComposable(com.mochyy.mochymusic.ui.screens.podcast.PodcastLibraryRoute) {
+        com.mochyy.mochymusic.ui.screens.podcast.PodcastLibraryScreen(navController = navController)
+    }
+
     coverSourceComposable("library/artists") {
         com.mochyy.mochymusic.ui.screens.library.LibraryArtistsScreen(navController = navController)
     }

@@ -89,6 +89,13 @@ internal fun playTaste(playerConnection: PlayerConnection?, title: String, songs
 /** plays a song a friend sent, with a radio of similar songs after it */
 internal fun playSent(playerConnection: PlayerConnection?, song: SentSong) {
     val connection = playerConnection ?: return
+    // a podcast episode comes as "🎙 show name" in the artist's place: it plays on its own in podcast mode, no song radio after it
+    val show = song.artist.removePrefix(com.mochyy.mochymusic.podcasts.Podcasts.SentMark)
+    if (show != song.artist) {
+        com.mochyy.mochymusic.podcasts.Podcasts.rememberSent(song.id, song.title, show, song.art)
+        com.mochyy.mochymusic.ui.screens.podcast.playKnownEpisodes(connection, show, listOf(song.id))
+        return
+    }
     connection.playQueue(YouTubeQueue(WatchEndpoint(videoId = song.id), MediaMetadata(song.id, song.title, artistsOf(song.artist), -1, song.art)))
 }
 

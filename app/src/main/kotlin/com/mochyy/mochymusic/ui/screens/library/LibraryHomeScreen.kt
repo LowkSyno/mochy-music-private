@@ -350,6 +350,10 @@ private fun LazyListScope.libraryAllTab(
     // A completely empty library gets one honest message instead of four zero-count cards.
     if (songs.isEmpty() && albums == 0 && artists == 0 && playlists == 0 && pinnedItems.isEmpty()) {
         item(key = "empty") { LibraryEmptyState(text = stringResource(R.string.library_empty_import)) }
+        // followed podcasts still show, they live outside the song library
+        item(key = "podcasts") {
+            com.mochyy.mochymusic.ui.screens.podcast.LibraryPodcastsCard(navController, Modifier.padding(horizontal = SearchHorizontalPadding))
+        }
         return
     }
 
@@ -429,6 +433,11 @@ private fun LazyListScope.libraryAllTab(
                 modifier = Modifier.padding(horizontal = SearchHorizontalPadding),
             )
         }
+    }
+
+    // the shows you follow; takes no room until you follow one
+    item(key = "podcasts") {
+        com.mochyy.mochymusic.ui.screens.podcast.LibraryPodcastsCard(navController, Modifier.padding(horizontal = SearchHorizontalPadding))
     }
 
     // taking your library to another app: opens import & sync, where the export to a file lives

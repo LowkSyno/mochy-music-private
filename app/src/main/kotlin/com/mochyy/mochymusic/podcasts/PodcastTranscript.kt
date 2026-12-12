@@ -19,10 +19,15 @@ object PodcastTranscript {
 
     /** the transcript as lrc lines, or null when youtube has no captions for it */
     suspend fun lrc(videoId: String): String? {
-        val captions = VideoCaptionSource.captions(videoId) ?: return null
-        val track = pick(captions.tracks, Locale.getDefault().language) ?: return null
-        val cues = VideoCaptionSource.cues(captions, track) ?: return null
-        return toLrc(lines(cues)).takeIf { it.isNotBlank() }
+        val fromCaptions = VideoCaptionSource.captions(videoId)?.let { captions ->
+            val track = pick(captions.tracks, Locale.getDefault().language) ?: return@let null
+            val cues = VideoCaptionSource.cues(captions, track) ?: return@let null
+            toLrc(lines(cues)).takeIf { it.isNotBlank() }
+        }
+        // no captions: the chapters still give you a map of the episode to tap through
+        return fromCaptions ?: Podcasts.episode(videoId)?.chapters
+            ?.takeIf { it.isNotEmpty() }
+            ?.let { chapters -> toLrc(chapters.map { it.startMs to it.title }) }
     }
 
     // captions someone wrote beat the automatic ones, in your language first

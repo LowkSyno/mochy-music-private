@@ -33,6 +33,7 @@ class PodcastPlayback(
     fun onTransition(item: MediaItem?): Boolean {
         val id = item?.mediaId ?: return false
         val episode = Podcasts.episode(id) ?: return false
+        if (Podcasts.consumeExactStart(id)) return true
         val p = player()
         val resumeAt = resumePoint(episode) ?: return true
         // a queue restored after a restart already stands at its own spot

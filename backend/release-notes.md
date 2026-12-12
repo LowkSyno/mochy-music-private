@@ -1,12 +1,11 @@
-Podcasts are here 🎙️
+Podcasts v2: they feel at home now 🎙️
 
-- Search has a new Podcasts chip. Tap a show to open its page: the cover glows behind everything, the name glides along in the cover's colours, and there are squishy Follow and Play latest buttons.
-- Every episode shows how far you got with a little ring. Played ones fade out with a ✓, and you can hold one to mark it played or unplayed.
-- While an episode plays, the player switches to podcast buttons: back 15 and ahead 30 (they spin), a speed pill (1× → 1.25× → 1.5× → 2×) and next episode.
-- Episodes pick up where you stopped. Past 95% counts as played.
-- Open lyrics during an episode to get its YouTube transcript, synced live. Tap a line to jump there.
-- Podcasts stay out of your stats, history, Blends, Wrapped and Last.fm.
+- Show pages got rebuilt on Mochy's own playlist look: the big cover, the glass top bar, Play / Shuffle / Follow pills, and a "pick up where you left off" card when you're halfway through something.
+- Every episode has a ⋯ menu (or hold it): download it for offline, play next, add to queue, mark played, share the link, send it to a friend, and jump straight to a chapter.
+- Follow a show and it lands in Library → Podcasts. Shows with something new get a "new" tag.
+- Home has two new rows: Continue listening (with a progress bar) and New episodes from shows you follow, with a NEW pill on this week's drops. Re:Play checks your shows for new episodes on its own every few hours.
+- Chapters: episodes with timestamps in their description get chapters. They're in the episode menu and the player's ⋯ menu, and in lyrics when an episode has no transcript.
+- Player ⋯ menu during an episode: a "Stop after this episode" switch for falling asleep to one.
+- Send an episode to a friend and it plays in podcast mode on their side too, with skip buttons and resume (they need this update for that).
 
-Also in here, if you skipped the last update: the "Update available" popup got the RE:PLAY glow-up with your own card on it.
-
-Started life as a fork of Mochy Music by realidkroo – github.com/realidkroo/mochy-music
+Forked from Mochy Music, made by realidkroo (github.com/realidkroo/mochy-music) – go give it a star

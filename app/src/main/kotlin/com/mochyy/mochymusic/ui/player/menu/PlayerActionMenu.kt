@@ -219,6 +219,13 @@ fun PlayerActionMenu(
 
                 Spacer(modifier = Modifier.height(SheetHeaderGap))
 
+                // an episode playing here gets its stop-after switch and chapters first
+                val episodeId = currentMetadata?.id
+                if (steered == null && episodeId != null && com.mochyy.mochymusic.podcasts.Podcasts.isEpisode(episodeId)) {
+                    PodcastMenuBlock(episodeId = episodeId, onDismiss = onDismiss)
+                    Spacer(modifier = Modifier.height(SectionGap))
+                }
+
                 // while steering a desktop, phone or tv, keep the phone's sheet design but show only the items that apply to the steered player
                 if (steered != null) {
                     SheetActionCardRow {

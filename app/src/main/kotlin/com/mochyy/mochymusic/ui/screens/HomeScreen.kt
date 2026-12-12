@@ -1464,6 +1464,11 @@ fun HomeScreen(
                     com.mochyy.mochymusic.ui.screens.friends.FriendsPlayingRow(navController)
                 }
 
+                // podcasts you're halfway through and new episodes from shows you follow; takes no room until there are some
+                if (!launchHold) item(key = "podcasts_home", contentType = "podcastRows") {
+                    com.mochyy.mochymusic.ui.screens.podcast.PodcastHomeRows(navController)
+                }
+
                 // nothing but bones while the launch intro plays; the rows reveal once it lands
                 if (!launchHold) homeSections.forEach { section ->
                     when (section) {

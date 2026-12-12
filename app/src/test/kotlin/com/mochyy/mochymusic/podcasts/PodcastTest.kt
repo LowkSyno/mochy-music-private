@@ -156,4 +156,77 @@ class PodcastTest {
         val parsed = LyricsUtils.parseLyrics(lrc)
         assertEquals(listOf(1_500L, at), parsed.map { it.time })
     }
+
+    @Test
+    fun chaptersComeFromTheDescriptionsTimestamps() {
+        val description = """
+            Today we talk about sleep.
+
+            00:00:00 Meditation
+            00:01:08 - Brief history of sleep
+            (12:30) Why naps work
+            1:02:03 | Wrapping up
+
+            Sponsors:
+            0:00 Ad read
+            0:45 Another ad
+        """.trimIndent()
+        val chapters = PodcastParse.chapters(description)
+        assertEquals(
+            listOf(
+                Chapter(0, "Meditation"),
+                Chapter(68_000, "Brief history of sleep"),
+                Chapter(750_000, "Why naps work"),
+                Chapter(3_723_000, "Wrapping up"),
+            ),
+            chapters,
+        )
+        // one timestamp, or a list that doesn't start at the top, isn't chapters
+        assertTrue(PodcastParse.chapters("05:00 the good bit").isEmpty())
+        assertTrue(PodcastParse.chapters("02:00 one\n05:00 two").isEmpty())
+        assertTrue(PodcastParse.chapters(null).isEmpty())
+    }
+
+    @Test
+    fun episodeAgesReadLikeYoutubeWritesThem() {
+        val today = java.time.LocalDate.of(2026, 12, 12)
+        assertEquals(0, PodcastParse.ageDays("5 minutes ago", today))
+        assertEquals(0, PodcastParse.ageDays("3h ago", today))
+        assertEquals(1, PodcastParse.ageDays("1d ago", today))
+        assertEquals(1, PodcastParse.ageDays("Yesterday", today))
+        assertEquals(14, PodcastParse.ageDays("2 weeks ago", today))
+        assertEquals(90, PodcastParse.ageDays("3mo ago", today))
+        assertEquals(60, PodcastParse.ageDays("2 months ago", today))
+        assertEquals(9, PodcastParse.ageDays("Dec 3, 2026", today))
+        assertEquals(39, PodcastParse.ageDays("Nov 3, 2026", today))
+        assertNull(PodcastParse.ageDays("", today))
+        assertNull(PodcastParse.ageDays(null, today))
+    }
+
+    @Test
+    fun homeRowsPickHalfHeardAndUnplayedNewEpisodes() {
+        val now = 10_000_000_000L
+        val show = PodcastShow("MPSPshow", "Show")
+        val data = Podcasts.Data(
+            follows = listOf(show),
+            episodes = mapOf(
+                "half" to Podcasts.Episode("half", durationMs = 3_600_000, positionMs = 600_000, lastPlayedAt = now - 10),
+                "older" to Podcasts.Episode("older", durationMs = 3_600_000, positionMs = 60_000, lastPlayedAt = now - 99),
+                "barely" to Podcasts.Episode("barely", durationMs = 3_600_000, positionMs = 5_000),
+                "done" to Podcasts.Episode("done", durationMs = 3_600_000, positionMs = 3_500_000, played = true),
+            ),
+            fresh = mapOf(
+                show.id to listOf(
+                    Podcasts.Fresh("brand_new", show.id, "Brand new", publishedAt = now - 86_400_000),
+                    Podcasts.Fresh("done", show.id, "Already heard", publishedAt = now - 2 * 86_400_000),
+                    Podcasts.Fresh("old", show.id, "Old one", publishedAt = now - 30L * 86_400_000),
+                ),
+            ),
+        )
+        assertEquals(listOf("half", "older"), Podcasts.continueListening(data).map { it.id })
+        assertEquals(listOf("brand_new", "old"), Podcasts.newEpisodes(data).map { it.second.id })
+        assertTrue(Podcasts.isNew(data.fresh.getValue(show.id)[0], now))
+        assertFalse(Podcasts.isNew(data.fresh.getValue(show.id)[2], now))
+        assertTrue(Podcasts.hasNew(data, show.id, now))
+    }
 }
