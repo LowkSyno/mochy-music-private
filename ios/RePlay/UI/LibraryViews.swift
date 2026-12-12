@@ -308,11 +308,12 @@ struct ProfileBubble: View {
         if let me = social.me {
             Avatar(name: me.name, data: social.avatars[me.id], size: size)
         } else {
-            ZStack {
-                Circle().fill(Color(red: 0x1C / 255, green: 0x1C / 255, blue: 0x1F / 255))
-                Image(systemName: "person").font(.system(size: size * 0.42, weight: .medium)).foregroundStyle(Color(red: 0x9A / 255, green: 0x9A / 255, blue: 0xA0 / 255))
-            }
-            .frame(width: size, height: size)
+            // glass on iOS 26, so it shimmers over the home cover
+            Image(systemName: "person")
+                .font(.system(size: size * 0.42, weight: .medium))
+                .foregroundStyle(Color(red: 0x9A / 255, green: 0x9A / 255, blue: 0xA0 / 255))
+                .frame(width: size, height: size)
+                .glassBubble(Circle(), fallback: Color(red: 0x1C / 255, green: 0x1C / 255, blue: 0x1F / 255))
         }
     }
 }

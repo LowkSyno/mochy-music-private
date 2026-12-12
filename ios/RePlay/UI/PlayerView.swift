@@ -57,7 +57,7 @@ struct PlayerView: View {
                                         .font(.inter(11, .bold))
                                         .padding(.horizontal, 10)
                                         .padding(.vertical, 5)
-                                        .background(.ultraThinMaterial, in: Capsule())
+                                        .glassPanel(Capsule())
                                         .padding(.top, 4)
                                 }
                             }
@@ -245,7 +245,7 @@ struct PlayerView: View {
                         .font(.system(size: 16, weight: .semibold))
                         .symbolEffect(.bounce, value: liked)
                         .frame(width: 36, height: 36)
-                        .background(Circle().fill(Color.white.opacity(0.14)))
+                        .glassBubble(Circle())
                 }
                 .buttonStyle(Pressable(scale: 0.85))
                 Menu {
@@ -254,7 +254,7 @@ struct PlayerView: View {
                     Image(systemName: "chevron.up")
                         .font(.system(size: 14, weight: .bold))
                         .frame(width: 36, height: 36)
-                        .background(Circle().fill(Color.white.opacity(0.14)))
+                        .glassBubble(Circle())
                 }
             }
         }

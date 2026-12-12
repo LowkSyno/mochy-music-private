@@ -64,12 +64,16 @@ struct RootView: View {
         // Mochy's floating glass: the mini player riding on the tab bar
         .overlay {
             GeometryReader { geo in
-                VStack(spacing: 8) {
-                    if player.current != nil {
-                        MiniPlayer()
-                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                // one sheet of glass on iOS 26, so the mini player melts up out of the bar
+                // (spacing under the 8pt gap, so they only blend while moving, not sitting still)
+                GlassGroup(spacing: 4) {
+                    VStack(spacing: 8) {
+                        if player.current != nil {
+                            MiniPlayer()
+                                .transition(.move(edge: .bottom).combined(with: .opacity))
+                        }
+                        MochyTabBar(tab: $tab, friendsBadge: social.pendingIncoming.count)
                     }
-                    MochyTabBar(tab: $tab, friendsBadge: social.pendingIncoming.count)
                 }
                 .padding(.horizontal, 22)
                 // tucked a little into the home indicator's space, like the Android bar
@@ -231,8 +235,19 @@ private struct BottomBarSpace: ViewModifier {
 extension View {
     func bottomBarSpace() -> some View { modifier(BottomBarSpace()) }
 
-    /// Mochy's frosted chrome: dark glass, a fine light edge and a soft shadow
+    /// Mochy's floating chrome. On iOS 26 and newer it's Apple's real Liquid Glass, a touch darker so
+    /// the white icons stay easy to read over bright covers; before that, dark frosted glass with a
+    /// fine light edge and a soft shadow
+    @ViewBuilder
     func mochyGlass<S: InsettableShape>(_ shape: S) -> some View {
+        if #available(iOS 26.0, *) {
+            glassEffect(.regular.tint(Color.black.opacity(0.2)).interactive(), in: shape)
+        } else {
+            mochyFrost(shape)
+        }
+    }
+
+    private func mochyFrost<S: InsettableShape>(_ shape: S) -> some View {
         background {
             ZStack {
                 shape.fill(.ultraThinMaterial)
@@ -388,8 +403,7 @@ struct ToastView: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 11)
-                .background(.ultraThinMaterial, in: Capsule())
-                .overlay(Capsule().stroke(Theme.stroke, lineWidth: 1))
+                .glassPanel(Capsule(), stroke: Theme.stroke)
                 .shadow(color: .black.opacity(0.35), radius: 14, y: 6)
                 .padding(.horizontal, 24)
                 .padding(.top, 4)

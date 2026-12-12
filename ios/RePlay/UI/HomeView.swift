@@ -104,7 +104,7 @@ struct HomeView: View {
                                                 EqualizerBars(color: .white)
                                             }
                                             .padding(6)
-                                            .background(.ultraThinMaterial, in: Capsule())
+                                            .glassPanel(Capsule())
                                             .padding(8)
                                         }
                                     Text(song.title).font(.inter(.subheadline, .semibold)).lineLimit(1)

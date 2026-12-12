@@ -83,8 +83,7 @@ struct DJCaptionView: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 12)
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Color.white.opacity(0.08)))
+            .glassPanel(RoundedRectangle(cornerRadius: 20, style: .continuous), stroke: Color.white.opacity(0.08))
             .shadow(color: .black.opacity(0.35), radius: 16, y: 6)
             .padding(.horizontal, 14)
             .onTapGesture { dj.hideCaption() }

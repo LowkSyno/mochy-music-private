@@ -25,6 +25,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Xcode 26 knows iOS 26's Liquid Glass; older iPhones still get the app (it targets iOS 17+)
+      - name: Use Xcode 26
+        run: sudo xcode-select -s /Applications/Xcode_26.3.app
+
       - name: Xcode version
         run: xcodebuild -version
 
@@ -123,6 +127,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Use Xcode 26
+        run: sudo xcode-select -s /Applications/Xcode_26.3.app
+
       - name: Install XcodeGen
         env:
           HOMEBREW_NO_AUTO_UPDATE: 1
@@ -140,7 +147,9 @@ jobs:
       - name: Photograph the screens
         working-directory: ios
         run: |
-          DEVICE=$(xcrun simctl list devices available | grep -E "iPhone 16 Pro \(" | head -1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
+          # the newest iOS 26 iPhone 16 Pro, so the screenshots show the Liquid Glass
+          DEVICE=$(xcrun simctl list devices available | awk '/^-- iOS 26/{f=1;next} /^--/{f=0} f && /iPhone 16 Pro \(/' | tail -1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
+          [ -n "$DEVICE" ] || DEVICE=$(xcrun simctl list devices available | grep -E "iPhone 16 Pro \(" | head -1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
           [ -n "$DEVICE" ] || DEVICE=$(xcrun simctl list devices available | grep -E "iPhone" | head -1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
           echo "device $DEVICE"
           xcrun simctl boot "$DEVICE"
