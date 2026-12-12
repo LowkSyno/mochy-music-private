@@ -20,14 +20,17 @@ struct PlayerView: View {
     @State private var artistLookup: ArtistLookup?
     @State private var scrubbing: Double?
     @State private var drift = false
+    /// how far the player has been pulled down to close it
+    @State private var pull: CGFloat = 0
 
     private var player: Player { Player.shared }
     private var library: Library { Library.shared }
 
     var body: some View {
         GeometryReader { geo in
-            // the cover fills the top of the player edge to edge, like the Android app
-            let coverHeight = geo.size.height * 0.56
+            // the cover fills the top of the screen edge to edge, under the clock, like the Android app
+            let top = geo.safeAreaInsets.top
+            let coverHeight = (geo.size.height + top + geo.safeAreaInsets.bottom) * 0.56
             ZStack(alignment: .top) {
                 background
                 if let song = player.current {
@@ -43,6 +46,7 @@ struct PlayerView: View {
                         .transition(.opacity)
                     } else {
                         cover(song, width: geo.size.width, height: coverHeight)
+                            .padding(.top, -top)
                             .transition(.opacity)
                         VStack(spacing: 0) {
                             // the grabber (and the room you're in) over the cover; the song sits on the cover's fade
@@ -57,7 +61,7 @@ struct PlayerView: View {
                                         .padding(.top, 4)
                                 }
                             }
-                            .frame(height: max(60, coverHeight - 40), alignment: .top)
+                            .frame(height: max(60, coverHeight - top - 40), alignment: .top)
                             titleRow
                             scrubber
                                 .padding(.top, 20)
@@ -72,9 +76,8 @@ struct PlayerView: View {
             }
             .animation(.easeInOut(duration: 0.35), value: showLyrics)
         }
+        .offset(y: pull)
         .foregroundStyle(.white)
-        .presentationDragIndicator(.hidden)
-        .presentationCornerRadius(34)
         .sheet(isPresented: $showQueue) {
             QueueView()
                 .presentationDetents([.medium, .large])
@@ -140,6 +143,30 @@ struct PlayerView: View {
             .frame(maxWidth: .infinity)
             .contentShape(Rectangle())
             .onTapGesture { dismiss() }
+            .gesture(pullToClose)
+    }
+
+    /// drag down to close, the same feel as a sheet; measured on the screen so the moving player doesn't fight it
+    private var pullToClose: some Gesture {
+        DragGesture(minimumDistance: 12, coordinateSpace: .global)
+            .onChanged { pulling($0) }
+            .onEnded { _ = letGo($0) }
+    }
+
+    private func pulling(_ drag: DragGesture.Value) {
+        guard pull > 0 || drag.translation.height > abs(drag.translation.width) else { return }
+        pull = max(0, drag.translation.height)
+    }
+
+    /// true when the drag was a pull (so it closed the player or sprang back), false for a sideways swipe
+    private func letGo(_ drag: DragGesture.Value) -> Bool {
+        guard pull > 0 else { return false }
+        if drag.translation.height > 130 || drag.predictedEndTranslation.height > 320 {
+            dismiss()
+        } else {
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { pull = 0 }
+        }
+        return true
     }
 
     private func cover(_ song: Song, width: CGFloat, height: CGFloat) -> some View {
@@ -158,8 +185,10 @@ struct PlayerView: View {
                            startPoint: .top, endPoint: .bottom)
         )
         .contentShape(Rectangle())
+        // sideways skips songs, down closes the player
         .gesture(
-            DragGesture(minimumDistance: 30).onEnded { drag in
+            DragGesture(minimumDistance: 12, coordinateSpace: .global).onChanged { pulling($0) }.onEnded { drag in
+                if letGo(drag) { return }
                 if drag.translation.width < -70 {
                     Haptics.tap()
                     player.next()
@@ -187,6 +216,7 @@ struct PlayerView: View {
         .padding(.top, 8)
         .contentShape(Rectangle())
         .onTapGesture { showLyrics = false }
+        .gesture(pullToClose)
     }
 
     private var titleRow: some View {

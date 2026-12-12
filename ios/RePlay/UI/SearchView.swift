@@ -21,11 +21,11 @@ struct SearchView: View {
             VStack(spacing: 0) {
                 // Mochy's top: the big title, then a round search field
                 MochyPageHeader(title: "Search")
-                    .padding(.horizontal, 20)
+                    .padding(.horizontal, 24)
                 searchField
-                    .padding(.horizontal, 16)
-                    .padding(.top, 12)
-                    .padding(.bottom, 6)
+                    .padding(.horizontal, 24)
+                    .padding(.top, 14)
+                    .padding(.bottom, 8)
             List {
                 if query.trimmingCharacters(in: .whitespaces).isEmpty {
                     if library.searches.isEmpty {
@@ -54,7 +54,7 @@ struct SearchView: View {
                     BrowseGrid(sections: moods) { path.append($0) }
                         .listRowBackground(Color.clear)
                         .listRowSeparator(.hidden)
-                        .listRowInsets(EdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 16))
+                        .listRowInsets(EdgeInsets(top: 18, leading: 24, bottom: 14, trailing: 24))
                 } else {
                     if !suggestions.isEmpty && searched != query {
                         ForEach(suggestions, id: \.self) { suggestion in
@@ -129,16 +129,11 @@ struct SearchView: View {
         }
     }
 
+    /// Mochy's search field: a plain dark pill, no icon, a touch lighter while you type
     private var searchField: some View {
         HStack(spacing: 10) {
-            Image("navSearch")
-                .renderingMode(.template)
-                .resizable()
-                .scaledToFit()
-                .frame(width: 17, height: 17)
-                .foregroundStyle(Theme.muted)
-            TextField("", text: $query, prompt: Text("Search songs, artists, albums").foregroundStyle(Theme.muted))
-                .font(.inter(16, .medium))
+            TextField("", text: $query, prompt: Text("Search songs, artists, albums…").foregroundStyle(Color(red: 0x77 / 255, green: 0x77 / 255, blue: 0x7D / 255)))
+                .font(.inter(15, .medium))
                 .tracking(-0.3)
                 .foregroundStyle(.white)
                 .submitLabel(.search)
@@ -158,7 +153,12 @@ struct SearchView: View {
         }
         .padding(.horizontal, 16)
         .frame(height: 48)
-        .background(Capsule().fill(Color.white.opacity(0.09)))
+        .background(
+            Capsule().fill(fieldFocused
+                           ? Color(red: 0x1E / 255, green: 0x1E / 255, blue: 0x21 / 255)
+                           : Color(red: 0x14 / 255, green: 0x14 / 255, blue: 0x16 / 255))
+        )
+        .animation(.easeOut(duration: 0.2), value: fieldFocused)
         .contentShape(Capsule())
         .onTapGesture { fieldFocused = true }
     }

@@ -1,69 +1,40 @@
 import SwiftUI
 
-extension MoodTile {
-    /// YouTube's colour, darkened a little so white text always reads on it
-    var swiftColor: Color {
-        let r = Double((color >> 16) & 0xFF) / 255
-        let g = Double((color >> 8) & 0xFF) / 255
-        let b = Double(color & 0xFF) / 255
-        return Color(red: r * 0.8, green: g * 0.8, blue: b * 0.8)
-    }
-}
-
-/// Search with nothing typed: Charts and New releases, then every mood and genre as a coloured tile.
+/// Search with nothing typed: Charts and New releases, then every mood and genre as a Mochy tile with two covers.
 struct BrowseGrid: View {
     let sections: [MoodSection]
     let open: (BrowseTarget) -> Void
 
-    private let columns = [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
+    private let columns = [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
+    private var covers: MoodCovers { MoodCovers.shared }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 22) {
-            Text("Browse").font(.inter(.title2, .bold))
-            HStack(spacing: 12) {
-                bigTile(.charts, icon: "chart.line.uptrend.xyaxis", colors: [Theme.accent, Theme.accent2])
-                bigTile(.newReleases, icon: "sparkles", colors: [.orange, .pink])
+        VStack(alignment: .leading, spacing: 0) {
+            SearchSectionTitle(title: "Charts & new music")
+            LazyVGrid(columns: columns, spacing: 10) {
+                tile(.charts, color: 0xFF4F6BED)
+                tile(.newReleases, color: 0xFFE0567F)
             }
+            .padding(.bottom, 30)
             ForEach(sections) { section in
-                VStack(alignment: .leading, spacing: 12) {
-                    Text(section.title).font(.inter(.headline))
-                    LazyVGrid(columns: columns, spacing: 12) {
-                        ForEach(section.tiles) { tile in
-                            Button { open(.mood(tile)) } label: {
-                                Text(tile.title)
-                                    .font(.inter(.subheadline, .bold))
-                                    .foregroundStyle(.white)
-                                    .multilineTextAlignment(.leading)
-                                    .lineLimit(2)
-                                    .frame(maxWidth: .infinity, minHeight: 58, alignment: .leading)
-                                    .padding(.horizontal, 14)
-                                    .background(
-                                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                            .fill(LinearGradient(colors: [tile.swiftColor, tile.swiftColor.opacity(0.65)],
-                                                                 startPoint: .topLeading, endPoint: .bottomTrailing))
-                                    )
-                            }
-                            .buttonStyle(Pressable(scale: 0.96))
-                        }
+                SearchSectionTitle(title: section.title)
+                LazyVGrid(columns: columns, spacing: 10) {
+                    ForEach(section.tiles) { mood in
+                        tile(.mood(mood), color: mood.color)
                     }
                 }
+                .padding(.bottom, 30)
             }
+        }
+        .task(id: sections.count) {
+            let targets: [BrowseTarget] = [.charts, .newReleases] + sections.flatMap { $0.tiles.map { BrowseTarget.mood($0) } }
+            await covers.load(targets)
         }
     }
 
-    private func bigTile(_ target: BrowseTarget, icon: String, colors: [Color]) -> some View {
+    private func tile(_ target: BrowseTarget, color: UInt32) -> some View {
         Button { open(target) } label: {
-            VStack(alignment: .leading, spacing: 10) {
-                Image(systemName: icon).font(.inter(.title2, .bold))
-                Text(target.title).font(.inter(.headline))
-            }
-            .foregroundStyle(.white)
-            .frame(maxWidth: .infinity, minHeight: 96, alignment: .bottomLeading)
-            .padding(16)
-            .background(
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .fill(LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing))
-            )
+            MoodTileView(title: target.title, color: color, covers: covers.covers[target] ?? [])
         }
         .buttonStyle(Pressable(scale: 0.96))
     }

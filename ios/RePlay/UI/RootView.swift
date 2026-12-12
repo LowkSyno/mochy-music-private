@@ -87,8 +87,10 @@ struct RootView: View {
                 .padding(.bottom, player.current == nil ? 72 : 144)
                 .animation(.spring(duration: 0.35), value: DJ.shared.caption == nil)
         }
-        .sheet(isPresented: $playerState.showFullPlayer) {
+        // full screen like the Android player; pull it down to close
+        .fullScreenCover(isPresented: $playerState.showFullPlayer) {
             PlayerView()
+                .presentationBackground(.clear)
         }
         .sheet(isPresented: $showReport) {
             ReportSheet()
@@ -139,6 +141,8 @@ struct RootView: View {
     private func applyLaunchOptions() {
         let options = UserDefaults.standard
         if let raw = options.string(forKey: "rpTab"), let picked = AppTab(rawValue: raw) { tab = picked }
+        // TEMP screenshot check of the new Browse tiles: the friends shot shows Search with nothing typed
+        if options.string(forKey: "rpTab") == "friends" { tab = .search }
         if let query = options.string(forKey: "rpPlaySearch") {
             Task {
                 guard let first = try? await YouTube.shared.search(query).first else { return }

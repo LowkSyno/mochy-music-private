@@ -414,8 +414,8 @@ struct ProfileBubble: View {
             Avatar(name: me.name, data: social.avatars[me.id], size: size)
         } else {
             ZStack {
-                Circle().fill(Color.white.opacity(0.14))
-                Image(systemName: "person.fill").font(.system(size: size * 0.42, weight: .semibold)).foregroundStyle(.white)
+                Circle().fill(Color(red: 0x1C / 255, green: 0x1C / 255, blue: 0x1F / 255))
+                Image(systemName: "person").font(.system(size: size * 0.42, weight: .medium)).foregroundStyle(Color(red: 0x9A / 255, green: 0x9A / 255, blue: 0xA0 / 255))
             }
             .frame(width: size, height: size)
         }
