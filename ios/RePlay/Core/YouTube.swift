@@ -28,6 +28,13 @@ actor YouTube {
         let userAgent: String
         let host: String
         var extra: [String: Any] = [:]
+        /// tells two versions of the same client apart (both are "VISIONOS")
+        var label: String? = nil
+        /// asks music.youtube.com for the song, like YouTube Music's own web player does
+        var musicOrigin = false
+
+        /// the name used to remember which clients a song already tried
+        var tag: String { label ?? name }
 
         static let web = Client(
             name: "WEB_REMIX", id: "67", version: "1.20251208.01.00",
@@ -46,6 +53,24 @@ actor YouTube {
             host: "https://www.youtube.com",
             extra: ["deviceMake": "Oculus", "deviceModel": "Quest 3", "androidSdkVersion": 32, "osName": "Android", "osVersion": "12L"]
         )
+        /// visionOS 0.1, what the Mochy apps (Android and the official iPhone build) use first:
+        /// with a visitor id it hands out plain audio links that play all the way through
+        static let visionOS = Client(
+            name: "VISIONOS", id: "101", version: "0.1",
+            userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_6) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Safari/605.1.15",
+            host: "https://music.youtube.com",
+            extra: ["deviceMake": "Apple", "deviceModel": "RealityDevice14,1", "osName": "VISION_OS", "osVersion": "1.3", "platform": "MOBILE"],
+            label: "VISIONOS_0_1",
+            musicOrigin: true
+        )
+        /// the newer visionOS app, the backup when 0.1 is turned away
+        static let visionOSNew = Client(
+            name: "VISIONOS", id: "101", version: "1.02",
+            userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15",
+            host: "https://music.youtube.com",
+            extra: ["deviceMake": "Apple", "deviceModel": "RealityDevice17,1", "osName": "visionOS", "osVersion": "26.5.23O471"],
+            musicOrigin: true
+        )
         static let iosMusic = Client(
             name: "IOS_MUSIC", id: "26", version: "7.27.0",
             userAgent: "com.google.ios.youtubemusic/7.27.0 (iPhone16,2; U; CPU iOS 18_1_0 like Mac OS X;)",
@@ -53,8 +78,9 @@ actor YouTube {
             extra: ["deviceMake": "Apple", "deviceModel": "iPhone16,2", "osName": "iPhone", "osVersion": "18.1.0.22B83"]
         )
 
-        /// the order playback tries them in; if one is refused the next one usually works
-        static let playback: [Client] = [.vr, .ios, .iosMusic]
+        /// the order playback tries them in; if one is refused the next one usually works.
+        /// The VR client is last: YouTube now cuts its links off after the first few seconds.
+        static let playback: [Client] = [.visionOS, .visionOSNew, .ios, .iosMusic, .vr]
     }
 
     /// YouTube's filter for "songs only" in search
@@ -98,8 +124,9 @@ actor YouTube {
         request.setValue(client.userAgent, forHTTPHeaderField: "User-Agent")
         request.setValue(client.id, forHTTPHeaderField: "X-YouTube-Client-Name")
         request.setValue(client.version, forHTTPHeaderField: "X-YouTube-Client-Version")
-        if client.name == "WEB_REMIX" {
+        if client.name == "WEB_REMIX" || client.musicOrigin {
             request.setValue("https://music.youtube.com", forHTTPHeaderField: "Origin")
+            request.setValue("https://music.youtube.com", forHTTPHeaderField: "X-Origin")
             request.setValue("https://music.youtube.com/", forHTTPHeaderField: "Referer")
         }
         if let visitorData { request.setValue(visitorData, forHTTPHeaderField: "X-Goog-Visitor-Id") }
@@ -261,7 +288,8 @@ actor YouTube {
 
     func stream(for videoId: String, skipping: Set<String> = []) async throws -> Stream {
         var reason = "This song can't be played right now"
-        for client in Client.playback where !skipping.contains(client.name) {
+        for client in Client.playback where !skipping.contains(client.tag) {
+            if client.musicOrigin { await ensureVisitorId() }
             do {
                 let json = try await post("player", client: client, body: [
                     "videoId": videoId,
@@ -271,7 +299,7 @@ actor YouTube {
                 let status = json["playabilityStatus"]["status"].string ?? ""
                 guard status == "OK" else {
                     reason = json["playabilityStatus"]["reason"].string ?? reason
-                    await AppLog.note("\(client.name) said \(status): \(reason)")
+                    await AppLog.note("\(client.tag) said \(status): \(reason)")
                     continue
                 }
                 let formats = json["streamingData"]["adaptiveFormats"].array
@@ -283,18 +311,19 @@ actor YouTube {
                 // the iPhone client's direct links can be refused without extra tokens; its HLS ones play fine
                 if client.name == "IOS", let hls {
                     let audioOnly = await audioPlaylist(in: hls, userAgent: client.userAgent)
-                    return Stream(url: audioOnly ?? hls, userAgent: client.userAgent, client: client.name, isHLS: true)
+                    return Stream(url: audioOnly ?? hls, userAgent: client.userAgent, client: client.tag, isHLS: true)
                 }
-                if let link = best?["url"].string, let url = URL(string: link) {
-                    return Stream(url: url, userAgent: client.userAgent, client: client.name)
+                if let link = best?["url"].string, let url = URL(string: YouTube.withPlaybackNonce(link)) {
+                    return Stream(url: url, userAgent: client.userAgent, client: client.tag)
                 }
                 if let hls {
                     let audioOnly = await audioPlaylist(in: hls, userAgent: client.userAgent)
-                    return Stream(url: audioOnly ?? hls, userAgent: client.userAgent, client: client.name, isHLS: true)
+                    return Stream(url: audioOnly ?? hls, userAgent: client.userAgent, client: client.tag, isHLS: true)
                 }
+                await AppLog.note("\(client.tag) gave no playable audio")
             } catch {
                 reason = error.localizedDescription
-                await AppLog.note("\(client.name) failed: \(reason)")
+                await AppLog.note("\(client.tag) failed: \(reason)")
             }
         }
         throw YouTubeError.noStream(reason)
@@ -310,8 +339,9 @@ actor YouTube {
 
     func downloadLink(for videoId: String, skipping: Set<String> = []) async throws -> DownloadLink {
         var reason = "This song can't be downloaded right now"
-        // the VR and YouTube Music clients hand out plain links that work without extra tokens
-        for client in [Client.vr, .iosMusic, .ios] where !skipping.contains(client.name) {
+        // the visionOS clients hand out plain links that work without extra tokens; VR links stop after a few seconds now
+        for client in [Client.visionOS, .visionOSNew, .iosMusic, .vr] where !skipping.contains(client.tag) {
+            if client.musicOrigin { await ensureVisitorId() }
             do {
                 let json = try await post("player", client: client, body: [
                     "videoId": videoId,
@@ -327,15 +357,31 @@ actor YouTube {
                     .filter { ($0["mimeType"].string ?? "").hasPrefix("audio/mp4") && $0["url"].string != nil }
                 let best = audio.first { $0["itag"].int == 140 }
                     ?? audio.max { ($0["bitrate"].int ?? 0) < ($1["bitrate"].int ?? 0) }
-                if let link = best?["url"].string, let url = URL(string: link) {
+                if let link = best?["url"].string, let url = URL(string: YouTube.withPlaybackNonce(link)) {
                     let size = best?["contentLength"].string.flatMap { Int64($0) }
-                    return DownloadLink(url: url, userAgent: client.userAgent, client: client.name, size: size)
+                    return DownloadLink(url: url, userAgent: client.userAgent, client: client.tag, size: size)
                 }
             } catch {
                 reason = error.localizedDescription
             }
         }
         throw YouTubeError.noStream(reason)
+    }
+
+    /// the visionOS clients only answer with plain links once YouTube knows this app as a visitor;
+    /// any small YouTube Music request hands one out, so ask for one before the first song
+    private func ensureVisitorId() async {
+        guard visitorData == nil else { return }
+        _ = try? await post("music/get_search_suggestions", client: .web, body: ["input": "a"])
+        await AppLog.note(visitorData == nil ? "no visitor id from YouTube" : "got a visitor id")
+    }
+
+    /// a random "playback nonce" on the link, the way YouTube's own players mark each playback
+    static func withPlaybackNonce(_ link: String) -> String {
+        guard !link.contains("cpn="), link.contains("googlevideo.com") else { return link }
+        let alphabet = Array("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_")
+        let nonce = String((0..<16).map { _ in alphabet.randomElement()! })
+        return link + (link.contains("?") ? "&" : "?") + "cpn=" + nonce
     }
 
     /// YouTube's HLS lists video and audio separately; this finds the best audio-only one so no video is downloaded

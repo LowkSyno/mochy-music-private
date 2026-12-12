@@ -46,6 +46,10 @@ final class Player {
     @ObservationIgnored private var startPaused = false
     @ObservationIgnored private var streams: [String: (stream: Stream, at: Date)] = [:]
     @ObservationIgnored private var triedClients: Set<String> = []
+    /// songs in a row that wouldn't play; after a few we stop skipping instead of burning through the queue
+    @ObservationIgnored private var failuresInARow = 0
+    /// a link that never starts (YouTube can leave it hanging) counts as refused after a while
+    @ObservationIgnored private var stallTask: Task<Void, Never>?
     @ObservationIgnored private var radioOn = false
     @ObservationIgnored private var coverFor: String?
     @ObservationIgnored private var seeking = false
@@ -288,6 +292,7 @@ final class Player {
         DJ.shared.songStarted(song)
         Social.shared.nowPlaying(song)
         save()
+        stallTask?.cancel()
         loadTask?.cancel()
         loadTask = Task { [weak self] in
             await self?.start(song)
@@ -343,6 +348,14 @@ final class Player {
             }
         }
         player.replaceCurrentItem(with: item)
+        stallTask?.cancel()
+        let client = stream.client
+        stallTask = Task { [weak self, weak item] in
+            try? await Task.sleep(nanoseconds: 15_000_000_000)
+            guard !Task.isCancelled, let self, let item, self.player.currentItem === item, item.status != .readyToPlay else { return }
+            AppLog.note("\(client) link never started for \(songId)")
+            self.itemStatusChanged(.failed, problem: "The song took too long to start", songId: songId)
+        }
         if startPaused {
             startPaused = false
         } else {
@@ -355,6 +368,7 @@ final class Player {
         switch status {
         case .readyToPlay:
             isLoading = false
+            failuresInARow = 0
             if let seconds = player.currentItem?.duration.seconds, seconds.isFinite, seconds > 0 {
                 duration = seconds
             }
@@ -382,6 +396,14 @@ final class Player {
 
     private func failed(_ song: Song, because reason: String) {
         isLoading = false
+        failuresInARow += 1
+        AppLog.note("gave up on \(song.id) (\(failuresInARow) in a row): \(reason)")
+        // several songs in a row means YouTube is turning everything away: stop here instead of skipping through the whole queue
+        if failuresInARow >= 3 {
+            failuresInARow = 0
+            Toaster.shared.show("Songs won't play right now", detail: "YouTube is turning them away. Try again in a minute.", icon: "exclamationmark.triangle.fill")
+            return
+        }
         Toaster.shared.show("Couldn't play \(song.title)", detail: reason, icon: "exclamationmark.triangle.fill")
         // move on instead of getting stuck on a song that won't play
         guard index + 1 < queue.count else { return }
