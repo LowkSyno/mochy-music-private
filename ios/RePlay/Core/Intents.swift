@@ -89,6 +89,35 @@ struct PlaySongIntent: AppIntent {
     }
 }
 
+struct PlayArtistIntent: AppIntent {
+    static let title: LocalizedStringResource = "Play an artist"
+    static let description = IntentDescription("Plays an artist's radio in Re:Play: their songs and songs like them.")
+    static let openAppWhenRun = true
+
+    @Parameter(title: "Artist", requestValueDialog: "Which artist?")
+    var name: String
+
+    static var parameterSummary: some ParameterSummary {
+        Summary("Play \(\.$name) in Re:Play")
+    }
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        guard let artist = await YouTube.shared.findArtist(named: name),
+              let page = try? await YouTube.shared.artist(artist.id) else {
+            return .result(dialog: "I couldn't find \(name) 🥀")
+        }
+        if let id = page.radioId, let songs = try? await YouTube.shared.mix(id), !songs.isEmpty {
+            Player.shared.playAll(songs)
+        } else if !page.topSongs.isEmpty {
+            Player.shared.playAll(page.topSongs, shuffle: true)
+        } else {
+            return .result(dialog: "\(artist.name) has no songs to play yet")
+        }
+        return .result(dialog: "Playing \(artist.name) radio")
+    }
+}
+
 /// one of your playlists, so Siri can say "play Gym in Re:Play"
 struct PlaylistEntity: AppEntity {
     static var typeDisplayRepresentation: TypeDisplayRepresentation = "Playlist"
@@ -162,6 +191,12 @@ struct RePlayShortcuts: AppShortcutsProvider {
             phrases: ["Play a song in \(.applicationName)", "Find a song in \(.applicationName)"],
             shortTitle: "Play a song",
             systemImageName: "magnifyingglass"
+        )
+        AppShortcut(
+            intent: PlayArtistIntent(),
+            phrases: ["Play an artist in \(.applicationName)", "Play an artist's radio in \(.applicationName)"],
+            shortTitle: "Play an artist",
+            systemImageName: "music.mic"
         )
         AppShortcut(
             intent: StartDJIntent(),

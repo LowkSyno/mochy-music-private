@@ -6,6 +6,9 @@ import UIKit
 
 @main
 struct RePlayApp: App {
+    // hears the shortcuts on the app icon (touch and hold it)
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+
     init() {
         // covers are cached on disk so scrolling back never downloads them twice
         URLCache.shared = URLCache(memoryCapacity: 64 * 1024 * 1024, diskCapacity: 512 * 1024 * 1024)

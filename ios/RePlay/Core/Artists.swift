@@ -88,7 +88,7 @@ enum ArtistParse {
                                                thumbnail: largest(row["thumbnail"])))
             case "MUSIC_PAGE_TYPE_ALBUM":
                 guard seenAlbums.insert(id).inserted else { continue }
-                finds.albums.append(MusicList(id: id, title: title, subtitle: subtitle(second, dropping: []) ?? "",
+                finds.albums.append(MusicList(id: id, title: title, subtitle: subtitle(second, dropping: ["Album"]) ?? "",
                                               artwork: largest(row["thumbnail"])))
             default:
                 continue
@@ -153,9 +153,11 @@ enum ArtistParse {
             }
         }
 
-        let radio = header["startRadioButton"].first("watchPlaylistEndpoint")["playlistId"].string
-        let shuffle = header["playButton"].first("watchPlaylistEndpoint")["playlistId"].string
-            ?? header["playButton"].first("watchEndpoint")["playlistId"].string
+        // the radio's playlist id starts with RDEM and the shuffle's with RDAO, wherever the header keeps its buttons
+        let headerIds = header.findAll("playlistId").compactMap(\.string)
+        let pageIds = json.findAll("playlistId").compactMap(\.string)
+        let radio = headerIds.first { $0.hasPrefix("RDEM") } ?? pageIds.first { $0.hasPrefix("RDEM") }
+        let shuffle = headerIds.first { $0.hasPrefix("RDAO") } ?? pageIds.first { $0.hasPrefix("RDAO") }
 
         return ArtistPage(artist: artist, banner: banner, about: about.isEmpty ? nil : about,
                           topSongs: topSongs, allSongs: allSongs, shelves: shelves, similar: similar,

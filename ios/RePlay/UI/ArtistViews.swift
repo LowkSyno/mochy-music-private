@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// An artist: their photo, top songs, albums and singles, videos, and artists like them.
 struct ArtistView: View {
@@ -272,5 +273,35 @@ struct ArtistSheet: View {
             artist = await YouTube.shared.findArtist(named: name)
             missing = artist == nil
         }
+    }
+}
+
+/// Opens an artist from anywhere (a song's menu, a list, the queue) on top of whatever is on screen.
+@MainActor
+enum ArtistPresenter {
+    static func show(named name: String) {
+        guard !name.isEmpty else { return }
+        // let the menu that asked finish closing first
+        Task {
+            try? await Task.sleep(nanoseconds: 350_000_000)
+            present(ArtistSheet(name: name))
+        }
+    }
+
+    private static func present<V: View>(_ view: V) {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let scene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
+        guard let window = scene?.windows.first(where: \.isKeyWindow) ?? scene?.windows.first,
+              var top = window.rootViewController else { return }
+        while let next = top.presentedViewController, !next.isBeingDismissed { top = next }
+        let host = UIHostingController(rootView: view.preferredColorScheme(.dark))
+        host.overrideUserInterfaceStyle = .dark
+        host.view.backgroundColor = UIColor(Theme.background)
+        if let sheet = host.sheetPresentationController {
+            sheet.detents = [.large()]
+            sheet.prefersGrabberVisible = true
+            sheet.preferredCornerRadius = 30
+        }
+        top.present(host, animated: true)
     }
 }

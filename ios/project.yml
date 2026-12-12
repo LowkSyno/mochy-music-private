@@ -45,6 +45,19 @@ targets:
         UIBackgroundModes: [audio]
         NSSupportsLiveActivities: true
         NSPhotoLibraryAddUsageDescription: "Re:Play saves the lyrics cards you make to your photos."
+        UIApplicationShortcutItems:
+          - UIApplicationShortcutItemType: com.replay.music.shuffle
+            UIApplicationShortcutItemTitle: Shuffle likes
+            UIApplicationShortcutItemIconSymbolName: heart.fill
+          - UIApplicationShortcutItemType: com.replay.music.dj
+            UIApplicationShortcutItemTitle: My DJ
+            UIApplicationShortcutItemIconSymbolName: headphones
+          - UIApplicationShortcutItemType: com.replay.music.podcast
+            UIApplicationShortcutItemTitle: Continue podcast
+            UIApplicationShortcutItemIconSymbolName: mic.fill
+          - UIApplicationShortcutItemType: com.replay.music.search
+            UIApplicationShortcutItemTitle: Search
+            UIApplicationShortcutItemIconSymbolName: magnifyingglass
         UIUserInterfaceStyle: Dark
         UIRequiresFullScreen: false
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]

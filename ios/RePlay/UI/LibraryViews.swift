@@ -72,6 +72,11 @@ struct SongMenuItems: View {
         Button { Player.shared.play(song) } label: {
             Label("Start radio", systemImage: "dot.radiowaves.left.and.right")
         }
+        if !song.artist.isEmpty, !Podcasts.shared.isEpisode(song.id) {
+            Button { ArtistPresenter.show(named: song.artist) } label: {
+                Label("Go to artist", systemImage: "music.mic")
+            }
+        }
         Button { library.toggleLike(song) } label: {
             if library.isLiked(song) {
                 Label("Unlike", systemImage: "heart.slash")
@@ -248,7 +253,11 @@ struct LibraryView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 14) {
-                    weekCard
+                    NavigationLink {
+                        StatsView()
+                    } label: {
+                        weekCard
+                    }
                     NavigationLink {
                         SongsListView(title: "Liked songs", source: .liked)
                     } label: {
@@ -320,6 +329,7 @@ struct LibraryView: View {
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(now >= before ? Color.green : Color.orange)
             }
+            Image(systemName: "chevron.right").font(.footnote.weight(.bold)).foregroundStyle(Theme.muted)
         }
         .padding(18)
         .card(22)

@@ -71,6 +71,7 @@ struct RootView: View {
         .onReceive(NotificationCenter.default.publisher(for: .deviceDidShake)) { _ in
             if shakeToReport && !showReport { showReport = true }
         }
+        .onChange(of: QuickActions.shared.requested) { _, type in quickAction(type) }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 Task { await Social.shared.appBecameActive() }
@@ -89,6 +90,8 @@ struct RootView: View {
         }
         .task {
             applyLaunchOptions()
+            // an icon shortcut that opened the app from closed
+            quickAction(QuickActions.shared.requested)
             await Social.shared.start()
             await Tastes.upload()
             await BlendStore.refreshSaved()
@@ -109,6 +112,28 @@ struct RootView: View {
         }
     }
 
+    /// a widget, an icon shortcut or a link asked for this
+    private func run(_ command: PlaybackCommand) {
+        Task {
+            if let problem = await PlaybackBridge.answer?(command) {
+                Toaster.shared.show(problem, icon: "exclamationmark.circle")
+            }
+        }
+    }
+
+    /// touch and hold the app icon → one of these
+    private func quickAction(_ type: String?) {
+        guard let type else { return }
+        QuickActions.shared.requested = nil
+        switch type {
+        case "com.replay.music.search": tab = .search
+        case "com.replay.music.shuffle": run(.shuffleLikes)
+        case "com.replay.music.dj": run(.startDJ)
+        case "com.replay.music.podcast": run(.continuePodcast)
+        default: break
+        }
+    }
+
     /// replay://add/RP-ABCDE, from a friend's QR code or invite link; replay://player, from the live lyrics card
     private func open(_ url: URL) {
         if url.scheme == "replay", url.host == "player" {
@@ -121,11 +146,7 @@ struct RootView: View {
                 "likes": .shuffleLikes, "dj": .startDJ, "podcast": .continuePodcast, "playPause": .toggle, "next": .next,
             ]
             guard let command = commands[action] else { return }
-            Task {
-                if let problem = await PlaybackBridge.answer?(command) {
-                    Toaster.shared.show(problem, icon: "exclamationmark.circle")
-                }
-            }
+            run(command)
             return
         }
         // replay://jam/ABC123, a listen together invite

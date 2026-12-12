@@ -77,6 +77,7 @@ struct SearchView: View {
                             .padding(.top, 6)
                             .listRowBackground(Color.clear)
                             .listRowSeparator(.hidden)
+                            .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
                     }
                     ForEach(results) { song in
                         SongRow(song: song) {
