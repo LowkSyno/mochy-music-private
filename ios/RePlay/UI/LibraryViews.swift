@@ -101,6 +101,13 @@ struct MusicListView: View {
 
     private var player: Player { Player.shared }
 
+    /// "The Weeknd • 2016" → "The Weeknd"
+    private var albumArtist: String? {
+        let first = list.subtitle.components(separatedBy: " • ").first?.trimmingCharacters(in: .whitespaces) ?? ""
+        guard !first.isEmpty, !["Album", "Single", "EP"].contains(first), Int(first) == nil else { return songs.first?.artist }
+        return first
+    }
+
     var body: some View {
         List {
             VStack(spacing: 14) {
@@ -110,6 +117,11 @@ struct MusicListView: View {
                 VStack(spacing: 4) {
                     Text(list.title).font(.title2.weight(.bold)).multilineTextAlignment(.center)
                     Text(list.subtitle).font(.subheadline).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
+                        // an album's artist: tap to open their page
+                        .onTapGesture {
+                            guard list.id.hasPrefix("MPRE"), let artist = albumArtist else { return }
+                            ArtistPresenter.show(named: artist)
+                        }
                 }
                 HStack(spacing: 12) {
                     Button { player.playAll(songs) } label: {

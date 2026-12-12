@@ -252,6 +252,8 @@ final class Podcasts {
         } else {
             follows.insert(show, at: 0)
             if !newest.isEmpty { latest[show.id] = Array(newest.prefix(5)) }
+            // so new episodes can tell you they're out
+            BackgroundRefresh.askForAlerts()
             Haptics.success()
             Toaster.shared.show("Following", detail: show.title, icon: "checkmark.circle.fill")
         }
@@ -309,6 +311,17 @@ final class Podcasts {
             remember(page.episodes)
         }
         save()
+    }
+
+    /// checks the shows you follow (for the background refresh): the episodes that weren't there last time
+    func checkForNewEpisodes() async -> [PodcastEpisode] {
+        guard !follows.isEmpty else { return [] }
+        let checked = Set(latest.filter { !$0.value.isEmpty }.keys)
+        let before = Set(latest.values.flatMap { $0 }.map(\.id))
+        await refreshFollows(force: true)
+        return follows.filter { checked.contains($0.id) }
+            .flatMap { latest[$0.id] ?? [] }
+            .filter { !before.contains($0.id) && progress[$0.id] == nil && (PodcastParse.ageDays($0.date) ?? 99) <= 2 }
     }
 
     private func trim() {

@@ -23,6 +23,10 @@ struct RePlayApp: App {
             RootView()
                 .preferredColorScheme(.dark)
         }
+        // iOS wakes the app now and then: new podcast episodes, your taste for Blends
+        .backgroundTask(.appRefresh(BackgroundRefresh.id)) {
+            await BackgroundRefresh.run()
+        }
     }
 }
 

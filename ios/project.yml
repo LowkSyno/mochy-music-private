@@ -42,7 +42,8 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
-        UIBackgroundModes: [audio]
+        UIBackgroundModes: [audio, fetch]
+        BGTaskSchedulerPermittedIdentifiers: [com.replay.music.refresh]
         NSSupportsLiveActivities: true
         NSPhotoLibraryAddUsageDescription: "Re:Play saves the lyrics cards you make to your photos."
         UIApplicationShortcutItems:

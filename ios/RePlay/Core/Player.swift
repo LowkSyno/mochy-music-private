@@ -331,6 +331,8 @@ final class Player {
         item.preferredForwardBufferDuration = 30
         // sped-up talk keeps its normal pitch
         item.audioTimePitchAlgorithm = .timeDomain
+        // AirPods can turn the stereo into spatial audio, with head tracking (Control Center → Spatialize Stereo)
+        item.allowedAudioSpatializationFormats = .monoStereoAndMultichannel
         player.defaultRate = Float(currentSpeed)
         let songId = song.id
         statusObservation = item.observe(\.status, options: [.new]) { [weak self] observed, _ in

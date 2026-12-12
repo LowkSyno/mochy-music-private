@@ -73,6 +73,9 @@ struct RootView: View {
         }
         .onChange(of: QuickActions.shared.requested) { _, type in quickAction(type) }
         .onChange(of: scenePhase) { _, phase in
+            if phase == .background {
+                BackgroundRefresh.schedule()
+            }
             if phase == .active {
                 Task { await Social.shared.appBecameActive() }
                 // the live lyrics card can only be put up while the app is on screen
