@@ -43,7 +43,10 @@ actor AppleMusicArt {
         let key = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !key.isEmpty else { return nil }
         if let kept = found[key] { return kept }
-        guard let token = await currentToken() else { return nil }
+        guard let token = await currentToken() else {
+            await note("no token")
+            return nil
+        }
         do {
             let art = try await lookUp(name, token: token)
             found[key] = .some(art)
@@ -52,10 +55,20 @@ actor AppleMusicArt {
             // the saved token stopped working: forget it so the next page fetches a fresh one
             self.token = nil
             UserDefaults.standard.removeObject(forKey: Self.tokenKey)
+            await note("token turned away")
+            return nil
+        } catch AppleArtError.http(let code) {
+            await note("catalog answered \(code)")
             return nil
         } catch {
+            await note("catalog failed (\((error as? URLError)?.code.rawValue ?? -1))")
             return nil
         }
+    }
+
+    /// what happened, for the bug report log: steps and counts only, never a name or the token
+    private func note(_ text: String) async {
+        await AppLog.note("Apple art: \(text)")
     }
 
     private enum AppleArtError: Error { case expired, http(Int) }
@@ -84,9 +97,13 @@ actor AppleMusicArt {
 
         // only an exact name match counts, so nobody gets someone else's logo
         let wanted = Self.plain(name)
-        guard let match = search["results"]["artists"]["data"].array.first(where: {
+        let artists = search["results"]["artists"]["data"].array
+        guard let match = artists.first(where: {
             Self.plain($0["attributes"]["name"].string ?? "") == wanted
-        }), let id = match["id"].string else { return nil }
+        }), let id = match["id"].string else {
+            await note("no exact match among \(artists.count) artists")
+            return nil
+        }
 
         var page = URLComponents(string: Self.api + front + "/artists/" + id)
         page?.queryItems = [.init(name: "extend", value: "editorialVideo,editorialArtwork,artistBio")]
@@ -119,6 +136,7 @@ actor AppleMusicArt {
         if art.still == nil, let template = artwork["bannerUber"]["url"].string {
             art.still = Self.sized(template, width: 2400, height: 600, format: "jpg")
         }
+        await note("logo \(art.logo != nil ? "yes" : "no"), still \(art.still != nil ? "yes" : "no"), motion \(art.motion != nil ? "yes" : "no")")
         return art.isEmpty ? nil : art
     }
 
@@ -175,19 +193,28 @@ actor AppleMusicArt {
         guard let home = URL(string: Self.web + "/us/browse") else { return nil }
         var request = URLRequest(url: home)
         request.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
-        guard let (data, _) = try? await session.data(for: request),
-              let html = String(data: data, encoding: .utf8) else { return nil }
+        let started = Date()
+        guard let (data, response) = try? await session.data(for: request),
+              let html = String(data: data, encoding: .utf8) else {
+            await note("web page didn't load")
+            return nil
+        }
 
         // the page's script bundles; the token sits in one of them
         let scripts = Self.matches(#"/assets/index(?:-legacy)?[~-][a-zA-Z0-9_-]+\.js"#, in: html)
+        await note("web page \((response as? HTTPURLResponse)?.statusCode ?? 0), \(data.count / 1024) KB, \(scripts.count) scripts")
         var seen = Set<String>()
         for path in scripts where seen.insert(path).inserted {
             guard let url = URL(string: Self.web + path) else { continue }
             var scriptRequest = URLRequest(url: url)
             scriptRequest.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
             guard let (body, _) = try? await session.data(for: scriptRequest),
-                  let script = String(data: body, encoding: .utf8) else { continue }
+                  let script = String(data: body, encoding: .utf8) else {
+                await note("a script didn't load")
+                continue
+            }
             let candidates = Self.matches(#"eyJ[a-zA-Z0-9_-]+\.eyJ[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+"#, in: script)
+            await note("script \(body.count / 1024) KB, \(candidates.count) tokens, \(Int(Date().timeIntervalSince(started) * 1000)) ms")
             let fresh = candidates.compactMap { jwt -> (String, Date, Bool)? in
                 guard let expires = Self.expiry(of: jwt), expires > Date() else { return nil }
                 return (jwt, expires, Self.payload(of: jwt)?.contains("AMPWebPlay") == true)

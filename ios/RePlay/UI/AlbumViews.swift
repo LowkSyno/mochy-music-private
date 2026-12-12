@@ -24,6 +24,8 @@ struct AlbumView: View {
     @State private var query = ""
     @State private var customizing = false
     @State private var turns = 0.0
+    /// the cover has scrolled away: the top gets a fade and the bar gets the album's name
+    @State private var scrolledPast = false
     @FocusState private var searchFocused: Bool
 
     private var player: Player { Player.shared }
@@ -78,7 +80,17 @@ struct AlbumView: View {
         .contentMargins(.bottom, 20, for: .scrollContent)
         .background(tint.ignoresSafeArea())
         .ignoresSafeArea(edges: .top)
+        .overlay(alignment: .top) {
+            // once the cover is gone, the songs slide under a soft fade instead of under the clock
+            LinearGradient(colors: [tint, tint.opacity(0.85), tint.opacity(0)], startPoint: .top, endPoint: .bottom)
+                .frame(height: 70)
+                .ignoresSafeArea(edges: .top)
+                .opacity(scrolledPast ? 1 : 0)
+                .animation(.easeOut(duration: 0.25), value: scrolledPast)
+                .allowsHitTesting(false)
+        }
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { screenHeight = max($0, 500) }
+        .navigationTitle(scrolledPast ? (page?.title ?? list.title) : "")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar {
@@ -126,6 +138,11 @@ struct AlbumView: View {
         .padding(.bottom, 12)
         .frame(maxWidth: .infinity, minHeight: band * 0.975, alignment: .bottomLeading)
         .background(alignment: .top) { backdrop }
+        .onGeometryChange(for: Bool.self) { proxy in
+            proxy.frame(in: .named("albumPage")).maxY < 120
+        } action: { past in
+            scrolledPast = past
+        }
     }
 
     /// the cover behind the top of the page: follows the list at 80% speed, stretches when pulled down
