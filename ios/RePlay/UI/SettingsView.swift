@@ -40,12 +40,20 @@ struct SettingsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Image("navLogo")
-                        .renderingMode(.template)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width: 32, height: 32)
-                        .foregroundStyle(.white)
+                    // Android's top row: the logo on the left, your picture on the right
+                    HStack {
+                        Image("navLogo")
+                            .renderingMode(.template)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: 32, height: 32)
+                            .foregroundStyle(.white)
+                        Spacer()
+                        NavigationLink { SettingsGroupPage(group: .profile) } label: {
+                            ProfileBubble(size: 40)
+                        }
+                        .buttonStyle(Pressable())
+                    }
                     Text("Settings")
                         .font(.inter(34, .bold))
                         .tracking(-1.7)

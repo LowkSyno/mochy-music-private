@@ -17,6 +17,9 @@ struct ProfileView: View {
 
     private var name: String { social.me?.name ?? "there" }
 
+    // TEMP, goes with the screenshot hook below
+    @State private var tempOpenSettings = UserDefaults.standard.string(forKey: "rpTab") == "friends"
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
@@ -62,6 +65,8 @@ struct ProfileView: View {
         .toolbar(.hidden, for: .navigationBar)
         .sheet(isPresented: $showReport) { ReportSheet() }
         .sheet(isPresented: $showAbout) { AboutSheet() }
+        // TEMP screenshot check of the new Settings page: the friends shot opens it
+        .navigationDestination(isPresented: $tempOpenSettings) { SettingsView() }
     }
 
     // MARK: - the top: logo, settings, greeting and the ID card on a darker sheet

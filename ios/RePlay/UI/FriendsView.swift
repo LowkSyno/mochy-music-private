@@ -27,24 +27,43 @@ struct FriendsView: View {
             Group {
                 switch social.state {
                 case .off:
-                    message(icon: "person.2.slash", title: "Friends are off in this build",
-                            text: "This copy of Re:Play was built without the friends server, so it can't sign in. Everything else works.")
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 0) {
+                            pageTitle
+                            FriendsNotice(title: "Friends are off in this build",
+                                          text: "This copy of Re:Play was built without the friends server, so it can't sign in. Everything else works.")
+                        }
+                    }
                 case .connecting:
-                    ProgressView("Connecting…").frame(maxWidth: .infinity, maxHeight: .infinity)
+                    VStack(alignment: .leading, spacing: 0) {
+                        pageTitle
+                        ProgressView().tint(.white).frame(maxWidth: .infinity).padding(32)
+                        Spacer()
+                    }
                 case .failed(let why):
-                    VStack(spacing: 16) {
-                        message(icon: "wifi.exclamationmark", title: "Friends couldn't connect", text: why)
-                        Button("Try again") { Task { await social.start() } }
-                            .buttonStyle(.borderedProminent)
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 0) {
+                            pageTitle
+                            FriendsNotice(title: "Couldn't connect", text: why) {
+                                Button { Task { await social.start() } } label: {
+                                    FriendsPill(title: "Try again", primary: true)
+                                }
+                                .buttonStyle(Pressable())
+                            }
+                        }
                     }
                 case .needsProfile:
-                    CreateProfileView()
+                    VStack(alignment: .leading, spacing: 0) {
+                        pageTitle
+                        CreateProfileView()
+                    }
                 case .ready:
                     ready
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .background(Theme.background.ignoresSafeArea())
+            .toolbar(.hidden, for: .navigationBar)
             .navigationTitle("Friends")
         }
         .sheet(item: $opened) { friend in
@@ -58,59 +77,54 @@ struct FriendsView: View {
         }
     }
 
-    private func message(icon: String, title: String, text: String) -> some View {
-        VStack(spacing: 12) {
-            Image(systemName: icon).font(.system(size: 42)).foregroundStyle(Theme.gradient)
-            Text(title).font(.inter(.headline))
-            Text(text).font(.inter(.subheadline)).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
-        }
-        .padding(30)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    /// Android's "Friends": small and bold, well under the clock
+    private var pageTitle: some View {
+        Text("Friends")
+            .font(.inter(23, .bold))
+            .tracking(-0.6)
+            .foregroundStyle(.white)
+            .padding(.horizontal, 24)
+            .padding(.top, 48)
+            .padding(.bottom, 18)
     }
 
     private var ready: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 24) {
+            VStack(alignment: .leading, spacing: 0) {
+                pageTitle
                 if let me = social.me {
                     IDCard(me: me, avatar: social.avatars[me.id])
                         .padding(.horizontal, 20)
                     Text("Tap your card for your QR code")
-                        .font(.inter(.caption))
-                        .foregroundStyle(Theme.muted)
+                        .font(.system(size: 12, design: .monospaced))
+                        .foregroundStyle(FriendsLook.faint)
                         .frame(maxWidth: .infinity)
-                        .padding(.top, -14)
+                        .padding(.top, 10)
+                        .padding(.bottom, 18)
                     actions(me)
+                        .padding(.bottom, 24)
                     ListenTogetherCard()
                 }
                 if !social.requests.isEmpty {
                     requests
                 }
-                VStack(alignment: .leading, spacing: 12) {
-                    SectionTitle(title: "Your friends", subtitle: summary)
-                    if social.friends.isEmpty {
-                        VStack(spacing: 8) {
-                            Text("No friends yet 👀").font(.inter(.headline))
-                            Text("Share your code or QR and they'll show up here with what they're playing.")
-                                .font(.inter(.subheadline))
-                                .foregroundStyle(Theme.muted)
-                                .multilineTextAlignment(.center)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(22)
-                        .card()
-                    } else {
+                FriendsSectionLabel(text: "Friends", trailing: summary)
+                if social.friends.isEmpty {
+                    FriendsNotice(title: "No friends yet 👀", text: "Tap your card for your QR code, or send an invite.")
+                } else {
+                    VStack(spacing: 0) {
                         ForEach(social.friends) { friend in
                             FriendRowView(friend: friend, avatar: social.avatars[friend.id]) {
                                 opened = OpenFriend(id: friend.id)
                             }
                         }
                     }
+                    .background(FriendsLook.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                    .padding(.horizontal, 12)
                 }
-                .padding(.horizontal, 20)
                 WeekBoardView(entries: social.board)
-                    .padding(.horizontal, 20)
             }
-            .padding(.vertical, 10)
+            .padding(.bottom, 10)
         }
         .contentMargins(.bottom, 20, for: .scrollContent)
         .refreshable {
@@ -122,11 +136,10 @@ struct FriendsView: View {
         }
     }
 
-    private var summary: String {
-        let online = social.online.count
+    private var summary: String? {
         let total = social.friends.count
-        if total == 0 { return "Add people with their code" }
-        return "\(online) online · \(total) total"
+        if total == 0 { return nil }
+        return "\(social.online.count) ONLINE · \(total)"
     }
 
     private func actions(_ me: Profile) -> some View {
@@ -173,8 +186,9 @@ struct FriendsView: View {
     }
 
     private var requests: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            SectionTitle(title: "Requests")
+        VStack(alignment: .leading, spacing: 0) {
+            FriendsSectionLabel(text: "Requests", trailing: "\(social.requests.count)")
+            VStack(spacing: 0) {
             ForEach(social.requests) { request in
                 HStack(spacing: 12) {
                     Avatar(name: request.profile.name, data: social.avatars[request.profile.id], size: 42)
@@ -202,15 +216,17 @@ struct FriendsView: View {
                         Image(systemName: "xmark")
                             .font(.inter(.footnote, .bold))
                             .frame(width: 36, height: 36)
-                            .background(Theme.surfaceStrong, in: Circle())
+                            .background(FriendsLook.surfaceHi, in: Circle())
                     }
                 }
                 .buttonStyle(Pressable())
-                .padding(12)
-                .card(18)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
             }
+            }
+            .background(FriendsLook.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .padding(.horizontal, 12)
         }
-        .padding(.horizontal, 20)
     }
 }
 
@@ -348,7 +364,7 @@ struct FriendRowView: View {
             Avatar(name: friend.profile.name, data: avatar, size: 48, status: friend.shownStatus)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 4) {
-                    Text(friend.profile.name).font(.inter(.body, .semibold)).lineLimit(1)
+                    Text(friend.profile.name).font(.inter(15, .semibold)).foregroundStyle(.white).lineLimit(1)
                     if friend.profile.isOwner {
                         Image(systemName: "checkmark.seal.fill").font(.inter(.caption)).foregroundStyle(Theme.accent)
                     }
@@ -356,14 +372,17 @@ struct FriendRowView: View {
                 if let song = friend.listening {
                     HStack(spacing: 6) {
                         EqualizerBars()
-                        Text("\(song.title) · \(song.artist)").lineLimit(1)
+                        Text(song.title).lineLimit(1)
                     }
-                    .font(.inter(.subheadline))
-                    .foregroundStyle(Theme.accent)
+                    .font(.inter(13))
+                    .foregroundStyle(.white.opacity(0.85))
+                    if !song.artist.isEmpty {
+                        Text(song.artist).font(.inter(12)).foregroundStyle(FriendsLook.faint).lineLimit(1)
+                    }
                 } else {
                     Text(friend.lastSeen ?? Social.label(for: friend.shownStatus))
-                        .font(.inter(.subheadline))
-                        .foregroundStyle(Theme.muted)
+                        .font(.inter(13))
+                        .foregroundStyle(friend.shownStatus == "offline" ? FriendsLook.faint : Theme.statusColor(friend.shownStatus))
                 }
             }
             Spacer(minLength: 6)
@@ -380,7 +399,7 @@ struct FriendRowView: View {
                             Image(systemName: "play.fill")
                                 .font(.inter(9, .bold))
                                 .padding(5)
-                                .background(Theme.accent, in: Circle())
+                                .background(.white, in: Circle())
                                 .foregroundStyle(.black)
                                 .offset(x: 4, y: 4)
                         }
@@ -388,8 +407,8 @@ struct FriendRowView: View {
                 .buttonStyle(Pressable(scale: 0.88))
             }
         }
-        .padding(12)
-        .card(18)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
         .contentShape(Rectangle())
         .onTapGesture(perform: onOpen)
     }
@@ -688,16 +707,12 @@ struct WeekBoardView: View {
     let entries: [BoardEntry]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            SectionTitle(title: "This week", subtitle: "Minutes listened, you and your friends")
+        VStack(alignment: .leading, spacing: 0) {
+            FriendsSectionLabel(text: "This week", trailing: "MINUTES")
             if entries.isEmpty {
-                Text("Nobody's on the board yet this week 👀")
-                    .font(.inter(.subheadline))
-                    .foregroundStyle(Theme.muted)
-                    .frame(maxWidth: .infinity)
-                    .padding(18)
-                    .card(18)
+                FriendsNotice(title: "Nobody's on the board yet", text: "Play some music and you'll be the first one this week 👀")
             } else {
+                VStack(spacing: 0) {
                 ForEach(entries) { entry in
                     HStack(spacing: 12) {
                         Text(entry.rank == 1 ? "👑" : "#\(entry.rank)")
@@ -719,11 +734,86 @@ struct WeekBoardView: View {
                             .font(.inter(.subheadline).monospacedDigit())
                             .foregroundStyle(Theme.muted)
                     }
-                    .padding(12)
-                    .background(entry.isMe ? Theme.accent.opacity(0.16) : Theme.surface,
-                                in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 12)
+                    .background(entry.isMe ? Color.white.opacity(0.06) : Color.clear)
                 }
+                }
+                .background(FriendsLook.surface)
+                .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .padding(.horizontal, 12)
             }
         }
+    }
+}
+
+// MARK: - Android's friends look
+
+/// the same greys Android's friends tab uses
+enum FriendsLook {
+    static let surface = Color(red: 0x1C / 255, green: 0x1C / 255, blue: 0x1E / 255)
+    static let surfaceHi = Color(red: 0x2F / 255, green: 0x2F / 255, blue: 0x2F / 255)
+    static let muted = Color(red: 0xB5 / 255, green: 0xB5 / 255, blue: 0xB5 / 255)
+    static let faint = Color(red: 0x7A / 255, green: 0x7A / 255, blue: 0x7A / 255)
+}
+
+/// "FRIENDS   2 ONLINE · 5": a small monospaced label over a block
+struct FriendsSectionLabel: View {
+    let text: String
+    var trailing: String? = nil
+
+    var body: some View {
+        HStack {
+            Text(text.uppercased()).foregroundStyle(FriendsLook.muted)
+            Spacer()
+            if let trailing { Text(trailing).foregroundStyle(FriendsLook.faint) }
+        }
+        .font(.system(size: 12, design: .monospaced))
+        .tracking(0.6)
+        .padding(.horizontal, 24)
+        .padding(.top, 26)
+        .padding(.bottom, 10)
+    }
+}
+
+/// a rounded grey panel with a title and a line under it, and a button if there's something to do
+struct FriendsNotice<Action: View>: View {
+    let title: String
+    let text: String
+    @ViewBuilder var action: Action
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(title).font(.inter(17, .semibold)).foregroundStyle(.white)
+            Text(text).font(.inter(13)).foregroundStyle(FriendsLook.muted).padding(.top, 6)
+            if Action.self != EmptyView.self {
+                action.padding(.top, 14)
+            }
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(FriendsLook.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .padding(.horizontal, 12)
+    }
+}
+
+extension FriendsNotice where Action == EmptyView {
+    init(title: String, text: String) {
+        self.init(title: title, text: text) { EmptyView() }
+    }
+}
+
+/// Android's friends pill: white for the main thing, grey for the rest
+struct FriendsPill: View {
+    let title: String
+    var primary = false
+
+    var body: some View {
+        Text(title)
+            .font(.inter(14, .semibold))
+            .foregroundStyle(primary ? Color.black : Color.white)
+            .padding(.horizontal, 18)
+            .frame(height: 44)
+            .background(primary ? Color.white : FriendsLook.surfaceHi, in: Capsule())
     }
 }
