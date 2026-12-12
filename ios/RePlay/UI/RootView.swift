@@ -56,7 +56,7 @@ struct RootView: View {
             FriendsView()
                 .bottomBarSpace()
                 .tag(AppTab.friends)
-            NavigationStack { SettingsView() }
+            NavigationStack { ProfileView() }
                 .bottomBarSpace()
                 .tag(AppTab.settings)
         }
@@ -141,6 +141,8 @@ struct RootView: View {
     private func applyLaunchOptions() {
         let options = UserDefaults.standard
         if let raw = options.string(forKey: "rpTab"), let picked = AppTab(rawValue: raw) { tab = picked }
+        // TEMP screenshot check of the new Profile page: the friends shot opens the logo tab
+        if options.string(forKey: "rpTab") == "friends" { tab = .settings }
         if let query = options.string(forKey: "rpPlaySearch") {
             Task {
                 guard let first = try? await YouTube.shared.search(query).first else { return }
