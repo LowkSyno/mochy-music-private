@@ -77,6 +77,8 @@ class App : Application(), SingletonImageLoader.Factory {
     override fun onCreate() {
         // the pack sandbox is a locked process with no files, so none of mochy's start-up can run in it
         if (com.mochyy.mochymusic.modules.pack.sandbox.PackSandbox.isSandboxProcess()) return
+        // followed podcasts and where you are in each episode, a small file read once
+        com.mochyy.mochymusic.podcasts.Podcasts.init(this)
         // init random-key vault first so transfer restore and settings can use it right away
         com.mochyy.mochymusic.utils.SecretVault.init(this)
         com.mochyy.mochymusic.importer.transfer.TransferRestore.applyPending(this)

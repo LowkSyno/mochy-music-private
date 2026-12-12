@@ -895,6 +895,19 @@ fun NavGraphBuilder.navigationBuilder(
         ArtistItemsScreen(navController, scrollBehavior)
     }
 
+    // a podcast show, opened from the podcasts chip in search
+    composable(
+        route = com.mochyy.mochymusic.ui.screens.podcast.PodcastRoutePattern,
+        arguments = listOf(navArgument("showId") { type = NavType.StringType }),
+        enterTransition = { fadeIn(tween(300)) },
+        exitTransition = { fadeOut(tween(200)) },
+    ) { backStackEntry ->
+        com.mochyy.mochymusic.ui.screens.podcast.PodcastScreen(
+            navController = navController,
+            showId = backStackEntry.arguments?.getString("showId").orEmpty(),
+        )
+    }
+
     composable(
         route = "online_playlist/{playlistId}",
         arguments = listOf(

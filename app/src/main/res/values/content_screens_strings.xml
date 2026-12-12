@@ -88,6 +88,7 @@
     <string name="search_category_album">Album</string>
     <string name="search_category_playlist">Playlist</string>
     <string name="search_category_featured">Featured</string>
+    <string name="search_category_podcasts">Podcasts</string>
     <string name="search_top_results">Top Results</string>
     <string name="search_exact_matches">Exact matches</string>
     <string name="search_no_results">No results</string>

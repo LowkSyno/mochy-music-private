@@ -123,6 +123,7 @@ private val SearchCategories = listOf(
     R.string.search_category_music to FILTER_SONG,
     R.string.search_category_artist to FILTER_ARTIST,
     R.string.search_category_video to FILTER_VIDEO,
+    R.string.search_category_podcasts to com.mochyy.mochymusic.podcasts.PodcastSearchFilter,
     R.string.search_category_album to FILTER_ALBUM,
     R.string.search_category_playlist to FILTER_COMMUNITY_PLAYLIST,
     R.string.search_category_featured to FILTER_FEATURED_PLAYLIST,
@@ -199,7 +200,8 @@ fun OnlineSearchResult(
             val last = info.visibleItemsInfo.lastOrNull()?.index ?: 0
             last >= info.totalItemsCount - 4
         }.collect { nearEnd ->
-            if (nearEnd && itemsPage?.continuation != null) viewModel.loadMore()
+            val podcasts = searchFilter == com.mochyy.mochymusic.podcasts.PodcastSearchFilter
+            if (nearEnd && (itemsPage?.continuation != null || podcasts)) viewModel.loadMore()
         }
     }
 
@@ -576,6 +578,34 @@ fun OnlineSearchResult(
                             item(key = "summary_empty") {
                                 SearchStatusMessage(message = stringResource(R.string.search_no_results))
                             }
+                        }
+                    }
+                } else if (searchFilter == com.mochyy.mochymusic.podcasts.PodcastSearchFilter) {
+                    val shows = viewModel.podcastShows
+                    when {
+                        shows == null && viewModel.podcastFailed -> item(key = "podcast_error") {
+                            SearchStatusMessage(
+                                message = stringResource(R.string.error_unknown),
+                                actionLabel = stringResource(R.string.retry),
+                                onAction = viewModel::retry,
+                            )
+                        }
+                        shows == null -> item(key = "podcast_loading") {
+                            Box(
+                                modifier = Modifier.fillMaxWidth().height(220.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                SearchLoadingDots()
+                            }
+                        }
+                        shows.isEmpty() -> item(key = "podcast_empty") {
+                            SearchStatusMessage(message = stringResource(R.string.search_no_results))
+                        }
+                        else -> items(items = shows, key = { "podcast_${it.id}" }, contentType = { "podcastRow" }) { show ->
+                            PodcastShowRow(
+                                show = show,
+                                onClick = { navController.navigate(com.mochyy.mochymusic.ui.screens.podcast.podcastRoute(show.id)) },
+                            )
                         }
                     }
                 } else {

@@ -57,6 +57,8 @@ import com.mochyy.mochymusic.ui.component.tapOrHold
 import com.mochyy.mochymusic.ui.player.flagship.AnimatedPlayGlyph
 import com.mochyy.mochymusic.ui.player.flagship.AnimatedSkipGlyph
 import com.mochyy.mochymusic.ui.player.flagship.SkipCycleState
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import com.mochyy.mochymusic.ui.component.RemoteFocus
 
@@ -116,6 +118,17 @@ fun PlayerTransportRow(
 ) {
     val playerConnection = LocalPlayerConnection.current ?: return
     val transportState by playerConnection.uiState.transportState.collectAsState()
+
+    // a podcast episode gets its own buttons: speed, back 15, ahead 30 and next episode
+    val podcastEpisode by remember(playerConnection) {
+        combine(playerConnection.mediaMetadata, com.mochyy.mochymusic.podcasts.Podcasts.data) { metadata, data ->
+            metadata?.id?.let(data.episodes::containsKey) == true
+        }.distinctUntilChanged()
+    }.collectAsState(false)
+    if (podcastEpisode) {
+        PodcastTransportRow(modifier = modifier, flagshipGlyph = flagshipGlyph)
+        return
+    }
 
     val holdSpeed = remember(playerConnection) { HoldSpeed(playerConnection.player) }
     // A hold that outlives the row (the player closed under the finger) still lets go.

@@ -107,6 +107,19 @@ constructor(
             return LyricsWithProvider(LYRICS_NOT_FOUND, NoConnectionProvider)
         }
 
+        // a podcast episode's words are its youtube transcript, song lyric sites only ever find the wrong thing for it
+        if (com.mochyy.mochymusic.podcasts.Podcasts.isEpisode(mediaMetadata.id)) {
+            val transcript = try {
+                com.mochyy.mochymusic.podcasts.PodcastTranscript.lrc(mediaMetadata.id)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            } ?: return LyricsWithProvider(LYRICS_NOT_FOUND, "Unknown")
+            return LyricsWithProvider(transcript, com.mochyy.mochymusic.podcasts.PodcastTranscript.ProviderName)
+                .also { bestCache.put(mediaMetadata.id, it) }
+        }
+
         val providers = resolveLyricsProviders()
         if (providers.isEmpty()) return LyricsWithProvider(LYRICS_NOT_FOUND, "Unknown")
         val orderFirst = isOrderOverridden()

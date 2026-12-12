@@ -67,6 +67,14 @@ constructor(
     val viewStateMap = mutableStateMapOf<String, ItemsPage?>()
     val failedFilters = mutableStateMapOf<String, Boolean>()
 
+    /** shows under the podcasts chip, asked of youtube music directly since the catalog pack doesn't read podcasts */
+    var podcastShows by mutableStateOf<List<com.mochyy.mochymusic.podcasts.PodcastShow>?>(null)
+        private set
+    var podcastFailed by mutableStateOf(false)
+        private set
+    private var podcastContinuation: String? = null
+    private var podcastLoadingMore = false
+
     /** non-null when an installed service module (Spotify, Apple Music, etc.) is replacing Mochy Search */
     var activeServiceId by mutableStateOf<String?>(null)
         private set
@@ -134,6 +142,8 @@ constructor(
         val activeFilter = filter.value
         if (activeFilter == null) {
             summaryFailed = false
+        } else if (activeFilter == com.mochyy.mochymusic.podcasts.PodcastSearchFilter) {
+            podcastFailed = false
         } else {
             failedFilters[activeFilter.value] = false
         }
@@ -159,6 +169,17 @@ constructor(
                 }.onFailure {
                     summaryFailed = true
                     reportException(it)
+                }
+        } else if (activeFilter == com.mochyy.mochymusic.podcasts.PodcastSearchFilter) {
+            if (podcastShows != null || podcastFailed) return
+            com.mochyy.mochymusic.podcasts.PodcastApi.search(query)
+                .onSuccess {
+                    podcastFailed = false
+                    podcastContinuation = it.continuation
+                    podcastShows = it.shows
+                }.onFailure {
+                    podcastFailed = true
+                    timber.log.Timber.w(it, "podcast search failed")
                 }
         } else {
             val key = activeFilter.value
@@ -194,6 +215,10 @@ constructor(
 
     fun loadMore() {
         if (activeServiceId != null) return
+        if (filter.value == com.mochyy.mochymusic.podcasts.PodcastSearchFilter) {
+            loadMorePodcasts()
+            return
+        }
         val filter = filter.value?.value
         viewModelScope.launch {
             if (filter == null) return@launch
@@ -213,6 +238,21 @@ constructor(
                     (viewState.items + newItems).distinctBy { it.id },
                     searchResult.continuation
                 )
+            }
+        }
+    }
+
+    private fun loadMorePodcasts() {
+        val token = podcastContinuation ?: return
+        if (podcastLoadingMore) return
+        podcastLoadingMore = true
+        viewModelScope.launch {
+            try {
+                val more = com.mochyy.mochymusic.podcasts.PodcastApi.searchMore(token).getOrNull() ?: return@launch
+                podcastContinuation = more.continuation
+                podcastShows = (podcastShows.orEmpty() + more.shows).distinctBy { it.id }
+            } finally {
+                podcastLoadingMore = false
             }
         }
     }

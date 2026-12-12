@@ -37,6 +37,8 @@ class ScrobbleTimer(
     /** [durationMs] is the player's; until it knows, the song's own length is used. */
     fun onSongStart(metadata: MediaMetadata?, durationMs: Long) {
         onSongStop()
+        // podcast episodes aren't songs, they never go to last.fm
+        if (com.mochyy.mochymusic.podcasts.Podcasts.isEpisode(metadata?.id)) return
         val song = metadata?.toScrobbleTrack() ?: return
         val seconds = if (durationMs > 0) (durationMs / 1000).toInt() else metadata.duration
         track = song.copy(durationSeconds = seconds.takeIf { it > 0 })

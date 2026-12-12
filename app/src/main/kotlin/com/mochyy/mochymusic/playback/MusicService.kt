@@ -904,6 +904,8 @@ class MusicService :
 
     // counts each youtube song people really listen to as a play on youtube, unless app behaviour turns it off
     private val playReporter by lazy { YouTubePlayReporter({ scope }, { player.currentPosition }) }
+    // podcast episodes resume where they were left and get marked played near the end
+    private val podcastPlayback by lazy { com.mochyy.mochymusic.podcasts.PodcastPlayback({ player }, { scope }) }
 
     val automixItems = MutableStateFlow<List<MediaItem>>(emptyList())
     val queueMoodChips = MutableStateFlow<List<com.mochyy.mochymusic.module.catalog.QueueChip>>(emptyList())
@@ -1148,6 +1150,8 @@ class MusicService :
         audioPass.start()
         player = createExoPlayer()
         player.addListener(this@MusicService)
+        com.mochyy.mochymusic.podcasts.Podcasts.init(this)
+        podcastPlayback.start()
         scope.launch {
             audioLab.eightD.collect(::updateEightDReverb)
         }
@@ -1274,7 +1278,9 @@ class MusicService :
         // audio fx speed and pitch go on the playing player, the equalizer and effects update live without a reload
         scope.launch {
             // a song with its own speed and pitch plays at those, every other song at audio lab's
-            combine(audioLab.playback, songTuning.all, currentMediaMetadata) { settings, tunings, metadata ->
+            // a podcast episode plays at the podcast speed pill's, with its voice at its own pitch
+            combine(audioLab.playback, songTuning.all, currentMediaMetadata, com.mochyy.mochymusic.podcasts.Podcasts.speed) { settings, tunings, metadata, podcastSpeed ->
+                if (com.mochyy.mochymusic.podcasts.Podcasts.isEpisode(metadata?.id)) return@combine PlaybackParameters(podcastSpeed, 1f)
                 tunings[metadata?.id]?.let { PlaybackParameters(it.speed, it.pitch) }
                     ?: PlaybackParameters(settings.speed, settings.pitch)
             }
@@ -3548,7 +3554,8 @@ class MusicService :
         songLoadingSince = if (player.playbackState == Player.STATE_READY) 0L else android.os.SystemClock.elapsedRealtime()
         if (!promotingCrossmix) crossmixDirector.onItemChanged()
         // "start at the best part": a song that just began skips ahead to the bit everyone replays (not on a repeat, not mid-mix)
-        if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT && !promotingCrossmix && !isCrossfading) startAtBestPart(mediaItem?.mediaId)
+        // an episode picks up where it was left instead
+        if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT && !promotingCrossmix && !isCrossfading && !podcastPlayback.onTransition(mediaItem)) startAtBestPart(mediaItem?.mediaId)
 
         if (!promotingCrossmix && !isCrossfading) {
             // a mute or a low volume left by an aborted mix or fade must not carry into the next song until a seek
@@ -3743,6 +3750,7 @@ class MusicService :
         if (events.containsAny(Player.EVENT_IS_PLAYING_CHANGED, Player.EVENT_PLAYBACK_STATE_CHANGED)) {
             scrobbleTimer.onPlayingChanged(player.isPlaying, player.currentMetadata, player.duration)
             playReporter.onPlayingChanged(player.isPlaying, player.currentMetadata, player.duration)
+            podcastPlayback.onPlayingChanged(player.isPlaying)
             // a pause is often the last thing before the app closes, so save the exact place now instead of waiting for the timed save
             if (!player.isPlaying && player.playbackState == Player.STATE_READY && dataStore.get(PersistentQueueKey, true)) {
                 saveQueueToDisk()
@@ -5080,6 +5088,8 @@ class MusicService :
         playbackStats: PlaybackStats,
     ) {
         val mediaItem = eventTime.timeline.getWindow(eventTime.windowIndex, Timeline.Window()).mediaItem
+        // podcasts stay out of history, stats, blends and wrapped
+        if (com.mochyy.mochymusic.podcasts.Podcasts.isEpisode(mediaItem.mediaId)) return
         val historyDurationMs = dataStore[HistoryDuration]?.times(1000f) ?: 30000f
 
         if (playbackStats.totalPlayTimeMs >= historyDurationMs &&
@@ -5540,6 +5550,7 @@ class MusicService :
         newPosition: Player.PositionInfo,
         reason: Int
     ) {
+        podcastPlayback.onDiscontinuity(oldPosition, newPosition, reason)
         if (reason == Player.DISCONTINUITY_REASON_SEEK) {
             crossmixDirector.onUserSeek()
             scheduleCrossfade()
