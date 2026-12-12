@@ -152,18 +152,7 @@ struct HomeHero: View {
         .padding(.top, Screen.topInset + 8)
     }
 
-    @ViewBuilder private var profilePicture: some View {
-        let social = Social.shared
-        if let me = social.me {
-            Avatar(name: me.name, data: social.avatars[me.id], size: 36)
-        } else {
-            ZStack {
-                Circle().fill(Color.white.opacity(0.14))
-                Image(systemName: "person.fill").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
-            }
-            .frame(width: 36, height: 36)
-        }
-    }
+    private var profilePicture: some View { ProfileBubble(size: 36) }
 }
 
 /// a page's picture, filling the hero edge to edge

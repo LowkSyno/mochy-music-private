@@ -11,12 +11,21 @@ struct SearchView: View {
     @State private var problem: String?
     @State private var searched = ""
     @State private var typingTask: Task<Void, Never>?
+    @FocusState private var fieldFocused: Bool
 
     private var library: Library { Library.shared }
     private var player: Player { Player.shared }
 
     var body: some View {
         NavigationStack(path: $path) {
+            VStack(spacing: 0) {
+                // Mochy's top: the big title, then a round search field
+                MochyPageHeader(title: "Search")
+                    .padding(.horizontal, 20)
+                searchField
+                    .padding(.horizontal, 16)
+                    .padding(.top, 12)
+                    .padding(.bottom, 6)
             List {
                 if query.trimmingCharacters(in: .whitespaces).isEmpty {
                     if library.searches.isEmpty {
@@ -104,10 +113,10 @@ struct SearchView: View {
             .scrollContentBackground(.hidden)
             .scrollDismissesKeyboard(.immediately)
             .contentMargins(.bottom, 20, for: .scrollContent)
+            }
             .background(Theme.background.ignoresSafeArea())
+            .toolbar(.hidden, for: .navigationBar)
             .navigationTitle("Search")
-            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Songs, artists, vibes")
-            .onSubmit(of: .search) { run(query) }
             .onChange(of: query) { _, text in typed(text) }
             .musicDestinations()
             .navigationDestination(for: BrowseTarget.self) { BrowseShelvesView(target: $0) }
@@ -118,6 +127,40 @@ struct SearchView: View {
                 await loadBrowse()
             }
         }
+    }
+
+    private var searchField: some View {
+        HStack(spacing: 10) {
+            Image("navSearch")
+                .renderingMode(.template)
+                .resizable()
+                .scaledToFit()
+                .frame(width: 17, height: 17)
+                .foregroundStyle(Theme.muted)
+            TextField("", text: $query, prompt: Text("Search songs, artists, albums").foregroundStyle(Theme.muted))
+                .font(.inter(16, .medium))
+                .tracking(-0.3)
+                .foregroundStyle(.white)
+                .submitLabel(.search)
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
+                .focused($fieldFocused)
+                .onSubmit { run(query) }
+            if !query.isEmpty {
+                Button {
+                    query = ""
+                    fieldFocused = true
+                } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.muted)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 16)
+        .frame(height: 48)
+        .background(Capsule().fill(Color.white.opacity(0.09)))
+        .contentShape(Capsule())
+        .onTapGesture { fieldFocused = true }
     }
 
     private func topArtist(_ top: ArtistRef) -> some View {

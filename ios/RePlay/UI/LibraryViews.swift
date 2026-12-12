@@ -264,7 +264,10 @@ struct LibraryView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: 14) {
+                VStack(spacing: 12) {
+                    MochyPageHeader(title: "Library")
+                        .padding(.horizontal, -4)
+                        .padding(.bottom, 6)
                     NavigationLink {
                         StatsView()
                     } label: {
@@ -273,36 +276,31 @@ struct LibraryView: View {
                     NavigationLink {
                         SongsListView(title: "Liked songs", source: .liked)
                     } label: {
-                        tile(icon: "heart.fill", title: "Liked songs", detail: "\(library.liked.count) songs", colors: [Theme.accent, Theme.accent2])
+                        tile(icon: "heart.fill", title: "Liked songs", detail: "\(library.liked.count) songs", colors: [])
                     }
                     NavigationLink {
                         SongsListView(title: "Recently played", source: .recent)
                     } label: {
-                        tile(icon: "clock.fill", title: "Recently played", detail: "\(library.recent.count) songs", colors: [.orange, .pink])
+                        tile(icon: "clock.fill", title: "Recently played", detail: "\(library.recent.count) songs", colors: [])
                     }
                     NavigationLink {
                         DownloadsView()
                     } label: {
-                        tile(icon: "arrow.down.circle.fill", title: "Downloads", detail: downloadsDetail, colors: [.teal, .blue])
+                        tile(icon: "arrow.down.circle.fill", title: "Downloads", detail: downloadsDetail, colors: [])
                     }
                     NavigationLink {
                         FollowedArtistsView()
                     } label: {
-                        tile(icon: "music.mic", title: "Artists", detail: artistsDetail, colors: [.mint, .teal])
+                        tile(icon: "music.mic", title: "Artists", detail: artistsDetail, colors: [])
                     }
                     NavigationLink {
                         PodcastsView()
                     } label: {
-                        tile(icon: "mic.fill", title: "Podcasts", detail: podcastsDetail, colors: [.purple, .indigo])
+                        tile(icon: "mic.fill", title: "Podcasts", detail: podcastsDetail, colors: [])
                     }
                     PlaylistsSection()
                         .padding(.top, 10)
                         .padding(.bottom, 6)
-                    NavigationLink {
-                        SettingsView()
-                    } label: {
-                        tile(icon: "gearshape.fill", title: "Settings & about", detail: "Friends, bug reports, credits", colors: [.gray, Color.white.opacity(0.4)])
-                    }
                 }
                 .buttonStyle(Pressable(scale: 0.97))
                 .padding(.horizontal, 20)
@@ -310,6 +308,7 @@ struct LibraryView: View {
             }
             .contentMargins(.bottom, 20, for: .scrollContent)
             .background(Theme.background.ignoresSafeArea())
+            .toolbar(.hidden, for: .navigationBar)
             .navigationTitle("Library")
             .musicDestinations()
         }
@@ -340,11 +339,15 @@ struct LibraryView: View {
         let before = library.minutes(weeksAgo: 1)
         return HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("This week").font(.inter(.subheadline, .medium)).foregroundStyle(Theme.muted)
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text("\(now)").font(.inter(44, .heavy)).foregroundStyle(Theme.gradient)
-                    Text("min listened").font(.inter(.headline)).foregroundStyle(Theme.muted)
+                Text("This week, you've been listening for").font(.inter(14, .semibold)).tracking(-0.4).foregroundStyle(Theme.label)
+                HStack(alignment: .firstTextBaseline, spacing: 2) {
+                    Text("\(now / 60)").font(.inter(44, .bold)).tracking(-2)
+                    Text("h").font(.inter(20, .bold)).foregroundStyle(Theme.muted)
+                    Text(":").font(.inter(44, .bold)).padding(.horizontal, 2)
+                    Text(String(format: "%02d", now % 60)).font(.inter(44, .bold)).tracking(-2)
+                    Text("m").font(.inter(20, .bold)).foregroundStyle(Theme.muted)
                 }
+                .foregroundStyle(.white)
             }
             Spacer()
             if before > 0 {
@@ -354,26 +357,67 @@ struct LibraryView: View {
             }
             Image(systemName: "chevron.right").font(.inter(.footnote, .bold)).foregroundStyle(Theme.muted)
         }
-        .padding(18)
-        .card(22)
+        .padding(20)
+        .card(26)
     }
 
     private func tile(icon: String, title: String, detail: String, colors: [Color]) -> some View {
         HStack(spacing: 14) {
+            // Mochy keeps it grey: a soft glass square with a white icon
             ZStack {
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing))
-                Image(systemName: icon).font(.inter(.title3)).foregroundStyle(.white)
+                    .fill(Color.white.opacity(0.1))
+                Image(systemName: icon).font(.system(size: 20, weight: .semibold)).foregroundStyle(.white)
             }
-            .frame(width: 54, height: 54)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(.inter(.headline)).foregroundStyle(.white)
-                Text(detail).font(.inter(.subheadline)).foregroundStyle(Theme.muted)
+            .frame(width: 52, height: 52)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.inter(16, .semibold)).tracking(-0.5).foregroundStyle(.white)
+                Text(detail).font(.inter(13, .medium)).tracking(-0.2).foregroundStyle(Theme.muted)
             }
             Spacer()
             Image(systemName: "chevron.right").font(.inter(.footnote, .bold)).foregroundStyle(Theme.muted)
         }
         .padding(12)
-        .card(20)
+        .card(22)
+    }
+}
+
+/// Mochy's page title: big and tight at the top left, your picture (Settings) on the right
+struct MochyPageHeader: View {
+    let title: String
+
+    var body: some View {
+        HStack(alignment: .center) {
+            Text(title)
+                .font(.inter(34, .bold))
+                .tracking(-1.7)
+                .foregroundStyle(.white)
+            Spacer()
+            NavigationLink {
+                SettingsView()
+            } label: {
+                ProfileBubble(size: 36)
+            }
+            .buttonStyle(Pressable())
+        }
+        .padding(.top, 8)
+    }
+}
+
+/// your picture, or a person in a grey circle before you've signed in
+struct ProfileBubble: View {
+    var size: CGFloat = 36
+
+    var body: some View {
+        let social = Social.shared
+        if let me = social.me {
+            Avatar(name: me.name, data: social.avatars[me.id], size: size)
+        } else {
+            ZStack {
+                Circle().fill(Color.white.opacity(0.14))
+                Image(systemName: "person.fill").font(.system(size: size * 0.42, weight: .semibold)).foregroundStyle(.white)
+            }
+            .frame(width: size, height: size)
+        }
     }
 }
