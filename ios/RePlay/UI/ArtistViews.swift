@@ -1,0 +1,276 @@
+import SwiftUI
+
+/// An artist: their photo, top songs, albums and singles, videos, and artists like them.
+struct ArtistView: View {
+    let artist: ArtistRef
+    @State private var page: ArtistPage?
+    @State private var problem: String?
+    @State private var aboutOpen = false
+    @State private var starting = false
+
+    private var player: Player { Player.shared }
+    private var name: String { page?.artist.name ?? artist.name }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 26) {
+                hero
+                if let page {
+                    content(page)
+                } else if let problem {
+                    VStack(spacing: 10) {
+                        Text("This page didn't load").font(.headline)
+                        Text(problem).font(.subheadline).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
+                        Button("Try again") { Task { await load() } }.buttonStyle(.borderedProminent)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(20)
+                } else {
+                    ProgressView().frame(maxWidth: .infinity).padding(.top, 20)
+                }
+            }
+        }
+        .contentMargins(.bottom, 96, for: .scrollContent)
+        .background(Theme.background.ignoresSafeArea())
+        .ignoresSafeArea(edges: .top)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(.hidden, for: .navigationBar)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                if let url = URL(string: "https://music.youtube.com/channel/\(artist.id)") {
+                    ShareLink(item: url, message: Text(name)) {
+                        Image(systemName: "square.and.arrow.up")
+                    }
+                }
+            }
+        }
+        .task { await load() }
+    }
+
+    private var hero: some View {
+        ZStack(alignment: .bottomLeading) {
+            GeometryReader { geo in
+                AsyncImage(url: page?.bannerURL ?? artist.artworkURL, transaction: Transaction(animation: .easeOut(duration: 0.3))) { phase in
+                    if case .success(let image) = phase {
+                        image.resizable().scaledToFill()
+                    } else {
+                        Theme.gradient.opacity(0.3)
+                    }
+                }
+                .frame(width: geo.size.width, height: geo.size.height)
+                .clipped()
+            }
+            LinearGradient(colors: [.clear, Theme.background.opacity(0.55), Theme.background],
+                           startPoint: .center, endPoint: .bottom)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(name)
+                    .font(.system(size: 42, weight: .heavy))
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.6)
+                if let subtitle = page?.artist.subtitle ?? artist.subtitle {
+                    Text(subtitle).font(.subheadline.weight(.medium)).foregroundStyle(Color.white.opacity(0.75))
+                }
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 20)
+            .padding(.bottom, 4)
+        }
+        .frame(height: 380)
+    }
+
+    @ViewBuilder private func content(_ page: ArtistPage) -> some View {
+        HStack(spacing: 10) {
+            Button { Task { await start(page, shuffle: false) } } label: {
+                Pill(title: "Play", icon: "play.fill", iconColor: .black, filled: true)
+            }
+            Button { Task { await start(page, shuffle: true) } } label: {
+                Pill(title: "Shuffle", icon: "shuffle")
+            }
+            Button { Task { await radio(page) } } label: {
+                Pill(title: "Radio", icon: "dot.radiowaves.left.and.right")
+            }
+            if starting { ProgressView().padding(.leading, 4) }
+        }
+        .buttonStyle(Pressable())
+        .disabled(page.topSongs.isEmpty || starting)
+        .padding(.horizontal, 20)
+
+        if !page.topSongs.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .firstTextBaseline) {
+                    SectionTitle(title: "Top songs")
+                    if let all = page.allSongs {
+                        NavigationLink(value: all) {
+                            Text("See all").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.accent)
+                        }
+                    }
+                }
+                let top = Array(page.topSongs.prefix(5))
+                ForEach(top.indices, id: \.self) { i in
+                    HStack(spacing: 8) {
+                        Text("\(i + 1)")
+                            .font(.subheadline.weight(.bold).monospacedDigit())
+                            .foregroundStyle(Theme.muted)
+                            .frame(width: 18)
+                        SongRow(song: top[i]) { player.play(top[i], in: page.topSongs) }
+                    }
+                    .padding(.vertical, 3)
+                }
+            }
+            .padding(.horizontal, 20)
+        }
+
+        ForEach(page.shelves) { shelf in
+            VStack(alignment: .leading, spacing: 12) {
+                SectionTitle(title: shelf.title).padding(.horizontal, 20)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(alignment: .top, spacing: 14) {
+                        ForEach(shelf.items) { item in
+                            switch item {
+                            case .song(let song):
+                                SongCard(song: song) { player.play(song) }
+                            case .list(let list):
+                                NavigationLink(value: list) { ListCard(list: list) }
+                                    .buttonStyle(Pressable())
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 20)
+                }
+            }
+        }
+
+        if !page.similar.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
+                SectionTitle(title: "Fans also like").padding(.horizontal, 20)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(alignment: .top, spacing: 16) {
+                        ForEach(page.similar) { other in
+                            NavigationLink(value: other) { ArtistBubble(artist: other) }
+                                .buttonStyle(Pressable())
+                        }
+                    }
+                    .padding(.horizontal, 20)
+                }
+            }
+        }
+
+        if let about = page.about {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("About").font(.headline)
+                Text(about)
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.muted)
+                    .lineLimit(aboutOpen ? nil : 4)
+                if !aboutOpen {
+                    Text("More").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.accent)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(18)
+            .card()
+            .padding(.horizontal, 20)
+            .onTapGesture { withAnimation(.easeInOut(duration: 0.25)) { aboutOpen.toggle() } }
+        }
+
+        Text("From YouTube Music")
+            .font(.caption2)
+            .foregroundStyle(Theme.muted.opacity(0.6))
+            .frame(maxWidth: .infinity)
+    }
+
+    private func load() async {
+        problem = nil
+        do {
+            page = try await YouTube.shared.artist(artist.id)
+        } catch {
+            problem = error.localizedDescription
+        }
+    }
+
+    /// Play / Shuffle: every song when YouTube has the full list, the top songs otherwise
+    private func start(_ page: ArtistPage, shuffle: Bool) async {
+        starting = true
+        defer { starting = false }
+        var songs = page.topSongs
+        if let all = page.allSongs, let full = try? await YouTube.shared.songs(of: all), full.count > songs.count {
+            songs = full
+        }
+        player.playAll(songs, shuffle: shuffle)
+    }
+
+    /// the artist's radio: their songs and songs like them, endlessly
+    private func radio(_ page: ArtistPage) async {
+        starting = true
+        defer { starting = false }
+        if let id = page.radioId, let songs = try? await YouTube.shared.mix(id), !songs.isEmpty {
+            player.playAll(songs)
+        } else if let first = page.topSongs.first {
+            // a single song starts YouTube Music's radio after it
+            player.play(first)
+        }
+    }
+}
+
+/// a round artist photo with the name under it
+struct ArtistBubble: View {
+    let artist: ArtistRef
+    var size: CGFloat = 112
+
+    var body: some View {
+        VStack(spacing: 8) {
+            Artwork(url: artist.artworkURL, corner: 0)
+                .frame(width: size, height: size)
+                .clipShape(Circle())
+            Text(artist.name)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+        }
+        .frame(width: size)
+    }
+}
+
+/// Where artist and album links go; every navigation stack that can show an artist registers these.
+extension View {
+    func musicDestinations() -> some View {
+        navigationDestination(for: ArtistRef.self) { ArtistView(artist: $0) }
+            .navigationDestination(for: MusicList.self) { MusicListView(list: $0) }
+    }
+}
+
+/// what the player asks for when you tap the artist's name
+struct ArtistLookup: Identifiable {
+    let id = UUID()
+    let name: String
+}
+
+/// The artist from the player: finds them by name, then shows their page in its own sheet.
+struct ArtistSheet: View {
+    let name: String
+    @State private var artist: ArtistRef?
+    @State private var missing = false
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if let artist {
+                    ArtistView(artist: artist)
+                } else if missing {
+                    ContentUnavailableView("Couldn't find \(name)", systemImage: "person.crop.circle.badge.questionmark",
+                                           description: Text("YouTube Music has no artist page by that name"))
+                } else {
+                    ProgressView()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(Theme.background.ignoresSafeArea())
+                }
+            }
+            .musicDestinations()
+        }
+        .task {
+            guard artist == nil else { return }
+            artist = await YouTube.shared.findArtist(named: name)
+            missing = artist == nil
+        }
+    }
+}

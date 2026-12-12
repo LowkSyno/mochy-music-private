@@ -3,6 +3,8 @@ import SwiftUI
 struct SearchView: View {
     @State private var query = ""
     @State private var results: [Song] = []
+    @State private var finds = SearchFinds()
+    @State private var path = NavigationPath()
     @State private var suggestions: [String] = []
     @State private var searching = false
     @State private var problem: String?
@@ -13,7 +15,7 @@ struct SearchView: View {
     private var player: Player { Player.shared }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             List {
                 if query.trimmingCharacters(in: .whitespaces).isEmpty {
                     if library.searches.isEmpty {
@@ -60,6 +62,22 @@ struct SearchView: View {
                         Text(problem).foregroundStyle(Theme.muted)
                             .listRowBackground(Color.clear)
                     }
+                    if let top = finds.top {
+                        topArtist(top)
+                    }
+                    if !finds.artists.isEmpty {
+                        artistsRow
+                    }
+                    if !finds.albums.isEmpty {
+                        albumsRow
+                    }
+                    if !results.isEmpty && (finds.top != nil || !finds.albums.isEmpty) {
+                        Text("Songs")
+                            .font(.title3.weight(.bold))
+                            .padding(.top, 6)
+                            .listRowBackground(Color.clear)
+                            .listRowSeparator(.hidden)
+                    }
                     ForEach(results) { song in
                         SongRow(song: song) {
                             Library.shared.remember(search: searched)
@@ -85,12 +103,83 @@ struct SearchView: View {
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Songs, artists, vibes")
             .onSubmit(of: .search) { run(query) }
             .onChange(of: query) { _, text in typed(text) }
+            .musicDestinations()
             .task {
                 if query.isEmpty, let preset = UserDefaults.standard.string(forKey: "rpSearch") {
                     query = preset
                 }
             }
         }
+    }
+
+    private func topArtist(_ top: ArtistRef) -> some View {
+        Button {
+            Library.shared.remember(search: searched)
+            path.append(top)
+        } label: {
+            HStack(spacing: 14) {
+                Artwork(url: top.artworkURL, corner: 0)
+                    .frame(width: 76, height: 76)
+                    .clipShape(Circle())
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(top.name).font(.title3.weight(.bold)).foregroundStyle(.white).lineLimit(1)
+                    Text((["Artist"] + [top.subtitle].compactMap { $0 }).joined(separator: " • "))
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.muted)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.right").font(.footnote.weight(.bold)).foregroundStyle(Theme.muted)
+            }
+            .padding(12)
+            .card(20)
+        }
+        .buttonStyle(Pressable(scale: 0.98))
+        .listRowBackground(Color.clear)
+        .listRowSeparator(.hidden)
+        .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
+    }
+
+    private var artistsRow: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Artists").font(.title3.weight(.bold)).padding(.horizontal, 16)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(alignment: .top, spacing: 14) {
+                    ForEach(finds.artists) { artist in
+                        Button { path.append(artist) } label: {
+                            ArtistBubble(artist: artist, size: 96)
+                        }
+                        .buttonStyle(Pressable())
+                    }
+                }
+                .padding(.horizontal, 16)
+            }
+        }
+        .padding(.vertical, 6)
+        .listRowBackground(Color.clear)
+        .listRowSeparator(.hidden)
+        .listRowInsets(EdgeInsets())
+    }
+
+    private var albumsRow: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Albums").font(.title3.weight(.bold)).padding(.horizontal, 16)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(alignment: .top, spacing: 14) {
+                    ForEach(finds.albums) { album in
+                        Button { path.append(album) } label: {
+                            ListCard(list: album)
+                        }
+                        .buttonStyle(Pressable())
+                    }
+                }
+                .padding(.horizontal, 16)
+            }
+        }
+        .padding(.vertical, 6)
+        .listRowBackground(Color.clear)
+        .listRowSeparator(.hidden)
+        .listRowInsets(EdgeInsets())
     }
 
     private var emptyHint: some View {
@@ -116,6 +205,7 @@ struct SearchView: View {
         let trimmed = text.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else {
             results = []
+            finds = SearchFinds()
             suggestions = []
             problem = nil
             searched = ""
@@ -145,15 +235,31 @@ struct SearchView: View {
         searching = true
         problem = nil
         do {
-            let found = try await YouTube.shared.search(trimmed)
+            let found = try await YouTube.shared.searchAll(trimmed)
             guard !Task.isCancelled else { return }
-            results = found
+            results = found.songs
+            finds = found.finds
             searched = text
+            warmUp(found.finds)
         } catch {
             guard !Task.isCancelled else { return }
             problem = "Search didn't work: \(error.localizedDescription)"
+            finds = SearchFinds()
             searched = text
         }
         searching = false
+    }
+
+    /// loads the top artist's page while you look at the results, so tapping it opens straight away
+    private func warmUp(_ finds: SearchFinds) {
+        AppLog.note("search: top artist \(finds.top != nil ? "yes" : "no"), \(finds.artists.count) more artists, \(finds.albums.count) albums")
+        guard let top = finds.top else { return }
+        Task {
+            if let page = try? await YouTube.shared.artist(top.id) {
+                AppLog.note("artist page: \(page.topSongs.count) top songs, \(page.shelves.count) shelves (\(page.shelves.map(\.title).joined(separator: ", "))), \(page.similar.count) similar, all songs \(page.allSongs != nil ? "yes" : "no"), radio \(page.radioId != nil ? "yes" : "no")")
+            } else {
+                AppLog.note("artist page didn't load")
+            }
+        }
     }
 }

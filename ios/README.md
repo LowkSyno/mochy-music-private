@@ -52,6 +52,9 @@ Android app, so iPhone and Android friends see each other, react to each other a
   Siri knows "Continue my podcast in Re:Play"
 - Lyrics cards: hold a lyric line (or Share → Lyrics card), pick up to 6 lines and send them as a picture in the
   cover's colours: a card for chats or a full-size story for Instagram
+- Artists and albums: search shows the artist and their albums above the songs; an artist's page has their top
+  songs, albums, singles, videos, "fans also like" and Play / Shuffle / Radio. Tap the artist's name in the player
+  to open it
 - Sleep timer "when this song ends" (or "when this episode ends"); the next one waits, ready, for the morning
 
 ## Installing with AltStore (Windows PC)

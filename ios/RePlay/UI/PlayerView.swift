@@ -16,6 +16,7 @@ struct PlayerView: View {
     @State private var showLyrics = UserDefaults.standard.bool(forKey: "rpLyrics")
     @State private var showQueue = false
     @State private var lyricCard: LyricShareRequest?
+    @State private var artistLookup: ArtistLookup?
     @State private var scrubbing: Double?
     @State private var drift = false
 
@@ -60,6 +61,9 @@ struct PlayerView: View {
         }
         .sheet(item: $lyricCard) { request in
             LyricShareSheet(song: request.song, firstLine: request.line)
+        }
+        .sheet(item: $artistLookup) { lookup in
+            ArtistSheet(name: lookup.name)
         }
         .newPlaylistPrompt(host: "player")
         .overlay(alignment: .top) {
@@ -149,6 +153,11 @@ struct PlayerView: View {
                     .font(.body)
                     .foregroundStyle(Theme.muted)
                     .lineLimit(1)
+                    // tap the artist to open their page
+                    .onTapGesture {
+                        guard let song = player.current, !player.isPodcast, !song.artist.isEmpty else { return }
+                        artistLookup = ArtistLookup(name: song.artist)
+                    }
             }
             Spacer()
             if let song = player.current {

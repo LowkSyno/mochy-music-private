@@ -165,6 +165,51 @@ actor YouTube {
         }
     }
 
+    // MARK: - artists and albums
+
+    /// YouTube Music's own search filter for artists
+    private static let artistsFilter = "EgWKAQIgAWoKEAkQBRAKEAMQBA=="
+
+    private var artistPages: [String: (page: ArtistPage, at: Date)] = [:]
+
+    /// the songs (filtered search) plus the artists and albums (unfiltered search), side by side
+    func searchAll(_ query: String) async throws -> (songs: [Song], finds: SearchFinds) {
+        async let filtered = search(query)
+        let everything = try await post("search", client: .web, body: ["query": query])
+        let finds = ArtistParse.finds(in: everything)
+        let songs = (try? await filtered) ?? YouTube.unique(YouTube.songs(in: everything))
+        return (songs, finds)
+    }
+
+    /// an artist's page; kept for 30 minutes so going back and forth is instant
+    func artist(_ id: String) async throws -> ArtistPage {
+        if let kept = artistPages[id], Date().timeIntervalSince(kept.at) < 1800 { return kept.page }
+        let json = try await post("browse", client: .web, body: ["browseId": id])
+        guard let page = ArtistParse.page(id: id, json) else { throw YouTubeError.noStream("That artist page didn't load") }
+        artistPages[id] = (page, Date())
+        return page
+    }
+
+    /// the artist behind a name, for tapping the artist in the player
+    func findArtist(named name: String) async -> ArtistRef? {
+        let lead = ArtistParse.leadArtist(name)
+        guard !lead.isEmpty,
+              let json = try? await post("search", client: .web, body: ["query": lead, "params": YouTube.artistsFilter]) else { return nil }
+        let finds = ArtistParse.finds(in: json)
+        let all = [finds.top].compactMap { $0 } + finds.artists
+        return all.first { $0.name.caseInsensitiveCompare(lead) == .orderedSame } ?? all.first
+    }
+
+    /// a YouTube Music mix by its playlist id (an artist's radio or shuffle)
+    func mix(_ playlistId: String) async throws -> [Song] {
+        let json = try await post("next", client: .web, body: [
+            "playlistId": playlistId,
+            "isAudioOnly": true,
+            "enablePersistentPlaylistPanel": true,
+        ])
+        return YouTube.unique(json.findAll("playlistPanelVideoRenderer").compactMap { YouTube.panelSong($0) })
+    }
+
     // MARK: - podcasts (YouTube Music's podcast pages; only the web client answers with them)
 
     /// youtube music's own search filter for podcast shows
