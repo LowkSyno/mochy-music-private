@@ -132,7 +132,7 @@ struct WallpaperArt: View {
         } else {
             ZStack {
                 Color(hexString: palette.tint)
-                Image(systemName: "music.note").font(.system(size: 64, weight: .semibold)).opacity(0.6)
+                Image(systemName: "music.note").font(.inter(64, .semibold)).opacity(0.6)
             }
         }
     }
@@ -140,10 +140,10 @@ struct WallpaperArt: View {
     private func names(size: CGFloat, center: Bool) -> some View {
         VStack(alignment: center ? .center : .leading, spacing: 4) {
             Text(song.title)
-                .font(.system(size: size, weight: .heavy, design: .rounded))
+                .font(.inter(size, .heavy))
                 .lineLimit(2)
             Text(song.artist)
-                .font(.system(size: size * 0.66, weight: .semibold))
+                .font(.inter(size * 0.66, .semibold))
                 .opacity(0.75)
                 .lineLimit(1)
         }
@@ -206,7 +206,7 @@ struct WallpaperSheet: View {
                         .tint(Theme.accent)
                         .padding(.horizontal, 4)
                     Text("It saves to Photos. Open it there, tap Share, then Use as Wallpaper.\nWant a new one every song? In the Shortcuts app, add Re:Play's \u{201C}Get song wallpaper\u{201D} with a Set Wallpaper step after it.")
-                        .font(.footnote)
+                        .font(.inter(.footnote))
                         .foregroundStyle(Theme.muted)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -253,7 +253,7 @@ struct WallpaperSheet: View {
         Button { Task { await save() } } label: {
             Label(saved ? "Saved to Photos" : (saving ? "Saving…" : "Save to Photos"),
                   systemImage: saved ? "checkmark.circle.fill" : "square.and.arrow.down")
-                .font(.headline)
+                .font(.inter(.headline))
                 .foregroundStyle(.black)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 15)
@@ -310,9 +310,9 @@ private struct LockClock: View {
             let h = geo.size.height
             VStack(spacing: 0) {
                 Text(Date.now.formatted(.dateTime.weekday(.wide).day().month(.wide)))
-                    .font(.system(size: h * 0.021, weight: .semibold))
+                    .font(.inter(h * 0.021, .semibold))
                 Text(Date.now.formatted(.dateTime.hour(.defaultDigits(amPM: .omitted)).minute()))
-                    .font(.system(size: h * 0.105, weight: .semibold, design: .rounded))
+                    .font(.inter(h * 0.105, .semibold))
             }
             .foregroundStyle(.white.opacity(0.92))
             .shadow(color: .black.opacity(0.2), radius: 4)
@@ -362,27 +362,3 @@ struct SongWallpaperIntent: AppIntent {
     }
 }
 
-/// TEMP: all four looks side by side for the automatic screenshots; comes out next commit
-struct WallpaperCheckGrid: View {
-    let song: Song
-    @State private var shots: [UIImage] = []
-
-    var body: some View {
-        LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
-            ForEach(shots.indices, id: \.self) { i in
-                Image(uiImage: shots[i]).resizable().scaledToFit().overlay { LockClock() }
-            }
-        }
-        .padding(8)
-        .frame(maxHeight: .infinity)
-        .background(Color.black.ignoresSafeArea())
-        .task {
-            let cover = await SongWallpaper.cover(for: song)
-            let palette = cover.map { Covers.palette(of: $0) } ?? .plain
-            shots = WallpaperLook.allCases.compactMap {
-                SongWallpaper.render(WallpaperArt(song: song, cover: cover, palette: palette, look: $0), scale: 1.5)
-            }
-            AppLog.note("wallpaper check: \(shots.count) looks, cover \(cover == nil ? "no" : "yes")")
-        }
-    }
-}

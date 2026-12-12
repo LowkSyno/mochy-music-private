@@ -94,13 +94,13 @@ struct ListenTogetherCard: View {
     private func header(icon: String, title: String, detail: String) -> some View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: icon)
-                .font(.headline)
+                .font(.inter(.headline))
                 .foregroundStyle(.black.opacity(0.8))
                 .frame(width: 40, height: 40)
                 .background(Circle().fill(Theme.gradient))
             VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(.headline)
-                Text(detail).font(.subheadline).foregroundStyle(Theme.muted).lineLimit(2)
+                Text(title).font(.inter(.headline))
+                Text(detail).font(.inter(.subheadline)).foregroundStyle(Theme.muted).lineLimit(2)
             }
         }
     }
@@ -127,7 +127,7 @@ struct JoinRoomButton: View {
             }
         } label: {
             Label("Join", systemImage: "person.2.wave.2.fill")
-                .font(.footnote.weight(.bold))
+                .font(.inter(.footnote, .bold))
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
                 .background(Theme.gradient, in: Capsule())

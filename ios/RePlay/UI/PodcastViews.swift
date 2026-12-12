@@ -34,7 +34,7 @@ struct PodcastsView: View {
             }
             .padding(.vertical, 12)
         }
-        .contentMargins(.bottom, 96, for: .scrollContent)
+        .contentMargins(.bottom, 20, for: .scrollContent)
         .background(Theme.background.ignoresSafeArea())
         .navigationTitle("Podcasts")
         .searchable(text: $query, prompt: "Search podcasts")
@@ -89,9 +89,9 @@ struct PodcastsView: View {
             if podcasts.follows.isEmpty {
                 VStack(spacing: 10) {
                     Image(systemName: "mic.fill").font(.system(size: 36)).foregroundStyle(Theme.gradient)
-                    Text("Find a show").font(.headline)
+                    Text("Find a show").font(.inter(.headline))
                     Text("Search above, open a show and tap Follow. New episodes land here, and every episode remembers where you stopped.")
-                        .font(.subheadline)
+                        .font(.inter(.subheadline))
                         .foregroundStyle(Theme.muted)
                         .multilineTextAlignment(.center)
                 }
@@ -108,7 +108,7 @@ struct PodcastsView: View {
                                     .overlay(alignment: .topTrailing) {
                                         if (podcasts.latest[show.id] ?? []).contains(where: { podcasts.isNew($0) && podcasts.progress[$0.id] == nil }) {
                                             Text("NEW")
-                                                .font(.caption2.weight(.heavy))
+                                                .font(.inter(.caption2, .heavy))
                                                 .padding(.horizontal, 7)
                                                 .padding(.vertical, 4)
                                                 .background(Theme.accent, in: Capsule())
@@ -116,9 +116,9 @@ struct PodcastsView: View {
                                                 .padding(8)
                                         }
                                     }
-                                Text(show.title).font(.subheadline.weight(.semibold)).foregroundStyle(.white).lineLimit(1)
+                                Text(show.title).font(.inter(.subheadline, .semibold)).foregroundStyle(.white).lineLimit(1)
                                 if let author = show.author {
-                                    Text(author).font(.caption).foregroundStyle(Theme.muted).lineLimit(1)
+                                    Text(author).font(.inter(.caption)).foregroundStyle(Theme.muted).lineLimit(1)
                                 }
                             }
                         }
@@ -159,16 +159,16 @@ private struct ShowRow: View {
             Artwork(url: show.artworkURL, corner: 12)
                 .frame(width: 64, height: 64)
             VStack(alignment: .leading, spacing: 3) {
-                Text(show.title).font(.body.weight(.semibold)).foregroundStyle(.white).lineLimit(2)
+                Text(show.title).font(.inter(.body, .semibold)).foregroundStyle(.white).lineLimit(2)
                 if let author = show.author {
-                    Text(author).font(.subheadline).foregroundStyle(Theme.muted).lineLimit(1)
+                    Text(author).font(.inter(.subheadline)).foregroundStyle(Theme.muted).lineLimit(1)
                 }
             }
             Spacer()
             if Podcasts.shared.isFollowing(show.id) {
                 Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.accent)
             }
-            Image(systemName: "chevron.right").font(.footnote.weight(.bold)).foregroundStyle(Theme.muted)
+            Image(systemName: "chevron.right").font(.inter(.footnote, .bold)).foregroundStyle(Theme.muted)
         }
         .padding(10)
         .card(18)
@@ -188,7 +188,7 @@ struct PodcastHomeShelf: View {
                     NavigationLink {
                         PodcastsView()
                     } label: {
-                        Text("All").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.accent)
+                        Text("All").font(.inter(.subheadline, .semibold)).foregroundStyle(Theme.accent)
                     }
                 }
                 .padding(.horizontal, 20)
@@ -216,7 +216,7 @@ private struct ContinueCard: View {
                     .frame(width: 150, height: 150)
                     .overlay(alignment: .bottomLeading) {
                         Image(systemName: "play.fill")
-                            .font(.caption.weight(.bold))
+                            .font(.inter(.caption, .bold))
                             .foregroundStyle(.black)
                             .frame(width: 30, height: 30)
                             .background(Circle().fill(Color.white))
@@ -225,10 +225,10 @@ private struct ContinueCard: View {
                 ProgressView(value: entry.fraction)
                     .tint(Theme.accent)
                     .frame(width: 150)
-                Text(entry.episode.title).font(.subheadline.weight(.semibold)).foregroundStyle(.white).lineLimit(2)
+                Text(entry.episode.title).font(.inter(.subheadline, .semibold)).foregroundStyle(.white).lineLimit(2)
                     .frame(width: 150, alignment: .leading)
                 Text("\(EpisodeRow.minutes(entry.left)) left · \(entry.episode.showTitle)")
-                    .font(.caption)
+                    .font(.inter(.caption))
                     .foregroundStyle(Theme.muted)
                     .lineLimit(1)
                     .frame(width: 150, alignment: .leading)
@@ -265,16 +265,16 @@ struct EpisodeRow: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
                     if podcasts.isNew(episode) && saved == nil {
-                        Text("NEW").font(.caption2.weight(.heavy)).foregroundStyle(Theme.accent)
+                        Text("NEW").font(.inter(.caption2, .heavy)).foregroundStyle(Theme.accent)
                     }
-                    Text(meta).font(.caption).foregroundStyle(Theme.muted).lineLimit(1)
+                    Text(meta).font(.inter(.caption)).foregroundStyle(Theme.muted).lineLimit(1)
                 }
                 Text(episode.title)
-                    .font(.body.weight(.semibold))
+                    .font(.inter(.body, .semibold))
                     .foregroundStyle(isCurrent ? Theme.accent : (saved?.played == true ? Theme.muted : .white))
                     .lineLimit(2)
                 if let about = episode.description, !showsShow {
-                    Text(about).font(.caption).foregroundStyle(Theme.muted).lineLimit(2)
+                    Text(about).font(.inter(.caption)).foregroundStyle(Theme.muted).lineLimit(2)
                 }
                 if let saved, !saved.played, saved.position > 30 {
                     ProgressView(value: saved.fraction).tint(Theme.accent).padding(.top, 2)
@@ -285,7 +285,7 @@ struct EpisodeRow: View {
                 EpisodeMenuItems(episode: episode)
             } label: {
                 Image(systemName: saved?.played == true ? "checkmark.circle.fill" : "ellipsis")
-                    .font(.body.weight(.semibold))
+                    .font(.inter(.body, .semibold))
                     .foregroundStyle(saved?.played == true ? Theme.accent : Theme.muted)
                     .frame(width: 36, height: 44)
                     .contentShape(Rectangle())
@@ -390,7 +390,7 @@ struct PodcastShowView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .contentMargins(.bottom, 90, for: .scrollContent)
+        .contentMargins(.bottom, 20, for: .scrollContent)
         .background(Theme.background.ignoresSafeArea())
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
@@ -402,9 +402,9 @@ struct PodcastShowView: View {
                 .frame(width: 200, height: 200)
                 .shadow(color: .black.opacity(0.5), radius: 24, y: 12)
             VStack(spacing: 4) {
-                Text(current.title).font(.title2.weight(.bold)).multilineTextAlignment(.center)
+                Text(current.title).font(.inter(.title2, .bold)).multilineTextAlignment(.center)
                 if let author = current.author {
-                    Text(author).font(.subheadline).foregroundStyle(Theme.muted)
+                    Text(author).font(.inter(.subheadline)).foregroundStyle(Theme.muted)
                 }
             }
             HStack(spacing: 10) {
@@ -426,7 +426,7 @@ struct PodcastShowView: View {
             .buttonStyle(Pressable())
             if let about = page?.description {
                 Text(about)
-                    .font(.subheadline)
+                    .font(.inter(.subheadline))
                     .foregroundStyle(Theme.muted)
                     .lineLimit(aboutOpen ? nil : 3)
                     .multilineTextAlignment(.leading)

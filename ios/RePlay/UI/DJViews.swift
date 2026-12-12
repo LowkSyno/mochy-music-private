@@ -10,16 +10,16 @@ struct DJCard: View {
             ZStack {
                 Circle().fill(Theme.gradient)
                 Image(systemName: dj.isOn ? "waveform" : "headphones")
-                    .font(.title2.weight(.bold))
+                    .font(.inter(.title2, .bold))
                     .foregroundStyle(.black.opacity(0.8))
                     .symbolEffect(.variableColor.iterative, isActive: dj.isOn && Player.shared.isPlaying)
             }
             .frame(width: 58, height: 58)
             VStack(alignment: .leading, spacing: 3) {
                 Text(dj.isOn ? (dj.current?.run.rawValue ?? "Your DJ") : "Your DJ")
-                    .font(.headline)
+                    .font(.inter(.headline))
                 Text(dj.isOn ? "Your DJ is on · \(dj.segments.count) runs" : "A set from your own listening, with a voice between runs")
-                    .font(.subheadline)
+                    .font(.inter(.subheadline))
                     .foregroundStyle(Theme.muted)
                     .lineLimit(2)
             }
@@ -30,13 +30,13 @@ struct DJCard: View {
                 HStack(spacing: 6) {
                     Button { dj.switchItUp() } label: {
                         Image(systemName: "forward.end.fill")
-                            .font(.subheadline.weight(.bold))
+                            .font(.inter(.subheadline, .bold))
                             .frame(width: 38, height: 38)
                             .background(Circle().fill(Color.white.opacity(0.12)))
                     }
                     Button { dj.stop() } label: {
                         Image(systemName: "xmark")
-                            .font(.footnote.weight(.bold))
+                            .font(.inter(.footnote, .bold))
                             .foregroundStyle(Theme.muted)
                             .frame(width: 32, height: 38)
                     }
@@ -44,7 +44,7 @@ struct DJCard: View {
                 .buttonStyle(Pressable())
             } else {
                 Image(systemName: "play.fill")
-                    .font(.headline)
+                    .font(.inter(.headline))
                     .foregroundStyle(Theme.accent)
             }
         }
@@ -72,13 +72,13 @@ struct DJCaptionView: View {
             let cut = caption.text.index(caption.text.startIndex, offsetBy: min(max(caption.spokenTo, 0), caption.text.count))
             HStack(alignment: .top, spacing: 10) {
                 Image(systemName: "mic.fill")
-                    .font(.footnote.weight(.bold))
+                    .font(.inter(.footnote, .bold))
                     .foregroundStyle(.black.opacity(0.8))
                     .frame(width: 26, height: 26)
                     .background(Circle().fill(Theme.gradient))
                 (Text(caption.text[..<cut]).foregroundColor(.white)
                     + Text(caption.text[cut...]).foregroundColor(.white.opacity(caption.done ? 1 : 0.38)))
-                    .font(.subheadline.weight(.semibold))
+                    .font(.inter(.subheadline, .semibold))
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(.horizontal, 14)
@@ -155,7 +155,7 @@ struct DJVoicesView: View {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(name).foregroundStyle(.white)
-                    Text(detail).font(.caption).foregroundStyle(Theme.muted)
+                    Text(detail).font(.inter(.caption)).foregroundStyle(Theme.muted)
                 }
                 Spacer()
                 if voiceId == id {

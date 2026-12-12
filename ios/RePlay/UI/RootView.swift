@@ -2,15 +2,39 @@ import Combine
 import CoreSpotlight
 import SwiftUI
 
-enum AppTab: String, Hashable {
-    case home, search, friends, library
+/// the tabs, in the Android app's order
+enum AppTab: String, Hashable, CaseIterable {
+    case home, search, library, friends, settings
+
+    var title: String {
+        switch self {
+        case .home: return "Home"
+        case .search: return "Search"
+        case .library: return "Library"
+        case .friends: return "Friends"
+        case .settings: return "Settings"
+        }
+    }
+
+    /// Mochy's own tab icons: an outline, and a filled one for the tab you're on
+    var icon: String {
+        switch self {
+        case .home: return "navHome"
+        case .search: return "navSearch"
+        case .library: return "navLibrary"
+        case .friends: return "navFriends"
+        case .settings: return "navLogo"
+        }
+    }
+
+    var litIcon: String { icon + "Fill" }
+
+    var iconSize: CGFloat { self == .home || self == .search ? 22 : 24 }
 }
 
 struct RootView: View {
     @State private var tab: AppTab = .home
     @State private var showReport = false
-    // TEMP: screenshot check of the wallpaper looks; comes out next commit
-    @State private var wallpaperCheck: Song?
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("rp.shakeToReport") private var shakeToReport = true
 
@@ -21,30 +45,37 @@ struct RootView: View {
         @Bindable var playerState = Player.shared
         TabView(selection: $tab) {
             HomeView(tab: $tab)
-                .miniPlayerSpace()
-                .tabItem { Label("Home", systemImage: "house.fill") }
+                .bottomBarSpace()
                 .tag(AppTab.home)
             SearchView()
-                .miniPlayerSpace()
-                .tabItem { Label("Search", systemImage: "magnifyingglass") }
+                .bottomBarSpace()
                 .tag(AppTab.search)
-            FriendsView()
-                .miniPlayerSpace()
-                .tabItem { Label("Friends", systemImage: "person.2.fill") }
-                .tag(AppTab.friends)
-                .badge(social.pendingIncoming.count)
             LibraryView()
-                .miniPlayerSpace()
-                .tabItem { Label("Library", systemImage: "square.stack.fill") }
+                .bottomBarSpace()
                 .tag(AppTab.library)
+            FriendsView()
+                .bottomBarSpace()
+                .tag(AppTab.friends)
+            NavigationStack { SettingsView() }
+                .bottomBarSpace()
+                .tag(AppTab.settings)
         }
         .tint(Theme.accent)
-        .overlay(alignment: .bottom) {
-            if player.current != nil {
-                MiniPlayer()
-                    .padding(.horizontal, 10)
-                    .padding(.bottom, 56)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+        // Mochy's floating glass: the mini player riding on the tab bar
+        .overlay {
+            GeometryReader { geo in
+                VStack(spacing: 8) {
+                    if player.current != nil {
+                        MiniPlayer()
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
+                    MochyTabBar(tab: $tab, friendsBadge: social.pendingIncoming.count)
+                }
+                .padding(.horizontal, 22)
+                // tucked a little into the home indicator's space, like the Android bar
+                .padding(.bottom, geo.safeAreaInsets.bottom > 0 ? -8 : 12)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                .animation(.spring(response: 0.42, dampingFraction: 0.86), value: player.current == nil)
             }
         }
         .overlay(alignment: .top) {
@@ -53,13 +84,12 @@ struct RootView: View {
         // what the DJ is saying, just above the mini player
         .overlay(alignment: .bottom) {
             DJCaptionView()
-                .padding(.bottom, 132)
+                .padding(.bottom, player.current == nil ? 72 : 144)
                 .animation(.spring(duration: 0.35), value: DJ.shared.caption == nil)
         }
         .sheet(isPresented: $playerState.showFullPlayer) {
             PlayerView()
         }
-        .fullScreenCover(item: $wallpaperCheck) { WallpaperCheckGrid(song: $0) }
         .sheet(isPresented: $showReport) {
             ReportSheet()
         }
@@ -109,20 +139,6 @@ struct RootView: View {
     private func applyLaunchOptions() {
         let options = UserDefaults.standard
         if let raw = options.string(forKey: "rpTab"), let picked = AppTab(rawValue: raw) { tab = picked }
-        #if DEBUG
-        // TEMP: the lyrics shot leaves a note so the next shot shows the wallpaper looks
-        if ProcessInfo.processInfo.arguments.contains("-rpLyrics") {
-            options.set(true, forKey: "rpCheckWallpaper")
-        } else if options.bool(forKey: "rpCheckWallpaper") {
-            options.removeObject(forKey: "rpCheckWallpaper")
-            Task {
-                try? await Task.sleep(nanoseconds: 2_000_000_000)
-                var song = Player.shared.current
-                if song == nil { song = try? await YouTube.shared.search("blinding lights").first }
-                wallpaperCheck = song
-            }
-        }
-        #endif
         if let query = options.string(forKey: "rpPlaySearch") {
             Task {
                 guard let first = try? await YouTube.shared.search(query).first else { return }
@@ -194,19 +210,86 @@ struct RootView: View {
     }
 }
 
-/// Leaves room at the bottom of every tab so the mini player never hides the last row.
-private struct MiniPlayerSpace: ViewModifier {
+/// Leaves room at the bottom of every tab so the floating bar and mini player never hide the last row,
+/// and puts the stock tab bar away for good.
+private struct BottomBarSpace: ViewModifier {
     func body(content: Content) -> some View {
-        content.safeAreaInset(edge: .bottom, spacing: 0) {
-            if Player.shared.current != nil {
-                Color.clear.frame(height: 66).allowsHitTesting(false)
+        content
+            .toolbar(.hidden, for: .tabBar)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                Color.clear
+                    .frame(height: Player.shared.current != nil ? 134 : 62)
+                    .allowsHitTesting(false)
             }
-        }
     }
 }
 
 extension View {
-    func miniPlayerSpace() -> some View { modifier(MiniPlayerSpace()) }
+    func bottomBarSpace() -> some View { modifier(BottomBarSpace()) }
+
+    /// Mochy's frosted chrome: dark glass, a fine light edge and a soft shadow
+    func mochyGlass<S: InsettableShape>(_ shape: S) -> some View {
+        background {
+            ZStack {
+                shape.fill(.ultraThinMaterial)
+                shape.fill(Color.black.opacity(0.34))
+            }
+        }
+        .clipShape(shape)
+        .overlay(
+            shape.strokeBorder(
+                LinearGradient(colors: [.white.opacity(0.24), .white.opacity(0.05)], startPoint: .top, endPoint: .bottom),
+                lineWidth: 1
+            )
+        )
+        .shadow(color: .black.opacity(0.38), radius: 18, y: 8)
+    }
+}
+
+/// The floating tab bar: icons only, the tab you're on lit up with a soft pill that slides between them.
+struct MochyTabBar: View {
+    @Binding var tab: AppTab
+    var friendsBadge = 0
+    @Namespace private var pill
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(AppTab.allCases, id: \.self) { item in
+                let lit = item == tab
+                Button {
+                    if !lit { Haptics.tap() }
+                    withAnimation(.spring(response: 0.36, dampingFraction: 0.8)) { tab = item }
+                } label: {
+                    ZStack {
+                        if lit {
+                            Capsule()
+                                .fill(Color.white.opacity(0.13))
+                                .matchedGeometryEffect(id: "pill", in: pill)
+                                .padding(.vertical, 7)
+                        }
+                        Image(lit ? item.litIcon : item.icon)
+                            .renderingMode(.template)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: item.iconSize, height: item.iconSize)
+                            .foregroundStyle(Color.white.opacity(lit ? 1 : 0.7))
+                            .overlay(alignment: .topTrailing) {
+                                if item == .friends && friendsBadge > 0 {
+                                    Circle().fill(Color.white).frame(width: 8, height: 8).offset(x: 5, y: -3)
+                                }
+                            }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(Pressable(scale: 0.85))
+                .accessibilityLabel(item.title)
+            }
+        }
+        .padding(.horizontal, 7)
+        .frame(height: 64)
+        .mochyGlass(Capsule())
+    }
 }
 
 struct MiniPlayer: View {
@@ -215,13 +298,25 @@ struct MiniPlayer: View {
     var body: some View {
         if let song = player.current {
             HStack(spacing: 12) {
-                Artwork(url: song.artworkSmall, corner: 10)
-                    .frame(width: 44, height: 44)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(song.title).font(.subheadline.weight(.semibold)).lineLimit(1)
-                    Text(song.artist).font(.caption).foregroundStyle(Theme.muted).lineLimit(1)
+                Artwork(url: song.artworkSmall, corner: 14)
+                    .frame(width: 48, height: 48)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(song.title)
+                        .font(.inter(15, .semibold))
+                        .tracking(-0.4)
+                        .lineLimit(1)
+                    Text(song.artist)
+                        .font(.inter(13, .medium))
+                        .tracking(-0.2)
+                        .foregroundStyle(Color.white.opacity(0.72))
+                        .lineLimit(1)
                 }
-                Spacer(minLength: 8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                // long titles fade out before the buttons instead of ending in "…" right against them
+                .mask(
+                    LinearGradient(stops: [.init(color: .black, location: 0.82), .init(color: .clear, location: 1)],
+                                   startPoint: .leading, endPoint: .trailing)
+                )
                 Button {
                     player.toggle()
                 } label: {
@@ -230,43 +325,28 @@ struct MiniPlayer: View {
                             ProgressView().tint(.white)
                         } else {
                             Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                                .font(.title3)
+                                .font(.system(size: 22, weight: .bold))
                                 .contentTransition(.symbolEffect(.replace))
                         }
                     }
-                    .frame(width: 40, height: 40)
+                    .frame(width: 36, height: 36)
                 }
-                .buttonStyle(Pressable(scale: 0.85))
+                .buttonStyle(Pressable(scale: 0.8))
                 Button {
                     player.next()
                 } label: {
-                    Image(systemName: "forward.fill").font(.body).frame(width: 36, height: 40)
+                    Image(systemName: "forward.fill")
+                        .font(.system(size: 19, weight: .bold))
+                        .frame(width: 36, height: 36)
                 }
-                .buttonStyle(Pressable(scale: 0.85))
+                .buttonStyle(Pressable(scale: 0.8))
             }
             .foregroundStyle(.white)
             .padding(.leading, 8)
-            .padding(.trailing, 6)
-            .padding(.vertical, 8)
-            .background {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 18, style: .continuous).fill(.ultraThinMaterial)
-                    RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.black.opacity(0.25))
-                }
-            }
-            .overlay(alignment: .bottom) {
-                GeometryReader { geo in
-                    Capsule()
-                        .fill(Theme.accent)
-                        .frame(width: geo.size.width * player.progress, height: 2)
-                }
-                .frame(height: 2)
-                .padding(.horizontal, 16)
-            }
-            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Theme.stroke, lineWidth: 1))
-            .shadow(color: .black.opacity(0.45), radius: 18, y: 8)
-            .contentShape(Rectangle())
+            .padding(.trailing, 12)
+            .frame(height: 64)
+            .mochyGlass(Capsule())
+            .contentShape(Capsule())
             .onTapGesture { player.showFullPlayer = true }
             .gesture(
                 DragGesture(minimumDistance: 24).onEnded { drag in
@@ -291,14 +371,14 @@ struct ToastView: View {
             if let toast = toaster.current {
                 HStack(spacing: 10) {
                     if let emoji = toast.emoji {
-                        Text(emoji).font(.title2)
+                        Text(emoji).font(.inter(.title2))
                     } else if let icon = toast.icon {
-                        Image(systemName: icon).font(.headline).foregroundStyle(Theme.accent)
+                        Image(systemName: icon).font(.inter(.headline)).foregroundStyle(Theme.accent)
                     }
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(toast.title).font(.subheadline.weight(.semibold)).lineLimit(2)
+                        Text(toast.title).font(.inter(.subheadline, .semibold)).lineLimit(2)
                         if let detail = toast.detail {
-                            Text(detail).font(.caption).foregroundStyle(Theme.muted).lineLimit(2)
+                            Text(detail).font(.inter(.caption)).foregroundStyle(Theme.muted).lineLimit(2)
                         }
                     }
                 }

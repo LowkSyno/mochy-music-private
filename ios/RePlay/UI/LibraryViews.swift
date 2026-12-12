@@ -23,13 +23,13 @@ struct SongRow: View {
                 }
             VStack(alignment: .leading, spacing: 3) {
                 Text(song.title)
-                    .font(.body.weight(.medium))
+                    .font(.inter(.body, .medium))
                     .foregroundStyle(isCurrent ? Theme.accent : Color.white)
                     .lineLimit(1)
                 HStack(spacing: 5) {
                     DownloadBadge(id: song.id)
                     Text(subtitle)
-                        .font(.subheadline)
+                        .font(.inter(.subheadline))
                         .foregroundStyle(Theme.muted)
                         .lineLimit(1)
                 }
@@ -39,7 +39,7 @@ struct SongRow: View {
                 SongMenuItems(song: song)
             } label: {
                 Image(systemName: "ellipsis")
-                    .font(.body.weight(.semibold))
+                    .font(.inter(.body, .semibold))
                     .foregroundStyle(Theme.muted)
                     .frame(width: 36, height: 44)
                     .contentShape(Rectangle())
@@ -115,8 +115,8 @@ struct MusicListView: View {
                     .frame(width: 220, height: 220)
                     .shadow(color: .black.opacity(0.5), radius: 24, y: 12)
                 VStack(spacing: 4) {
-                    Text(list.title).font(.title2.weight(.bold)).multilineTextAlignment(.center)
-                    Text(list.subtitle).font(.subheadline).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
+                    Text(list.title).font(.inter(.title2, .bold)).multilineTextAlignment(.center)
+                    Text(list.subtitle).font(.inter(.subheadline)).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
                         // an album's artist: tap to open their page
                         .onTapGesture {
                             guard list.id.hasPrefix("MPRE"), let artist = albumArtist else { return }
@@ -156,7 +156,7 @@ struct MusicListView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .contentMargins(.bottom, 90, for: .scrollContent)
+        .contentMargins(.bottom, 20, for: .scrollContent)
         .background(Theme.background.ignoresSafeArea())
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -239,7 +239,7 @@ struct SongsListView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .contentMargins(.bottom, 90, for: .scrollContent)
+        .contentMargins(.bottom, 20, for: .scrollContent)
         .background(Theme.background.ignoresSafeArea())
         .navigationTitle(title)
         .toolbar {
@@ -308,7 +308,7 @@ struct LibraryView: View {
                 .padding(.horizontal, 20)
                 .padding(.top, 8)
             }
-            .contentMargins(.bottom, 96, for: .scrollContent)
+            .contentMargins(.bottom, 20, for: .scrollContent)
             .background(Theme.background.ignoresSafeArea())
             .navigationTitle("Library")
             .musicDestinations()
@@ -340,19 +340,19 @@ struct LibraryView: View {
         let before = library.minutes(weeksAgo: 1)
         return HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("This week").font(.subheadline.weight(.medium)).foregroundStyle(Theme.muted)
+                Text("This week").font(.inter(.subheadline, .medium)).foregroundStyle(Theme.muted)
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text("\(now)").font(.system(size: 44, weight: .heavy, design: .rounded)).foregroundStyle(Theme.gradient)
-                    Text("min listened").font(.headline).foregroundStyle(Theme.muted)
+                    Text("\(now)").font(.inter(44, .heavy)).foregroundStyle(Theme.gradient)
+                    Text("min listened").font(.inter(.headline)).foregroundStyle(Theme.muted)
                 }
             }
             Spacer()
             if before > 0 {
                 Text(now >= before ? "▲ vs last week" : "▼ vs last week")
-                    .font(.caption.weight(.semibold))
+                    .font(.inter(.caption, .semibold))
                     .foregroundStyle(now >= before ? Color.green : Color.orange)
             }
-            Image(systemName: "chevron.right").font(.footnote.weight(.bold)).foregroundStyle(Theme.muted)
+            Image(systemName: "chevron.right").font(.inter(.footnote, .bold)).foregroundStyle(Theme.muted)
         }
         .padding(18)
         .card(22)
@@ -363,15 +363,15 @@ struct LibraryView: View {
             ZStack {
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .fill(LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing))
-                Image(systemName: icon).font(.title3).foregroundStyle(.white)
+                Image(systemName: icon).font(.inter(.title3)).foregroundStyle(.white)
             }
             .frame(width: 54, height: 54)
             VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(.headline).foregroundStyle(.white)
-                Text(detail).font(.subheadline).foregroundStyle(Theme.muted)
+                Text(title).font(.inter(.headline)).foregroundStyle(.white)
+                Text(detail).font(.inter(.subheadline)).foregroundStyle(Theme.muted)
             }
             Spacer()
-            Image(systemName: "chevron.right").font(.footnote.weight(.bold)).foregroundStyle(Theme.muted)
+            Image(systemName: "chevron.right").font(.inter(.footnote, .bold)).foregroundStyle(Theme.muted)
         }
         .padding(12)
         .card(20)

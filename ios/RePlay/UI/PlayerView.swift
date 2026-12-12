@@ -106,13 +106,13 @@ struct PlayerView: View {
     private var topBar: some View {
         HStack {
             Button { dismiss() } label: {
-                Image(systemName: "chevron.down").font(.headline).frame(width: 40, height: 40)
+                Image(systemName: "chevron.down").font(.inter(.headline)).frame(width: 40, height: 40)
             }
             Spacer()
             VStack(spacing: 1) {
-                Text(roomLabel ?? "NOW PLAYING").font(.caption2.weight(.bold)).foregroundStyle(roomLabel == nil ? Theme.muted : Theme.accent)
+                Text(roomLabel ?? "NOW PLAYING").font(.inter(.caption2, .bold)).foregroundStyle(roomLabel == nil ? Theme.muted : Theme.accent)
                 if let album = player.current?.album {
-                    Text(album).font(.caption.weight(.semibold)).lineLimit(1)
+                    Text(album).font(.inter(.caption, .semibold)).lineLimit(1)
                 }
             }
             Spacer()
@@ -121,7 +121,7 @@ struct PlayerView: View {
                     SongMenuItems(song: song)
                 }
             } label: {
-                Image(systemName: "ellipsis").font(.headline).frame(width: 40, height: 40)
+                Image(systemName: "ellipsis").font(.inter(.headline)).frame(width: 40, height: 40)
             }
         }
         .padding(.top, 14)
@@ -151,10 +151,10 @@ struct PlayerView: View {
         HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(player.current?.title ?? "")
-                    .font(.title2.weight(.bold))
+                    .font(.inter(.title2, .bold))
                     .lineLimit(1)
                 Text(player.current?.artist ?? "")
-                    .font(.body)
+                    .font(.inter(.body))
                     .foregroundStyle(Theme.muted)
                     .lineLimit(1)
                     // tap the artist to open their page
@@ -168,7 +168,7 @@ struct PlayerView: View {
                 let liked = library.isLiked(song)
                 Button { library.toggleLike(song) } label: {
                     Image(systemName: liked ? "heart.fill" : "heart")
-                        .font(.title2)
+                        .font(.inter(.title2))
                         .foregroundStyle(liked ? Theme.accent : Color.white)
                         .symbolEffect(.bounce, value: liked)
                         .frame(width: 44, height: 44)
@@ -209,7 +209,7 @@ struct PlayerView: View {
                 Spacer()
                 Text("-" + Song.clock(max(0, total - shown)))
             }
-            .font(.caption.monospacedDigit())
+            .font(.inter(.caption).monospacedDigit())
             .foregroundStyle(Theme.muted)
         }
     }
@@ -220,14 +220,14 @@ struct PlayerView: View {
                 // talk speed: 1× → 1.25× → 1.5× → 2× → 0.8×
                 Button { Podcasts.shared.nextSpeed() } label: {
                     Text(Self.speedLabel(Podcasts.shared.speed))
-                        .font(.subheadline.weight(.heavy).monospacedDigit())
+                        .font(.inter(.subheadline, .heavy).monospacedDigit())
                         .foregroundStyle(Podcasts.shared.speed == 1 ? Color.white.opacity(0.7) : Theme.accent)
                         .frame(width: 44, height: 44)
                 }
             } else {
                 Button { player.toggleShuffle() } label: {
                     Image(systemName: "shuffle")
-                        .font(.title3)
+                        .font(.inter(.title3))
                         .foregroundStyle(player.shuffled ? Theme.accent : Color.white.opacity(0.7))
                         .frame(width: 44, height: 44)
                 }
@@ -235,7 +235,7 @@ struct PlayerView: View {
             Spacer()
             if player.isPodcast {
                 Button { player.skip(by: -15) } label: {
-                    Image(systemName: "gobackward.15").font(.system(size: 28, weight: .semibold)).frame(width: 56, height: 56)
+                    Image(systemName: "gobackward.15").font(.inter(28, .semibold)).frame(width: 56, height: 56)
                 }
             } else {
                 Button { player.previous() } label: {
@@ -250,7 +250,7 @@ struct PlayerView: View {
                         ProgressView().tint(.black)
                     } else {
                         Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                            .font(.system(size: 32, weight: .bold))
+                            .font(.inter(32, .bold))
                             .foregroundStyle(.black)
                             .contentTransition(.symbolEffect(.replace))
                     }
@@ -259,7 +259,7 @@ struct PlayerView: View {
             Spacer()
             if player.isPodcast {
                 Button { player.skip(by: 30) } label: {
-                    Image(systemName: "goforward.30").font(.system(size: 28, weight: .semibold)).frame(width: 56, height: 56)
+                    Image(systemName: "goforward.30").font(.inter(28, .semibold)).frame(width: 56, height: 56)
                 }
             } else {
                 Button { player.next() } label: {
@@ -271,7 +271,7 @@ struct PlayerView: View {
                 // the next episode in the list
                 Button { player.next() } label: {
                     Image(systemName: "forward.end.fill")
-                        .font(.title3)
+                        .font(.inter(.title3))
                         .foregroundStyle(Color.white.opacity(player.upNext.isEmpty ? 0.3 : 0.7))
                         .frame(width: 44, height: 44)
                 }
@@ -279,7 +279,7 @@ struct PlayerView: View {
             } else {
                 Button { player.cycleRepeat() } label: {
                     Image(systemName: player.repeatMode == .one ? "repeat.1" : "repeat")
-                        .font(.title3)
+                        .font(.inter(.title3))
                         .foregroundStyle(player.repeatMode == .off ? Color.white.opacity(0.7) : Theme.accent)
                         .frame(width: 44, height: 44)
                 }
@@ -344,7 +344,7 @@ struct PlayerView: View {
                 Image(systemName: "list.bullet").frame(width: 44, height: 44)
             }
         }
-        .font(.title3)
+        .font(.inter(.title3))
         .buttonStyle(Pressable(scale: 0.86))
     }
 }
@@ -371,7 +371,7 @@ struct LyricsPanel: View {
                 ProgressView().tint(.white)
             } else if lines.isEmpty {
                 VStack(spacing: 8) {
-                    Text("🥀").font(.largeTitle)
+                    Text("🥀").font(.inter(.largeTitle))
                     Text("No lyrics for this one").foregroundStyle(Theme.muted)
                 }
             } else {
@@ -380,7 +380,7 @@ struct LyricsPanel: View {
                         VStack(alignment: .leading, spacing: 18) {
                             ForEach(lines) { line in
                                 Text(line.text.isEmpty ? "♪" : line.text)
-                                    .font(.system(size: 26, weight: .bold, design: .rounded))
+                                    .font(.inter(26, .bold))
                                     .foregroundStyle(line.id == active || active == nil ? Color.white : Color.white.opacity(0.32))
                                     .scaleEffect(line.id == active ? 1.0 : 0.97, anchor: .leading)
                                     .animation(.spring(response: 0.4, dampingFraction: 0.8), value: active)

@@ -54,30 +54,30 @@ struct BlendView: View {
                 ProgressView().padding(.vertical, 30)
             } else if let problem {
                 Text(problem)
-                    .font(.subheadline)
+                    .font(.inter(.subheadline))
                     .foregroundStyle(Theme.muted)
                     .multilineTextAlignment(.center)
                     .padding(.vertical, 20)
             } else {
                 VStack(spacing: 4) {
-                    Text(title).font(.title3.weight(.bold)).multilineTextAlignment(.center)
+                    Text(title).font(.inter(.title3, .bold)).multilineTextAlignment(.center)
                     Text("\(Blend.groupMatch(members))% taste match")
-                        .font(.system(size: 30, weight: .heavy, design: .rounded))
+                        .font(.inter(30, .heavy))
                         .foregroundStyle(Theme.gradient)
                     Text("A fresh mix every day, the same on all your phones")
-                        .font(.caption)
+                        .font(.inter(.caption))
                         .foregroundStyle(Theme.muted)
                 }
                 let artists = Blend.sharedArtists(members)
                 if !artists.isEmpty {
                     VStack(spacing: 8) {
-                        Text("You all play").font(.caption.weight(.semibold)).foregroundStyle(Theme.muted)
+                        Text("You all play").font(.inter(.caption, .semibold)).foregroundStyle(Theme.muted)
                         FlowChips(items: artists)
                     }
                 }
                 if !missing.isEmpty {
                     Text("\(missing.joined(separator: ", ")) \(missing.count == 1 ? "hasn't" : "haven't") played enough on Re:Play yet, so they're not in today's mix.")
-                        .font(.caption)
+                        .font(.inter(.caption))
                         .foregroundStyle(.orange)
                         .multilineTextAlignment(.center)
                 }
@@ -122,11 +122,11 @@ struct BlendView: View {
                 .frame(width: 50, height: 50)
             VStack(alignment: .leading, spacing: 3) {
                 Text(item.song.title)
-                    .font(.body.weight(.medium))
+                    .font(.inter(.body, .medium))
                     .foregroundStyle(player.current?.id == item.id ? Theme.accent : .white)
                     .lineLimit(1)
                 Text(item.song.artist)
-                    .font(.subheadline)
+                    .font(.inter(.subheadline))
                     .foregroundStyle(Theme.muted)
                     .lineLimit(1)
             }
@@ -198,7 +198,7 @@ private struct FlowChips: View {
     private func chips(_ list: [String]) -> some View {
         ForEach(list, id: \.self) { name in
             Text(name)
-                .font(.caption.weight(.semibold))
+                .font(.inter(.caption, .semibold))
                 .lineLimit(1)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
@@ -229,7 +229,7 @@ struct BlendPickerSheet: View {
                                 Text(friend.profile.name).foregroundStyle(.white)
                                 Spacer()
                                 Image(systemName: picked.contains(friend.id) ? "checkmark.circle.fill" : "circle")
-                                    .font(.title3)
+                                    .font(.inter(.title3))
                                     .foregroundStyle(picked.contains(friend.id) ? Theme.accent : Theme.muted)
                             }
                         }

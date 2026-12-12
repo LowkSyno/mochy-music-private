@@ -13,14 +13,18 @@ struct HomeView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
+                HomeHero(tab: $tab, shelves: shelves)
+                    // the rows tuck a little under the hero's black, like the Android app
+                    .padding(.bottom, -7)
                 VStack(alignment: .leading, spacing: 30) {
-                    header
-                    DJCard()
+                    if DJ.shared.isOn {
+                        DJCard().padding(.horizontal, Theme.inset - 16)
+                    }
                     if !social.listeningNow.isEmpty {
                         friendsPlaying
                     }
                     if !library.recent.isEmpty {
-                        songShelf(title: "Jump back in", songs: Array(library.recent.prefix(15)), playsAsList: true)
+                        songShelf(title: "Recently Played", songs: Array(library.recent.prefix(15)), playsAsList: true)
                     }
                     PodcastHomeShelf()
                     if !library.liked.isEmpty {
@@ -36,25 +40,27 @@ struct HomeView: View {
                     }
                     if let problem, shelves.isEmpty {
                         VStack(spacing: 10) {
-                            Text("Home didn't load").font(.headline)
-                            Text(problem).font(.subheadline).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
+                            Text("Home didn't load").font(.inter(.headline))
+                            Text(problem).font(.inter(.subheadline)).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
                             Button("Try again") { Task { await load() } }
                                 .buttonStyle(.borderedProminent)
                         }
                         .frame(maxWidth: .infinity)
                         .padding(20)
                         .card()
-                        .padding(.horizontal, 20)
+                        .padding(.horizontal, Theme.inset - 16)
                     }
                     Text("Re:Play · built on Mochy Music by realidkroo")
-                        .font(.caption2)
+                        .font(.inter(.caption2))
                         .foregroundStyle(Theme.muted.opacity(0.6))
                         .frame(maxWidth: .infinity)
                         .padding(.top, 8)
                 }
-                .padding(.vertical, 12)
+                .padding(.bottom, 12)
             }
-            .contentMargins(.bottom, 96, for: .scrollContent)
+            .scrollIndicators(.hidden)
+            .ignoresSafeArea(edges: .top)
+            .contentMargins(.bottom, 20, for: .scrollContent)
             .background(Theme.background.ignoresSafeArea())
             .refreshable { await load() }
             .task {
@@ -79,49 +85,9 @@ struct HomeView: View {
         loading = false
     }
 
-    private var greeting: String {
-        let hour = Calendar.current.component(.hour, from: Date())
-        switch hour {
-        case 5..<12: return "Good morning"
-        case 12..<18: return "Good afternoon"
-        case 18..<23: return "Good evening"
-        default: return "Late night vibes"
-        }
-    }
-
-    private var header: some View {
-        HStack(alignment: .center) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(greeting).font(.subheadline.weight(.medium)).foregroundStyle(Theme.muted)
-                Text("Re:Play")
-                    .font(.system(size: 34, weight: .heavy, design: .rounded))
-                    .foregroundStyle(Theme.gradient)
-            }
-            Spacer()
-            Button {
-                tab = .friends
-            } label: {
-                HStack(spacing: -10) {
-                    ForEach(social.online.prefix(3)) { friend in
-                        Avatar(name: friend.profile.name, data: social.avatars[friend.id], size: 32)
-                            .overlay(Circle().stroke(Theme.background, lineWidth: 2))
-                    }
-                    ZStack {
-                        Circle().fill(Theme.surfaceStrong).frame(width: 36, height: 36)
-                        Image(systemName: "person.2.fill").font(.footnote).foregroundStyle(.white)
-                    }
-                    .padding(.leading, social.online.isEmpty ? 0 : 14)
-                }
-            }
-            .buttonStyle(Pressable())
-        }
-        .padding(.horizontal, 20)
-    }
-
     private var friendsPlaying: some View {
         VStack(alignment: .leading, spacing: 12) {
-            SectionTitle(title: "Friends are playing", subtitle: "Tap to listen along")
-                .padding(.horizontal, 20)
+            HomeSectionHeader(title: "Friends are playing")
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 14) {
                     ForEach(social.listeningNow) { friend in
@@ -141,8 +107,8 @@ struct HomeView: View {
                                             .background(.ultraThinMaterial, in: Capsule())
                                             .padding(8)
                                         }
-                                    Text(song.title).font(.subheadline.weight(.semibold)).lineLimit(1)
-                                    Text(friend.profile.name).font(.caption).foregroundStyle(Theme.muted).lineLimit(1)
+                                    Text(song.title).font(.inter(.subheadline, .semibold)).lineLimit(1)
+                                    Text(friend.profile.name).font(.inter(.caption)).foregroundStyle(Theme.muted).lineLimit(1)
                                 }
                                 .frame(width: 140)
                             }
@@ -150,7 +116,7 @@ struct HomeView: View {
                         }
                     }
                 }
-                .padding(.horizontal, 20)
+                .padding(.horizontal, Theme.inset)
             }
         }
     }
@@ -162,44 +128,44 @@ struct HomeView: View {
             HStack(spacing: 14) {
                 ZStack {
                     RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.gradient)
-                    Image(systemName: "heart.fill").font(.title2).foregroundStyle(.black.opacity(0.8))
+                    Image(systemName: "heart.fill").font(.inter(.title2)).foregroundStyle(.black.opacity(0.8))
                 }
                 .frame(width: 58, height: 58)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("Shuffle your likes").font(.headline)
-                    Text("\(library.liked.count) songs you hearted").font(.subheadline).foregroundStyle(Theme.muted)
+                    Text("Shuffle your likes").font(.inter(.headline))
+                    Text("\(library.liked.count) songs you hearted").font(.inter(.subheadline)).foregroundStyle(Theme.muted)
                 }
                 Spacer()
-                Image(systemName: "shuffle").font(.headline).foregroundStyle(Theme.accent)
+                Image(systemName: "shuffle").font(.inter(.headline)).foregroundStyle(Theme.accent)
             }
             .padding(12)
             .card(20)
         }
         .buttonStyle(Pressable(scale: 0.97))
-        .padding(.horizontal, 20)
+        .padding(.horizontal, Theme.inset - 12)
     }
 
     private func songShelf(title: String, songs: [Song], playsAsList: Bool) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            SectionTitle(title: title).padding(.horizontal, 20)
+            HomeSectionHeader(title: title)
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(alignment: .top, spacing: 14) {
+                HStack(alignment: .top, spacing: HomeCard.spacing) {
                     ForEach(songs) { song in
                         SongCard(song: song) {
                             if playsAsList { player.play(song, in: songs) } else { player.play(song) }
                         }
                     }
                 }
-                .padding(.horizontal, 20)
+                .padding(.horizontal, Theme.inset)
             }
         }
     }
 
     private func shelfView(_ shelf: Shelf) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            SectionTitle(title: shelf.title).padding(.horizontal, 20)
+            HomeSectionHeader(title: shelf.title)
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(alignment: .top, spacing: 14) {
+                HStack(alignment: .top, spacing: HomeCard.spacing) {
                     ForEach(shelf.items) { item in
                         switch item {
                         case .song(let song):
@@ -212,7 +178,7 @@ struct HomeView: View {
                         }
                     }
                 }
-                .padding(.horizontal, 20)
+                .padding(.horizontal, Theme.inset)
             }
         }
     }
@@ -224,13 +190,14 @@ struct SongCard: View {
 
     var body: some View {
         Button(action: onTap) {
-            VStack(alignment: .leading, spacing: 6) {
-                Artwork(url: song.artworkLarge, corner: 14)
-                    .frame(width: 140, height: 140)
-                Text(song.title).font(.subheadline.weight(.semibold)).lineLimit(1)
-                Text(song.artist).font(.caption).foregroundStyle(Theme.muted).lineLimit(1)
+            VStack(alignment: .leading, spacing: 0) {
+                Artwork(url: song.artworkLarge, corner: HomeCard.corner)
+                    .frame(width: HomeCard.size, height: HomeCard.size)
+                    .padding(.bottom, 9)
+                Text(song.title).font(.inter(14, .semibold)).tracking(-0.42).lineLimit(1)
+                Text(song.artist).font(.inter(12, .medium)).tracking(-0.24).foregroundStyle(Theme.muted).lineLimit(1)
             }
-            .frame(width: 140, alignment: .leading)
+            .frame(width: HomeCard.size, alignment: .leading)
             .foregroundStyle(.white)
         }
         .buttonStyle(Pressable())
@@ -242,13 +209,39 @@ struct ListCard: View {
     let list: MusicList
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Artwork(url: list.artworkURL, corner: 14)
-                .frame(width: 140, height: 140)
-            Text(list.title).font(.subheadline.weight(.semibold)).lineLimit(1)
-            Text(list.subtitle).font(.caption).foregroundStyle(Theme.muted).lineLimit(1)
+        VStack(alignment: .leading, spacing: 0) {
+            Artwork(url: list.artworkURL, corner: HomeCard.corner)
+                .frame(width: HomeCard.size, height: HomeCard.size)
+                .padding(.bottom, 9)
+            Text(list.title).font(.inter(14, .semibold)).tracking(-0.42).lineLimit(1)
+            Text(list.subtitle).font(.inter(12, .medium)).tracking(-0.24).foregroundStyle(Theme.muted).lineLimit(1)
         }
-        .frame(width: 140, alignment: .leading)
+        .frame(width: HomeCard.size, alignment: .leading)
         .foregroundStyle(.white)
+    }
+}
+
+/// Home's cover cards, sized like the Android app's
+enum HomeCard {
+    static let size: CGFloat = 137
+    static let corner: CGFloat = 22
+    static let spacing: CGFloat = 15
+}
+
+/// "Recently Played  ›": Mochy's quiet section title
+struct HomeSectionHeader: View {
+    let title: String
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Text(title)
+                .font(.inter(16, .bold))
+                .tracking(-0.96)
+            Image(systemName: "chevron.right")
+                .font(.system(size: 13, weight: .bold))
+        }
+        .foregroundStyle(Theme.label)
+        .padding(.horizontal, Theme.inset)
+        .padding(.bottom, 2)
     }
 }

@@ -16,12 +16,15 @@ struct RePlayApp: App {
         _ = Player.shared
         // the lock screen card's and Control Center's buttons reach the player through this
         PlaybackBridge.connect()
+        // Inter in the title bars, and the stock tab bar out of the way of Mochy's floating one
+        Inter.styleBars()
     }
 
     var body: some Scene {
         WindowGroup {
             RootView()
                 .preferredColorScheme(.dark)
+                .font(.inter(.body))
         }
         // iOS wakes the app now and then: new podcast episodes, your taste for Blends
         .backgroundTask(.appRefresh(BackgroundRefresh.id)) {

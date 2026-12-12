@@ -71,10 +71,10 @@ struct StatsView: View {
                 chart
                 if library.plays.isEmpty {
                     VStack(spacing: 8) {
-                        Text("🎧").font(.largeTitle)
-                        Text("Play some music").font(.headline)
+                        Text("🎧").font(.inter(.largeTitle))
+                        Text("Play some music").font(.inter(.headline))
                         Text("Songs count once you've listened for 30 seconds. Your top songs and artists show up here.")
-                            .font(.subheadline)
+                            .font(.inter(.subheadline))
                             .foregroundStyle(Theme.muted)
                             .multilineTextAlignment(.center)
                     }
@@ -90,7 +90,7 @@ struct StatsView: View {
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
         }
-        .contentMargins(.bottom, 96, for: .scrollContent)
+        .contentMargins(.bottom, 20, for: .scrollContent)
         .background(Theme.background.ignoresSafeArea())
         .navigationTitle("Your listening")
         .navigationBarTitleDisplayMode(.inline)
@@ -114,20 +114,20 @@ struct StatsView: View {
         let before = library.minutes(weeksAgo: 1)
         let total = weeks.reduce(0) { $0 + $1.minutes }
         return VStack(alignment: .leading, spacing: 6) {
-            Text("This week").font(.subheadline.weight(.medium)).foregroundStyle(Theme.muted)
+            Text("This week").font(.inter(.subheadline, .medium)).foregroundStyle(Theme.muted)
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text("\(now)").font(.system(size: 56, weight: .heavy, design: .rounded)).foregroundStyle(Theme.gradient)
-                Text("min").font(.title3.weight(.semibold)).foregroundStyle(Theme.muted)
+                Text("\(now)").font(.inter(56, .heavy)).foregroundStyle(Theme.gradient)
+                Text("min").font(.inter(.title3, .semibold)).foregroundStyle(Theme.muted)
             }
             HStack(spacing: 10) {
                 if before > 0 {
                     let change = Int((Double(now - before) / Double(before) * 100).rounded())
                     Label(change >= 0 ? "\(change)% more than last week" : "\(-change)% less than last week",
                           systemImage: change >= 0 ? "arrow.up.right" : "arrow.down.right")
-                        .font(.footnote.weight(.semibold))
+                        .font(.inter(.footnote, .semibold))
                         .foregroundStyle(change >= 0 ? Color.green : Color.orange)
                 }
-                Text("\(total / 60) hr \(total % 60) min in 6 weeks").font(.footnote).foregroundStyle(Theme.muted)
+                Text("\(total / 60) hr \(total % 60) min in 6 weeks").font(.inter(.footnote)).foregroundStyle(Theme.muted)
             }
         }
     }
@@ -140,7 +140,7 @@ struct StatsView: View {
                 .annotation(position: .top, spacing: 4) {
                     if week.current || week.label == selected {
                         Text("\(week.minutes) min")
-                            .font(.caption2.weight(.semibold))
+                            .font(.inter(.caption2, .semibold))
                             .foregroundStyle(.white)
                     }
                 }
@@ -169,7 +169,7 @@ struct StatsView: View {
                 SectionTitle(title: "On repeat", subtitle: "What you play most lately")
                 Button { player.playAll(onRepeat) } label: {
                     Image(systemName: "play.fill")
-                        .font(.subheadline.weight(.bold))
+                        .font(.inter(.subheadline, .bold))
                         .foregroundStyle(.black)
                         .frame(width: 38, height: 38)
                         .background(Circle().fill(Theme.gradient))
@@ -180,7 +180,7 @@ struct StatsView: View {
             ForEach(songs.indices, id: \.self) { i in
                 HStack(spacing: 8) {
                     Text("\(i + 1)")
-                        .font(.subheadline.weight(.bold).monospacedDigit())
+                        .font(.inter(.subheadline, .bold).monospacedDigit())
                         .foregroundStyle(Theme.muted)
                         .frame(width: 22)
                     SongRow(song: songs[i]) { player.play(songs[i], in: songs) }
@@ -199,10 +199,10 @@ struct StatsView: View {
                         Artwork(url: artist.cover.artworkSmall, corner: 0)
                             .frame(width: 48, height: 48)
                             .clipShape(Circle())
-                        Text(artist.name).font(.body.weight(.semibold)).foregroundStyle(.white).lineLimit(1)
+                        Text(artist.name).font(.inter(.body, .semibold)).foregroundStyle(.white).lineLimit(1)
                         Spacer()
-                        Text("\(artist.plays) plays").font(.subheadline.monospacedDigit()).foregroundStyle(Theme.muted)
-                        Image(systemName: "chevron.right").font(.footnote.weight(.bold)).foregroundStyle(Theme.muted)
+                        Text("\(artist.plays) plays").font(.inter(.subheadline).monospacedDigit()).foregroundStyle(Theme.muted)
+                        Image(systemName: "chevron.right").font(.inter(.footnote, .bold)).foregroundStyle(Theme.muted)
                     }
                     .contentShape(Rectangle())
                 }
@@ -220,7 +220,7 @@ struct StatsView: View {
                 HStack(spacing: 8) {
                     SongRow(song: stat.song) { player.play(stat.song, in: songs) }
                     Text("\(stat.count)×")
-                        .font(.subheadline.weight(.semibold).monospacedDigit())
+                        .font(.inter(.subheadline, .semibold).monospacedDigit())
                         .foregroundStyle(Theme.muted)
                 }
                 .padding(.vertical, 2)
@@ -272,17 +272,17 @@ struct WeekShareCard: View {
                            startPoint: .topLeading, endPoint: .bottom)
             VStack(alignment: .leading, spacing: 22) {
                 HStack(spacing: 6) {
-                    Image(systemName: "waveform").font(.system(size: 14, weight: .bold))
-                    Text("My week on Re:Play").font(.system(size: 16, weight: .heavy))
+                    Image(systemName: "waveform").font(.inter(14, .bold))
+                    Text("My week on Re:Play").font(.inter(16, .heavy))
                 }
                 .opacity(0.9)
                 VStack(alignment: .leading, spacing: 0) {
-                    Text("\(minutes)").font(.system(size: 92, weight: .heavy, design: .rounded))
-                    Text("minutes listened").font(.system(size: 20, weight: .bold)).opacity(0.85)
+                    Text("\(minutes)").font(.inter(92, .heavy))
+                    Text("minutes listened").font(.inter(20, .bold)).opacity(0.85)
                 }
                 if !songs.isEmpty {
                     VStack(alignment: .leading, spacing: 12) {
-                        Text("ON REPEAT").font(.system(size: 13, weight: .heavy)).opacity(0.7)
+                        Text("ON REPEAT").font(.inter(13, .heavy)).opacity(0.7)
                         ForEach(songs) { song in
                             HStack(spacing: 12) {
                                 Group {
@@ -295,8 +295,8 @@ struct WeekShareCard: View {
                                 .frame(width: 48, height: 48)
                                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(song.title).font(.system(size: 17, weight: .bold)).lineLimit(1)
-                                    Text(song.artist).font(.system(size: 14, weight: .medium)).opacity(0.75).lineLimit(1)
+                                    Text(song.title).font(.inter(17, .bold)).lineLimit(1)
+                                    Text(song.artist).font(.inter(14, .medium)).opacity(0.75).lineLimit(1)
                                 }
                             }
                         }
@@ -304,8 +304,8 @@ struct WeekShareCard: View {
                 }
                 if let topArtist {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("TOP ARTIST").font(.system(size: 13, weight: .heavy)).opacity(0.7)
-                        Text(topArtist).font(.system(size: 28, weight: .heavy)).lineLimit(1).minimumScaleFactor(0.6)
+                        Text("TOP ARTIST").font(.inter(13, .heavy)).opacity(0.7)
+                        Text(topArtist).font(.inter(28, .heavy)).lineLimit(1).minimumScaleFactor(0.6)
                     }
                 }
             }

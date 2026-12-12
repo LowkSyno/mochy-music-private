@@ -61,8 +61,8 @@ struct FriendsView: View {
     private func message(icon: String, title: String, text: String) -> some View {
         VStack(spacing: 12) {
             Image(systemName: icon).font(.system(size: 42)).foregroundStyle(Theme.gradient)
-            Text(title).font(.headline)
-            Text(text).font(.subheadline).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
+            Text(title).font(.inter(.headline))
+            Text(text).font(.inter(.subheadline)).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
         }
         .padding(30)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -75,7 +75,7 @@ struct FriendsView: View {
                     IDCard(me: me, avatar: social.avatars[me.id])
                         .padding(.horizontal, 20)
                     Text("Tap your card for your QR code")
-                        .font(.caption)
+                        .font(.inter(.caption))
                         .foregroundStyle(Theme.muted)
                         .frame(maxWidth: .infinity)
                         .padding(.top, -14)
@@ -89,9 +89,9 @@ struct FriendsView: View {
                     SectionTitle(title: "Your friends", subtitle: summary)
                     if social.friends.isEmpty {
                         VStack(spacing: 8) {
-                            Text("No friends yet 👀").font(.headline)
+                            Text("No friends yet 👀").font(.inter(.headline))
                             Text("Share your code or QR and they'll show up here with what they're playing.")
-                                .font(.subheadline)
+                                .font(.inter(.subheadline))
                                 .foregroundStyle(Theme.muted)
                                 .multilineTextAlignment(.center)
                         }
@@ -112,7 +112,7 @@ struct FriendsView: View {
             }
             .padding(.vertical, 10)
         }
-        .contentMargins(.bottom, 96, for: .scrollContent)
+        .contentMargins(.bottom, 20, for: .scrollContent)
         .refreshable {
             await social.refreshFriends()
             await social.refreshBoard()
@@ -179,9 +179,9 @@ struct FriendsView: View {
                 HStack(spacing: 12) {
                     Avatar(name: request.profile.name, data: social.avatars[request.profile.id], size: 42)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(request.profile.name).font(.body.weight(.semibold))
+                        Text(request.profile.name).font(.inter(.body, .semibold))
                         Text(request.incoming ? "wants to be friends" : "request sent")
-                            .font(.caption)
+                            .font(.inter(.caption))
                             .foregroundStyle(Theme.muted)
                     }
                     Spacer()
@@ -200,7 +200,7 @@ struct FriendsView: View {
                         Task { await social.remove(request.profile.id) }
                     } label: {
                         Image(systemName: "xmark")
-                            .font(.footnote.weight(.bold))
+                            .font(.inter(.footnote, .bold))
                             .frame(width: 36, height: 36)
                             .background(Theme.surfaceStrong, in: Circle())
                     }
@@ -247,9 +247,9 @@ struct IDCard: View {
                 .fill(LinearGradient(colors: [Color.white.opacity(0.25), .clear], startPoint: .top, endPoint: .center))
             VStack(alignment: .leading, spacing: 0) {
                 HStack {
-                    Text("RE:PLAY").font(.caption.weight(.heavy)).kerning(2)
+                    Text("RE:PLAY").font(.inter(.caption, .heavy)).kerning(2)
                     Spacer()
-                    Text("FRIEND CARD").font(.caption2.weight(.bold)).kerning(1.5).opacity(0.8)
+                    Text("FRIEND CARD").font(.inter(.caption2, .bold)).kerning(1.5).opacity(0.8)
                 }
                 Spacer()
                 HStack(alignment: .bottom, spacing: 14) {
@@ -257,12 +257,12 @@ struct IDCard: View {
                         .overlay(Circle().stroke(Color.white.opacity(0.7), lineWidth: 2))
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 6) {
-                            Text(me.name).font(.title2.weight(.bold)).lineLimit(1)
+                            Text(me.name).font(.inter(.title2, .bold)).lineLimit(1)
                             if me.isOwner {
-                                Image(systemName: "checkmark.seal.fill").font(.headline)
+                                Image(systemName: "checkmark.seal.fill").font(.inter(.headline))
                             }
                         }
-                        Text("@\(me.username)").font(.subheadline.weight(.medium)).opacity(0.85)
+                        Text("@\(me.username)").font(.inter(.subheadline, .medium)).opacity(0.85)
                     }
                     Spacer()
                 }
@@ -295,8 +295,8 @@ struct IDCard: View {
                         .frame(width: 150, height: 150)
                 }
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("SCAN TO ADD ME").font(.caption.weight(.heavy)).kerning(1.5).foregroundStyle(Theme.accent)
-                    Text("@\(me.username)").font(.headline)
+                    Text("SCAN TO ADD ME").font(.inter(.caption, .heavy)).kerning(1.5).foregroundStyle(Theme.accent)
+                    Text("@\(me.username)").font(.inter(.headline))
                     Text(me.friendCode).font(.system(.subheadline, design: .monospaced))
                     HStack(spacing: 8) {
                         Button {
@@ -348,9 +348,9 @@ struct FriendRowView: View {
             Avatar(name: friend.profile.name, data: avatar, size: 48, status: friend.shownStatus)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 4) {
-                    Text(friend.profile.name).font(.body.weight(.semibold)).lineLimit(1)
+                    Text(friend.profile.name).font(.inter(.body, .semibold)).lineLimit(1)
                     if friend.profile.isOwner {
-                        Image(systemName: "checkmark.seal.fill").font(.caption).foregroundStyle(Theme.accent)
+                        Image(systemName: "checkmark.seal.fill").font(.inter(.caption)).foregroundStyle(Theme.accent)
                     }
                 }
                 if let song = friend.listening {
@@ -358,11 +358,11 @@ struct FriendRowView: View {
                         EqualizerBars()
                         Text("\(song.title) · \(song.artist)").lineLimit(1)
                     }
-                    .font(.subheadline)
+                    .font(.inter(.subheadline))
                     .foregroundStyle(Theme.accent)
                 } else {
                     Text(friend.lastSeen ?? Social.label(for: friend.shownStatus))
-                        .font(.subheadline)
+                        .font(.inter(.subheadline))
                         .foregroundStyle(Theme.muted)
                 }
             }
@@ -378,7 +378,7 @@ struct FriendRowView: View {
                         .frame(width: 46, height: 46)
                         .overlay(alignment: .bottomTrailing) {
                             Image(systemName: "play.fill")
-                                .font(.system(size: 9, weight: .bold))
+                                .font(.inter(9, .bold))
                                 .padding(5)
                                 .background(Theme.accent, in: Circle())
                                 .foregroundStyle(.black)
@@ -436,13 +436,13 @@ struct FriendSheet: View {
                     .padding(.top, 28)
                 VStack(spacing: 4) {
                     HStack(spacing: 6) {
-                        Text(friend.profile.name).font(.title2.weight(.bold))
+                        Text(friend.profile.name).font(.inter(.title2, .bold))
                         if friend.profile.isOwner {
                             Image(systemName: "checkmark.seal.fill").foregroundStyle(Theme.accent)
                         }
                     }
                     Text("@\(friend.profile.username) · \(friend.lastSeen ?? Social.label(for: friend.shownStatus))")
-                        .font(.subheadline)
+                        .font(.inter(.subheadline))
                         .foregroundStyle(Theme.muted)
                 }
                 if let song = friend.listening {
@@ -451,10 +451,10 @@ struct FriendSheet: View {
                         VStack(alignment: .leading, spacing: 3) {
                             HStack(spacing: 6) {
                                 EqualizerBars()
-                                Text("LISTENING NOW").font(.caption2.weight(.heavy)).foregroundStyle(Theme.accent)
+                                Text("LISTENING NOW").font(.inter(.caption2, .heavy)).foregroundStyle(Theme.accent)
                             }
-                            Text(song.title).font(.headline).lineLimit(1)
-                            Text(song.artist).font(.subheadline).foregroundStyle(Theme.muted).lineLimit(1)
+                            Text(song.title).font(.inter(.headline)).lineLimit(1)
+                            Text(song.artist).font(.inter(.subheadline)).foregroundStyle(Theme.muted).lineLimit(1)
                         }
                         Spacer()
                     }
@@ -478,7 +478,7 @@ struct FriendSheet: View {
                 }
                 .buttonStyle(Pressable())
                 VStack(spacing: 10) {
-                    Text("Send a reaction").font(.caption.weight(.semibold)).foregroundStyle(Theme.muted)
+                    Text("Send a reaction").font(.inter(.caption, .semibold)).foregroundStyle(Theme.muted)
                     HStack(spacing: 10) {
                         ForEach(Social.reactions, id: \.self) { emoji in
                             Button {
@@ -497,7 +497,7 @@ struct FriendSheet: View {
                 Button(role: .destructive) {
                     confirmRemove = true
                 } label: {
-                    Text("Remove friend").font(.subheadline)
+                    Text("Remove friend").font(.inter(.subheadline))
                 }
                 .padding(.bottom, 12)
                 .confirmationDialog("Remove \(friend.profile.name)?", isPresented: $confirmRemove, titleVisibility: .visible) {
@@ -560,7 +560,7 @@ struct AddFriendSheet: View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 16) {
                 Text("Type their friend code (RP-…) or username, or paste their invite link.")
-                    .font(.subheadline)
+                    .font(.inter(.subheadline))
                     .foregroundStyle(Theme.muted)
                 HStack {
                     TextField("RP-ABCDE or username", text: $text)
@@ -572,12 +572,12 @@ struct AddFriendSheet: View {
                     Button("Paste") {
                         if let pasted = UIPasteboard.general.string { text = pasted }
                     }
-                    .font(.subheadline.weight(.semibold))
+                    .font(.inter(.subheadline, .semibold))
                 }
                 .padding(14)
                 .card(14)
                 if let problem {
-                    Text(problem).font(.subheadline).foregroundStyle(.red)
+                    Text(problem).font(.inter(.subheadline)).foregroundStyle(.red)
                 }
                 Button {
                     Task { await send() }
@@ -595,7 +595,7 @@ struct AddFriendSheet: View {
                 .disabled(text.trimmingCharacters(in: .whitespaces).isEmpty || sending)
                 Label("Or point your iPhone camera at a friend's QR code: it opens Re:Play and sends the request for you.",
                       systemImage: "qrcode.viewfinder")
-                    .font(.footnote)
+                    .font(.inter(.footnote))
                     .foregroundStyle(Theme.muted)
                 Spacer()
             }
@@ -642,9 +642,9 @@ struct CreateProfileView: View {
                     .font(.system(size: 54))
                     .foregroundStyle(Theme.gradient)
                     .padding(.top, 40)
-                Text("Pick your username").font(.title2.weight(.bold))
+                Text("Pick your username").font(.inter(.title2, .bold))
                 Text("Friends find you by this, on iPhone and Android. 3 to 24 letters, numbers, _ or .")
-                    .font(.subheadline)
+                    .font(.inter(.subheadline))
                     .foregroundStyle(Theme.muted)
                     .multilineTextAlignment(.center)
                 VStack(spacing: 12) {
@@ -658,7 +658,7 @@ struct CreateProfileView: View {
                         .card(14)
                 }
                 if let problem {
-                    Text(problem).font(.subheadline).foregroundStyle(.red)
+                    Text(problem).font(.inter(.subheadline)).foregroundStyle(.red)
                 }
                 Button {
                     Task {
@@ -692,7 +692,7 @@ struct WeekBoardView: View {
             SectionTitle(title: "This week", subtitle: "Minutes listened, you and your friends")
             if entries.isEmpty {
                 Text("Nobody's on the board yet this week 👀")
-                    .font(.subheadline)
+                    .font(.inter(.subheadline))
                     .foregroundStyle(Theme.muted)
                     .frame(maxWidth: .infinity)
                     .padding(18)
@@ -701,22 +701,22 @@ struct WeekBoardView: View {
                 ForEach(entries) { entry in
                     HStack(spacing: 12) {
                         Text(entry.rank == 1 ? "👑" : "#\(entry.rank)")
-                            .font(.headline.monospacedDigit())
+                            .font(.inter(.headline).monospacedDigit())
                             .frame(width: 36)
                         Text(entry.name + (entry.isMe ? " (you)" : ""))
                             .font(.body.weight(entry.isMe ? .bold : .medium))
                             .lineLimit(1)
                         if entry.owner {
-                            Image(systemName: "checkmark.seal.fill").font(.caption).foregroundStyle(Theme.accent)
+                            Image(systemName: "checkmark.seal.fill").font(.inter(.caption)).foregroundStyle(Theme.accent)
                         }
                         Spacer()
                         if let last = entry.lastRank, last != entry.rank {
                             Image(systemName: last > entry.rank ? "arrow.up" : "arrow.down")
-                                .font(.caption.weight(.bold))
+                                .font(.inter(.caption, .bold))
                                 .foregroundStyle(last > entry.rank ? Color.green : Color.orange)
                         }
                         Text("\(entry.minutes) min")
-                            .font(.subheadline.monospacedDigit())
+                            .font(.inter(.subheadline).monospacedDigit())
                             .foregroundStyle(Theme.muted)
                     }
                     .padding(12)

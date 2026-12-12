@@ -20,8 +20,8 @@ struct ArtistView: View {
                     content(page)
                 } else if let problem {
                     VStack(spacing: 10) {
-                        Text("This page didn't load").font(.headline)
-                        Text(problem).font(.subheadline).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
+                        Text("This page didn't load").font(.inter(.headline))
+                        Text(problem).font(.inter(.subheadline)).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
                         Button("Try again") { Task { await load() } }.buttonStyle(.borderedProminent)
                     }
                     .frame(maxWidth: .infinity)
@@ -31,7 +31,7 @@ struct ArtistView: View {
                 }
             }
         }
-        .contentMargins(.bottom, 96, for: .scrollContent)
+        .contentMargins(.bottom, 20, for: .scrollContent)
         .background(Theme.background.ignoresSafeArea())
         .ignoresSafeArea(edges: .top)
         .navigationBarTitleDisplayMode(.inline)
@@ -65,11 +65,11 @@ struct ArtistView: View {
                            startPoint: .center, endPoint: .bottom)
             VStack(alignment: .leading, spacing: 6) {
                 Text(name)
-                    .font(.system(size: 42, weight: .heavy))
+                    .font(.inter(42, .heavy))
                     .lineLimit(2)
                     .minimumScaleFactor(0.6)
                 if let subtitle = page?.artist.subtitle ?? artist.subtitle {
-                    Text(subtitle).font(.subheadline.weight(.medium)).foregroundStyle(Color.white.opacity(0.75))
+                    Text(subtitle).font(.inter(.subheadline, .medium)).foregroundStyle(Color.white.opacity(0.75))
                 }
                 followButton.padding(.top, 6)
             }
@@ -88,7 +88,7 @@ struct ArtistView: View {
                                                     thumbnail: artist.thumbnail ?? page?.artist.thumbnail))
         } label: {
             Text(following ? "Following" : "Follow")
-                .font(.footnote.weight(.bold))
+                .font(.inter(.footnote, .bold))
                 .padding(.horizontal, 16)
                 .padding(.vertical, 7)
                 .background(Capsule().stroke(Color.white.opacity(following ? 0.35 : 0.8), lineWidth: 1.2))
@@ -120,7 +120,7 @@ struct ArtistView: View {
                     SectionTitle(title: "Top songs")
                     if let all = page.allSongs {
                         NavigationLink(value: all) {
-                            Text("See all").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.accent)
+                            Text("See all").font(.inter(.subheadline, .semibold)).foregroundStyle(Theme.accent)
                         }
                     }
                 }
@@ -128,7 +128,7 @@ struct ArtistView: View {
                 ForEach(top.indices, id: \.self) { i in
                     HStack(spacing: 8) {
                         Text("\(i + 1)")
-                            .font(.subheadline.weight(.bold).monospacedDigit())
+                            .font(.inter(.subheadline, .bold).monospacedDigit())
                             .foregroundStyle(Theme.muted)
                             .frame(width: 18)
                         SongRow(song: top[i]) { player.play(top[i], in: page.topSongs) }
@@ -176,13 +176,13 @@ struct ArtistView: View {
 
         if let about = page.about {
             VStack(alignment: .leading, spacing: 8) {
-                Text("About").font(.headline)
+                Text("About").font(.inter(.headline))
                 Text(about)
-                    .font(.subheadline)
+                    .font(.inter(.subheadline))
                     .foregroundStyle(Theme.muted)
                     .lineLimit(aboutOpen ? nil : 4)
                 if !aboutOpen {
-                    Text("More").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.accent)
+                    Text("More").font(.inter(.subheadline, .semibold)).foregroundStyle(Theme.accent)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -193,7 +193,7 @@ struct ArtistView: View {
         }
 
         Text("From YouTube Music")
-            .font(.caption2)
+            .font(.inter(.caption2))
             .foregroundStyle(Theme.muted.opacity(0.6))
             .frame(maxWidth: .infinity)
     }
@@ -242,7 +242,7 @@ struct ArtistBubble: View {
                 .frame(width: size, height: size)
                 .clipShape(Circle())
             Text(artist.name)
-                .font(.subheadline.weight(.semibold))
+                .font(.inter(.subheadline, .semibold))
                 .foregroundStyle(.white)
                 .lineLimit(1)
         }
@@ -334,9 +334,9 @@ struct FollowedArtistsView: View {
             if following.artists.isEmpty {
                 VStack(spacing: 10) {
                     Image(systemName: "music.mic").font(.system(size: 40)).foregroundStyle(Theme.gradient)
-                    Text("No artists yet").font(.headline)
+                    Text("No artists yet").font(.inter(.headline))
                     Text("Open an artist (search, or tap their name in the player) and tap Follow.")
-                        .font(.subheadline)
+                        .font(.inter(.subheadline))
                         .foregroundStyle(Theme.muted)
                         .multilineTextAlignment(.center)
                 }
@@ -361,7 +361,7 @@ struct FollowedArtistsView: View {
                 .padding(20)
             }
         }
-        .contentMargins(.bottom, 96, for: .scrollContent)
+        .contentMargins(.bottom, 20, for: .scrollContent)
         .background(Theme.background.ignoresSafeArea())
         .navigationTitle("Artists")
     }

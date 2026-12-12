@@ -3,17 +3,25 @@ import CoreImage.CIFilterBuiltins
 import SwiftUI
 import UIKit
 
+// Mochy's look: near-black, grey glass and white, in Inter, the font the Android app ships.
 enum Theme {
-    static let background = Color(red: 0.035, green: 0.035, blue: 0.045)
-    static let surface = Color.white.opacity(0.06)
-    static let surfaceStrong = Color.white.opacity(0.11)
-    static let stroke = Color.white.opacity(0.08)
-    static let muted = Color.white.opacity(0.58)
-    static let accent = Color(red: 0.98, green: 0.56, blue: 0.78)
-    static let accent2 = Color(red: 0.56, green: 0.52, blue: 1.0)
+    static let background = Color(red: 0.027, green: 0.027, blue: 0.031)
+    static let surface = Color.white.opacity(0.07)
+    static let surfaceStrong = Color.white.opacity(0.12)
+    static let stroke = Color.white.opacity(0.09)
+    static let muted = Color.white.opacity(0.6)
+    /// section titles like "Recently Played"
+    static let label = Color.white.opacity(0.69)
+    static let accent = Color.white
+    static let accent2 = Color(white: 0.78)
+    /// the light pill on Home ("View →") and the ink on it
+    static let pillFill = Color.white.opacity(0.64)
+    static let pillInk = Color(red: 0.184, green: 0.184, blue: 0.184)
+    /// how far everything sits in from the screen's edges on Home, like the Android app
+    static let inset: CGFloat = 36
 
     static var gradient: LinearGradient {
-        LinearGradient(colors: [accent, accent2], startPoint: .topLeading, endPoint: .bottomTrailing)
+        LinearGradient(colors: [Color(white: 0.96), Color(white: 0.82)], startPoint: .topLeading, endPoint: .bottomTrailing)
     }
 
     static func statusColor(_ status: String) -> Color {
@@ -41,7 +49,7 @@ struct Artwork: View {
                         image.resizable().scaledToFill()
                     default:
                         Image(systemName: "music.note")
-                            .font(.title3)
+                            .font(.inter(.title3))
                             .foregroundStyle(Theme.muted)
                     }
                 }
@@ -64,9 +72,9 @@ struct Avatar: View {
                     Image(uiImage: image).resizable().scaledToFill()
                 } else {
                     ZStack {
-                        Theme.gradient
+                        Color(white: 0.24)
                         Text(String(name.first ?? "?").uppercased())
-                            .font(.system(size: size * 0.42, weight: .bold, design: .rounded))
+                            .font(.inter(size * 0.42, .bold))
                             .foregroundStyle(.white)
                     }
                 }
@@ -100,9 +108,9 @@ struct SectionTitle: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.title3.weight(.bold))
+            Text(title).font(.inter(.title3, .bold))
             if let subtitle {
-                Text(subtitle).font(.subheadline).foregroundStyle(Theme.muted)
+                Text(subtitle).font(.inter(.subheadline)).foregroundStyle(Theme.muted)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -138,9 +146,9 @@ struct Pill: View {
     var body: some View {
         HStack(spacing: 6) {
             if let icon {
-                Image(systemName: icon).font(.caption.weight(.bold)).foregroundStyle(iconColor)
+                Image(systemName: icon).font(.inter(.caption, .bold)).foregroundStyle(iconColor)
             }
-            Text(title).font(.subheadline.weight(.semibold)).lineLimit(1)
+            Text(title).font(.inter(.subheadline, .semibold)).lineLimit(1)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
@@ -221,5 +229,72 @@ enum Device {
 
     @MainActor static var summary: String {
         "\(model) • iOS \(UIDevice.current.systemVersion)"
+    }
+}
+
+// MARK: - Inter
+
+/// Inter's weights, by the names iOS knows the bundled files under
+enum Inter {
+    static func name(_ weight: Font.Weight) -> String {
+        switch weight {
+        case .black, .heavy: return "Inter24pt-ExtraBold"
+        case .bold: return "Inter24pt-Bold"
+        case .semibold: return "Inter24pt-SemiBold"
+        case .medium: return "Inter24pt-Medium"
+        case .light, .thin, .ultraLight: return "Inter24pt-Light"
+        default: return "Inter24pt-Regular"
+        }
+    }
+
+    /// iOS's text sizes, so Inter grows with the phone's text size setting like the system font does
+    static func metrics(_ style: Font.TextStyle) -> (size: CGFloat, weight: Font.Weight) {
+        switch style {
+        case .largeTitle: return (34, .bold)
+        case .title: return (28, .bold)
+        case .title2: return (22, .regular)
+        case .title3: return (20, .regular)
+        case .headline: return (17, .semibold)
+        case .subheadline: return (15, .regular)
+        case .callout: return (16, .regular)
+        case .footnote: return (13, .regular)
+        case .caption: return (12, .regular)
+        case .caption2: return (11, .regular)
+        default: return (17, .regular)
+        }
+    }
+
+    /// the navigation bars' titles in Inter too
+    static func styleBars() {
+        let bar = UINavigationBarAppearance()
+        bar.configureWithTransparentBackground()
+        if let big = UIFont(name: name(.bold), size: 34) {
+            bar.largeTitleTextAttributes = [.font: big, .foregroundColor: UIColor.white, .kern: -1.2]
+        }
+        if let small = UIFont(name: name(.semibold), size: 17) {
+            bar.titleTextAttributes = [.font: small, .foregroundColor: UIColor.white]
+        }
+        let scrolled = UINavigationBarAppearance()
+        scrolled.configureWithDefaultBackground()
+        scrolled.largeTitleTextAttributes = bar.largeTitleTextAttributes
+        scrolled.titleTextAttributes = bar.titleTextAttributes
+        UINavigationBar.appearance().standardAppearance = scrolled
+        UINavigationBar.appearance().compactAppearance = scrolled
+        UINavigationBar.appearance().scrollEdgeAppearance = bar
+        // Mochy's own bar floats over the app instead
+        UITabBar.appearance().isHidden = true
+    }
+}
+
+extension Font {
+    /// Inter at a text style's size, scaling with the phone's text size
+    static func inter(_ style: Font.TextStyle, _ weight: Font.Weight? = nil) -> Font {
+        let m = Inter.metrics(style)
+        return .custom(Inter.name(weight ?? m.weight), size: m.size, relativeTo: style)
+    }
+
+    /// Inter at an exact size
+    static func inter(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
+        .custom(Inter.name(weight), size: size, relativeTo: .body)
     }
 }

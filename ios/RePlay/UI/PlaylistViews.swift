@@ -121,7 +121,7 @@ struct PlaylistMosaic: View {
                 } else {
                     LinearGradient(colors: [Theme.accent2, Theme.accent], startPoint: .topLeading, endPoint: .bottomTrailing)
                     Image(systemName: "music.note.list")
-                        .font(.system(size: geo.size.width * 0.32, weight: .semibold))
+                        .font(.inter(geo.size.width * 0.32, .semibold))
                         .foregroundStyle(.white.opacity(0.9))
                 }
             }
@@ -163,8 +163,8 @@ struct PlaylistView: View {
                     .frame(width: 210, height: 210)
                     .shadow(color: .black.opacity(0.5), radius: 24, y: 12)
                 VStack(spacing: 4) {
-                    Text(playlist.name).font(.title2.weight(.bold)).multilineTextAlignment(.center)
-                    Text(playlist.detail).font(.subheadline).foregroundStyle(Theme.muted)
+                    Text(playlist.name).font(.inter(.title2, .bold)).multilineTextAlignment(.center)
+                    Text(playlist.detail).font(.inter(.subheadline)).foregroundStyle(Theme.muted)
                 }
                 HStack(spacing: 12) {
                     Button { player.playAll(playlist.songs) } label: {
@@ -184,7 +184,7 @@ struct PlaylistView: View {
 
             if playlist.songs.isEmpty {
                 Text("Add songs from any song's ••• menu → Add to playlist.")
-                    .font(.subheadline)
+                    .font(.inter(.subheadline))
                     .foregroundStyle(Theme.muted)
                     .frame(maxWidth: .infinity)
                     .multilineTextAlignment(.center)
@@ -202,7 +202,7 @@ struct PlaylistView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .contentMargins(.bottom, 90, for: .scrollContent)
+        .contentMargins(.bottom, 20, for: .scrollContent)
         .background(Theme.background.ignoresSafeArea())
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
@@ -256,7 +256,7 @@ struct PlaylistsSection: View {
                     Prompts.shared.askNewPlaylist(with: [], from: "root")
                 } label: {
                     Image(systemName: "plus")
-                        .font(.headline)
+                        .font(.inter(.headline))
                         .foregroundStyle(.black)
                         .frame(width: 34, height: 34)
                         .background(Circle().fill(Theme.gradient))
@@ -270,12 +270,12 @@ struct PlaylistsSection: View {
                     HStack(spacing: 14) {
                         ZStack {
                             RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.surfaceStrong)
-                            Image(systemName: "plus").font(.title3).foregroundStyle(.white)
+                            Image(systemName: "plus").font(.inter(.title3)).foregroundStyle(.white)
                         }
                         .frame(width: 54, height: 54)
                         VStack(alignment: .leading, spacing: 3) {
-                            Text("Make your first playlist").font(.headline).foregroundStyle(.white)
-                            Text("Then add songs from any ••• menu").font(.subheadline).foregroundStyle(Theme.muted)
+                            Text("Make your first playlist").font(.inter(.headline)).foregroundStyle(.white)
+                            Text("Then add songs from any ••• menu").font(.inter(.subheadline)).foregroundStyle(Theme.muted)
                         }
                         Spacer()
                     }
@@ -290,8 +290,8 @@ struct PlaylistsSection: View {
                         } label: {
                             VStack(alignment: .leading, spacing: 6) {
                                 PlaylistMosaic(playlist: playlist, corner: 16)
-                                Text(playlist.name).font(.subheadline.weight(.semibold)).foregroundStyle(.white).lineLimit(1)
-                                Text(playlist.detail).font(.caption).foregroundStyle(Theme.muted).lineLimit(1)
+                                Text(playlist.name).font(.inter(.subheadline, .semibold)).foregroundStyle(.white).lineLimit(1)
+                                Text(playlist.detail).font(.inter(.caption)).foregroundStyle(Theme.muted).lineLimit(1)
                             }
                         }
                         .contextMenu {

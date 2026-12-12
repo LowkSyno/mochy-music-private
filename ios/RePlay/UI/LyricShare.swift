@@ -49,7 +49,7 @@ struct LyricShareSheet: View {
                         }
                         .pickerStyle(.segmented)
                         Text("Tap lines to put them on the card (up to \(maxLines))")
-                            .font(.footnote)
+                            .font(.inter(.footnote))
                             .foregroundStyle(Theme.muted)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         LazyVStack(spacing: 4) {
@@ -90,7 +90,7 @@ struct LyricShareSheet: View {
             ProgressView().frame(height: 220)
         } else if usable.isEmpty {
             VStack(spacing: 8) {
-                Text("🥀").font(.largeTitle)
+                Text("🥀").font(.inter(.largeTitle))
                 Text("No lyrics for this one").foregroundStyle(Theme.muted)
             }
             .frame(height: 220)
@@ -108,7 +108,7 @@ struct LyricShareSheet: View {
             let picture = Image(uiImage: image)
             ShareLink(item: picture, preview: SharePreview("\(song.title) · lyrics", image: picture)) {
                 Label("Share", systemImage: "square.and.arrow.up")
-                    .font(.headline)
+                    .font(.inter(.headline))
                     .foregroundStyle(.black)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 15)
@@ -211,18 +211,18 @@ struct LyricCard: View {
                     .frame(width: 46, height: 46)
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(song.title).font(.system(size: 16, weight: .bold)).lineLimit(1)
-                    Text(song.artist).font(.system(size: 14, weight: .medium)).opacity(0.7).lineLimit(1)
+                    Text(song.title).font(.inter(16, .bold)).lineLimit(1)
+                    Text(song.artist).font(.inter(14, .medium)).opacity(0.7).lineLimit(1)
                 }
             }
             Text(lines.joined(separator: "\n"))
-                .font(.system(size: lines.count > 4 ? 22 : 26, weight: .heavy, design: .rounded))
+                .font(.inter(lines.count > 4 ? 22 : 26, .heavy))
                 .lineSpacing(5)
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 5) {
-                Image(systemName: "waveform").font(.system(size: 12, weight: .bold))
-                Text("Re:Play").font(.system(size: 13, weight: .heavy))
+                Image(systemName: "waveform").font(.inter(12, .bold))
+                Text("Re:Play").font(.inter(13, .heavy))
             }
             .opacity(0.6)
         }

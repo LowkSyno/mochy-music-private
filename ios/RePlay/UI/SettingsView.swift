@@ -19,8 +19,8 @@ struct SettingsView: View {
                     HStack(spacing: 14) {
                         Avatar(name: me.name, data: social.avatars[me.id], size: 52)
                         VStack(alignment: .leading, spacing: 3) {
-                            Text(me.name).font(.headline)
-                            Text("@\(me.username) · \(me.friendCode)").font(.subheadline).foregroundStyle(Theme.muted)
+                            Text(me.name).font(.inter(.headline))
+                            Text("@\(me.username) · \(me.friendCode)").font(.inter(.subheadline)).foregroundStyle(Theme.muted)
                         }
                     }
                     PhotosPicker(selection: $pickedPhoto, matching: .images) {
@@ -91,7 +91,7 @@ struct SettingsView: View {
                     Text("Free forever: no ads, no paywalls, no tracking.")
                         .foregroundStyle(Theme.muted)
                 }
-                .font(.subheadline)
+                .font(.inter(.subheadline))
                 .padding(.vertical, 4)
             }
         }

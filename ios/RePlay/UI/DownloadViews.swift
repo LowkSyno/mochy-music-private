@@ -47,7 +47,7 @@ struct DownloadBadge: View {
     var body: some View {
         if downloads.isSaved(id) {
             Image(systemName: "arrow.down.circle.fill")
-                .font(.caption)
+                .font(.inter(.caption))
                 .foregroundStyle(Theme.accent)
         } else {
             switch downloads.status[id] {
@@ -55,11 +55,11 @@ struct DownloadBadge: View {
                 ProgressRing(done: done)
             case .waiting?:
                 Image(systemName: "arrow.down.circle.dotted")
-                    .font(.caption)
+                    .font(.inter(.caption))
                     .foregroundStyle(Theme.muted)
             case .failed?:
                 Image(systemName: "exclamationmark.circle.fill")
-                    .font(.caption)
+                    .font(.inter(.caption))
                     .foregroundStyle(.orange)
             case nil:
                 EmptyView()
@@ -116,7 +116,7 @@ struct DownloadsView: View {
                         Spacer()
                         if hasFailed {
                             Button("Try again") { downloads.retryFailed() }
-                                .font(.subheadline.weight(.semibold))
+                                .font(.inter(.subheadline, .semibold))
                                 .foregroundStyle(Theme.accent)
                         }
                     }
@@ -143,7 +143,7 @@ struct DownloadsView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .contentMargins(.bottom, 90, for: .scrollContent)
+        .contentMargins(.bottom, 20, for: .scrollContent)
         .background(Theme.background.ignoresSafeArea())
         .navigationTitle("Downloads")
         .toolbar {
@@ -175,12 +175,12 @@ struct DownloadsView: View {
         if downloads.songs.isEmpty && downloads.queue.isEmpty {
             VStack(spacing: 12) {
                 Image(systemName: "arrow.down.circle")
-                    .font(.system(size: 44, weight: .light))
+                    .font(.inter(44, .light))
                     .foregroundStyle(Theme.gradient)
                 Text("Nothing downloaded yet")
-                    .font(.headline)
+                    .font(.inter(.headline))
                 Text("Tap ••• on any song and pick Download, or download a whole playlist from its ••• menu. Downloaded songs play on planes, in the subway and without data.")
-                    .font(.subheadline)
+                    .font(.inter(.subheadline))
                     .foregroundStyle(Theme.muted)
                     .multilineTextAlignment(.center)
                 if !Library.shared.liked.isEmpty {
@@ -197,10 +197,10 @@ struct DownloadsView: View {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text("\(downloads.songs.count)")
-                        .font(.system(size: 40, weight: .heavy, design: .rounded))
+                        .font(.inter(40, .heavy))
                         .foregroundStyle(Theme.gradient)
                     Text(downloads.songs.count == 1 ? "song · \(downloads.sizeText)" : "songs · \(downloads.sizeText)")
-                        .font(.headline)
+                        .font(.inter(.headline))
                         .foregroundStyle(Theme.muted)
                 }
                 if !downloads.songs.isEmpty {
@@ -227,7 +227,7 @@ struct DownloadsView: View {
                 .opacity(0.7)
             VStack(alignment: .leading, spacing: 6) {
                 Text(song.title)
-                    .font(.body.weight(.medium))
+                    .font(.inter(.body, .medium))
                     .lineLimit(1)
                 switch downloads.status[song.id] {
                 case .saving(let done)?:
@@ -235,12 +235,12 @@ struct DownloadsView: View {
                         .tint(Theme.accent)
                 case .failed(let why)?:
                     Text(why)
-                        .font(.caption)
+                        .font(.inter(.caption))
                         .foregroundStyle(.orange)
                         .lineLimit(1)
                 default:
                     Text("Waiting")
-                        .font(.caption)
+                        .font(.inter(.caption))
                         .foregroundStyle(Theme.muted)
                 }
             }

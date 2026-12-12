@@ -78,7 +78,7 @@ struct SearchView: View {
                     }
                     if !results.isEmpty && (finds.top != nil || !finds.albums.isEmpty) {
                         Text("Songs")
-                            .font(.title3.weight(.bold))
+                            .font(.inter(.title3, .bold))
                             .padding(.top, 6)
                             .listRowBackground(Color.clear)
                             .listRowSeparator(.hidden)
@@ -103,7 +103,7 @@ struct SearchView: View {
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
             .scrollDismissesKeyboard(.immediately)
-            .contentMargins(.bottom, 90, for: .scrollContent)
+            .contentMargins(.bottom, 20, for: .scrollContent)
             .background(Theme.background.ignoresSafeArea())
             .navigationTitle("Search")
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Songs, artists, vibes")
@@ -130,14 +130,14 @@ struct SearchView: View {
                     .frame(width: 76, height: 76)
                     .clipShape(Circle())
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(top.name).font(.title3.weight(.bold)).foregroundStyle(.white).lineLimit(1)
+                    Text(top.name).font(.inter(.title3, .bold)).foregroundStyle(.white).lineLimit(1)
                     Text((["Artist"] + [top.subtitle].compactMap { $0 }).joined(separator: " • "))
-                        .font(.subheadline)
+                        .font(.inter(.subheadline))
                         .foregroundStyle(Theme.muted)
                         .lineLimit(1)
                 }
                 Spacer(minLength: 4)
-                Image(systemName: "chevron.right").font(.footnote.weight(.bold)).foregroundStyle(Theme.muted)
+                Image(systemName: "chevron.right").font(.inter(.footnote, .bold)).foregroundStyle(Theme.muted)
             }
             .padding(12)
             .card(20)
@@ -150,7 +150,7 @@ struct SearchView: View {
 
     private var artistsRow: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Artists").font(.title3.weight(.bold)).padding(.horizontal, 16)
+            Text("Artists").font(.inter(.title3, .bold)).padding(.horizontal, 16)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(alignment: .top, spacing: 14) {
                     ForEach(finds.artists) { artist in
@@ -171,7 +171,7 @@ struct SearchView: View {
 
     private var albumsRow: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Albums").font(.title3.weight(.bold)).padding(.horizontal, 16)
+            Text("Albums").font(.inter(.title3, .bold)).padding(.horizontal, 16)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(alignment: .top, spacing: 14) {
                     ForEach(finds.albums) { album in
@@ -195,9 +195,9 @@ struct SearchView: View {
             Image(systemName: "waveform.and.magnifyingglass")
                 .font(.system(size: 44))
                 .foregroundStyle(Theme.gradient)
-            Text("Find anything on YouTube Music").font(.headline)
+            Text("Find anything on YouTube Music").font(.inter(.headline))
             Text("Tap a song and a radio of similar songs keeps playing after it.")
-                .font(.subheadline)
+                .font(.inter(.subheadline))
                 .foregroundStyle(Theme.muted)
                 .multilineTextAlignment(.center)
         }
