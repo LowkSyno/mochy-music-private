@@ -223,17 +223,17 @@ actor YouTube {
         return sections
     }
 
-    private var browsed: [BrowseTarget: (shelves: [Shelf], at: Date)] = [:]
+    private var browsed: [BrowseTarget: (result: BrowseResult, at: Date)] = [:]
 
-    /// the shelves behind a Browse tile; kept for 30 minutes
-    func browse(_ target: BrowseTarget) async throws -> [Shelf] {
-        if let kept = browsed[target], Date().timeIntervalSince(kept.at) < 1800 { return kept.shelves }
+    /// the shelves (and rows of artists) behind a Browse tile; kept for 30 minutes
+    func browse(_ target: BrowseTarget) async throws -> BrowseResult {
+        if let kept = browsed[target], Date().timeIntervalSince(kept.at) < 1800 { return kept.result }
         var body: [String: Any] = ["browseId": target.browseId]
         if let params = target.params { body["params"] = params }
         let json = try await post("browse", client: .web, body: body)
-        let shelves = ExploreParse.shelves(json)
-        if !shelves.isEmpty { browsed[target] = (shelves, Date()) }
-        return shelves
+        let result = BrowseResult(shelves: ExploreParse.shelves(json), artists: ExploreParse.artistShelves(json))
+        if !result.isEmpty { browsed[target] = (result, Date()) }
+        return result
     }
 
     // MARK: - podcasts (YouTube Music's podcast pages; only the web client answers with them)

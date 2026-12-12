@@ -41,16 +41,16 @@ struct SearchFinds {
 enum ArtistParse {
     static let artistPage = "MUSIC_PAGE_TYPE_ARTIST"
 
-    private static func pageType(_ browse: J) -> String {
+    static func pageType(_ browse: J) -> String {
         browse["browseEndpointContextSupportedConfigs"]["browseEndpointContextMusicConfig"]["pageType"].string ?? ""
     }
 
-    private static func largest(_ node: J) -> String? {
+    static func largest(_ node: J) -> String? {
         node.first("thumbnails").array.last?["url"].string
     }
 
     /// "Artist • 34M monthly audience" → "34M monthly audience"
-    private static func subtitle(_ runs: [J], dropping kinds: Set<String>) -> String? {
+    static func subtitle(_ runs: [J], dropping kinds: Set<String>) -> String? {
         let pieces = runs.compactMap { $0["text"].string }.joined()
             .components(separatedBy: " • ")
             .map { $0.trimmingCharacters(in: .whitespaces) }

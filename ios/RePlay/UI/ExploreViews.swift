@@ -73,6 +73,7 @@ struct BrowseGrid: View {
 struct BrowseShelvesView: View {
     let target: BrowseTarget
     @State private var shelves: [Shelf] = []
+    @State private var artists: [ArtistShelf] = []
     @State private var loading = true
     @State private var problem: String?
 
@@ -87,8 +88,31 @@ struct BrowseShelvesView: View {
                 if let problem, shelves.isEmpty {
                     Text(problem).foregroundStyle(Theme.muted).frame(maxWidth: .infinity).padding(.top, 40)
                 }
-                if !loading && problem == nil && shelves.isEmpty {
+                if !loading && problem == nil && shelves.isEmpty && artists.isEmpty {
                     Text("Nothing here right now 🥀").foregroundStyle(Theme.muted).frame(maxWidth: .infinity).padding(.top, 40)
+                }
+                ForEach(artists) { row in
+                    VStack(alignment: .leading, spacing: 12) {
+                        SectionTitle(title: row.title).padding(.horizontal, 20)
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(alignment: .top, spacing: 16) {
+                                ForEach(row.artists.indices, id: \.self) { i in
+                                    NavigationLink(value: row.artists[i]) {
+                                        ArtistBubble(artist: row.artists[i], size: 104)
+                                            .overlay(alignment: .topLeading) {
+                                                Text("\(i + 1)")
+                                                    .font(.caption.weight(.heavy))
+                                                    .foregroundStyle(.black)
+                                                    .frame(width: 26, height: 26)
+                                                    .background(Circle().fill(Color.white))
+                                            }
+                                    }
+                                    .buttonStyle(Pressable())
+                                }
+                            }
+                            .padding(.horizontal, 20)
+                        }
+                    }
                 }
                 ForEach(shelves) { shelf in
                     shelfView(shelf)
@@ -100,9 +124,11 @@ struct BrowseShelvesView: View {
         .background(Theme.background.ignoresSafeArea())
         .navigationTitle(target.title)
         .task {
-            guard shelves.isEmpty else { return }
+            guard shelves.isEmpty && artists.isEmpty else { return }
             do {
-                shelves = try await YouTube.shared.browse(target)
+                let result = try await YouTube.shared.browse(target)
+                shelves = result.shelves
+                artists = result.artists
             } catch {
                 problem = error.localizedDescription
             }

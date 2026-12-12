@@ -277,8 +277,8 @@ struct SearchView: View {
         moods = sections
         AppLog.note("browse: \(sections.count) sections, \(sections.reduce(0) { $0 + $1.tiles.count }) tiles")
         for target in [BrowseTarget.charts, .newReleases] {
-            let shelves = (try? await YouTube.shared.browse(target)) ?? []
-            AppLog.note("\(target.title): \(shelves.count) shelves (\(shelves.map { "\($0.title) \($0.items.count)" }.joined(separator: ", ")))")
+            let result = (try? await YouTube.shared.browse(target)) ?? BrowseResult()
+            AppLog.note("\(target.title): \(result.shelves.count) shelves (\(result.shelves.map { "\($0.title) \($0.items.count)" }.joined(separator: ", "))), artists \(result.artists.map { "\($0.title) \($0.artists.count)" }.joined(separator: ", "))")
         }
     }
 }
