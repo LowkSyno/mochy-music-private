@@ -7,8 +7,6 @@ struct ProfileView: View {
     @State private var showReport = false
     @State private var showAbout = false
     @State private var editProfile = false
-    // TEMP screenshot check, see TempShots
-    @State private var tempSettings = TempShots.opensSettings
 
     private var social: Social { Social.shared }
     private var library: Library { Library.shared }
@@ -66,7 +64,6 @@ struct ProfileView: View {
         .sheet(isPresented: $showReport) { ReportSheet() }
         .sheet(isPresented: $showAbout) { AboutSheet() }
         .navigationDestination(isPresented: $editProfile) { SettingsGroupPage(group: .profile) }
-        .navigationDestination(isPresented: $tempSettings) { SettingsView() } // TEMP
     }
 
     // MARK: - the top: logo, settings, greeting and the ID card on a darker sheet

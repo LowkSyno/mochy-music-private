@@ -56,7 +56,6 @@ struct SettingsView: View {
     }
 
     var body: some View {
-        ScrollViewReader { tempProxy in // TEMP reader, see TempShots
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
                 header
@@ -93,13 +92,6 @@ struct SettingsView: View {
         .background(SwipeBackEnabler())
         .navigationDestination(for: SettingsGroup.self) { group in
             SettingsGroupPage(group: group)
-        }
-        // TEMP screenshot check of the sticky search pill, see TempShots
-        .task {
-            guard TempShots.mode == "settingsScrolled" else { return }
-            try? await Task.sleep(for: .seconds(3))
-            withAnimation { tempProxy.scrollTo("tempBottom", anchor: .bottom) }
-        }
         }
     }
 
@@ -229,7 +221,6 @@ struct SettingsView: View {
         }
         viewSwitch
             .padding(.top, 28)
-            .id("tempBottom") // TEMP
     }
 
     private var recommendations: some View {

@@ -26,13 +26,6 @@ struct FriendsView: View {
     var body: some View {
         NavigationStack {
             Group {
-                // TEMP screenshot check of the claim page, see TempShots
-                if TempShots.mode == "claim" {
-                    VStack(alignment: .leading, spacing: 0) {
-                        pageTitle
-                        CreateProfileView()
-                    }
-                } else {
                 switch social.state {
                 case .off:
                     ScrollView {
@@ -67,7 +60,6 @@ struct FriendsView: View {
                     }
                 case .ready:
                     ready
-                }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
