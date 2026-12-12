@@ -46,8 +46,10 @@ Android app, so iPhone and Android friends see each other, react to each other a
 - Podcasts (Library → Podcasts): search any show on YouTube Music, follow it and see new episodes; every episode
   remembers where you stopped (and Home shows the ones you're in the middle of). Skip back 15 / ahead 30 seconds
   from the app, the Lock Screen or your headphones, and play at 0.8× to 2× without the voices going squeaky
-
-Not yet: Home Screen widgets.
+- Widgets: "Quick play" on the Home Screen (shuffle likes, your DJ, continue your podcast, play / pause) and a
+  "Re:Play button" for the Lock Screen or Home Screen that does the one thing you pick (touch and hold → Edit).
+  They start the music without opening the app. iOS 18 also gets DJ and podcast buttons for Control Center, and
+  Siri knows "Continue my podcast in Re:Play"
 
 ## Installing with AltStore (Windows PC)
 

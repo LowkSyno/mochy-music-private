@@ -2,8 +2,8 @@ import AppIntents
 import Foundation
 
 // Siri, Spotlight, the Shortcuts app and the Action Button can all run these.
-// Play/pause, next, previous and shuffle likes live in Shared/PlaybackIntents.swift, because the
-// lock screen card and Control Center use them too.
+// Play/pause, next, previous, shuffle likes, the DJ and "continue my podcast" live in
+// Shared/PlaybackIntents.swift, because the widgets, the lock screen card and Control Center use them too.
 
 extension PlaybackBridge {
     /// hooks the shared intents up to the player; called once when the app starts
@@ -21,21 +21,31 @@ extension PlaybackBridge {
                 } else {
                     player.playAll(liked, shuffle: true)
                 }
+            case .startDJ, .continuePodcast:
+                Task { _ = await PlaybackBridge.answer?(command) }
             }
         }
-    }
-}
-
-struct StartDJIntent: AudioPlaybackIntent {
-    static let title: LocalizedStringResource = "Start my DJ"
-    static let description = IntentDescription("Starts a DJ set built from your own listening, with a voice between the runs.")
-
-    @MainActor
-    func perform() async throws -> some IntentResult & ProvidesDialog {
-        if let problem = await DJ.shared.start() {
-            return .result(dialog: "\(problem)")
+        answer = { command in
+            switch command {
+            case .startDJ:
+                return await DJ.shared.start()
+            case .continuePodcast:
+                let podcasts = Podcasts.shared
+                if let entry = podcasts.continueListening.first {
+                    podcasts.play(entry.episode)
+                    return nil
+                }
+                await podcasts.refreshFollows()
+                if let newest = podcasts.newEpisodes.first {
+                    podcasts.play(newest, in: podcasts.newEpisodes)
+                    return nil
+                }
+                return "No episode to pick up yet. Follow a show in Library → Podcasts"
+            default:
+                PlaybackBridge.run?(command)
+                return nil
+            }
         }
-        return .result(dialog: "Your DJ is on 🎧")
     }
 }
 
@@ -158,6 +168,12 @@ struct RePlayShortcuts: AppShortcutsProvider {
             phrases: ["Start my DJ in \(.applicationName)", "DJ in \(.applicationName)"],
             shortTitle: "Start my DJ",
             systemImageName: "headphones"
+        )
+        AppShortcut(
+            intent: ContinuePodcastIntent(),
+            phrases: ["Continue my podcast in \(.applicationName)", "Play my podcast in \(.applicationName)"],
+            shortTitle: "Continue podcast",
+            systemImageName: "mic.fill"
         )
         AppShortcut(
             intent: FriendsPlayingIntent(),

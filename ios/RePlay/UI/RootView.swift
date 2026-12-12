@@ -115,6 +115,19 @@ struct RootView: View {
             if player.current != nil { Player.shared.showFullPlayer = true }
             return
         }
+        // replay://quick/dj and friends: a widget tap that opened the app instead of running its button
+        if url.scheme == "replay", url.host == "quick", let action = url.pathComponents.last(where: { $0 != "/" }) {
+            let commands: [String: PlaybackCommand] = [
+                "likes": .shuffleLikes, "dj": .startDJ, "podcast": .continuePodcast, "playPause": .toggle, "next": .next,
+            ]
+            guard let command = commands[action] else { return }
+            Task {
+                if let problem = await PlaybackBridge.answer?(command) {
+                    Toaster.shared.show(problem, icon: "exclamationmark.circle")
+                }
+            }
+            return
+        }
         // replay://jam/ABC123, a listen together invite
         if url.scheme == "replay", url.host == "jam", let code = url.pathComponents.last(where: { $0 != "/" }) {
             tab = .friends

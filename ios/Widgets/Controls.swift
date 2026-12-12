@@ -41,3 +41,29 @@ struct ShuffleLikesControl: ControlWidget {
         .description("Shuffles the songs you liked in Re:Play.")
     }
 }
+
+@available(iOS 18.0, *)
+struct StartDJControl: ControlWidget {
+    var body: some ControlWidgetConfiguration {
+        StaticControlConfiguration(kind: "com.replay.music.control.dj") {
+            ControlWidgetButton(action: StartDJIntent()) {
+                Label("My DJ", systemImage: "headphones")
+            }
+        }
+        .displayName("Start my DJ")
+        .description("Starts a DJ set from your own listening in Re:Play.")
+    }
+}
+
+@available(iOS 18.0, *)
+struct ContinuePodcastControl: ControlWidget {
+    var body: some ControlWidgetConfiguration {
+        StaticControlConfiguration(kind: "com.replay.music.control.podcast") {
+            ControlWidgetButton(action: ContinuePodcastIntent()) {
+                Label("Continue podcast", systemImage: "mic.fill")
+            }
+        }
+        .displayName("Continue podcast")
+        .description("Picks up your podcast where you stopped.")
+    }
+}
