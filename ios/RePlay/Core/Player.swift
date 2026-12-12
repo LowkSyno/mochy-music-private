@@ -22,6 +22,8 @@ final class Player {
     private(set) var duration: Double = 0
     private(set) var shuffled = false
     private(set) var sleepAt: Date?
+    /// the sleep timer waits for the song (or episode) that's playing to end
+    private(set) var sleepAtEnd = false
     /// the big cover, also used to tint the player
     private(set) var cover: UIImage?
     var position: Double = 0
@@ -40,6 +42,8 @@ final class Player {
     @ObservationIgnored private var loadTask: Task<Void, Never>?
     @ObservationIgnored private var radioTask: Task<Void, Never>?
     @ObservationIgnored private var sleepTask: Task<Void, Never>?
+    /// the next song gets ready but waits for you to press play (after the sleep timer stopped the music)
+    @ObservationIgnored private var startPaused = false
     @ObservationIgnored private var streams: [String: (stream: Stream, at: Date)] = [:]
     @ObservationIgnored private var triedClients: Set<String> = []
     @ObservationIgnored private var radioOn = false
@@ -238,6 +242,7 @@ final class Player {
     /// stops the music after this many minutes; nil turns the timer off
     func sleep(after minutes: Int?) {
         sleepTask?.cancel()
+        sleepAtEnd = false
         guard let minutes else {
             sleepAt = nil
             return
@@ -250,6 +255,14 @@ final class Player {
             self?.sleepAt = nil
         }
         Toaster.shared.show("Sleep timer on", detail: "Music stops in \(minutes) min", icon: "moon.zzz.fill")
+    }
+
+    /// stops the music when the song (or episode) that's playing now ends
+    func sleepAtEndOfSong() {
+        sleepTask?.cancel()
+        sleepAt = nil
+        sleepAtEnd = true
+        Toaster.shared.show("Sleep timer on", detail: isPodcast ? "Stops when this episode ends" : "Music stops when this song ends", icon: "moon.zzz.fill")
     }
 
     // MARK: - loading a song
@@ -328,7 +341,11 @@ final class Player {
             }
         }
         player.replaceCurrentItem(with: item)
-        player.play()
+        if startPaused {
+            startPaused = false
+        } else {
+            player.play()
+        }
     }
 
     private func itemStatusChanged(_ status: AVPlayerItem.Status, problem: String?, songId: String) {
@@ -396,6 +413,19 @@ final class Player {
     private func finished() {
         if let song = current, let episode = Podcasts.shared.episode(song.id) {
             Podcasts.shared.setPlayed(episode, true)
+        }
+        if sleepAtEnd {
+            // the sleep timer was waiting for this one to end: stop, and start on the next one next time
+            sleepAtEnd = false
+            if index + 1 < queue.count {
+                startPaused = true
+                load(index + 1)
+            } else {
+                player.pause()
+                player.seek(to: .zero)
+                position = 0
+            }
+            return
         }
         if repeatMode == .one {
             player.seek(to: .zero)

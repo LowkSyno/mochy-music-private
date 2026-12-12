@@ -299,7 +299,7 @@ struct LibraryView: View {
         let podcasts = Podcasts.shared
         let fresh = podcasts.newEpisodes.filter { podcasts.isNew($0) && podcasts.progress[$0.id] == nil }.count
         if fresh > 0 { return "\(fresh) new episode\(fresh == 1 ? "" : "s")" }
-        if podcasts.follows.isEmpty { return "Shows, with where you stopped saved" }
+        if podcasts.follows.isEmpty { return "Follow shows, resume episodes" }
         return "\(podcasts.follows.count) show\(podcasts.follows.count == 1 ? "" : "s") you follow"
     }
 

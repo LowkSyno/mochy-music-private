@@ -44,6 +44,7 @@ targets:
         UILaunchScreen: {}
         UIBackgroundModes: [audio]
         NSSupportsLiveActivities: true
+        NSPhotoLibraryAddUsageDescription: "Re:Play saves the lyrics cards you make to your photos."
         UIUserInterfaceStyle: Dark
         UIRequiresFullScreen: false
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]

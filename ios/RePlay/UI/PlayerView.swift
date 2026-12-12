@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// The full screen player: the cover over a slowly moving blur of itself, like Re:Play's immersive player.
 struct PlayerView: View {
@@ -14,6 +15,7 @@ struct PlayerView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var showLyrics = UserDefaults.standard.bool(forKey: "rpLyrics")
     @State private var showQueue = false
+    @State private var lyricCard: LyricShareRequest?
     @State private var scrubbing: Double?
     @State private var drift = false
 
@@ -28,8 +30,10 @@ struct PlayerView: View {
                 Spacer(minLength: 16)
                 if let song = player.current {
                     if showLyrics {
-                        LyricsPanel(song: song)
-                            .transition(.opacity)
+                        LyricsPanel(song: song, onShare: { line in
+                            lyricCard = LyricShareRequest(song: song, line: line)
+                        })
+                        .transition(.opacity)
                     } else {
                         cover(song)
                             .transition(.scale(scale: 0.9).combined(with: .opacity))
@@ -53,6 +57,9 @@ struct PlayerView: View {
         .sheet(isPresented: $showQueue) {
             QueueView()
                 .presentationDetents([.medium, .large])
+        }
+        .sheet(item: $lyricCard) { request in
+            LyricShareSheet(song: request.song, firstLine: request.line)
         }
         .newPlaylistPrompt(host: "player")
         .overlay(alignment: .top) {
@@ -268,6 +275,8 @@ struct PlayerView: View {
         .buttonStyle(Pressable(scale: 0.86))
     }
 
+    private var sleeping: Bool { player.sleepAt != nil || player.sleepAtEnd }
+
     static func speedLabel(_ speed: Double) -> String {
         speed == speed.rounded() ? "\(Int(speed))×" : String(format: "%g×", speed)
     }
@@ -285,20 +294,32 @@ struct PlayerView: View {
             AirPlayButton().frame(width: 44, height: 44)
             Spacer()
             Menu {
-                if player.sleepAt != nil {
+                if sleeping {
                     Button("Turn off sleep timer") { player.sleep(after: nil) }
                 }
+                Button(player.isPodcast ? "When this episode ends" : "When this song ends") { player.sleepAtEndOfSong() }
                 ForEach([10, 20, 30, 45, 60, 90], id: \.self) { minutes in
                     Button("\(minutes) minutes") { player.sleep(after: minutes) }
                 }
             } label: {
-                Image(systemName: player.sleepAt == nil ? "moon.zzz" : "moon.zzz.fill")
-                    .foregroundStyle(player.sleepAt == nil ? Color.white : Theme.accent)
+                Image(systemName: sleeping ? "moon.zzz.fill" : "moon.zzz")
+                    .foregroundStyle(sleeping ? Theme.accent : Color.white)
                     .frame(width: 44, height: 44)
             }
             Spacer()
-            if let url = player.current?.shareURL {
-                ShareLink(item: url) {
+            if let song = player.current {
+                Menu {
+                    if let url = song.shareURL {
+                        ShareLink(item: url, message: Text("\(song.title) · \(song.artist)")) {
+                            Label(player.isPodcast ? "Share episode" : "Share song", systemImage: "link")
+                        }
+                    }
+                    if !player.isPodcast {
+                        Button { lyricCard = LyricShareRequest(song: song, line: nil) } label: {
+                            Label("Lyrics card", systemImage: "quote.bubble")
+                        }
+                    }
+                } label: {
                     Image(systemName: "square.and.arrow.up").frame(width: 44, height: 44)
                 }
             }
@@ -312,9 +333,11 @@ struct PlayerView: View {
     }
 }
 
-/// Lyrics that follow the song; tap a line to jump there.
+/// Lyrics that follow the song; tap a line to jump there, hold it to share it.
 struct LyricsPanel: View {
     let song: Song
+    /// hold a line → "Share as a card"
+    var onShare: ((Int) -> Void)? = nil
     @State private var lines: [LyricLine] = []
     @State private var loading = true
 
@@ -349,6 +372,16 @@ struct LyricsPanel: View {
                                     .id(line.id)
                                     .onTapGesture {
                                         if let time = line.time { player.seek(to: time) }
+                                    }
+                                    .contextMenu {
+                                        if !line.text.isEmpty {
+                                            Button { onShare?(line.id) } label: {
+                                                Label("Share as a card", systemImage: "quote.bubble")
+                                            }
+                                            Button { UIPasteboard.general.string = line.text } label: {
+                                                Label("Copy line", systemImage: "doc.on.doc")
+                                            }
+                                        }
                                     }
                             }
                         }
