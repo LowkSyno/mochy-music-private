@@ -55,6 +55,9 @@ Android app, so iPhone and Android friends see each other, react to each other a
 - Artists and albums: search shows the artist and their albums above the songs; an artist's page has their top
   songs, albums, singles, videos, "fans also like" and Play / Shuffle / Radio. Tap the artist's name in the player
   to open it, or pick "Go to artist" in any song's ••• menu. Siri: "Play an artist in Re:Play"
+- Follow artists from their page; they wait for you in Library → Artists
+- Browse (Search with nothing typed): Charts, New releases and every mood and genre as a tile, each opening its
+  playlists and albums
 - Touch and hold the app icon: Shuffle likes, My DJ, Continue podcast, Search
 - Your listening (Library → This week): minutes for the last 6 weeks, what's on repeat, top artists, most played,
   and a "My week on Re:Play" story card to share

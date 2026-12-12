@@ -210,6 +210,32 @@ actor YouTube {
         return YouTube.unique(json.findAll("playlistPanelVideoRenderer").compactMap { YouTube.panelSong($0) })
     }
 
+    // MARK: - explore (charts, new releases, moods & genres)
+
+    private var moodSections: (sections: [MoodSection], at: Date)?
+
+    /// the Moods & genres tiles; kept for a day, they hardly change
+    func moods() async throws -> [MoodSection] {
+        if let kept = moodSections, Date().timeIntervalSince(kept.at) < 86_400, !kept.sections.isEmpty { return kept.sections }
+        let json = try await post("browse", client: .web, body: ["browseId": "FEmusic_moods_and_genres"])
+        let sections = ExploreParse.sections(json)
+        moodSections = (sections, Date())
+        return sections
+    }
+
+    private var browsed: [BrowseTarget: (shelves: [Shelf], at: Date)] = [:]
+
+    /// the shelves behind a Browse tile; kept for 30 minutes
+    func browse(_ target: BrowseTarget) async throws -> [Shelf] {
+        if let kept = browsed[target], Date().timeIntervalSince(kept.at) < 1800 { return kept.shelves }
+        var body: [String: Any] = ["browseId": target.browseId]
+        if let params = target.params { body["params"] = params }
+        let json = try await post("browse", client: .web, body: body)
+        let shelves = ExploreParse.shelves(json)
+        if !shelves.isEmpty { browsed[target] = (shelves, Date()) }
+        return shelves
+    }
+
     // MARK: - podcasts (YouTube Music's podcast pages; only the web client answers with them)
 
     /// youtube music's own search filter for podcast shows

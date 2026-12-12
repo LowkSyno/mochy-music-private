@@ -274,6 +274,11 @@ struct LibraryView: View {
                         tile(icon: "arrow.down.circle.fill", title: "Downloads", detail: downloadsDetail, colors: [.teal, .blue])
                     }
                     NavigationLink {
+                        FollowedArtistsView()
+                    } label: {
+                        tile(icon: "music.mic", title: "Artists", detail: artistsDetail, colors: [.mint, .teal])
+                    }
+                    NavigationLink {
                         PodcastsView()
                     } label: {
                         tile(icon: "mic.fill", title: "Podcasts", detail: podcastsDetail, colors: [.purple, .indigo])
@@ -294,6 +299,7 @@ struct LibraryView: View {
             .contentMargins(.bottom, 96, for: .scrollContent)
             .background(Theme.background.ignoresSafeArea())
             .navigationTitle("Library")
+            .musicDestinations()
         }
     }
 
@@ -302,6 +308,11 @@ struct LibraryView: View {
         if downloads.savingCount > 0 { return "Saving \(downloads.savingCount) · plays without internet" }
         if downloads.songs.isEmpty { return "Songs that play without internet" }
         return "\(downloads.songs.count) songs · \(downloads.sizeText)"
+    }
+
+    private var artistsDetail: String {
+        let count = FollowedArtists.shared.artists.count
+        return count == 0 ? "Follow artists to keep them here" : "\(count) artist\(count == 1 ? "" : "s") you follow"
     }
 
     private var podcastsDetail: String {

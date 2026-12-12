@@ -5,6 +5,7 @@ struct SearchView: View {
     @State private var results: [Song] = []
     @State private var finds = SearchFinds()
     @State private var path = NavigationPath()
+    @State private var moods: [MoodSection] = []
     @State private var suggestions: [String] = []
     @State private var searching = false
     @State private var problem: String?
@@ -19,10 +20,10 @@ struct SearchView: View {
             List {
                 if query.trimmingCharacters(in: .whitespaces).isEmpty {
                     if library.searches.isEmpty {
-                        emptyHint
+                        if moods.isEmpty { emptyHint }
                     } else {
                         Section {
-                            ForEach(library.searches, id: \.self) { past in
+                            ForEach(Array(library.searches.prefix(6)), id: \.self) { past in
                                 Button {
                                     query = past
                                     run(past)
@@ -41,6 +42,10 @@ struct SearchView: View {
                         }
                         .listRowBackground(Color.clear)
                     }
+                    BrowseGrid(sections: moods) { path.append($0) }
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                        .listRowInsets(EdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 16))
                 } else {
                     if !suggestions.isEmpty && searched != query {
                         ForEach(suggestions, id: \.self) { suggestion in
@@ -105,10 +110,12 @@ struct SearchView: View {
             .onSubmit(of: .search) { run(query) }
             .onChange(of: query) { _, text in typed(text) }
             .musicDestinations()
+            .navigationDestination(for: BrowseTarget.self) { BrowseShelvesView(target: $0) }
             .task {
                 if query.isEmpty, let preset = UserDefaults.standard.string(forKey: "rpSearch") {
                     query = preset
                 }
+                await loadBrowse()
             }
         }
     }
@@ -261,6 +268,17 @@ struct SearchView: View {
             } else {
                 AppLog.note("artist page didn't load")
             }
+        }
+    }
+
+    /// the Browse tiles, and Charts and New releases loaded ahead so they open straight away
+    private func loadBrowse() async {
+        guard moods.isEmpty, let sections = try? await YouTube.shared.moods() else { return }
+        moods = sections
+        AppLog.note("browse: \(sections.count) sections, \(sections.reduce(0) { $0 + $1.tiles.count }) tiles")
+        for target in [BrowseTarget.charts, .newReleases] {
+            let shelves = (try? await YouTube.shared.browse(target)) ?? []
+            AppLog.note("\(target.title): \(shelves.count) shelves (\(shelves.map { "\($0.title) \($0.items.count)" }.joined(separator: ", ")))")
         }
     }
 }

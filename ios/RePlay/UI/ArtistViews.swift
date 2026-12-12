@@ -71,12 +71,30 @@ struct ArtistView: View {
                 if let subtitle = page?.artist.subtitle ?? artist.subtitle {
                     Text(subtitle).font(.subheadline.weight(.medium)).foregroundStyle(Color.white.opacity(0.75))
                 }
+                followButton.padding(.top, 6)
             }
             .foregroundStyle(.white)
             .padding(.horizontal, 20)
             .padding(.bottom, 4)
         }
         .frame(height: 380)
+    }
+
+    private var followButton: some View {
+        let following = FollowedArtists.shared.isFollowing(artist.id)
+        return Button {
+            // keep the square photo from search when there is one; the page's own photo is a wide banner
+            FollowedArtists.shared.toggle(ArtistRef(id: artist.id, name: name, subtitle: page?.artist.subtitle ?? artist.subtitle,
+                                                    thumbnail: artist.thumbnail ?? page?.artist.thumbnail))
+        } label: {
+            Text(following ? "Following" : "Follow")
+                .font(.footnote.weight(.bold))
+                .padding(.horizontal, 16)
+                .padding(.vertical, 7)
+                .background(Capsule().stroke(Color.white.opacity(following ? 0.35 : 0.8), lineWidth: 1.2))
+                .foregroundStyle(.white)
+        }
+        .buttonStyle(Pressable())
     }
 
     @ViewBuilder private func content(_ page: ArtistPage) -> some View {
@@ -303,5 +321,48 @@ enum ArtistPresenter {
             sheet.preferredCornerRadius = 30
         }
         top.present(host, animated: true)
+    }
+}
+
+/// Library → Artists: everyone you follow
+struct FollowedArtistsView: View {
+    private var following: FollowedArtists { FollowedArtists.shared }
+    private let columns = [GridItem(.adaptive(minimum: 100), spacing: 16)]
+
+    var body: some View {
+        ScrollView {
+            if following.artists.isEmpty {
+                VStack(spacing: 10) {
+                    Image(systemName: "music.mic").font(.system(size: 40)).foregroundStyle(Theme.gradient)
+                    Text("No artists yet").font(.headline)
+                    Text("Open an artist (search, or tap their name in the player) and tap Follow.")
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.muted)
+                        .multilineTextAlignment(.center)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(24)
+                .card()
+                .padding(20)
+            } else {
+                LazyVGrid(columns: columns, spacing: 20) {
+                    ForEach(following.artists) { artist in
+                        NavigationLink(value: artist) {
+                            ArtistBubble(artist: artist, size: 100)
+                        }
+                        .buttonStyle(Pressable())
+                        .contextMenu {
+                            Button(role: .destructive) { following.toggle(artist) } label: {
+                                Label("Unfollow", systemImage: "person.badge.minus")
+                            }
+                        }
+                    }
+                }
+                .padding(20)
+            }
+        }
+        .contentMargins(.bottom, 96, for: .scrollContent)
+        .background(Theme.background.ignoresSafeArea())
+        .navigationTitle("Artists")
     }
 }
