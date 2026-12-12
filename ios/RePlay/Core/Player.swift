@@ -29,6 +29,8 @@ final class Player {
     var position: Double = 0
     var repeatMode: RepeatMode = .off
     var showFullPlayer = false
+    /// the album page's lyrics button: the next time the player opens, it opens on the lyrics
+    var openOnLyrics = false
 
     var current: Song? { queue[safe: index] }
     var upNext: [Song] { index + 1 < queue.count ? Array(queue[(index + 1)...]) : [] }

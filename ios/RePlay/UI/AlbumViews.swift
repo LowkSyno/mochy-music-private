@@ -1,0 +1,872 @@
+import PhotosUI
+import SwiftUI
+import UIKit
+
+// The album page, copied from the Android app's AlbumScreen: the cover fills the top of the screen
+// and slides away slower than the list, the title sits on it, then the chips, Play and the round
+// buttons, the songs with stars and a heart, the "end of line" receipt, the artists on it and
+// more albums. Its title can be dressed up (a font or a picture) and songs can get 1 to 5 stars,
+// both kept on this phone only.
+
+/// how far the page sits in from the screen's edges, like Android's PlaylistInset
+private let albumInset: CGFloat = 36
+
+struct AlbumView: View {
+    let list: MusicList
+    @State private var page: AlbumPage?
+    @State private var problem: String?
+    @State private var moreBy: [MusicList] = []
+    @State private var cover: UIImage?
+    @State private var tint: Color = Theme.background
+    @State private var screenHeight: CGFloat = 820
+    @State private var aboutOpen = false
+    @State private var searching = false
+    @State private var query = ""
+    @State private var customizing = false
+    @State private var turns = 0.0
+    @FocusState private var searchFocused: Bool
+
+    private var player: Player { Player.shared }
+    private var extras: AlbumExtras { AlbumExtras.shared }
+
+    private var songs: [Song] { page?.songs ?? [] }
+    /// the songs, narrowed down by the search box
+    private var shown: [Song] {
+        let words = query.trimmingCharacters(in: .whitespaces)
+        guard searching, !words.isEmpty else { return songs }
+        return songs.filter { $0.title.localizedCaseInsensitiveContains(words) || $0.artist.localizedCaseInsensitiveContains(words) }
+    }
+    private var playingHere: Bool {
+        guard let id = player.current?.id else { return false }
+        return songs.contains { $0.id == id }
+    }
+    /// the cover band: 60% of the screen, like Android
+    private var band: CGFloat { screenHeight * 0.6 }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                header
+                if let page {
+                    ForEach(shown) { song in
+                        AlbumTrackRow(song: song) { player.play(song, in: shown) }
+                    }
+                    if shown.isEmpty {
+                        Text("No songs match")
+                            .font(.inter(14, .medium))
+                            .foregroundStyle(.white.opacity(0.55))
+                            .padding(.horizontal, albumInset)
+                            .padding(.vertical, 12)
+                    }
+                    below(page)
+                } else if let problem {
+                    VStack(spacing: 10) {
+                        Text("This album didn't load").font(.inter(.headline))
+                        Text(problem).font(.inter(.subheadline)).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
+                        Button("Try again") { Task { await load() } }.buttonStyle(.borderedProminent)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(20)
+                } else {
+                    ProgressView().frame(maxWidth: .infinity).padding(.top, 24)
+                }
+                Color.clear.frame(height: 50)
+            }
+        }
+        .coordinateSpace(name: "albumPage")
+        .scrollDismissesKeyboard(.immediately)
+        .contentMargins(.bottom, 20, for: .scrollContent)
+        .background(tint.ignoresSafeArea())
+        .ignoresSafeArea(edges: .top)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { screenHeight = max($0, 500) }
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(.hidden, for: .navigationBar)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) { moreMenu }
+        }
+        .sheet(isPresented: $customizing) {
+            AlbumCustomizeSheet(albumId: list.id, title: page?.title ?? list.title)
+        }
+        .task {
+            await loadCover(Song.sized(list.artwork, 1200))
+        }
+        .task {
+            guard page == nil else { return }
+            await load()
+        }
+    }
+
+    // MARK: - the top: cover, title, artists, chips and buttons
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            AlbumTitleView(title: page?.title ?? list.title, look: extras.look(list.id))
+            creators.padding(.top, 8)
+            if let about = page?.about {
+                Text(about)
+                    .font(.inter(12, .medium))
+                    .lineSpacing(4)
+                    .foregroundStyle(.white.opacity(0.74))
+                    .lineLimit(aboutOpen ? nil : 2)
+                    .padding(.top, 10)
+                    .contentShape(Rectangle())
+                    .onTapGesture { withAnimation(.easeInOut(duration: 0.25)) { aboutOpen.toggle() } }
+            }
+            if let page {
+                chips(page).padding(.top, 12)
+            }
+            buttons.padding(.top, 16)
+            if searching {
+                searchField.padding(.top, 12)
+            }
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, albumInset)
+        .padding(.top, 110)
+        .padding(.bottom, 12)
+        .frame(maxWidth: .infinity, minHeight: band * 0.975, alignment: .bottomLeading)
+        .background(alignment: .top) { backdrop }
+    }
+
+    /// the cover behind the top of the page: follows the list at 80% speed, stretches when pulled down
+    private var backdrop: some View {
+        GeometryReader { geo in
+            let y = geo.frame(in: .named("albumPage")).minY
+            let pull = max(y, 0)
+            let lifted = max(-y, 0)
+            ZStack {
+                if let cover {
+                    Image(uiImage: cover).resizable().scaledToFill()
+                } else {
+                    AsyncImage(url: list.artworkURL) { phase in
+                        if case .success(let image) = phase { image.resizable().scaledToFill() } else { Color.white.opacity(0.04) }
+                    }
+                }
+            }
+            .frame(width: geo.size.width, height: band + pull)
+            .clipped()
+            .overlay {
+                // a dark top for the status bar and back button, and the bottom melting into the page
+                LinearGradient(stops: [.init(color: .black.opacity(0.34), location: 0), .init(color: .clear, location: 0.24)],
+                               startPoint: .top, endPoint: .bottom)
+                LinearGradient(stops: [.init(color: tint.opacity(0), location: 0.56),
+                                       .init(color: tint.opacity(0.78), location: 0.84),
+                                       .init(color: tint, location: 1)],
+                               startPoint: .top, endPoint: .bottom)
+            }
+            .opacity(1 - min(lifted / (band * 1.1), 1) * 0.6)
+            .offset(y: -pull + lifted * 0.2)
+        }
+        .frame(height: band)
+    }
+
+    private var creators: some View {
+        let artists = page?.artists ?? []
+        let names = artists.isEmpty ? fallbackArtist : artists.map(\.name).joined(separator: ", ")
+        let faces = Array(artists.compactMap { $0.thumbnail }.prefix(3))
+        let row = HStack(spacing: 7) {
+            if !faces.isEmpty {
+                ZStack(alignment: .leading) {
+                    ForEach(Array(faces.enumerated()), id: \.offset) { index, face in
+                        AsyncImage(url: Song.sized(face, 96)) { phase in
+                            if case .success(let image) = phase { image.resizable().scaledToFill() } else { Color(white: 0.3) }
+                        }
+                        .frame(width: 16, height: 16)
+                        .clipShape(Circle())
+                        .overlay(Circle().stroke(Color.white.opacity(0.7), lineWidth: 1))
+                        .offset(x: CGFloat(index) * 11)
+                    }
+                }
+                .frame(width: 16 + CGFloat(faces.count - 1) * 11, alignment: .leading)
+            }
+            Text(names)
+                .font(.inter(15, .bold))
+                .tracking(-0.6)
+                .foregroundStyle(.white.opacity(0.88))
+                .lineLimit(1)
+        }
+        return Group {
+            if let main = artists.first, !main.id.isEmpty {
+                NavigationLink(value: main) { row }.buttonStyle(.plain)
+            } else {
+                row.onTapGesture { ArtistPresenter.show(named: ArtistParse.leadArtist(names)) }
+            }
+        }
+    }
+
+    /// "The Weeknd • 2016" from the card that opened the page, until the page loads
+    private var fallbackArtist: String {
+        list.subtitle.components(separatedBy: "•")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .first { !$0.isEmpty && !["Album", "Single", "EP"].contains($0) && Int($0) == nil } ?? ""
+    }
+
+    private func chips(_ page: AlbumPage) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                if let year = page.year { AlbumChip(text: year) }
+                AlbumChip(text: page.songs.count == 1 ? "1 song" : "\(page.songs.count) songs", icon: "music.note")
+                if let length = lengthText(page) { AlbumChip(text: length, icon: "timer") }
+                if page.explicit { AlbumChip(text: "Explicit", icon: "e.square.fill") }
+            }
+        }
+        .scrollClipDisabled()
+    }
+
+    /// "52m" or "1h 3m"
+    private func lengthText(_ page: AlbumPage) -> String? {
+        var minutes = page.seconds / 60
+        if minutes == 0, let line = page.lengthLine {
+            // "14 songs • 52 minutes" or "1 hour, 3 minutes"
+            let numbers = line.components(separatedBy: "•").last ?? ""
+            let hours = numbers.range(of: #"(\d+) hour"#, options: .regularExpression).flatMap { Int(numbers[$0].filter(\.isNumber)) } ?? 0
+            let mins = numbers.range(of: #"(\d+) minute"#, options: .regularExpression).flatMap { Int(numbers[$0].filter(\.isNumber)) } ?? 0
+            minutes = hours * 60 + mins
+        }
+        guard minutes > 0 else { return nil }
+        return minutes >= 60 ? "\(minutes / 60)h \(minutes % 60)m" : "\(minutes)m"
+    }
+
+    private var buttons: some View {
+        let saved = page.flatMap { extras.savedPlaylist(for: $0.id) } != nil
+        return HStack(spacing: 0) {
+            Button { player.playAll(shown) } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "play.fill").font(.system(size: 15, weight: .semibold))
+                    Text("Play").font(.inter(16, .bold)).tracking(-0.6)
+                }
+                .foregroundStyle(Theme.pillInk)
+                .padding(.leading, 17)
+                .padding(.trailing, 21)
+                .frame(height: 33)
+                .background(Capsule().fill(Theme.pillFill))
+            }
+            .buttonStyle(Pressable())
+            .disabled(songs.isEmpty)
+            Spacer().frame(width: 9)
+            AlbumCircleButton(icon: "shuffle", turns: turns) {
+                withAnimation(.easeInOut(duration: 0.52)) { turns += 1 }
+                player.playAll(shown, shuffle: true)
+            }
+            .disabled(songs.isEmpty)
+            Spacer().frame(width: 4)
+            AlbumCircleButton(icon: searching ? "xmark" : "magnifyingglass") {
+                withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                    searching.toggle()
+                    if !searching { query = "" }
+                }
+                searchFocused = searching
+            }
+            .disabled(songs.isEmpty)
+            Spacer().frame(width: 4)
+            AlbumCircleButton(icon: saved ? "bookmark.fill" : "bookmark") {
+                guard let page else { return }
+                extras.toggleSaved(page)
+                Toaster.shared.show(extras.savedPlaylist(for: page.id) != nil ? "Saved as a playlist" : "Taken out of your playlists",
+                                    icon: saved ? "bookmark.slash" : "bookmark.fill")
+            }
+            .disabled(songs.isEmpty)
+            Spacer(minLength: 8)
+            if playingHere {
+                AlbumCircleButton(icon: "quote.bubble") {
+                    player.openOnLyrics = true
+                    player.showFullPlayer = true
+                }
+                .transition(.scale.combined(with: .opacity))
+                Spacer().frame(width: 4)
+            }
+            AlbumCircleButton(icon: "slider.horizontal.3") { customizing = true }
+        }
+        .animation(.spring(response: 0.35, dampingFraction: 0.8), value: playingHere)
+    }
+
+    private var searchField: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.6))
+            TextField("", text: $query, prompt: Text("Search this album").foregroundStyle(.white.opacity(0.45)))
+                .font(.inter(14, .medium))
+                .focused($searchFocused)
+                .submitLabel(.search)
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
+            if !query.isEmpty {
+                Button { query = "" } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(.white.opacity(0.5))
+                }
+            }
+        }
+        .padding(.horizontal, 14)
+        .frame(height: 38)
+        .background(Capsule().fill(Color.white.opacity(0.10)))
+        .overlay(Capsule().stroke(Color.white.opacity(0.10), lineWidth: 1))
+        .transition(.move(edge: .top).combined(with: .opacity))
+    }
+
+    // MARK: - under the songs
+
+    @ViewBuilder private func below(_ page: AlbumPage) -> some View {
+        AlbumEndOfLine(count: shown.count, seconds: shown.reduce(0) { $0 + $1.duration })
+        if !page.featured.isEmpty {
+            FeaturedArtistsRow(artists: page.featured).padding(.top, 25)
+        }
+        if !moreBy.isEmpty {
+            AlbumShelfSection(title: page.mainArtist.map { "More by \($0.name)" } ?? "More by this artist",
+                              lists: moreBy, artist: page.mainArtist)
+        }
+        if !page.otherVersions.isEmpty {
+            AlbumShelfSection(title: "Other versions", lists: page.otherVersions)
+        }
+        if !page.releasesForYou.isEmpty {
+            AlbumShelfSection(title: "Releases for you", lists: page.releasesForYou)
+        }
+    }
+
+    private var moreMenu: some View {
+        Menu {
+            Button {
+                Library.shared.createPlaylist(page?.title ?? list.title, with: songs)
+            } label: {
+                Label("Save as a playlist", systemImage: "square.and.arrow.down")
+            }
+            AddToPlaylistMenu(songs: songs, title: "Add all to a playlist")
+            DownloadAllButton(songs: songs)
+            Button { for song in songs.reversed() { player.playNext(song) } } label: {
+                Label("Play next", systemImage: "text.line.first.and.arrowtriangle.forward")
+            }
+            Button { customizing = true } label: {
+                Label("Customize page", systemImage: "slider.horizontal.3")
+            }
+            if let url = URL(string: "https://music.youtube.com/browse/\(list.id)") {
+                ShareLink(item: url, message: Text(page?.title ?? list.title)) {
+                    Label("Share", systemImage: "square.and.arrow.up")
+                }
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+        }
+        .disabled(songs.isEmpty)
+    }
+
+    // MARK: - loading
+
+    private func load() async {
+        problem = nil
+        do {
+            let loaded = try await YouTube.shared.albumPage(list)
+            withAnimation(.easeOut(duration: 0.25)) { page = loaded }
+            if cover == nil { await loadCover(loaded.coverURL) }
+            if let main = loaded.mainArtist, !main.id.isEmpty, let artist = try? await YouTube.shared.artist(main.id) {
+                let more = AlbumParse.moreBy(artist, except: loaded.id)
+                withAnimation(.easeOut(duration: 0.25)) { moreBy = more }
+            }
+        } catch {
+            problem = error.localizedDescription
+        }
+    }
+
+    /// the big cover, and the page's colour taken from it
+    private func loadCover(_ url: URL?) async {
+        guard let url, cover == nil,
+              let (data, response) = try? await URLSession.shared.data(from: url),
+              (response as? HTTPURLResponse)?.statusCode == 200,
+              let image = UIImage(data: data) else { return }
+        let palette = Covers.palette(of: image)
+        withAnimation(.easeOut(duration: 0.35)) {
+            cover = image
+            tint = Color(hexString: palette.deep)
+        }
+    }
+}
+
+// MARK: - pieces
+
+/// the album's title: plain, in a picked font, or a picked picture
+struct AlbumTitleView: View {
+    let title: String
+    let look: AlbumLook
+
+    var body: some View {
+        switch look.mode {
+        case .normal:
+            plain
+        case .font:
+            Text(title)
+                .font(look.font.font(34 * look.size))
+                .lineSpacing(2 * look.size)
+                .lineLimit(3)
+                .minimumScaleFactor(0.5)
+        case .image:
+            if let picture = AlbumExtras.shared.picture(look.imageFile) {
+                Image(uiImage: picture)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxWidth: .infinity, maxHeight: 84 * look.size, alignment: .leading)
+            } else {
+                plain
+            }
+        }
+    }
+
+    private var plain: some View {
+        Text(title)
+            .font(.inter(24, .bold))
+            .tracking(-1.44)
+            .lineSpacing(4)
+            .lineLimit(3)
+    }
+}
+
+extension AlbumLook.TitleFont {
+    func font(_ size: CGFloat) -> Font {
+        switch self {
+        case .display: .custom("Futura-CondensedExtraBold", size: size)
+        case .heavy: .inter(size, .black)
+        case .serif: .system(size: size, weight: .bold, design: .serif)
+        case .mono: .system(size: size, weight: .regular, design: .monospaced)
+        case .script: .custom("SnellRoundhand-Bold", size: size)
+        }
+    }
+}
+
+/// a small rounded tag: the year, the song count, the length, Explicit
+struct AlbumChip: View {
+    let text: String
+    var icon: String? = nil
+
+    var body: some View {
+        HStack(spacing: 4) {
+            if let icon {
+                Image(systemName: icon).font(.system(size: 10, weight: .semibold)).frame(width: 12, height: 12)
+            }
+            Text(text).font(.inter(11, .semibold))
+        }
+        .foregroundStyle(.white.opacity(0.62))
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.white.opacity(0.10)))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(Color.white.opacity(0.10), lineWidth: 1))
+    }
+}
+
+/// a round light button next to Play; shuffle spins once when tapped
+struct AlbumCircleButton: View {
+    let icon: String
+    var turns: Double = 0
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Theme.pillInk)
+                .rotationEffect(.degrees(turns * 360))
+                .frame(width: 33, height: 33)
+                .background(Circle().fill(Theme.pillFill))
+                .contentShape(Circle())
+        }
+        .buttonStyle(Pressable(scale: 0.9))
+    }
+}
+
+/// one song on the album page: cover, title, "Artist • 3:41", stars, ♡ and •••
+struct AlbumTrackRow: View {
+    let song: Song
+    let onTap: () -> Void
+
+    private var player: Player { Player.shared }
+    private var library: Library { Library.shared }
+    private var isCurrent: Bool { player.current?.id == song.id }
+    private static let liked = Color(red: 0.95, green: 0.26, blue: 0.32)
+
+    var body: some View {
+        let isLiked = library.isLiked(song)
+        HStack(spacing: 12) {
+            Artwork(url: song.artworkSmall, corner: 9)
+                .frame(width: 39, height: 39)
+                .overlay {
+                    if isCurrent {
+                        ZStack {
+                            Color.black.opacity(0.45)
+                            EqualizerBars(color: .white, animating: player.isPlaying)
+                        }
+                        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    }
+                }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(song.title)
+                    .font(.inter(14, .semibold))
+                    .tracking(-0.4)
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                HStack(spacing: 4) {
+                    DownloadBadge(id: song.id)
+                    Text(subtitle)
+                        .font(.inter(11.5, .medium))
+                        .foregroundStyle(.white.opacity(0.55))
+                        .lineLimit(1)
+                }
+            }
+            Spacer(minLength: 4)
+            AlbumStars(songId: song.id)
+            Button { library.toggleLike(song) } label: {
+                Image(systemName: isLiked ? "heart.fill" : "heart")
+                    .font(.system(size: 18, weight: .medium))
+                    .foregroundStyle(isLiked ? Self.liked : Color.white.opacity(0.8))
+                    .contentTransition(.symbolEffect(.replace))
+                    .frame(width: 40, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(Pressable(scale: 0.85))
+            Menu {
+                SongMenuItems(song: song)
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.7))
+                    .frame(width: 30, height: 44)
+                    .contentShape(Rectangle())
+            }
+        }
+        .padding(.leading, albumInset)
+        .padding(.trailing, 16)
+        .padding(.vertical, 1)
+        .contentShape(Rectangle())
+        .onTapGesture(perform: onTap)
+        .contextMenu { SongMenuItems(song: song) }
+    }
+
+    private var subtitle: String {
+        [song.artist, song.durationText].filter { !$0.isEmpty }.joined(separator: " • ")
+    }
+}
+
+/// five small stars: tap one to rate up to it, tap the same one again to clear
+struct AlbumStars: View {
+    let songId: String
+
+    var body: some View {
+        let stars = AlbumExtras.shared.stars[songId] ?? 0
+        HStack(spacing: 0) {
+            ForEach(1...5, id: \.self) { i in
+                Image(systemName: "star.fill")
+                    .font(.system(size: 10))
+                    .foregroundStyle(Color.white.opacity(i <= stars ? 0.92 : 0.22))
+                    .frame(width: 13, height: 36)
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        UISelectionFeedbackGenerator().selectionChanged()
+                        AlbumExtras.shared.rate(songId, stars == i ? 0 : i)
+                    }
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(stars) of 5 stars")
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: AlbumExtras.shared.rate(songId, min(stars + 1, 5))
+            case .decrement: AlbumExtras.shared.rate(songId, stars - 1)
+            @unknown default: break
+            }
+        }
+    }
+}
+
+/// ── 14 SONGS ── END OF LINE ── 52 MINUTES ──
+struct AlbumEndOfLine: View {
+    let count: Int
+    let seconds: Int
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Text(count == 1 ? "1 SONG" : "\(count) SONGS")
+                .font(.system(size: 8.5, weight: .medium, design: .monospaced))
+                .foregroundStyle(.white.opacity(0.6))
+            rule
+            Text("END OF LINE")
+                .font(.system(size: 10, design: .monospaced))
+                .tracking(4.2)
+                .foregroundStyle(.white.opacity(0.78))
+            rule
+            Text("\(max(Int((Double(seconds) / 60).rounded()), seconds > 0 ? 1 : 0)) MINUTES")
+                .font(.system(size: 8.5, weight: .medium, design: .monospaced))
+                .foregroundStyle(.white.opacity(0.6))
+        }
+        .lineLimit(1)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.horizontal, albumInset)
+        .padding(.top, 26)
+        .padding(.bottom, 4)
+    }
+
+    private var rule: some View {
+        Rectangle().fill(Color.white.opacity(0.24)).frame(height: 1)
+    }
+}
+
+/// a quiet section title with a chevron, like Android's PlaylistSectionTitle
+struct AlbumSectionTitle: View {
+    let title: String
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(title)
+                .font(.inter(16, .bold))
+                .tracking(-0.96)
+                .foregroundStyle(.white)
+                .lineLimit(1)
+            Image(systemName: "chevron.right")
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(.white.opacity(0.6))
+        }
+        .padding(.horizontal, albumInset)
+    }
+}
+
+/// "More by …", "Other versions", "Releases for you"
+struct AlbumShelfSection: View {
+    let title: String
+    let lists: [MusicList]
+    var artist: ArtistRef? = nil
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            if let artist, !artist.id.isEmpty {
+                NavigationLink(value: artist) { AlbumSectionTitle(title: title) }.buttonStyle(.plain)
+            } else {
+                AlbumSectionTitle(title: title)
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(alignment: .top, spacing: HomeCard.spacing) {
+                    ForEach(lists) { list in
+                        NavigationLink(value: list) { ListCard(list: list) }
+                            .buttonStyle(Pressable())
+                    }
+                }
+                .padding(.horizontal, albumInset)
+            }
+        }
+        .padding(.top, 28)
+        .padding(.bottom, 8)
+    }
+}
+
+/// everyone singing on the album, most songs first
+struct FeaturedArtistsRow: View {
+    let artists: [ArtistRef]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            AlbumSectionTitle(title: "Featured Artist")
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(alignment: .top, spacing: 15) {
+                    ForEach(artists) { artist in
+                        NavigationLink(value: artist) { FeaturedArtistBubble(artist: artist) }
+                            .buttonStyle(Pressable())
+                    }
+                }
+                .padding(.horizontal, albumInset)
+            }
+        }
+    }
+}
+
+struct FeaturedArtistBubble: View {
+    let artist: ArtistRef
+    @State private var looked: String?
+
+    var body: some View {
+        VStack(spacing: 8) {
+            ZStack {
+                Circle().fill(Color(white: 0.16))
+                Text(String(artist.name.first ?? "?").uppercased())
+                    .font(.inter(30, .bold))
+                    .foregroundStyle(.white.opacity(0.45))
+                AsyncImage(url: Song.sized(artist.thumbnail ?? looked, 600), transaction: Transaction(animation: .easeOut(duration: 0.25))) { phase in
+                    if case .success(let image) = phase { image.resizable().scaledToFill() }
+                }
+            }
+            .frame(width: 95, height: 95)
+            .clipShape(Circle())
+            Text(artist.name)
+                .font(.inter(13, .semibold))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+        }
+        .frame(width: 95)
+        .task(id: artist.id) {
+            // YouTube's album page has no photos of the other singers, so their own page lends one
+            guard artist.thumbnail == nil, looked == nil, !artist.id.isEmpty else { return }
+            looked = try? await YouTube.shared.artist(artist.id).artist.thumbnail
+        }
+    }
+}
+
+// MARK: - customize
+
+/// Customize page: the title as normal text, in a font, or as a picture (a logo), and how big
+struct AlbumCustomizeSheet: View {
+    let albumId: String
+    let title: String
+    @Environment(\.dismiss) private var dismiss
+    @State private var choosing = false
+    @State private var picked: PhotosPickerItem?
+
+    private var extras: AlbumExtras { AlbumExtras.shared }
+    private var look: AlbumLook { extras.look(albumId) }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Customize page").font(.inter(20, .bold))
+                Text(title).font(.inter(13)).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
+                segmented.padding(.top, 16)
+                AlbumTitleView(title: title, look: look)
+                    .frame(maxWidth: .infinity, minHeight: 96, alignment: .leading)
+                    .padding(16)
+                    .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white.opacity(0.05)))
+                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.white.opacity(0.08), lineWidth: 1))
+                    .padding(.top, 14)
+                options.padding(.top, 14)
+                if look.mode != .normal {
+                    HStack {
+                        Text("Size").font(.inter(14))
+                        Spacer()
+                        Text("\(Int((look.size * 100).rounded()))%").font(.inter(13)).foregroundStyle(.white.opacity(0.6))
+                    }
+                    .padding(.top, 14)
+                    Slider(value: Binding(get: { look.size }, set: { size in update { $0.size = size } }), in: 0.6...1.6)
+                        .tint(.white)
+                }
+                HStack {
+                    Button { extras.setLook(nil, for: albumId) } label: {
+                        Text("Reset page").font(.inter(14)).foregroundStyle(.white.opacity(0.7))
+                            .padding(.horizontal, 12).padding(.vertical, 8)
+                    }
+                    Spacer()
+                    Button { dismiss() } label: {
+                        Text("Done").font(.inter(14, .semibold)).foregroundStyle(.black)
+                            .padding(.horizontal, 18).padding(.vertical, 9)
+                            .background(Capsule().fill(Color.white))
+                    }
+                    .buttonStyle(Pressable())
+                }
+                .padding(.top, 10)
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 20)
+            .padding(.top, 24)
+            .padding(.bottom, 24)
+        }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+        .presentationBackground(Color(white: 0.09))
+        .preferredColorScheme(.dark)
+        .photosPicker(isPresented: $choosing, selection: $picked, matching: .images)
+        .onChange(of: picked) { _, item in
+            guard let item else { return }
+            Task {
+                defer { picked = nil }
+                guard let data = try? await item.loadTransferable(type: Data.self),
+                      let file = extras.keepPicture(data, for: albumId) else {
+                    Toaster.shared.show("That picture didn't load", icon: "exclamationmark.circle")
+                    return
+                }
+                var next = look
+                next.mode = .image
+                next.imageFile = file
+                extras.setLook(next, for: albumId)
+            }
+        }
+    }
+
+    /// changes one thing on the look and saves it
+    private func update(_ edit: (inout AlbumLook) -> Void) {
+        var next = look
+        edit(&next)
+        extras.setLook(next, for: albumId)
+    }
+
+    private var segmented: some View {
+        HStack(spacing: 0) {
+            ForEach(AlbumLook.Mode.allCases, id: \.self) { mode in
+                let on = look.mode == mode
+                Button {
+                    if mode == .image && look.imageFile == nil {
+                        choosing = true
+                    } else {
+                        update { $0.mode = mode }
+                    }
+                } label: {
+                    Text(label(mode))
+                        .font(.inter(13, on ? .semibold : .regular))
+                        .foregroundStyle(.white.opacity(on ? 1 : 0.7))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 9)
+                        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.white.opacity(on ? 0.14 : 0)))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(3)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(0.06)))
+        .animation(.easeOut(duration: 0.2), value: look.mode)
+    }
+
+    private func label(_ mode: AlbumLook.Mode) -> String {
+        switch mode {
+        case .normal: "Default"
+        case .font: "Font"
+        case .image: "Image"
+        }
+    }
+
+    @ViewBuilder private var options: some View {
+        switch look.mode {
+        case .normal:
+            EmptyView()
+        case .font:
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(AlbumLook.TitleFont.allCases) { font in
+                        let on = look.font == font
+                        Button {
+                            update { $0.font = font }
+                        } label: {
+                            VStack(spacing: 2) {
+                                Text("Aa").font(font.font(22))
+                                Text(font.label).font(.inter(11)).foregroundStyle(.white.opacity(0.7))
+                            }
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 10)
+                            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(on ? 0.12 : 0.05)))
+                            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Color.white.opacity(on ? 0.5 : 0.08), lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        case .image:
+            HStack(spacing: 8) {
+                sheetPill("Change") { choosing = true }
+                sheetPill("Remove") {
+                    var next = look
+                    next.mode = .normal
+                    next.imageFile = nil
+                    extras.setLook(next, for: albumId)
+                }
+            }
+        }
+    }
+
+    private func sheetPill(_ text: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(text).font(.inter(14, .semibold)).foregroundStyle(.white)
+                .padding(.horizontal, 18).padding(.vertical, 9)
+                .background(Capsule().fill(Color.white.opacity(0.12)))
+        }
+        .buttonStyle(Pressable())
+    }
+}

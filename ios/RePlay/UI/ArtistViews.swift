@@ -8,6 +8,12 @@ struct ArtistView: View {
     @State private var problem: String?
     @State private var aboutOpen = false
     @State private var starting = false
+    /// Apple Music's name logo and moving banner, when Apple has them for this artist
+    @State private var appleArt: AppleArtistArt?
+    @State private var logo: UIImage?
+    @State private var still: UIImage?
+    @State private var motionReady = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var player: Player { Player.shared }
     private var name: String { page?.artist.name ?? artist.name }
@@ -46,28 +52,41 @@ struct ArtistView: View {
             }
         }
         .task { await load() }
+        .task(id: name) { await loadAppleArt() }
     }
 
     private var hero: some View {
         ZStack(alignment: .bottomLeading) {
             GeometryReader { geo in
-                AsyncImage(url: page?.bannerURL ?? artist.artworkURL, transaction: Transaction(animation: .easeOut(duration: 0.3))) { phase in
-                    if case .success(let image) = phase {
-                        image.resizable().scaledToFill()
-                    } else {
-                        Theme.gradient.opacity(0.3)
+                ZStack {
+                    AsyncImage(url: page?.bannerURL ?? artist.artworkURL, transaction: Transaction(animation: .easeOut(duration: 0.3))) { phase in
+                        if case .success(let image) = phase {
+                            image.resizable().scaledToFill()
+                        } else {
+                            Theme.gradient.opacity(0.3)
+                        }
+                    }
+                    // Apple's still fades in over YouTube's photo, then the moving banner over that
+                    if let still {
+                        Image(uiImage: still).resizable().scaledToFill().transition(.opacity)
+                    }
+                    if let motion = appleArt?.motion, !reduceMotion {
+                        LoopingVideo(url: motion) {
+                            withAnimation(.easeOut(duration: 0.6)) { motionReady = true }
+                        }
+                        .opacity(motionReady ? 1 : 0)
                     }
                 }
                 .frame(width: geo.size.width, height: geo.size.height)
                 .clipped()
             }
+            // a dark top for the back button, and the bottom melting into the page
+            LinearGradient(stops: [.init(color: .black.opacity(0.34), location: 0), .init(color: .clear, location: 0.26)],
+                           startPoint: .top, endPoint: .bottom)
             LinearGradient(colors: [.clear, Theme.background.opacity(0.55), Theme.background],
                            startPoint: .center, endPoint: .bottom)
             VStack(alignment: .leading, spacing: 6) {
-                Text(name)
-                    .font(.inter(42, .heavy))
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.6)
+                artistName
                 if let subtitle = page?.artist.subtitle ?? artist.subtitle {
                     Text(subtitle).font(.inter(.subheadline, .medium)).foregroundStyle(Color.white.opacity(0.75))
                 }
@@ -78,6 +97,47 @@ struct ArtistView: View {
             .padding(.bottom, 4)
         }
         .frame(height: 380)
+    }
+
+    /// Apple Music's logo of the name when it has one (fitted in 260 × 72), the name in big type until then
+    @ViewBuilder private var artistName: some View {
+        if let logo {
+            Image(uiImage: logo)
+                .resizable()
+                .scaledToFit()
+                .frame(maxWidth: 260, maxHeight: 72, alignment: .bottomLeading)
+                .shadow(color: .black.opacity(0.35), radius: 12, y: 2)
+                .accessibilityLabel(name)
+                .accessibilityAddTraits(.isHeader)
+                .transition(.opacity)
+        } else {
+            Text(name)
+                .font(.inter(42, .heavy))
+                .lineLimit(2)
+                .minimumScaleFactor(0.6)
+                .transition(.opacity)
+        }
+    }
+
+    /// Apple Music's art for this artist: the logo, the still, then the moving banner. Nothing changes when Apple has none.
+    private func loadAppleArt() async {
+        guard let art = await AppleMusicArt.shared.art(for: name) else { return }
+        appleArt = art
+        async let logoImage = Self.image(art.logo)
+        async let stillImage = Self.image(art.still)
+        if let loaded = await logoImage {
+            withAnimation(.easeOut(duration: 0.35)) { logo = loaded }
+        }
+        if let loaded = await stillImage {
+            withAnimation(.easeOut(duration: 0.45)) { still = loaded }
+        }
+    }
+
+    private static func image(_ url: URL?) async -> UIImage? {
+        guard let url,
+              let (data, response) = try? await URLSession.shared.data(from: url),
+              (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        return UIImage(data: data)
     }
 
     private var followButton: some View {
@@ -254,7 +314,14 @@ struct ArtistBubble: View {
 extension View {
     func musicDestinations() -> some View {
         navigationDestination(for: ArtistRef.self) { ArtistView(artist: $0) }
-            .navigationDestination(for: MusicList.self) { MusicListView(list: $0) }
+            .navigationDestination(for: MusicList.self) { list in
+                // albums get Mochy's big album page, playlists keep the plain list
+                if list.id.hasPrefix("MPRE") {
+                    AlbumView(list: list)
+                } else {
+                    MusicListView(list: list)
+                }
+            }
     }
 }
 

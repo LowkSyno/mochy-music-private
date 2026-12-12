@@ -1,0 +1,224 @@
+import Foundation
+import UIKit
+
+/// Apple Music's own art for an artist: the name logo it puts on artist pages (the "wordmark"),
+/// a still banner, and the short moving banner. Same source as the Android app.
+struct AppleArtistArt: Sendable {
+    /// the trimmed logo, white on clear, and how wide it is for its height
+    var logo: URL?
+    var logoAspect: Double = 1
+    /// a still frame or wide banner, shown before (or instead of) the moving one
+    var still: URL?
+    /// the moving banner, a short silent loop (HLS)
+    var motion: URL?
+
+    var isEmpty: Bool { logo == nil && still == nil && motion == nil }
+}
+
+/// Asks Apple Music's web catalog the way music.apple.com itself does. There's no key in the app:
+/// the web player's public token is read off Apple's own page when it's needed, and kept until it
+/// runs out. If anything fails the artist page simply keeps the plain name and photo.
+actor AppleMusicArt {
+    static let shared = AppleMusicArt()
+
+    private static let web = "https://music.apple.com"
+    private static let api = "https://amp-api.music.apple.com/v1/catalog/"
+    private static let userAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+    private static let tokenKey = "rp.appleWebToken"
+
+    private let session: URLSession
+    private var token: (value: String, expires: Date)?
+    /// by artist name, so going back and forth costs nothing; nil means Apple has nothing for them
+    private var found: [String: AppleArtistArt?] = [:]
+    private var tokenTask: Task<String?, Never>?
+
+    init() {
+        let config = URLSessionConfiguration.default
+        config.timeoutIntervalForRequest = 12
+        session = URLSession(configuration: config)
+    }
+
+    /// the art for an artist, only when Apple's artist has exactly this name
+    func art(for name: String) async -> AppleArtistArt? {
+        let key = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !key.isEmpty else { return nil }
+        if let kept = found[key] { return kept }
+        guard let token = await currentToken() else { return nil }
+        do {
+            let art = try await lookUp(name, token: token)
+            found[key] = .some(art)
+            return art
+        } catch AppleArtError.expired {
+            // the saved token stopped working: forget it so the next page fetches a fresh one
+            self.token = nil
+            UserDefaults.standard.removeObject(forKey: Self.tokenKey)
+            return nil
+        } catch {
+            return nil
+        }
+    }
+
+    private enum AppleArtError: Error { case expired, http(Int) }
+
+    // MARK: - the catalog
+
+    private var storefront: String {
+        let code = (Locale.current.region?.identifier ?? "us").lowercased()
+        return code.count == 2 ? code : "us"
+    }
+
+    private func lookUp(_ name: String, token: String) async throws -> AppleArtistArt? {
+        var front = storefront
+        var term = URLComponents(string: Self.api + front + "/search")
+        term?.queryItems = [.init(name: "types", value: "artists"), .init(name: "limit", value: "5"), .init(name: "term", value: name)]
+        var search: J
+        do {
+            search = try await get(term?.url, token: token)
+        } catch AppleArtError.http(let code) where code == 400 || code == 404 {
+            // a country Apple Music isn't in: ask the US catalog instead
+            front = "us"
+            term = URLComponents(string: Self.api + front + "/search")
+            term?.queryItems = [.init(name: "types", value: "artists"), .init(name: "limit", value: "5"), .init(name: "term", value: name)]
+            search = try await get(term?.url, token: token)
+        }
+
+        // only an exact name match counts, so nobody gets someone else's logo
+        let wanted = Self.plain(name)
+        guard let match = search["results"]["artists"]["data"].array.first(where: {
+            Self.plain($0["attributes"]["name"].string ?? "") == wanted
+        }), let id = match["id"].string else { return nil }
+
+        var page = URLComponents(string: Self.api + front + "/artists/" + id)
+        page?.queryItems = [.init(name: "extend", value: "editorialVideo,editorialArtwork,artistBio")]
+        let artist = try await get(page?.url, token: token)["data"][0]["attributes"]
+
+        var art = AppleArtistArt()
+        let artwork = artist["editorialArtwork"]
+        for key in ["musicContentLogoTrimmed", "musicContentColorLogoTrimmed"] {
+            let logo = artwork[key]
+            guard let template = logo["url"].string,
+                  let w = logo["width"].double, let h = logo["height"].double, w > 0, h > 0 else { continue }
+            let aspect = w / h
+            art.logo = Self.sized(template, width: 900, height: Int((900 / aspect).rounded()), format: "png")
+            art.logoAspect = aspect
+            break
+        }
+
+        let video = artist["editorialVideo"]
+        // square first: the phone's banner is about as tall as it is wide
+        for key in ["motionArtistSquare1x1", "motionSquareVideo1x1", "motionArtistFullscreen16x9", "motionArtistWide16x9"] {
+            let clip = video[key]
+            guard let link = clip["video"].string, let url = URL(string: link) else { continue }
+            art.motion = url
+            let frame = clip["previewFrame"]
+            if let template = frame["url"].string {
+                art.still = Self.sized(template, width: 1200, height: 1200, format: "jpg")
+            }
+            break
+        }
+        if art.still == nil, let template = artwork["bannerUber"]["url"].string {
+            art.still = Self.sized(template, width: 2400, height: 600, format: "jpg")
+        }
+        return art.isEmpty ? nil : art
+    }
+
+    private func get(_ url: URL?, token: String) async throws -> J {
+        guard let url else { throw AppleArtError.http(0) }
+        var request = URLRequest(url: url)
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue(Self.web, forHTTPHeaderField: "Origin")
+        request.setValue(Self.web + "/", forHTTPHeaderField: "Referer")
+        request.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
+        let (data, response) = try await session.data(for: request)
+        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        if code == 401 || code == 403 { throw AppleArtError.expired }
+        guard code == 200 else { throw AppleArtError.http(code) }
+        return J(data: data)
+    }
+
+    /// Apple's picture links carry {w}, {h}, {c} and {f} to fill in
+    private static func sized(_ template: String, width: Int, height: Int, format: String) -> URL? {
+        URL(string: template
+            .replacingOccurrences(of: "{w}", with: "\(width)")
+            .replacingOccurrences(of: "{h}", with: "\(height)")
+            .replacingOccurrences(of: "{c}", with: "")
+            .replacingOccurrences(of: "{f}", with: format))
+    }
+
+    /// "Beyoncé" and "beyonce" are the same name
+    private static func plain(_ name: String) -> String {
+        name.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
+            .replacingOccurrences(of: "’", with: "'")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    // MARK: - the web player's public token
+
+    private func currentToken() async -> String? {
+        if let token, token.expires > Date().addingTimeInterval(600) { return token.value }
+        if let saved = UserDefaults.standard.string(forKey: Self.tokenKey),
+           let expires = Self.expiry(of: saved), expires > Date().addingTimeInterval(600) {
+            token = (saved, expires)
+            return saved
+        }
+        // one fetch at a time, however many artist pages ask at once
+        if let tokenTask { return await tokenTask.value }
+        let task = Task { await self.fetchToken() }
+        tokenTask = task
+        let value = await task.value
+        tokenTask = nil
+        return value
+    }
+
+    private func fetchToken() async -> String? {
+        guard let home = URL(string: Self.web + "/us/browse") else { return nil }
+        var request = URLRequest(url: home)
+        request.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
+        guard let (data, _) = try? await session.data(for: request),
+              let html = String(data: data, encoding: .utf8) else { return nil }
+
+        // the page's script bundles; the token sits in one of them
+        let scripts = Self.matches(#"/assets/index(?:-legacy)?[~-][a-zA-Z0-9_-]+\.js"#, in: html)
+        var seen = Set<String>()
+        for path in scripts where seen.insert(path).inserted {
+            guard let url = URL(string: Self.web + path) else { continue }
+            var scriptRequest = URLRequest(url: url)
+            scriptRequest.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
+            guard let (body, _) = try? await session.data(for: scriptRequest),
+                  let script = String(data: body, encoding: .utf8) else { continue }
+            let candidates = Self.matches(#"eyJ[a-zA-Z0-9_-]+\.eyJ[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+"#, in: script)
+            let fresh = candidates.compactMap { jwt -> (String, Date, Bool)? in
+                guard let expires = Self.expiry(of: jwt), expires > Date() else { return nil }
+                return (jwt, expires, Self.payload(of: jwt)?.contains("AMPWebPlay") == true)
+            }
+            if let best = fresh.first(where: { $0.2 }) ?? fresh.first {
+                token = (best.0, best.1)
+                UserDefaults.standard.set(best.0, forKey: Self.tokenKey)
+                return best.0
+            }
+        }
+        return nil
+    }
+
+    private static func matches(_ pattern: String, in text: String) -> [String] {
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
+        let range = NSRange(text.startIndex..., in: text)
+        return regex.matches(in: text, range: range).compactMap { Range($0.range, in: text).map { String(text[$0]) } }
+    }
+
+    /// the middle part of a token, as text
+    private static func payload(of jwt: String) -> String? {
+        let parts = jwt.split(separator: ".")
+        guard parts.count == 3 else { return nil }
+        var base = parts[1].replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        while base.count % 4 != 0 { base += "=" }
+        guard let data = Data(base64Encoded: base) else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    private static func expiry(of jwt: String) -> Date? {
+        guard let text = payload(of: jwt), let seconds = J(data: Data(text.utf8))["exp"].double else { return nil }
+        return Date(timeIntervalSince1970: seconds)
+    }
+}

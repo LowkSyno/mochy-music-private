@@ -97,7 +97,13 @@ struct PlayerView: View {
                 .padding(.top, 60)
                 .animation(.spring(duration: 0.35), value: DJ.shared.caption == nil)
         }
-        .onAppear { updatePalette() }
+        .onAppear {
+            updatePalette()
+            if player.openOnLyrics {
+                player.openOnLyrics = false
+                showLyrics = true
+            }
+        }
         .onChange(of: player.cover) { updatePalette() }
     }
 

@@ -198,6 +198,17 @@ actor YouTube {
     private static let artistsFilter = "EgWKAQIgAWoKEAkQBRAKEAMQBA=="
 
     private var artistPages: [String: (page: ArtistPage, at: Date)] = [:]
+    private var albumPages: [String: (page: AlbumPage, at: Date)] = [:]
+
+    /// an album's whole page (header, songs, other versions); kept for 30 minutes like artists
+    func albumPage(_ list: MusicList) async throws -> AlbumPage {
+        if let kept = albumPages[list.id], Date().timeIntervalSince(kept.at) < 1800 { return kept.page }
+        let json = try await post("browse", client: .web, body: ["browseId": list.id])
+        let page = AlbumParse.page(id: list.id, json, fallback: list)
+        guard !page.songs.isEmpty else { throw YouTubeError.noStream("This album has no songs YouTube will play") }
+        albumPages[list.id] = (page, Date())
+        return page
+    }
 
     /// the songs (filtered search) plus the artists and albums (unfiltered search), side by side
     func searchAll(_ query: String) async throws -> (songs: [Song], finds: SearchFinds) {
