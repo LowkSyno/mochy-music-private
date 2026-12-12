@@ -1,3 +1,3 @@
-A fresh version page: a gliding RE:PLAY band with your own animated Re:Play card on top, showing your build and whether you're up to date.
+The "Update available" popup got the same glow-up as the version page: RE:PLAY gliding along the top, your own Re:Play card with the new build on it, and its caption shows how the download's going.
 
-Re:Play is a fork of Mochy Music by realidkroo – github.com/realidkroo/mochy-music
+Built on Mochy Music by realidkroo – github.com/realidkroo/mochy-music

@@ -174,12 +174,12 @@ internal fun SheetPrimaryButton(text: String, onClick: () -> Unit) {
 
 private val StableGreen = Color(0xFF9CF58A)
 
-// the version sheet's top: Re:Play's own lilac band with RE:PLAY gliding along it, and your card over it
-private val ReplayBand = Color(0xFFB3A6EC)
-private val ReplayInk = Color(0xFFEDE9FB)
-private val HeroTop = 24.dp
-private val HeroCardInset = 28.dp
-private const val BandEndsOnCard = 0.55f
+// the version sheet's top (and the update popup's): Re:Play's own lilac band with RE:PLAY gliding along it, and your card over it
+internal val ReplayBand = Color(0xFFB3A6EC)
+internal val ReplayInk = Color(0xFFEDE9FB)
+internal val HeroTop = 24.dp
+internal val HeroCardInset = 28.dp
+internal const val BandEndsOnCard = 0.55f
 private const val StableLabel = "STABLE"
 
 /** "8.1.0 build#1165" -> "8.1.0", "8.0.2 (1100)" -> "8.0.2" */

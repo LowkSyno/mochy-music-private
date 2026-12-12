@@ -8,6 +8,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.text.style.TextAlign
+import com.mochyy.mochymusic.constants.ProfilePicUriKey
+import com.mochyy.mochymusic.ui.screens.donate.NameMarquee
+import com.mochyy.mochymusic.ui.screens.friends.LeaningIdCard
+import com.mochyy.mochymusic.ui.screens.setup.onboarding.IdCardAspect
+import com.mochyy.mochymusic.utils.rememberPreference
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -77,6 +84,10 @@ fun UpdatePromptSheet(
     }
 
     var needsPermission by remember { mutableStateOf(false) }
+    val (photoPref) = rememberPreference(ProfilePicUriKey, "")
+    val (badge) = rememberPreference(com.mochyy.mochymusic.social.SocialBadgeKey, "")
+    val photo: Any? = photoPref.takeIf { it.isNotBlank() }?.let { if (it.contains("://")) it else "file://$it" }
+    val newBuild = release.version.substringAfter("build#", "").takeIf { it.isNotBlank() }
     val installPermissionMessage = stringResource(R.string.supplemental_install_permission)
     val downloadFailedMessage = stringResource(R.string.download_failed)
 
@@ -104,162 +115,185 @@ fun UpdatePromptSheet(
                 // keep the scroll viewport above the navigation bar so bottom actions never sit behind it
                 .navigationBarsPadding()
                 .verticalScroll(rememberScrollState())
-                .padding(top = sheetHandleRoom())
-                .padding(horizontal = 24.dp)
-                .padding(top = 12.dp, bottom = 24.dp)
                 .animateContentSize()
         ) {
-
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .size(96.dp)
-                    .clip(CircleShape)
-                    .background(CardSurface)
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_mochy_mark),
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(52.dp),
-                )
-            }
-
-            Spacer(modifier = Modifier.height(18.dp))
-
-            Text(
-                text = if (userName.isBlank()) stringResource(R.string.update_available_title) else stringResource(R.string.supplemental_update_personal, userName),
-                color = Color.White,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(CardSurface)
-                    .padding(16.dp)
-            ) {
-                Text(
-                    text = stringResource(R.string.supplemental_update_changes, release.version),
-                    color = Color.White,
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Bold,
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                ChangelogMarkdown(markdown = release.body)
-            }
-
-            Spacer(modifier = Modifier.height(18.dp))
-
-            Text(
-                text = stringResource(R.string.supplemental_update_install_target),
-                color = Color(0xFF8A8A8A),
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(CardSurface)
-                    .padding(14.dp)
-            ) {
-
-                AppIconImage(
+            // the version page's top: RE:PLAY gliding along the lilac band, your own card coming in over it with the
+            // new build as its number, and how the download's going as its caption
+            val room = sheetHandleRoom()
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val cardWidth = (maxWidth - HeroCardInset * 2).coerceAtMost(380.dp)
+                NameMarquee(
+                    text = "RE:PLAY",
+                    band = ReplayBand,
+                    ink = ReplayInk,
                     modifier = Modifier
-                        .size(48.dp)
-                        .clip(RoundedCornerShape(12.dp)),
+                        .fillMaxWidth()
+                        .height(room + HeroTop + cardWidth / IdCardAspect * BandEndsOnCard),
                 )
-                Spacer(modifier = Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = release.apkName ?: "mochy.apk",
-                        color = Color.White,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = "${BuildConfig.APPLICATION_ID} · ${formatBytes(release.apkSizeBytes)}",
-                        color = Color(0xFF9A9A9A),
-                        fontSize = 11.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                Column(Modifier.fillMaxWidth()) {
+                    Spacer(Modifier.height(room + HeroTop))
+                    LeaningIdCard(
+                        name = userName.ifBlank { "Re:Play" },
+                        photo = photo,
+                        number = newBuild?.let { "BUILD #$it" } ?: shortVersion(release.version),
+                        caption = when {
+                            downloading -> "downloading ${(progress.floatValue * 100).toInt()}%"
+                            readyToInstall -> "downloaded · ready to install"
+                            else -> "new for you · ${shortVersion(release.version)}"
+                        },
+                        owner = badge == "owner",
+                        inset = HeroCardInset,
                     )
                 }
             }
 
-            error?.let {
-                Spacer(modifier = Modifier.height(10.dp))
-                Text(text = it, color = Color(0xFFE0736B), fontSize = 12.sp)
-            }
+            Column(Modifier.padding(horizontal = 24.dp).padding(top = 18.dp, bottom = 24.dp)) {
+                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = if (userName.isBlank()) stringResource(R.string.update_available_title) else stringResource(R.string.supplemental_update_personal, userName),
+                        color = Color.White,
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = (-0.6).sp,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    // where you are and where this takes you, by build number when both have one
+                    val from = BuildConfig.VERSION_NAME.substringAfter("build#", "")
+                    Text(
+                        text = if (from.isNotBlank() && newBuild != null) "#$from → #$newBuild" else "${shortVersion(BuildConfig.VERSION_NAME)} → ${shortVersion(release.version)}",
+                        color = Color.White.copy(alpha = 0.6f),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
 
-            Spacer(modifier = Modifier.height(22.dp))
+                Spacer(modifier = Modifier.height(16.dp))
 
-            val animatedProgress by animateFloatAsState(
-                targetValue = progress.floatValue,
-                animationSpec = tween(durationMillis = 120),
-                label = "promptDownloadProgress",
-            )
-            PromptButton(
-                enabled = !downloading && release.apkUrl != null,
-                progress = animatedProgress,
-                label = when {
-                    downloading -> stringResource(R.string.supplemental_update_downloading, (animatedProgress * 100).toInt())
-                    release.apkUrl == null -> stringResource(R.string.supplemental_update_no_apk)
-                    needsPermission -> stringResource(R.string.supplemental_install_here)
-                    readyToInstall -> stringResource(R.string.supplemental_install_here)
-                    else -> stringResource(R.string.supplemental_install_here)
-                },
-                dimmed = release.apkUrl == null,
-                onClick = {
-                    error = null
-                    val existing = com.mochyy.mochymusic.core.updater.apkFileFor(context, release)
-                    if (com.mochyy.mochymusic.core.updater.isDownloaded(context, release)) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(CardSurface)
+                        .padding(16.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.supplemental_update_changes, release.version),
+                        color = Color.White,
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    ChangelogMarkdown(markdown = release.body)
+                }
 
-                        startInstall(existing)
-                    } else {
-                        downloading = true
-                        progress.floatValue = 0f
-                        scope.launch {
-                            val result = downloadApk(context, release) { progress.floatValue = it }
-                            downloading = false
-                            result.fold(
-                                onSuccess = { startInstall(it) },
-                                onFailure = { error = it.message ?: downloadFailedMessage },
-                            )
-                        }
+                Spacer(modifier = Modifier.height(18.dp))
+
+                Text(
+                    text = stringResource(R.string.supplemental_update_install_target),
+                    color = Color(0xFF8A8A8A),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(CardSurface)
+                        .padding(14.dp)
+                ) {
+
+                    AppIconImage(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(RoundedCornerShape(12.dp)),
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = release.apkName ?: "mochy.apk",
+                            color = Color.White,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = "${BuildConfig.APPLICATION_ID} · ${formatBytes(release.apkSizeBytes)}",
+                            color = Color(0xFF9A9A9A),
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
-                },
-            )
+                }
 
-            Spacer(modifier = Modifier.height(10.dp))
+                error?.let {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(text = it, color = Color(0xFFE0736B), fontSize = 12.sp)
+                }
 
-            PromptButton(
-                enabled = !downloading,
-                label = stringResource(R.string.supplemental_update_open_web),
-                dimmed = downloading,
-                onClick = { context.openReleaseUrl(release.htmlUrl) },
-            )
+                Spacer(modifier = Modifier.height(22.dp))
 
-            Spacer(modifier = Modifier.height(10.dp))
+                val animatedProgress by animateFloatAsState(
+                    targetValue = progress.floatValue,
+                    animationSpec = tween(durationMillis = 120),
+                    label = "promptDownloadProgress",
+                )
+                PromptButton(
+                    enabled = !downloading && release.apkUrl != null,
+                    progress = animatedProgress,
+                    label = when {
+                        downloading -> stringResource(R.string.supplemental_update_downloading, (animatedProgress * 100).toInt())
+                        release.apkUrl == null -> stringResource(R.string.supplemental_update_no_apk)
+                        needsPermission -> stringResource(R.string.supplemental_install_here)
+                        readyToInstall -> stringResource(R.string.supplemental_install_here)
+                        else -> stringResource(R.string.supplemental_install_here)
+                    },
+                    dimmed = release.apkUrl == null,
+                    onClick = {
+                        error = null
+                        val existing = com.mochyy.mochymusic.core.updater.apkFileFor(context, release)
+                        if (com.mochyy.mochymusic.core.updater.isDownloaded(context, release)) {
 
-            PromptButton(
-                enabled = !downloading,
-                label = stringResource(R.string.supplemental_update_snooze),
-                dimmed = downloading,
-                onClick = onSnooze,
-            )
+                            startInstall(existing)
+                        } else {
+                            downloading = true
+                            progress.floatValue = 0f
+                            scope.launch {
+                                val result = downloadApk(context, release) { progress.floatValue = it }
+                                downloading = false
+                                result.fold(
+                                    onSuccess = { startInstall(it) },
+                                    onFailure = { error = it.message ?: downloadFailedMessage },
+                                )
+                            }
+                        }
+                    },
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                PromptButton(
+                    enabled = !downloading,
+                    label = stringResource(R.string.supplemental_update_open_web),
+                    dimmed = downloading,
+                    onClick = { context.openReleaseUrl(release.htmlUrl) },
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                PromptButton(
+                    enabled = !downloading,
+                    label = stringResource(R.string.supplemental_update_snooze),
+                    dimmed = downloading,
+                    onClick = onSnooze,
+                )
+            }
         }
     }
 }
