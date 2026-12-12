@@ -264,6 +264,11 @@ struct LibraryView: View {
                     } label: {
                         tile(icon: "arrow.down.circle.fill", title: "Downloads", detail: downloadsDetail, colors: [.teal, .blue])
                     }
+                    NavigationLink {
+                        PodcastsView()
+                    } label: {
+                        tile(icon: "mic.fill", title: "Podcasts", detail: podcastsDetail, colors: [.purple, .indigo])
+                    }
                     PlaylistsSection()
                         .padding(.top, 10)
                         .padding(.bottom, 6)
@@ -288,6 +293,14 @@ struct LibraryView: View {
         if downloads.savingCount > 0 { return "Saving \(downloads.savingCount) · plays without internet" }
         if downloads.songs.isEmpty { return "Songs that play without internet" }
         return "\(downloads.songs.count) songs · \(downloads.sizeText)"
+    }
+
+    private var podcastsDetail: String {
+        let podcasts = Podcasts.shared
+        let fresh = podcasts.newEpisodes.filter { podcasts.isNew($0) && podcasts.progress[$0.id] == nil }.count
+        if fresh > 0 { return "\(fresh) new episode\(fresh == 1 ? "" : "s")" }
+        if podcasts.follows.isEmpty { return "Shows, with where you stopped saved" }
+        return "\(podcasts.follows.count) show\(podcasts.follows.count == 1 ? "" : "s") you follow"
     }
 
     private var weekCard: some View {

@@ -82,6 +82,8 @@ struct RootView: View {
                 Task {
                     await Tastes.upload()
                     await BlendStore.refreshSaved()
+                    // new episodes of the shows you follow (at most every 3 hours)
+                    await Podcasts.shared.refreshFollows()
                 }
             }
         }
@@ -90,6 +92,7 @@ struct RootView: View {
             await Social.shared.start()
             await Tastes.upload()
             await BlendStore.refreshSaved()
+            await Podcasts.shared.refreshFollows()
         }
     }
 

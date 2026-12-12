@@ -87,6 +87,37 @@ final class Player {
         load(0)
     }
 
+    /// podcast episodes: plays one from a list, picking up where you stopped
+    func playEpisodes(_ list: [Song], from id: String, at start: Double?) {
+        guard let i = list.firstIndex(where: { $0.id == id }) else { return }
+        queue = list
+        radioOn = false
+        shuffled = false
+        load(i)
+        if let start { resumeAt = start }
+    }
+
+    /// the podcast speed changed: use it now if an episode is playing
+    func speedChanged() {
+        let rate = Float(currentSpeed)
+        player.defaultRate = rate
+        if player.timeControlStatus != .paused { player.rate = rate }
+        updateNowPlaying()
+    }
+
+    /// podcasts play at your chosen speed, music always at normal speed
+    var currentSpeed: Double {
+        Podcasts.shared.isEpisode(current?.id) ? Podcasts.shared.speed : 1
+    }
+
+    var isPodcast: Bool { Podcasts.shared.isEpisode(current?.id) }
+
+    func skip(by seconds: Double) {
+        let target = min(max(position + seconds, 0), max(duration - 1, 0))
+        seek(to: target)
+        Haptics.tap()
+    }
+
     func playNext(_ song: Song) {
         guard current != nil else { play(song); return }
         if let existing = queue.firstIndex(where: { $0.id == song.id }), existing != index {
@@ -231,6 +262,10 @@ final class Player {
         isLoading = true
         triedClients = []
         resumeAt = nil
+        // an episode you started picks up where you stopped
+        if let saved = Podcasts.shared.progress[song.id], !saved.played, saved.position > 5, saved.left > 30 {
+            resumeAt = saved.position
+        }
         player.pause()
         player.replaceCurrentItem(with: nil)
         loadCover(for: song)
@@ -281,6 +316,9 @@ final class Player {
         let asset = AVURLAsset(url: stream.url, options: ["AVURLAssetHTTPHeaderFieldsKey": ["User-Agent": stream.userAgent]])
         let item = AVPlayerItem(asset: asset)
         item.preferredForwardBufferDuration = 30
+        // sped-up talk keeps its normal pitch
+        item.audioTimePitchAlgorithm = .timeDomain
+        player.defaultRate = Float(currentSpeed)
         let songId = song.id
         statusObservation = item.observe(\.status, options: [.new]) { [weak self] observed, _ in
             let status = observed.status
@@ -356,6 +394,9 @@ final class Player {
     }
 
     private func finished() {
+        if let song = current, let episode = Podcasts.shared.episode(song.id) {
+            Podcasts.shared.setPlayed(episode, true)
+        }
         if repeatMode == .one {
             player.seek(to: .zero)
             player.play()
@@ -465,8 +506,12 @@ final class Player {
                 LiveLyrics.shared.update(song: song, position: position, duration: duration, isPlaying: isPlaying)
             }
             songListened += 0.5
-            if songListened == 30, let song = current {
+            if songListened == 30, let song = current, !isPodcast {
                 Library.shared.countPlay(song)
+            }
+            // where you are in an episode, every 5 seconds
+            if let song = current, isPodcast, Int(songListened * 2) % 10 == 0 {
+                Podcasts.shared.savePosition(song.id, position: position, duration: duration)
             }
             listened += 0.5
             if listened >= 30 {
@@ -493,6 +538,13 @@ final class Player {
         onRemote(center.togglePlayPauseCommand) { $0.toggle() }
         onRemote(center.nextTrackCommand) { $0.next() }
         onRemote(center.previousTrackCommand) { $0.previous() }
+        // podcasts get 15 back / 30 forward on the Lock Screen, like Apple Podcasts
+        center.skipBackwardCommand.preferredIntervals = [15]
+        center.skipForwardCommand.preferredIntervals = [30]
+        onRemote(center.skipBackwardCommand) { $0.skip(by: -15) }
+        onRemote(center.skipForwardCommand) { $0.skip(by: 30) }
+        center.skipBackwardCommand.isEnabled = false
+        center.skipForwardCommand.isEnabled = false
         center.changePlaybackPositionCommand.addTarget { [weak self] event in
             guard let event = event as? MPChangePlaybackPositionCommandEvent else { return .commandFailed }
             let time = event.positionTime
@@ -523,12 +575,22 @@ final class Player {
             MPMediaItemPropertyArtist: song.artist,
             MPNowPlayingInfoPropertyElapsedPlaybackTime: position,
             MPMediaItemPropertyPlaybackDuration: duration,
-            MPNowPlayingInfoPropertyPlaybackRate: player.timeControlStatus == .playing ? 1.0 : 0.0,
+            MPNowPlayingInfoPropertyPlaybackRate: player.timeControlStatus == .playing ? currentSpeed : 0.0,
+            MPNowPlayingInfoPropertyDefaultPlaybackRate: currentSpeed,
             MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue,
         ]
         if let album = song.album { info[MPMediaItemPropertyAlbumTitle] = album }
         if let cover, coverFor == song.id { info[MPMediaItemPropertyArtwork] = Player.artwork(cover) }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+        // the Lock Screen shows skip-back/forward for podcasts and previous/next for music
+        let center = MPRemoteCommandCenter.shared()
+        let podcast = isPodcast
+        if center.skipForwardCommand.isEnabled != podcast {
+            center.skipForwardCommand.isEnabled = podcast
+            center.skipBackwardCommand.isEnabled = podcast
+            center.nextTrackCommand.isEnabled = !podcast
+            center.previousTrackCommand.isEnabled = !podcast
+        }
         LiveLyrics.shared.update(song: song, position: position, duration: duration, isPlaying: isPlaying)
         // a listen together host tells the room
         ListenTogether.shared.playerChanged()

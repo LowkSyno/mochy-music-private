@@ -22,6 +22,7 @@ struct HomeView: View {
                     if !library.recent.isEmpty {
                         songShelf(title: "Jump back in", songs: Array(library.recent.prefix(15)), playsAsList: true)
                     }
+                    PodcastHomeShelf()
                     if !library.liked.isEmpty {
                         likedMix
                     }

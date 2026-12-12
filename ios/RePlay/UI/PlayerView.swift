@@ -196,15 +196,31 @@ struct PlayerView: View {
 
     private var controls: some View {
         HStack {
-            Button { player.toggleShuffle() } label: {
-                Image(systemName: "shuffle")
-                    .font(.title3)
-                    .foregroundStyle(player.shuffled ? Theme.accent : Color.white.opacity(0.7))
-                    .frame(width: 44, height: 44)
+            if player.isPodcast {
+                // talk speed: 1× → 1.25× → 1.5× → 2× → 0.8×
+                Button { Podcasts.shared.nextSpeed() } label: {
+                    Text(Self.speedLabel(Podcasts.shared.speed))
+                        .font(.subheadline.weight(.heavy).monospacedDigit())
+                        .foregroundStyle(Podcasts.shared.speed == 1 ? Color.white.opacity(0.7) : Theme.accent)
+                        .frame(width: 44, height: 44)
+                }
+            } else {
+                Button { player.toggleShuffle() } label: {
+                    Image(systemName: "shuffle")
+                        .font(.title3)
+                        .foregroundStyle(player.shuffled ? Theme.accent : Color.white.opacity(0.7))
+                        .frame(width: 44, height: 44)
+                }
             }
             Spacer()
-            Button { player.previous() } label: {
-                Image(systemName: "backward.fill").font(.system(size: 30)).frame(width: 56, height: 56)
+            if player.isPodcast {
+                Button { player.skip(by: -15) } label: {
+                    Image(systemName: "gobackward.15").font(.system(size: 28, weight: .semibold)).frame(width: 56, height: 56)
+                }
+            } else {
+                Button { player.previous() } label: {
+                    Image(systemName: "backward.fill").font(.system(size: 30)).frame(width: 56, height: 56)
+                }
             }
             Spacer()
             Button { player.toggle() } label: {
@@ -221,18 +237,39 @@ struct PlayerView: View {
                 }
             }
             Spacer()
-            Button { player.next() } label: {
-                Image(systemName: "forward.fill").font(.system(size: 30)).frame(width: 56, height: 56)
+            if player.isPodcast {
+                Button { player.skip(by: 30) } label: {
+                    Image(systemName: "goforward.30").font(.system(size: 28, weight: .semibold)).frame(width: 56, height: 56)
+                }
+            } else {
+                Button { player.next() } label: {
+                    Image(systemName: "forward.fill").font(.system(size: 30)).frame(width: 56, height: 56)
+                }
             }
             Spacer()
-            Button { player.cycleRepeat() } label: {
-                Image(systemName: player.repeatMode == .one ? "repeat.1" : "repeat")
-                    .font(.title3)
-                    .foregroundStyle(player.repeatMode == .off ? Color.white.opacity(0.7) : Theme.accent)
-                    .frame(width: 44, height: 44)
+            if player.isPodcast {
+                // the next episode in the list
+                Button { player.next() } label: {
+                    Image(systemName: "forward.end.fill")
+                        .font(.title3)
+                        .foregroundStyle(Color.white.opacity(player.upNext.isEmpty ? 0.3 : 0.7))
+                        .frame(width: 44, height: 44)
+                }
+                .disabled(player.upNext.isEmpty)
+            } else {
+                Button { player.cycleRepeat() } label: {
+                    Image(systemName: player.repeatMode == .one ? "repeat.1" : "repeat")
+                        .font(.title3)
+                        .foregroundStyle(player.repeatMode == .off ? Color.white.opacity(0.7) : Theme.accent)
+                        .frame(width: 44, height: 44)
+                }
             }
         }
         .buttonStyle(Pressable(scale: 0.86))
+    }
+
+    static func speedLabel(_ speed: Double) -> String {
+        speed == speed.rounded() ? "\(Int(speed))×" : String(format: "%g×", speed)
     }
 
     private var bottomBar: some View {

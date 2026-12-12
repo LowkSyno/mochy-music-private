@@ -43,7 +43,11 @@ Android app, so iPhone and Android friends see each other, react to each other a
   match and the artists you share. New every day and the very same mix on everyone's phone, iPhone or Android;
   save it and the playlist mixes itself again each day
 
-Not yet: Home Screen widgets, podcasts.
+- Podcasts (Library → Podcasts): search any show on YouTube Music, follow it and see new episodes; every episode
+  remembers where you stopped (and Home shows the ones you're in the middle of). Skip back 15 / ahead 30 seconds
+  from the app, the Lock Screen or your headphones, and play at 0.8× to 2× without the voices going squeaky
+
+Not yet: Home Screen widgets.
 
 ## Installing with AltStore (Windows PC)
 

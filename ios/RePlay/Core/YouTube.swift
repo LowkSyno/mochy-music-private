@@ -165,6 +165,27 @@ actor YouTube {
         }
     }
 
+    // MARK: - podcasts (YouTube Music's podcast pages; only the web client answers with them)
+
+    /// youtube music's own search filter for podcast shows
+    private static let podcastFilter = "EgWKAQJQAWoKEAkQBRAKEAMQBA=="
+
+    func podcastSearch(_ query: String) async throws -> [PodcastShow] {
+        let json = try await post("search", client: .web, body: ["query": query, "params": YouTube.podcastFilter])
+        return PodcastParse.shows(in: json)
+    }
+
+    func podcastShow(_ id: String) async throws -> PodcastShowPage {
+        let json = try await post("browse", client: .web, body: ["browseId": id])
+        guard let page = PodcastParse.showPage(id: id, json) else { throw YouTubeError.noStream("That isn't a podcast page") }
+        return page
+    }
+
+    func podcastEpisodes(after continuation: String, show: PodcastShow) async throws -> (episodes: [PodcastEpisode], next: String?) {
+        let json = try await post("browse", client: .web, body: ["continuation": continuation])
+        return (PodcastParse.episodes(in: json, show: show), PodcastParse.continuation(in: json))
+    }
+
     // MARK: - playable link
 
     func stream(for videoId: String, skipping: Set<String> = []) async throws -> Stream {
