@@ -106,8 +106,12 @@ actor AppleMusicArt {
         }
 
         var page = URLComponents(string: Self.api + front + "/artists/" + id)
-        page?.queryItems = [.init(name: "extend", value: "editorialVideo,editorialArtwork,artistBio")]
-        let artist = try await get(page?.url, token: token)["data"][0]["attributes"]
+        page?.queryItems = [.init(name: "extend", value: "editorialVideo,editorialArtwork,artistBio"), .init(name: "platform", value: "web")]
+        let answer = try await get(page?.url, token: token)
+        let artist = answer["data"][0]["attributes"]
+        // TEMP: which fields Apple sent (names only), to find where the art lives
+        await note("artist answer keys: \(answer.keys.sorted()), data \(answer["data"].array.count), attributes: \(artist.keys.sorted())")
+        await note("editorialArtwork: \(artist["editorialArtwork"].keys.sorted()); editorialVideo: \(artist["editorialVideo"].keys.sorted())")
 
         var art = AppleArtistArt()
         let artwork = artist["editorialArtwork"]
