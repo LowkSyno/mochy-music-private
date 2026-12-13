@@ -320,7 +320,7 @@ struct ArtistView: View {
                 HStack(spacing: 12) {
                     if let release {
                         releaseCard(release)
-                            .containerRelativeFrame(.horizontal) { width, _ in width - (pageInset - 3) - (both ? 44 : pageInset - 3) }
+                            .containerRelativeFrame(.horizontal)
                     }
                     if let bio {
                         Button {
@@ -340,7 +340,7 @@ struct ArtistView: View {
                             .artistCard()
                         }
                         .buttonStyle(Pressable(scale: 0.98))
-                        .containerRelativeFrame(.horizontal) { width, _ in width - (pageInset - 3) - (both ? 44 : pageInset - 3) }
+                        .containerRelativeFrame(.horizontal)
                     }
                 }
                 .scrollTargetLayout()
@@ -348,6 +348,7 @@ struct ArtistView: View {
             .contentMargins(.leading, pageInset - 3, for: .scrollContent)
             .contentMargins(.trailing, both ? 44 : pageInset - 3, for: .scrollContent)
             .scrollTargetBehavior(.viewAligned)
+            .defaultScrollAnchor(.leading)
         }
     }
 
@@ -471,13 +472,17 @@ struct ArtistView: View {
                           spacing: 39) {
                     ForEach(page.topSongs) { song in
                         ArtistTrackRow(song: song) { player.play(song, in: page.topSongs) }
-                            .containerRelativeFrame(.horizontal) { width, _ in width * 0.76 }
+                            .containerRelativeFrame(.horizontal) { width, _ in
+                                let screen = width + pageInset * 2
+                                return screen * 0.475 >= 320 ? screen * 0.475 : screen * 0.76
+                            }
                     }
                 }
                 .scrollTargetLayout()
             }
             .contentMargins(.horizontal, pageInset, for: .scrollContent)
             .scrollTargetBehavior(.viewAligned)
+            .defaultScrollAnchor(.leading)
         }
         .padding(.top, 30)
     }
@@ -499,6 +504,7 @@ struct ArtistView: View {
                 }
                 .padding(.horizontal, pageInset)
             }
+            .defaultScrollAnchor(.leading)
         }
         .padding(.top, 30)
     }
@@ -512,13 +518,14 @@ struct ArtistView: View {
                         Button { player.play(song) } label: { ArtistVideoCard(song: song, artist: name) }
                             .buttonStyle(Pressable())
                             .contextMenu { SongMenuItems(song: song) }
-                            .containerRelativeFrame(.horizontal) { width, _ in width - pageInset * 2 - 14 }
+                            .containerRelativeFrame(.horizontal) { width, _ in width - 14 }
                     }
                 }
                 .scrollTargetLayout()
             }
             .contentMargins(.horizontal, pageInset, for: .scrollContent)
             .scrollTargetBehavior(.viewAligned)
+            .defaultScrollAnchor(.leading)
         }
         .padding(.top, 30)
     }
