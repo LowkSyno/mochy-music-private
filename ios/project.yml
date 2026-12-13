@@ -32,6 +32,8 @@ targets:
         CODE_SIGN_STYLE: Manual
         CODE_SIGN_IDENTITY: ""
         DEVELOPMENT_TEAM: ""
+        # Apple Intelligence and alarms only exist on iOS 26: linked weakly so older iPhones still open the app
+        OTHER_LDFLAGS: ["$(inherited)", "-weak_framework", "FoundationModels", "-weak_framework", "AlarmKit"]
         # filled in by the GitHub build from the repository's secrets; empty means friends are switched off
         SUPABASE_URL: ""
         SUPABASE_ANON_KEY: ""
@@ -46,6 +48,7 @@ targets:
         BGTaskSchedulerPermittedIdentifiers: [com.replay.music.refresh]
         NSSupportsLiveActivities: true
         NSPhotoLibraryAddUsageDescription: "Re:Play saves the lyrics cards you make to your photos."
+        NSAlarmKitUsageDescription: "Re:Play rings your alarms with the songs you pick, even on silent."
         UIApplicationShortcutItems:
           - UIApplicationShortcutItemType: com.replay.music.shuffle
             UIApplicationShortcutItemTitle: Shuffle likes

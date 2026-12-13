@@ -77,6 +77,11 @@ struct SongMenuItems: View {
                 Label("Go to artist", systemImage: "music.mic")
             }
         }
+        if WakeAlarms.supported, !Podcasts.shared.isEpisode(song.id) {
+            Button { WakeAlarmPresenter.show(song) } label: {
+                Label("Wake me up with this", systemImage: "alarm")
+            }
+        }
         Button { library.toggleLike(song) } label: {
             if library.isLiked(song) {
                 Label("Unlike", systemImage: "heart.slash")

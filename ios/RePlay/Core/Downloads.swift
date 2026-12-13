@@ -228,7 +228,7 @@ final class Downloads {
     }
 
     /// downloads in 2 MB pieces into a .part file, then moves it into place
-    nonisolated private static func fetch(_ link: YouTube.DownloadLink, to destination: URL, progress: @escaping @Sendable (Double) async -> Void) async throws {
+    nonisolated static func fetch(_ link: YouTube.DownloadLink, to destination: URL, progress: @escaping @Sendable (Double) async -> Void) async throws {
         let temp = destination.appendingPathExtension("part")
         try? FileManager.default.removeItem(at: temp)
         FileManager.default.createFile(atPath: temp.path, contents: nil)

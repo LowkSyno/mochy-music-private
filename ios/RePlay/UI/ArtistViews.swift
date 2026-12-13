@@ -99,7 +99,7 @@ enum ArtistPresenter {
         top.dismiss(animated: true)
     }
 
-    private static func present<V: View>(_ view: V) {
+    static func present<V: View>(_ view: V) {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         let scene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
         guard let window = scene?.windows.first(where: \.isKeyWindow) ?? scene?.windows.first,
