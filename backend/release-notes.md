@@ -1,11 +1,11 @@
-Podcasts v2: they feel at home now 🎙️
+Light mode is here ☀️🌙
 
-- Show pages got rebuilt on Mochy's own playlist look: the big cover, the glass top bar, Play / Shuffle / Follow pills, and a "pick up where you left off" card when you're halfway through something.
-- Every episode has a ⋯ menu (or hold it): download it for offline, play next, add to queue, mark played, share the link, send it to a friend, and jump straight to a chapter.
-- Follow a show and it lands in Library → Podcasts. Shows with something new get a "new" tag.
-- Home has two new rows: Continue listening (with a progress bar) and New episodes from shows you follow, with a NEW pill on this week's drops. Re:Play checks your shows for new episodes on its own every few hours.
-- Chapters: episodes with timestamps in their description get chapters. They're in the episode menu and the player's ⋯ menu, and in lyrics when an episode has no transcript.
-- Player ⋯ menu during an episode: a "Stop after this episode" switch for falling asleep to one.
-- Send an episode to a friend and it plays in podcast mode on their side too, with skip buttons and resume (they need this update for that).
+- New Light & dark switch in Settings → Customisation: a glass lens that slides from the moon to the sun, with a little eclipse on the way. Tap it or drag it.
+- Flip it and the new theme spreads out from the switch instead of the whole screen snapping.
+- "Match my phone" follows your phone's own dark mode, so Re:Play turns light in the day and dark at night with it.
+- Home, Search, Library, Settings and Customisation go light. The player, Friends and album / artist / playlist pages stay dark for now; they're next.
+- The clock and battery icons at the top turn dark on light pages so you can still read them.
+- Using a look that brings its own colours? It keeps them, and the switch steps aside until you turn the look off.
+- Everyone starts on dark like before, nothing changes until you flip it.
 
-Forked from Mochy Music, made by realidkroo (github.com/realidkroo/mochy-music) – go give it a star
+Re:Play grew out of Mochy Music by realidkroo – github.com/realidkroo/mochy-music, show it some love
