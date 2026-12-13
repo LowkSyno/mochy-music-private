@@ -20,6 +20,8 @@ final class DJ {
         case throwbacks = "Throwbacks"
         case likes = "Deep in your likes"
         case allTime = "All-timers"
+        /// a playlist made from words you typed ("sad drive at 2am")
+        case vibe = "Your vibe"
     }
 
     /// how much the DJ talks
@@ -41,7 +43,14 @@ final class DJ {
         let id = UUID()
         let run: Run
         let songs: [Song]
-        let line: String
+        /// what the DJ says when the run starts; Apple Intelligence may rewrite it while the set plays
+        var line: String
+        /// a vibe's own name, shown instead of the run's
+        var title: String? = nil
+
+        var name: String { title ?? run.rawValue }
+
+        static func == (a: Segment, b: Segment) -> Bool { a.id == b.id }
     }
 
     /// what the DJ is saying, and how far into it the voice is (in characters), for the captions
@@ -97,12 +106,85 @@ final class DJ {
         guard runs.reduce(0, { $0 + $1.songs.count }) >= 6, let first = runs.first else {
             return "Play a few more songs first so your DJ gets your taste"
         }
+        // with Apple Intelligence the DJ writes its own hello (a few seconds at most, else the usual one)
+        var hello = "\(opening()) \(first.line)"
+        if OnDeviceAI.djWrites, let lead = first.songs.first,
+           let written = await OnDeviceAI.djLine(brief(for: first.run, lead: lead, friends: friendNames(in: first), opening: true),
+                                                 mustMention: Lyrics.clean(lead.title, artist: lead.artist), by: Lyrics.cleanArtist(lead.artist)) {
+            hello = written
+        }
         segments = runs
         current = first
         Player.shared.playAll(runs.flatMap(\.songs))
         Haptics.success()
-        speak("\(opening()) \(first.line)")
+        speak(hello)
+        rewriteLines()
         return nil
+    }
+
+    /// plays a vibe playlist with the DJ introducing it
+    func startVibe(_ vibe: OnDeviceAI.Vibe) {
+        guard !vibe.songs.isEmpty else { return }
+        if ListenTogether.shared.isGuest {
+            Toaster.shared.show("Leave the listening room first", detail: "The host is picking the songs", icon: "person.2.fill")
+            return
+        }
+        let segment = Segment(run: .vibe, songs: vibe.songs, line: vibe.intro, title: vibe.name)
+        segments = [segment]
+        current = segment
+        Player.shared.playAll(vibe.songs)
+        Haptics.success()
+        speak(vibe.intro)
+    }
+
+    /// Apple Intelligence rewrites the other runs' intros while the first run plays
+    private func rewriteLines() {
+        guard OnDeviceAI.djWrites, segments.count > 1 else { return }
+        let rest = Array(segments.dropFirst())
+        Task { [weak self] in
+            for segment in rest {
+                guard let self, let lead = segment.songs.first else { continue }
+                let brief = self.brief(for: segment.run, lead: lead, friends: self.friendNames(in: segment), opening: false)
+                guard let written = await OnDeviceAI.djLine(brief, mustMention: Lyrics.clean(lead.title, artist: lead.artist),
+                                                            by: Lyrics.cleanArtist(lead.artist), within: 12),
+                      let i = self.segments.firstIndex(where: { $0.id == segment.id }) else { continue }
+                self.segments[i].line = written
+            }
+        }
+    }
+
+    /// what the run is, for Apple Intelligence to write a line from
+    private func brief(for run: Run, lead: Song, friends: [String], opening: Bool) -> String {
+        let title = Lyrics.clean(lead.title, artist: lead.artist)
+        let artist = Lyrics.cleanArtist(lead.artist)
+        let about: String
+        switch run {
+        case .rotation: about = "songs the listener has had on repeat lately"
+        case .fresh: about = "new songs the listener hasn't heard yet, picked from what they've been playing"
+        case .friends: about = "what the listener's friends are playing right now" + (friends.isEmpty ? "" : " (\(friends.prefix(3).joined(separator: ", ")))")
+        case .throwbacks: about = "songs the listener used to play a lot but hasn't for a while"
+        case .likes: about = "liked songs the listener hasn't played in a while"
+        case .allTime: about = "the listener's most played songs ever"
+        case .vibe: about = "a playlist for a mood the listener asked for"
+        }
+        let hour = Calendar.current.component(.hour, from: Date())
+        let time = hour < 5 ? "late at night" : hour < 12 ? "morning" : hour < 17 ? "afternoon" : hour < 22 ? "evening" : "late at night"
+        var lines = ["Introduce the next part of the set: \(about).", "The first song is \(title) by \(artist).", "It's \(time)."]
+        if opening {
+            let name = Social.shared.me.flatMap { $0.name.split(separator: " ").first.map(String.init) } ?? ""
+            lines.insert("This is the start of the set, so say hello first" + (name.isEmpty ? "." : " to \(name)."), at: 0)
+        }
+        return lines.joined(separator: " ")
+    }
+
+    /// the friends a friends run names
+    private func friendNames(in segment: Segment) -> [String] {
+        guard segment.run == .friends else { return [] }
+        let ids = Set(segment.songs.map(\.id))
+        return Social.shared.listeningNow.compactMap { friend -> String? in
+            guard let song = friend.listening, ids.contains(song.id) else { return nil }
+            return friend.profile.name.split(separator: " ").first.map(String.init) ?? friend.profile.name
+        }
     }
 
     /// jumps to the start of the next run, the DJ introducing it
@@ -277,6 +359,8 @@ final class DJ {
                 "And these are your all-timers. You know every word. \(opener).",
                 "Closing on your all-time favourites. Here's \(opener).",
             ]
+        case .vibe:
+            options = ["Here's a mix for your mood, starting with \(opener)."]
         }
         return options.randomElement() ?? opener
     }

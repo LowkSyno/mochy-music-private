@@ -17,6 +17,7 @@ struct HomeView: View {
                     // the rows tuck a little under the hero's black, like the Android app
                     .padding(.bottom, -7)
                 VStack(alignment: .leading, spacing: 30) {
+                    VibeBar().padding(.horizontal, Theme.inset - 12)
                     if DJ.shared.isOn {
                         DJCard().padding(.horizontal, Theme.inset - 16)
                     }

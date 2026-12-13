@@ -87,7 +87,7 @@ struct HomeHero: View {
                 .offset(x: 18)
             HeroText(
                 label: dj.isOn ? "Your DJ is on" : nil,
-                title: dj.isOn ? (dj.current?.run.rawValue ?? "Your DJ") : "Summon\nyour DJ",
+                title: dj.isOn ? (dj.current?.name ?? "Your DJ") : "Summon\nyour DJ",
                 titleSize: 36,
                 pill: dj.starting ? "Warming up…" : (dj.isOn ? "Switch it up" : "Summon"),
                 pillIcon: nil,

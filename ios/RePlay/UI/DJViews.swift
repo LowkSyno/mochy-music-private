@@ -16,9 +16,9 @@ struct DJCard: View {
             }
             .frame(width: 58, height: 58)
             VStack(alignment: .leading, spacing: 3) {
-                Text(dj.isOn ? (dj.current?.run.rawValue ?? "Your DJ") : "Your DJ")
+                Text(dj.isOn ? (dj.current?.name ?? "Your DJ") : "Your DJ")
                     .font(.inter(.headline))
-                Text(dj.isOn ? "Your DJ is on · \(dj.segments.count) runs" : "A set from your own listening, with a voice between runs")
+                Text(dj.isOn ? (dj.current?.run == .vibe ? "Your DJ is on · \(dj.current?.songs.count ?? 0) songs" : "Your DJ is on · \(dj.segments.count) runs") : "A set from your own listening, with a voice between runs")
                     .font(.inter(.subheadline))
                     .foregroundStyle(Theme.muted)
                     .lineLimit(2)
@@ -97,8 +97,21 @@ struct DJCaptionView: View {
 struct DJSettingsSection: View {
     @AppStorage(DJ.talkKey) private var talk = DJ.Talk.every.rawValue
     @AppStorage(DJ.voiceKey) private var voiceId = ""
+    @AppStorage(OnDeviceAI.djWritesKey) private var djWrites = true
 
     var body: some View {
+        Section {
+            LabeledContent("Apple Intelligence", value: OnDeviceAI.status)
+            if OnDeviceAI.isReady {
+                Toggle("The DJ writes its own lines", isOn: $djWrites)
+            }
+        } header: {
+            Text("Smarts")
+        } footer: {
+            Text(OnDeviceAI.isReady
+                 ? "The DJ writes what it says and makes vibe playlists with Apple Intelligence, right on your iPhone. Nothing is sent anywhere."
+                 : "On an iPhone with Apple Intelligence (iOS 26), the DJ writes what it says and makes smarter vibe playlists, right on the phone.")
+        }
         Section {
             Picker("The DJ talks", selection: $talk) {
                 ForEach(DJ.Talk.allCases) { option in
