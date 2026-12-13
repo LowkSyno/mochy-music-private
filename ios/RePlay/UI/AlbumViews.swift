@@ -378,6 +378,11 @@ struct AlbumView: View {
                 let more = AlbumParse.moreBy(artist, except: loaded.id)
                 withAnimation(.easeOut(duration: 0.25)) { moreBy = more }
             }
+            // no words about the album on YouTube: Apple Music's editors' notes, when Apple has them
+            if loaded.about == nil, let artist = loaded.artists.first?.name,
+               let notes = await AppleMusicArt.shared.albumNotes(album: loaded.title, artist: artist) {
+                withAnimation(.easeOut(duration: 0.25)) { page?.about = notes }
+            }
         } catch {
             problem = error.localizedDescription
         }

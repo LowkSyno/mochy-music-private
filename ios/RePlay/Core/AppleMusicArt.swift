@@ -37,6 +37,8 @@ actor AppleMusicArt {
     private var found: [String: AppleArtistArt?] = [:]
     /// moving album covers, by album and artist; nil means Apple has none for that album
     private var motions: [String: CoverMotion?] = [:]
+    /// Apple Music's notes on albums, by album and artist; nil means Apple has none
+    private var notes: [String: String?] = [:]
     private var tokenTask: Task<String?, Never>?
 
     init() {
@@ -380,5 +382,56 @@ extension AppleMusicArt {
             text = text.replacingOccurrences(of: pattern, with: "", options: [.regularExpression, .caseInsensitive])
         }
         return plain(text)
+    }
+}
+
+extension AppleMusicArt {
+    /// Apple Music's editors' notes on an album as plain text, from Mochy's Song & Album Info pack: only when Apple's
+    /// album has the same name and artist
+    func albumNotes(album: String, artist: String) async -> String? {
+        let lead = Self.leadArtist(artist)
+        let key = Self.plain(album + "|" + lead)
+        if let kept = notes[key] { return kept }
+        guard let token = await currentToken() else { return nil }
+        let wantedArtist = Self.plain(lead)
+        func sameArtist(_ name: String?) -> Bool {
+            let theirs = Self.plain(name ?? "")
+            return !theirs.isEmpty && (theirs == wantedArtist || theirs.contains(wantedArtist))
+        }
+        func link(_ front: String) -> URL? {
+            var parts = URLComponents(string: Self.api + front + "/search")
+            parts?.queryItems = [.init(name: "types", value: "albums"), .init(name: "limit", value: "5"),
+                                 .init(name: "term", value: "\(album) \(lead)"), .init(name: "extend", value: "editorialNotes")]
+            return parts?.url
+        }
+        do {
+            var answer: J
+            do {
+                answer = try await get(link(storefront), token: token)
+            } catch AppleArtError.http(let code) where (code == 400 || code == 404) && storefront != "us" {
+                answer = try await get(link("us"), token: token)
+            }
+            let match = answer["results"]["albums"]["data"].array.first { item in
+                Self.sameTitle(item["attributes"]["name"].string, album) && sameArtist(item["attributes"]["artistName"].string)
+            }
+            let editorial = match?["attributes"]["editorialNotes"]
+            let raw = editorial?["standard"].string ?? editorial?["short"].string ?? ""
+            let text = raw
+                .replacingOccurrences(of: #"<br\s*/?>"#, with: "\n", options: [.regularExpression, .caseInsensitive])
+                .replacingOccurrences(of: "<[^>]*>", with: "", options: .regularExpression)
+                .replacingOccurrences(of: "&amp;", with: "&")
+                .replacingOccurrences(of: "&quot;", with: "\"")
+                .replacingOccurrences(of: "&#39;", with: "'")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let found: String? = text.isEmpty ? nil : text
+            notes[key] = .some(found)
+            return found
+        } catch AppleArtError.expired {
+            self.token = nil
+            UserDefaults.standard.removeObject(forKey: Self.tokenKey)
+            return nil
+        } catch {
+            return nil
+        }
     }
 }
