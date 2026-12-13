@@ -228,6 +228,7 @@ internal val SettingsIndex = listOf(
     SettingsEntry("Loudness", "Audio Lab", "audio_fx", "boost louder compressor limiter night mode fx"),
     SettingsEntry("Audio Normalization", "Audio Lab", "audio_fx", "even out songs loudness volume gain replaygain normalize"),
     SettingsEntry("Spatial audio", "Audio Lab", "audio_fx", "crossfeed binaural hrtf virtual speakers 3d headphones"),
+    SettingsEntry("8D Audio", "Audio Lab", "audio_fx", "8d eight d rotating spin around head pan surround headphones", R.string.eight_d_title),
     SettingsEntry("Dolby Atmos", "Audio Lab", "audio_fx", "atmos spatial surround 3d immersive"),
     SettingsEntry("Playback speed", "Audio Lab", "audio_fx", "tempo pitch slowed nightcore preserve pitch"),
     SettingsEntry("Exponential volume", "Audio Lab", "audio_fx", "volume curve logarithmic limit"),
