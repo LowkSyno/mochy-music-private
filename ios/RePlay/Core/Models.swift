@@ -78,6 +78,10 @@ struct Playlist: Codable, Hashable, Identifiable {
     var songs: [Song] = []
     var created: Date = Date()
     var updated: Date = Date()
+    /// the service it was imported from (an ImportSource), for the Library's Imported page; nil if you made it here
+    var importedFrom: String? = nil
+    /// imported from an album link rather than a playlist
+    var importedAlbum: Bool? = nil
 
     /// the first few covers, for the mosaic
     var covers: [URL] { Array(songs.prefix(4).compactMap(\.artworkSmall)) }

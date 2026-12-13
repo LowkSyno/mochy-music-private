@@ -537,7 +537,7 @@ private struct ImportPreviewCard: View {
 }
 
 /// the four services on Android's provider list
-private enum ImportProvider: String, CaseIterable, Identifiable {
+enum ImportProvider: String, CaseIterable, Identifiable {
     case spotify, appleMusic, youtubeMusic, tidal
 
     var id: String { rawValue }
@@ -598,7 +598,7 @@ private enum ImportProvider: String, CaseIterable, Identifiable {
 }
 
 /// each service's app icon in the rounded square app icons use
-private struct ProviderLogo: View {
+struct ProviderLogo: View {
     let provider: ImportProvider
     var size: CGFloat = 40
 
@@ -627,7 +627,7 @@ private struct ProviderLogo: View {
 }
 
 /// the little logo next to "Spotify · 42 songs"
-private struct SourceMark: View {
+struct SourceMark: View {
     let source: ImportSource
     var size: CGFloat = 18
 

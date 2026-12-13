@@ -67,6 +67,7 @@ enum LibraryTab: String, CaseIterable, Identifiable {
     case all = "All"
     case downloaded = "Downloaded"
     case history = "History"
+    case imported = "Imported"
 
     var id: String { rawValue }
 }
@@ -97,6 +98,7 @@ struct LibraryView: View {
                         case .all: allTab
                         case .downloaded: downloadedTab
                         case .history: historyTab
+                        case .imported: ImportedTab()
                         }
                     }
                 }
@@ -146,6 +148,7 @@ struct LibraryView: View {
         case .all: "Search your library"
         case .downloaded: "Search your downloads"
         case .history: "Search your history"
+        case .imported: "Search your imports"
         }
     }
 
@@ -299,6 +302,7 @@ struct LibraryView: View {
         case .all: LibraryContent.songs
         case .downloaded: downloads.songs
         case .history: library.recent
+        case .imported: LibraryContent.importedSongs()
         }
     }
 
@@ -329,6 +333,12 @@ struct LibraryTabChips: View {
     @Binding var selected: LibraryTab
 
     var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            chips
+        }
+    }
+
+    private var chips: some View {
         HStack(spacing: 4) {
             ForEach(LibraryTab.allCases) { tab in
                 Button {

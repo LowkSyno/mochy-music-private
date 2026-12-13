@@ -37,6 +37,8 @@ struct ImportedList: Sendable {
     var single: Bool
     /// a heads-up when the service only showed part of the list
     var note: String?
+    /// an album rather than a playlist, for the Library's Imported page
+    var isAlbum = false
 }
 
 enum LinkImportError: LocalizedError {
@@ -256,7 +258,8 @@ enum LinkReader {
                 }
                 guard !tracks.isEmpty else { return nil }
                 return ImportedList(source: .spotify, name: name, by: answer.json["artists"][0]["name"].string,
-                                    cover: largestImage(answer.json["images"]), tracks: tracks, single: false, note: nil)
+                                    cover: largestImage(answer.json["images"]), tracks: tracks, single: false, note: nil,
+                                    isAlbum: true)
             }
             return nil
         case "track":
@@ -322,7 +325,7 @@ enum LinkReader {
             ? "Spotify only shows the first 100 songs of a shared link right now, so a longer playlist comes over cut short."
             : nil
         return ImportedList(source: .spotify, name: name, by: by, cover: cover.flatMap { URL(string: $0) },
-                            tracks: tracks, single: kind == "track", note: note)
+                            tracks: tracks, single: kind == "track", note: note, isAlbum: kind == "album")
     }
 
     /// "Artist, Other Artist" from a row's subtitle, or its artists list
@@ -407,7 +410,7 @@ enum LinkReader {
             note = "Apple Music's page only listed \(tracks.count) of its \(total) songs."
         }
         return ImportedList(source: .appleMusic, name: name, by: owner, cover: cover.flatMap { URL(string: $0) },
-                            tracks: tracks, single: kind == "song", note: note)
+                            tracks: tracks, single: kind == "song", note: note, isAlbum: kind == "album")
     }
 
     // MARK: - YouTube and YouTube Music (already YouTube songs, nothing to look for)
@@ -426,7 +429,7 @@ enum LinkReader {
             }
             return ImportedList(source: .youtube, name: album.title.isEmpty ? "From YouTube Music" : album.title,
                                 by: album.artists.first?.name, cover: album.cover.flatMap { URL(string: $0) },
-                                tracks: album.songs.map { track($0) }, single: false, note: nil)
+                                tracks: album.songs.map { track($0) }, single: false, note: nil, isAlbum: true)
         }
         if let id = list ?? browse.map({ $0.hasPrefix("VL") ? String($0.dropFirst(2)) : $0 }) {
             // RDCLAK5uy_… are YouTube Music's own playlists; other RD… lists are mixes made on the fly
@@ -489,7 +492,7 @@ enum LinkReader {
             pages += 1
         }
         return ImportedList(source: .deezer, name: name, by: by, cover: cover.flatMap { URL(string: $0) },
-                            tracks: tracks, single: false, note: nil)
+                            tracks: tracks, single: false, note: nil, isAlbum: kind == "album")
     }
 
     /// Deezer answers "slow down" (code 4) inside a normal reply, so that gets a few patient retries
@@ -617,7 +620,10 @@ final class PlaylistImport {
             }
             var playlistId: String?
             if !found.isEmpty {
-                playlistId = Library.shared.createPlaylist(list.name, with: found).id
+                let made = Library.shared.createPlaylist(list.name, with: found)
+                // remembered for the Library's Imported page
+                Library.shared.markImported(made.id, from: list.source, album: list.isAlbum)
+                playlistId = made.id
             }
             self.stage = .finished(playlistId: playlistId, found: found.count, of: list.tracks.count)
             AppLog.note("link import: \(found.count) of \(list.tracks.count) found")

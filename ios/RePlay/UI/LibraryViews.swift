@@ -201,6 +201,8 @@ enum SongSource: Equatable {
     case all
     /// one album's songs, by LibraryAlbum.id
     case album(String)
+    /// what came over from one service, by ImportSource raw value
+    case imported(String)
 }
 
 /// Liked songs or recently played, always up to date with the library.
@@ -216,6 +218,7 @@ struct SongsListView: View {
         case .recent: library.recent
         case .all: LibraryContent.songs
         case .album(let id): LibraryContent.albums(in: LibraryContent.songs).first { $0.id == id }?.songs ?? []
+        case .imported(let raw): ImportSource(rawValue: raw).map { LibraryContent.importedSongs(from: $0) } ?? []
         }
     }
 
@@ -224,6 +227,7 @@ struct SongsListView: View {
         case .liked: "Tap ♡ on a song and it lands here."
         case .recent: "Songs you play show up here."
         case .all, .album: "Like a song, save it or add it to a playlist and it lands here."
+        case .imported: "Paste a playlist link in Library → Imported and its songs land here."
         }
     }
 

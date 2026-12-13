@@ -90,6 +90,19 @@ final class Library {
         change(id) { $0.name = String(clean.prefix(80)) }
     }
 
+    func markImported(_ id: String, from source: ImportSource, album: Bool) {
+        guard let i = playlists.firstIndex(where: { $0.id == id }) else { return }
+        playlists[i].importedFrom = source.rawValue
+        playlists[i].importedAlbum = album
+        save()
+    }
+
+    /// Manage imports: everything that came over from one service leaves the library
+    func deleteImports(from source: ImportSource) {
+        playlists.removeAll { $0.importedFrom == source.rawValue }
+        save()
+    }
+
     func deletePlaylist(_ id: String) {
         playlists.removeAll { $0.id == id }
         save()
