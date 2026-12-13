@@ -10,8 +10,9 @@ final class LiveLyrics {
     static let shared = LiveLyrics()
     static let settingKey = "rp.liveLyrics"
 
+    /// off until you turn it on: it's a second card under the iPhone's own music player, which some find doubled up
     static var isOn: Bool {
-        UserDefaults.standard.object(forKey: settingKey) as? Bool ?? true
+        UserDefaults.standard.object(forKey: settingKey) as? Bool ?? false
     }
 
     private var activity: Activity<NowPlayingAttributes>?
@@ -24,7 +25,9 @@ final class LiveLyrics {
     private var coverFor: String?
     private var sent: NowPlayingAttributes.ContentState?
     private var lyricsTask: Task<Void, Never>?
-    private var updates: Task<Void, Never>?
+    /// the newest state waiting to go out, and whether one is on its way to the card right now
+    private var pending: ActivityContent<NowPlayingAttributes.ContentState>?
+    private var pushing = false
     private var lastTry = Date.distantPast
     private var snapshot: Snapshot?
     /// what the DJ is saying right now; it takes the lyric's place on the card while it talks
@@ -161,11 +164,8 @@ final class LiveLyrics {
 
         if let activity, activity.activityState == .active {
             sent = state
-            let previous = updates
-            updates = Task {
-                await previous?.value
-                await activity.update(content)
-            }
+            pending = content
+            push(to: activity)
             return
         }
         activity = nil
@@ -183,17 +183,31 @@ final class LiveLyrics {
         }
     }
 
+    /// one update at a time, and only ever the newest: lines that came and went while one was going through are
+    /// skipped, so a slow update can't leave the card queued up behind old lines
+    private func push(to card: Activity<NowPlayingAttributes>) {
+        guard !pushing, let next = pending else { return }
+        pending = nil
+        pushing = true
+        let began = Date()
+        Task { [weak self] in
+            await card.update(next)
+            guard let self else { return }
+            let took = Date().timeIntervalSince(began)
+            if took > 2 { AppLog.note("live lyrics card took \(Int(took))s to take an update") }
+            self.pushing = false
+            if let current = self.activity, current.id == card.id { self.push(to: current) }
+        }
+    }
+
     private func stop() {
         sent = nil
+        pending = nil
         lyricsTask?.cancel()
         songId = nil
         guard let card = activity else { return }
         activity = nil
-        let previous = updates
-        updates = Task {
-            await previous?.value
-            await card.end(nil, dismissalPolicy: .immediate)
-        }
+        Task { await card.end(nil, dismissalPolicy: .immediate) }
     }
 
     /// the moving bar runs by itself, so only a jump of more than a second and a half needs an update

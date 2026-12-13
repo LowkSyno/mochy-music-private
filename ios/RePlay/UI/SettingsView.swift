@@ -11,7 +11,7 @@ struct SettingsView: View {
     /// where the search pill sits before it starts sticking, and whether it's sticking now
     @State private var markerY: CGFloat = 0
     @State private var pinned = false
-    @AppStorage(LiveLyrics.settingKey) private var liveLyrics = true
+    @AppStorage(LiveLyrics.settingKey) private var liveLyrics = false
     @AppStorage(Downloads.autoLikesKey) private var downloadLikes = false
     @AppStorage("rp.settingsGridView") private var gridView = true
     @Environment(\.dismiss) private var dismiss
@@ -93,9 +93,8 @@ struct SettingsView: View {
         .navigationTitle("Settings")
         .toolbar(.hidden, for: .navigationBar)
         .background(SwipeBackEnabler())
-        .navigationDestination(for: SettingsGroup.self) { group in
-            SettingsGroupPage(group: group)
-        }
+        // every link here carries its own page: Settings is pushed from Profile and Library by a plain link, and value
+        // links from a page pushed that way made iOS push Settings again instead of the group that was tapped
     }
 
     // MARK: - the top
@@ -136,7 +135,7 @@ struct SettingsView: View {
     }
 
     private var profileButton: some View {
-        NavigationLink(value: SettingsGroup.profile) {
+        NavigationLink { SettingsGroupPage(group: .profile) } label: {
             ProfileBubble(size: 44)
         }
         .buttonStyle(Pressable())
@@ -230,7 +229,7 @@ struct SettingsView: View {
         let list = picks
         return VStack(spacing: 0) {
             ForEach(Array(list.enumerated()), id: \.offset) { index, pick in
-                NavigationLink(value: pick.group) {
+                NavigationLink { SettingsGroupPage(group: pick.group) } label: {
                     HStack(spacing: 14) {
                         Image(systemName: pick.icon)
                             .font(.system(size: 19, weight: .regular))
@@ -289,7 +288,7 @@ struct SettingsView: View {
     @ViewBuilder private func link<Label: View>(_ spot: SettingsSpot, @ViewBuilder label: () -> Label) -> some View {
         switch spot {
         case .group(let group):
-            NavigationLink(value: group, label: label)
+            NavigationLink(destination: { SettingsGroupPage(group: group) }, label: label)
         case .stats:
             NavigationLink(destination: { StatsView() }, label: label)
         }
@@ -338,7 +337,7 @@ struct SettingsView: View {
         } else {
             VStack(spacing: 10) {
                 ForEach(matches, id: \.self) { match in
-                    NavigationLink(value: match.group) {
+                    NavigationLink { SettingsGroupPage(group: match.group) } label: {
                         SettingsResultRow(title: match.title, path: match.group.path, icon: match.group.icon)
                     }
                     .buttonStyle(Pressable(scale: 0.97))
@@ -725,7 +724,7 @@ struct SettingsGroupPage: View {
     let group: SettingsGroup
 
     @AppStorage("rp.shakeToReport") private var shakeToReport = true
-    @AppStorage(LiveLyrics.settingKey) private var liveLyrics = true
+    @AppStorage(LiveLyrics.settingKey) private var liveLyrics = false
     @AppStorage(Downloads.autoLikesKey) private var downloadLikes = false
     @AppStorage(Player.movingCoversKey) private var movingCovers = true
     @State private var showReport = false
@@ -804,7 +803,7 @@ struct SettingsGroupPage: View {
             Toggle("Live lyrics on the Lock Screen", isOn: $liveLyrics)
                 .onChange(of: liveLyrics) { _, _ in LiveLyrics.shared.settingChanged() }
         } footer: {
-            Text("Shows the line being sung, with play, pause and skip, on your Lock Screen and in the Dynamic Island. The cover fills the Lock Screen either way.")
+            Text("Adds a second card under the iPhone's own music player, with the line being sung, on your Lock Screen and in the Dynamic Island. The cover fills the Lock Screen either way.")
         }
         .listRowBackground(SettingsLook.bubble)
         Section {
