@@ -56,9 +56,6 @@ struct PlayerView: View {
                             // the grabber (and the room you're in) over the cover; the song sits on the cover's fade
                             VStack(spacing: 0) {
                                 handle
-                                if !player.isPodcast {
-                                    SongVideoSwitch()
-                                }
                                 if let roomLabel {
                                     Text(roomLabel)
                                         .font(.inter(11, .bold))
@@ -190,21 +187,21 @@ struct PlayerView: View {
 
     private func cover(_ song: Song, width: CGFloat, height: CGFloat, top: CGFloat) -> some View {
         let video = VideoMode.shared
-        // the Video switch is on and there's a video (or one is on its way) to show in the cover's place
-        let showsVideo = video.isOn && !player.isPodcast && video.look != .missing
+        // the song's music video, once it's playing, takes the cover's place
+        let showsVideo = video.isOn && !player.isPodcast && video.look == .playing
         return ZStack {
             if let image = player.cover {
                 Image(uiImage: image).resizable().scaledToFill()
             } else {
                 Artwork(url: song.artworkLarge, corner: 0)
             }
-            // Apple Music's moving cover, when the album has one, fades in over the still
+            // Apple Music's moving cover (or another canvas), when there is one, fades in over the still
             if let moving = player.movingCover, !reduceMotion, !showsVideo {
                 MovingCoverLayer(url: moving, backup: player.movingCoverBackup).id(moving)
             }
             if video.isOn, !player.isPodcast {
-                // under the clock, the grabber and the Song/Video switch
-                VideoStage(topInset: top + 72)
+                // the music video fades in over both once it's ready
+                VideoStage()
             }
         }
         .frame(width: width, height: height)

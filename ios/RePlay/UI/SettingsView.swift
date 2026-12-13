@@ -23,7 +23,7 @@ struct SettingsView: View {
         .init(title: "Change profile picture", group: .profile), .init(title: "Display name", group: .profile),
         .init(title: "Status", group: .profile), .init(title: "Show friends what I'm playing", group: .profile),
         .init(title: "Live lyrics on the Lock Screen", group: .lockScreen), .init(title: "Dynamic Island", group: .lockScreen),
-        .init(title: "Moving covers", group: .lockScreen),
+        .init(title: "Moving covers", group: .lockScreen), .init(title: "Music videos in the player", group: .lockScreen),
         .init(title: "The DJ talks", group: .dj), .init(title: "DJ voice", group: .dj),
         .init(title: "Apple Intelligence", group: .dj), .init(title: "The DJ writes its own lines", group: .dj),
         .init(title: "Wake up to a song", group: .alarms), .init(title: "Alarms", group: .alarms),
@@ -830,11 +830,15 @@ struct SettingsGroupPage: View {
         }
         SettingsGroupCard(label: "Player", note: movingCoversNote) {
             SettingsToggleRow(icon: "play.rectangle", title: "Moving covers", isOn: $movingCovers)
+            SettingsToggleRow(icon: "film", title: "Music videos in the player", isOn: Binding(
+                get: { VideoMode.shared.isOn },
+                set: { VideoMode.shared.setOn($0) }
+            ))
         }
     }
 
     private var movingCoversNote: String {
-        let base = "When Apple Music has a moving cover for the album, it plays in the full screen player"
+        let base = "A song's music video plays in the full screen player in step with the song, lighter on mobile data; without one, the album's moving cover plays when Apple Music has one"
         if #available(iOS 26.0, *) {
             return base + ". For your Lock Screen they're saved on Wi-Fi only, about 10-30 MB a song, and old ones get cleared out. Off in Low Power Mode."
         }

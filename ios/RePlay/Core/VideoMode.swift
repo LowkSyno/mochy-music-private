@@ -3,14 +3,15 @@ import Foundation
 import Observation
 import UIKit
 
-/// The Song/Video switch in the full player. With Video on, the song's music video plays where the cover is, without
-/// its own sound and kept in step with the song, the way Mochy's video mode works on Android. The song itself keeps
+/// The song and its music video as one, the way Mochy plays them on Android: once the video is ready it fills the
+/// cover's spot in the full player, without its own sound and kept in step with the song. The song itself keeps
 /// playing exactly as before, so the Lock Screen, the queue and background listening carry on as normal; the picture
-/// only runs while the full player is open on screen.
+/// only runs while the full player is open on screen. Settings can turn it off, and "Wrong video?" picks another.
 @MainActor @Observable
 final class VideoMode {
     static let shared = VideoMode()
-    static let onKey = "rp.videoMode"
+    /// a new key, so everyone starts with videos on now that there's no Song/Video switch
+    static let onKey = "rp.playerVideos"
     static let picksKey = "rp.videoPicks"
     private static let noneMark = "none"
 
@@ -22,7 +23,7 @@ final class VideoMode {
     }
 
     enum Look: Equatable {
-        /// the switch is on Song
+        /// videos are off in Settings
         case off
         /// asking YouTube which video goes with the song
         case looking
@@ -34,8 +35,8 @@ final class VideoMode {
         case failed
     }
 
-    /// the switch; it stays where you leave it, from song to song
-    private(set) var isOn = UserDefaults.standard.bool(forKey: VideoMode.onKey)
+    /// on unless it's turned off in Settings
+    private(set) var isOn = UserDefaults.standard.object(forKey: VideoMode.onKey) as? Bool ?? true
     private(set) var look: Look = .off
     /// videos you picked yourself, kept for good: song id → video id, or "none" for no video
     private var picks: [String: String] = UserDefaults.standard.dictionary(forKey: VideoMode.picksKey) as? [String: String] ?? [:]
@@ -219,6 +220,8 @@ final class VideoMode {
         item.preferredMaximumResolution = ProcessInfo.processInfo.isLowPowerModeEnabled
             ? CGSize(width: 854, height: 480)
             : CGSize(width: 1920, height: 1080)
+        // on mobile data a video plays with every song now, so it stays light there
+        item.preferredMaximumResolutionForExpensiveNetworks = CGSize(width: 854, height: 480)
         let songId = self.songId
         statusWatch = item.observe(\.status, options: [.new]) { [weak self] observed, _ in
             let status = observed.status
