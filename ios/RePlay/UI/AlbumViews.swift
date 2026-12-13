@@ -18,6 +18,8 @@ struct AlbumView: View {
     @State private var moreBy: [MusicList] = []
     @State private var cover: UIImage?
     @State private var tint: Color = Theme.background
+    /// the Play button's colour, taken from the cover; nil until the cover is in
+    @State private var accent: Color?
     @State private var screenHeight: CGFloat = 820
     @State private var aboutOpen = false
     @State private var searching = false
@@ -252,22 +254,22 @@ struct AlbumView: View {
                     Image(systemName: "play.fill").font(.system(size: 15, weight: .semibold))
                     Text("Play").font(.inter(16, .bold)).tracking(-0.6)
                 }
-                .foregroundStyle(Theme.pillInk)
+                .foregroundStyle(accent == nil ? Theme.pillInk : .white)
                 .padding(.leading, 17)
                 .padding(.trailing, 21)
                 .frame(height: 33)
-                .background(Capsule().fill(Theme.pillFill))
+                .background(Capsule().fill(accent ?? Theme.pillFill))
             }
             .buttonStyle(Pressable())
             .disabled(songs.isEmpty)
             Spacer().frame(width: 9)
-            AlbumCircleButton(icon: "shuffle", turns: turns) {
+            AlbumCircleButton(icon: "shuffle", turns: turns, ambient: accent != nil) {
                 withAnimation(.easeInOut(duration: 0.52)) { turns += 1 }
                 player.playAll(shown, shuffle: true)
             }
             .disabled(songs.isEmpty)
             Spacer().frame(width: 4)
-            AlbumCircleButton(icon: searching ? "xmark" : "magnifyingglass") {
+            AlbumCircleButton(icon: searching ? "xmark" : "magnifyingglass", ambient: accent != nil) {
                 withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
                     searching.toggle()
                     if !searching { query = "" }
@@ -276,7 +278,7 @@ struct AlbumView: View {
             }
             .disabled(songs.isEmpty)
             Spacer().frame(width: 4)
-            AlbumCircleButton(icon: saved ? "bookmark.fill" : "bookmark") {
+            AlbumCircleButton(icon: saved ? "bookmark.fill" : "bookmark", ambient: accent != nil) {
                 guard let page else { return }
                 extras.toggleSaved(page)
                 Toaster.shared.show(extras.savedPlaylist(for: page.id) != nil ? "Saved as a playlist" : "Taken out of your playlists",
@@ -285,14 +287,14 @@ struct AlbumView: View {
             .disabled(songs.isEmpty)
             Spacer(minLength: 8)
             if playingHere {
-                AlbumCircleButton(icon: "quote.bubble") {
+                AlbumCircleButton(icon: "quote.bubble", ambient: accent != nil) {
                     player.openOnLyrics = true
                     player.showFullPlayer = true
                 }
                 .transition(.scale.combined(with: .opacity))
                 Spacer().frame(width: 4)
             }
-            AlbumCircleButton(icon: "slider.horizontal.3") { customizing = true }
+            AlbumCircleButton(icon: "slider.horizontal.3", ambient: accent != nil) { customizing = true }
         }
         .animation(.spring(response: 0.35, dampingFraction: 0.8), value: playingHere)
     }
@@ -394,10 +396,13 @@ struct AlbumView: View {
               let (data, response) = try? await URLSession.shared.data(from: url),
               (response as? HTTPURLResponse)?.statusCode == 200,
               let image = UIImage(data: data) else { return }
-        let palette = Covers.palette(of: image)
-        withAnimation(.easeOut(duration: 0.35)) {
+        // ambient light: the page takes the colour along the cover's bottom, the Play button a soft one from the cover
+        let ambient = Covers.ambient(of: image)
+        let pageColor = ambient.map { Color(hexString: $0.page) } ?? Color(hexString: Covers.palette(of: image).deep)
+        withAnimation(.easeOut(duration: 0.45)) {
             cover = image
-            tint = Color(hexString: palette.deep)
+            tint = pageColor
+            accent = ambient.map { Color(hexString: $0.accent) }
         }
     }
 }
@@ -472,20 +477,22 @@ struct AlbumChip: View {
     }
 }
 
-/// a round light button next to Play; shuffle spins once when tapped
+/// a round light button next to Play; shuffle spins once when tapped. On a page lit by its cover (`ambient`) it's
+/// see-through instead, so the cover's colour shows through it.
 struct AlbumCircleButton: View {
     let icon: String
     var turns: Double = 0
+    var ambient = false
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             Image(systemName: icon)
                 .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(Theme.pillInk)
+                .foregroundStyle(ambient ? Color.white : Theme.pillInk)
                 .rotationEffect(.degrees(turns * 360))
                 .frame(width: 33, height: 33)
-                .background(Circle().fill(Theme.pillFill))
+                .background(Circle().fill(ambient ? Color.white.opacity(0.13) : Theme.pillFill))
                 .contentShape(Circle())
         }
         .buttonStyle(Pressable(scale: 0.9))

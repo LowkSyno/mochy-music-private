@@ -87,6 +87,52 @@ extension Covers {
         )
     }
 
+    /// An album page's ambient light: `page` is the colour along the bottom of the cover, so the cover melts into the page
+    /// with no edge, kept dark enough for white text; `accent` is a soft, greyed version of the cover's main colour for the
+    /// Play button.
+    static func ambient(of image: UIImage) -> (page: String, accent: String)? {
+        guard let cg = image.cgImage else { return nil }
+        let side = 24
+        var pixels = [UInt8](repeating: 0, count: side * side * 4)
+        let drawn: Bool = pixels.withUnsafeMutableBytes { raw in
+            guard let context = CGContext(data: raw.baseAddress, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4,
+                                          space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            context.interpolationQuality = .medium
+            context.draw(cg, in: CGRect(x: 0, y: 0, width: side, height: side))
+            return true
+        }
+        guard drawn else { return nil }
+
+        // the bottom rows, middle part only: the page shows the cover cut down to its middle
+        var r = 0.0, g = 0.0, b = 0.0, count = 0.0
+        for row in (side - 4)..<side {
+            for column in 4..<(side - 4) {
+                let i = (row * side + column) * 4
+                r += Double(pixels[i]); g += Double(pixels[i + 1]); b += Double(pixels[i + 2]); count += 1
+            }
+        }
+        guard count > 0 else { return nil }
+        var hue: CGFloat = 0, saturation: CGFloat = 0, brightness: CGFloat = 0, alpha: CGFloat = 0
+        UIColor(red: r / count / 255, green: g / count / 255, blue: b / count / 255, alpha: 1)
+            .getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: &alpha)
+        let page = hex(hue, min(saturation, 0.6), min(max(brightness, 0.05), 0.3))
+
+        // the whole cover's main colour, colourful pixels counting more, made soft for the Play button
+        var cr = 0.0, cg2 = 0.0, cb = 0.0, total = 0.0
+        for i in stride(from: 0, to: pixels.count, by: 4) {
+            let pr = Double(pixels[i]) / 255, pg = Double(pixels[i + 1]) / 255, pb = Double(pixels[i + 2]) / 255
+            let high = max(pr, pg, pb), low = min(pr, pg, pb)
+            let weight = 0.15 + (high - low) * 2 + high * 0.3
+            cr += pr * weight; cg2 += pg * weight; cb += pb * weight; total += weight
+        }
+        guard total > 0 else { return (page: page, accent: hex(0, 0, 0.46)) }
+        var mainHue: CGFloat = 0, mainSaturation: CGFloat = 0, mainBrightness: CGFloat = 0
+        UIColor(red: cr / total, green: cg2 / total, blue: cb / total, alpha: 1)
+            .getHue(&mainHue, saturation: &mainSaturation, brightness: &mainBrightness, alpha: &alpha)
+        let accent = hex(mainHue, min(mainSaturation * 0.7, 0.34), 0.5)
+        return (page: page, accent: accent)
+    }
+
     /// a cover small enough to ride along in a Live Activity update
     static func tinyJPEG(_ image: UIImage) -> Data? {
         for (side, quality) in [(64.0, 0.6), (52.0, 0.55), (40.0, 0.5)] {
