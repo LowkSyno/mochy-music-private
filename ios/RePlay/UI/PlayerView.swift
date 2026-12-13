@@ -18,6 +18,8 @@ struct PlayerView: View {
     @State private var showQueue = false
     @State private var lyricCard: LyricShareRequest?
     @State private var wallpaper: Song?
+    /// "Wrong video?": the song whose video you're picking
+    @State private var videoPick: Song?
     @State private var artistLookup: ArtistLookup?
     @State private var drift = false
     /// how far the player has been pulled down to close it
@@ -90,6 +92,9 @@ struct PlayerView: View {
         }
         .sheet(item: $wallpaper) { song in
             WallpaperSheet(song: song)
+        }
+        .sheet(item: $videoPick) { song in
+            VideoPickerSheet(song: song)
         }
         .sheet(item: $artistLookup) { lookup in
             ArtistSheet(name: lookup.name)
@@ -270,6 +275,13 @@ struct PlayerView: View {
                 }
                 .buttonStyle(Pressable(scale: 0.85))
                 Menu {
+                    if !player.isPodcast {
+                        Section {
+                            Button { videoPick = song } label: {
+                                Label("Wrong video?", systemImage: "film.stack")
+                            }
+                        }
+                    }
                     SongMenuItems(song: song)
                 } label: {
                     Image(systemName: "chevron.up")

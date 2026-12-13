@@ -11,6 +11,15 @@ import UIKit
 final class VideoMode {
     static let shared = VideoMode()
     static let onKey = "rp.videoMode"
+    static let picksKey = "rp.videoPicks"
+    private static let noneMark = "none"
+
+    /// the video that goes with a song: Re:Play's own find, one you picked yourself, or none at all
+    enum Choice: Equatable {
+        case auto
+        case noVideo
+        case video(String)
+    }
 
     enum Look: Equatable {
         /// the switch is on Song
@@ -28,6 +37,8 @@ final class VideoMode {
     /// the switch; it stays where you leave it, from song to song
     private(set) var isOn = UserDefaults.standard.bool(forKey: VideoMode.onKey)
     private(set) var look: Look = .off
+    /// videos you picked yourself, kept for good: song id → video id, or "none" for no video
+    private var picks: [String: String] = UserDefaults.standard.dictionary(forKey: VideoMode.picksKey) as? [String: String] ?? [:]
 
     /// the player the picture comes from; it never makes a sound, the song does that
     @ObservationIgnored let player: AVPlayer = {
@@ -59,6 +70,43 @@ final class VideoMode {
         } else {
             stop()
         }
+    }
+
+    func choice(for songId: String) -> Choice {
+        guard let pick = picks[songId] else { return .auto }
+        return pick == VideoMode.noneMark ? .noVideo : .video(pick)
+    }
+
+    /// the video playing (or that would play) with this song, if it's known yet
+    func videoId(for songId: String) -> String? {
+        if case .video(let id) = choice(for: songId) { return id }
+        return found[songId]
+    }
+
+    /// "Wrong video?": remembers what you picked for this song and shows it right away. Picking a video turns
+    /// the switch to Video, so you see it straight away
+    func choose(_ choice: Choice, for song: Song) {
+        switch choice {
+        case .auto: picks[song.id] = nil
+        case .noVideo: picks[song.id] = VideoMode.noneMark
+        case .video(let id): picks[song.id] = id
+        }
+        UserDefaults.standard.set(picks, forKey: VideoMode.picksKey)
+        found[song.id] = nil
+        noVideo.remove(song.id)
+        // start this song's video over with the new pick
+        if songId == song.id {
+            task?.cancel()
+            statusWatch = nil
+            player.replaceCurrentItem(with: nil)
+            songId = nil
+        }
+        if case .video = choice, !isOn {
+            setOn(true)
+        } else if isOn {
+            followPlayer()
+        }
+        AppLog.note("video picked by hand")
     }
 
     /// a screen showing the video came up or went away
@@ -129,12 +177,13 @@ final class VideoMode {
         statusWatch = nil
         player.replaceCurrentItem(with: nil)
         songId = song.id
-        if noVideo.contains(song.id) {
+        let pick = picks[song.id]
+        if pick == VideoMode.noneMark || (pick == nil && noVideo.contains(song.id)) {
             look = .missing
             return
         }
         look = .looking
-        let known = found[song.id]
+        let known = pick ?? found[song.id]
         task = Task { [weak self] in
             let videoId: String?
             if let known {

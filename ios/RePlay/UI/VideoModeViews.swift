@@ -93,7 +93,9 @@ struct VideoStage: View {
 
     private var note: String? {
         switch mode.look {
-        case .missing: return "No video for this song"
+        case .missing:
+            let picked = player.current.map { mode.choice(for: $0.id) == .noVideo } ?? false
+            return picked ? "Video off for this song" : "No video for this song"
         case .failed: return "The video didn't load"
         default: return nil
         }
