@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Settings → Integrations: bringing playlists over from other apps by link, where fanart.tv's artist logos come from, and room
-/// for your own key.
+/// Settings → Integrations: bringing playlists over from other apps by link, signing in to Spotify for its Canvas loops,
+/// where fanart.tv's artist logos come from, and room for your own key.
 struct IntegrationsSection: View {
     @AppStorage(Fanart.ownKeyKey) private var ownKey = ""
     @State private var draft = ""
@@ -22,6 +22,8 @@ struct IntegrationsSection: View {
             }
         }
         .sheet(isPresented: $importing) { PlaylistImportSheet() }
+
+        SpotifyLinkCard()
 
         SettingsGroupCard(label: "fanart.tv",
                           note: Fanart.builtInKey.isEmpty

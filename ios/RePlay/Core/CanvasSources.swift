@@ -1,9 +1,9 @@
 import Foundation
 
 /// More moving covers, from Mochy's Animated Canvas pack on Android, for when Apple Music has none: the album's
-/// moving cover through artwork.boidu.dev, then Tidal's video cover through the Monochrome servers. Matching is strict
-/// on purpose: no moving cover is fine, another song's is a bug. (Spotify's canvas needs a Spotify sign-in on
-/// Android, so it isn't here.)
+/// moving cover through artwork.boidu.dev, then the song's Spotify Canvas (only when you signed in to Spotify in
+/// Settings), then Tidal's video cover through the Monochrome servers. Matching is strict on purpose: no moving cover is
+/// fine, another song's is a bug.
 actor CanvasSources {
     static let shared = CanvasSources()
 
@@ -17,11 +17,17 @@ actor CanvasSources {
         "https://api.monochrome.tf/",
     ]
 
+    /// after signing in or out of Spotify, songs are looked up again
+    func forget() {
+        known.removeAll()
+    }
+
     func find(for song: Song) async -> URL? {
         if let hit = known[song.id] { return hit }
         let album = song.album.flatMap { $0.isEmpty ? nil : $0 }
         var found: URL?
         if let album { found = await Self.boidu(album: album, artist: song.artist) }
+        if found == nil, await SpotifyLink.shared.canvasReady { found = await SpotifyCanvas.shared.find(for: song) }
         if found == nil { found = await Self.tidal(title: song.title, artist: song.artist, album: album, seconds: song.duration) }
         known[song.id] = found
         if known.count > 400 { known.removeAll() }
