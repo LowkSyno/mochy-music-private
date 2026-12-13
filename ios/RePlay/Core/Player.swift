@@ -614,6 +614,8 @@ final class Player {
     private func tick(_ seconds: Double) {
         guard seconds.isFinite else { return }
         if !seeking { position = seconds }
+        // the Video switch's picture keeps in step with the song
+        VideoMode.shared.follow(current, at: position, playing: player.timeControlStatus == .playing)
         if let total = player.currentItem?.duration.seconds, total.isFinite, total > 0 {
             let length = trusted(total)
             if abs(length - duration) > 0.5 {
@@ -656,6 +658,7 @@ final class Player {
         }
         if status == .playing { isLoading = false }
         updateNowPlaying()
+        VideoMode.shared.follow(current, at: position, playing: status == .playing)
     }
 
     private func configureRemote() {

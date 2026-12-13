@@ -531,7 +531,12 @@ struct ArtistView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: HomeCard.spacing) {
                     ForEach(songs) { song in
-                        Button { player.play(song) } label: { ArtistVideoCard(song: song, artist: name) }
+                        Button {
+                            // a video tile opens the player on the video, not just its sound
+                            player.play(song)
+                            VideoMode.shared.setOn(true)
+                            player.showFullPlayer = true
+                        } label: { ArtistVideoCard(song: song, artist: name) }
                             .buttonStyle(Pressable())
                             .contextMenu { SongMenuItems(song: song) }
                             .containerRelativeFrame(.horizontal) { width, _ in width - 14 }

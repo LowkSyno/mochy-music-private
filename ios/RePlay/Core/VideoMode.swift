@@ -1,0 +1,207 @@
+import AVFoundation
+import Foundation
+import Observation
+import UIKit
+
+/// The Song/Video switch in the full player. With Video on, the song's music video plays where the cover is, without
+/// its own sound and kept in step with the song, the way Mochy's video mode works on Android. The song itself keeps
+/// playing exactly as before, so the Lock Screen, the queue and background listening carry on as normal; the picture
+/// only runs while the full player is open on screen.
+@MainActor @Observable
+final class VideoMode {
+    static let shared = VideoMode()
+    static let onKey = "rp.videoMode"
+
+    enum Look: Equatable {
+        /// the switch is on Song
+        case off
+        /// asking YouTube which video goes with the song
+        case looking
+        /// the video is found and getting ready
+        case loading
+        case playing
+        /// the song has no music video
+        case missing
+        case failed
+    }
+
+    /// the switch; it stays where you leave it, from song to song
+    private(set) var isOn = UserDefaults.standard.bool(forKey: VideoMode.onKey)
+    private(set) var look: Look = .off
+
+    /// the player the picture comes from; it never makes a sound, the song does that
+    @ObservationIgnored let player: AVPlayer = {
+        let player = AVPlayer()
+        player.isMuted = true
+        player.allowsExternalPlayback = false
+        player.audiovisualBackgroundPlaybackPolicy = .pauses
+        return player
+    }()
+
+    @ObservationIgnored private var songId: String?
+    @ObservationIgnored private var task: Task<Void, Never>?
+    @ObservationIgnored private var statusWatch: NSKeyValueObservation?
+    /// song id → the video that goes with it, so going back to a song doesn't ask again
+    @ObservationIgnored private var found: [String: String] = [:]
+    @ObservationIgnored private var noVideo: Set<String> = []
+    @ObservationIgnored private var lastSeek = Date.distantPast
+    /// how many screens show the video right now; with none it rests
+    @ObservationIgnored private var showing = 0
+
+    private init() {}
+
+    func setOn(_ on: Bool) {
+        guard on != isOn else { return }
+        isOn = on
+        UserDefaults.standard.set(on, forKey: VideoMode.onKey)
+        if on {
+            followPlayer()
+        } else {
+            stop()
+        }
+    }
+
+    /// a screen showing the video came up or went away
+    func appeared() {
+        showing += 1
+        followPlayer()
+    }
+
+    func disappeared() {
+        showing = max(0, showing - 1)
+        if showing == 0 { player.pause() }
+    }
+
+    private func followPlayer() {
+        let main = Player.shared
+        follow(main.current, at: main.position, playing: main.isPlaying)
+    }
+
+    /// Called by the player twice a second: starts the right video for the song, and keeps it in step with it.
+    func follow(_ song: Song?, at position: Double, playing: Bool) {
+        guard isOn, let song, !Podcasts.shared.isEpisode(song.id) else {
+            if look != .off { stop() }
+            return
+        }
+        if song.id != songId {
+            // only fetch a video while one is on screen, so it costs no data with the player closed
+            guard showing > 0 else {
+                if player.currentItem != nil { stop() }
+                return
+            }
+            load(song)
+            return
+        }
+        guard showing > 0, UIApplication.shared.applicationState == .active, look == .playing,
+              let item = player.currentItem, item.status == .readyToPlay else {
+            if player.timeControlStatus != .paused { player.pause() }
+            return
+        }
+        let target = aligned(position, in: item)
+        let now = player.currentTime().seconds
+        let drift = now.isFinite ? now - target : .infinity
+        if playing {
+            // far off: jump to where the song is (a touch ahead, since the jump itself takes a moment)
+            if abs(drift) > 0.4, Date().timeIntervalSince(lastSeek) > 1.5 {
+                lastSeek = Date()
+                player.seek(to: CMTime(seconds: target + 0.15, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+            }
+            if player.timeControlStatus == .paused { player.play() }
+        } else {
+            if player.timeControlStatus != .paused { player.pause() }
+            if abs(drift) > 0.25 {
+                player.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+            }
+        }
+    }
+
+    /// where in the video the song's position lands; a video shorter than the song starts over, like on Android
+    private func aligned(_ position: Double, in item: AVPlayerItem) -> Double {
+        let length = item.duration.seconds
+        if length.isFinite, length > 1, position >= length {
+            return position.truncatingRemainder(dividingBy: length)
+        }
+        return max(0, position)
+    }
+
+    private func load(_ song: Song) {
+        task?.cancel()
+        statusWatch = nil
+        player.replaceCurrentItem(with: nil)
+        songId = song.id
+        if noVideo.contains(song.id) {
+            look = .missing
+            return
+        }
+        look = .looking
+        let known = found[song.id]
+        task = Task { [weak self] in
+            let videoId: String?
+            if let known {
+                videoId = known
+            } else {
+                videoId = await YouTube.shared.musicVideo(for: song)
+            }
+            guard let self, !Task.isCancelled, self.songId == song.id else { return }
+            guard let videoId else {
+                self.noVideo.insert(song.id)
+                self.look = .missing
+                return
+            }
+            self.found[song.id] = videoId
+            self.look = .loading
+            do {
+                let stream = try await YouTube.shared.videoStream(for: videoId)
+                guard !Task.isCancelled, self.songId == song.id else { return }
+                self.attach(stream)
+            } catch {
+                guard !Task.isCancelled, self.songId == song.id else { return }
+                self.look = .failed
+                AppLog.note("video wouldn't load")
+            }
+        }
+    }
+
+    private func attach(_ stream: Stream) {
+        let asset = AVURLAsset(url: stream.url, options: ["AVURLAssetHTTPHeaderFieldsKey": ["User-Agent": stream.userAgent]])
+        let item = AVPlayerItem(asset: asset)
+        item.preferredForwardBufferDuration = 8
+        // 1080p at most, and lighter in Low Power Mode
+        item.preferredMaximumResolution = ProcessInfo.processInfo.isLowPowerModeEnabled
+            ? CGSize(width: 854, height: 480)
+            : CGSize(width: 1920, height: 1080)
+        let songId = self.songId
+        statusWatch = item.observe(\.status, options: [.new]) { [weak self] observed, _ in
+            let status = observed.status
+            Task { @MainActor in
+                self?.itemChanged(status, songId: songId)
+            }
+        }
+        player.replaceCurrentItem(with: item)
+    }
+
+    private func itemChanged(_ status: AVPlayerItem.Status, songId: String?) {
+        guard songId == self.songId else { return }
+        switch status {
+        case .readyToPlay:
+            look = .playing
+            lastSeek = .distantPast
+            followPlayer()
+        case .failed:
+            look = .failed
+            AppLog.note("video link refused")
+        default:
+            break
+        }
+    }
+
+    private func stop() {
+        task?.cancel()
+        task = nil
+        statusWatch = nil
+        player.pause()
+        player.replaceCurrentItem(with: nil)
+        songId = nil
+        look = .off
+    }
+}

@@ -45,13 +45,16 @@ struct PlayerView: View {
                         }
                         .transition(.opacity)
                     } else {
-                        cover(song, width: geo.size.width, height: coverHeight)
+                        cover(song, width: geo.size.width, height: coverHeight, top: top)
                             .padding(.top, -top)
                             .transition(.opacity)
                         VStack(spacing: 0) {
                             // the grabber (and the room you're in) over the cover; the song sits on the cover's fade
                             VStack(spacing: 0) {
                                 handle
+                                if !player.isPodcast {
+                                    SongVideoSwitch()
+                                }
                                 if let roomLabel {
                                     Text(roomLabel)
                                         .font(.inter(11, .bold))
@@ -175,23 +178,31 @@ struct PlayerView: View {
         return true
     }
 
-    private func cover(_ song: Song, width: CGFloat, height: CGFloat) -> some View {
-        ZStack {
+    private func cover(_ song: Song, width: CGFloat, height: CGFloat, top: CGFloat) -> some View {
+        let video = VideoMode.shared
+        // the Video switch is on and there's a video (or one is on its way) to show in the cover's place
+        let showsVideo = video.isOn && !player.isPodcast && video.look != .missing
+        return ZStack {
             if let image = player.cover {
                 Image(uiImage: image).resizable().scaledToFill()
             } else {
                 Artwork(url: song.artworkLarge, corner: 0)
             }
             // Apple Music's moving cover, when the album has one, fades in over the still
-            if let moving = player.movingCover, !reduceMotion {
+            if let moving = player.movingCover, !reduceMotion, !showsVideo {
                 MovingCoverLayer(url: moving).id(moving)
+            }
+            if video.isOn, !player.isPodcast {
+                // under the clock, the grabber and the Song/Video switch
+                VideoStage(topInset: top + 72)
             }
         }
         .frame(width: width, height: height)
         .clipped()
-        // fades into the colour below instead of ending on a hard edge
+        // fades into the colour below instead of ending on a hard edge; a video keeps more of itself before the fade
         .mask(
-            LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.62), .init(color: .clear, location: 1)],
+            LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: showsVideo ? 0.82 : 0.62),
+                                   .init(color: .clear, location: 1)],
                            startPoint: .top, endPoint: .bottom)
         )
         .contentShape(Rectangle())

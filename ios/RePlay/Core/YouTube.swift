@@ -295,6 +295,94 @@ actor YouTube {
         return (PodcastParse.episodes(in: json, show: show), PodcastParse.continuation(in: json))
     }
 
+    // MARK: - music videos (the player's Video switch)
+
+    /// YouTube Music's own search filter for videos
+    private static let videosFilter = "EgWKAQIQAWoKEAkQBRAKEAMQBA=="
+
+    /// The music video that goes with a song: the song itself when it already is a video, the official video YouTube
+    /// Music pairs with it (what its own Song/Video switch flips to), or else a search among videos by name.
+    func musicVideo(for song: Song) async -> String? {
+        if let json = try? await post("next", client: .web, body: ["videoId": song.id, "isAudioOnly": true]) {
+            for wrapper in json.findAll("playlistPanelVideoWrapperRenderer") {
+                guard wrapper["primaryRenderer"]["playlistPanelVideoRenderer"]["videoId"].string == song.id else { continue }
+                for other in wrapper["counterpart"].array {
+                    let panel = other["counterpartRenderer"]["playlistPanelVideoRenderer"]
+                    if let id = panel["videoId"].string, YouTube.isRealVideo(panel) { return id }
+                }
+            }
+            if let own = json.findAll("playlistPanelVideoRenderer").first(where: { $0["videoId"].string == song.id }),
+               YouTube.isRealVideo(own) {
+                return song.id
+            }
+        }
+        // nothing paired: look for it by name, and only take one whose title and artist line up
+        let wanted = YouTube.plain(song.title)
+        let artist = YouTube.plain(ArtistParse.leadArtist(song.artist))
+        guard !wanted.isEmpty,
+              let json = try? await post("search", client: .web, body: ["query": "\(song.title) \(ArtistParse.leadArtist(song.artist))",
+                                                                       "params": YouTube.videosFilter]) else { return nil }
+        let match = YouTube.songs(in: json).prefix(6).first { candidate in
+            let title = YouTube.plain(candidate.title)
+            let by = YouTube.plain(candidate.artist)
+            let titleFits = title.contains(wanted) || (!title.isEmpty && wanted.contains(title))
+            let artistFits = artist.isEmpty || by.contains(artist) || title.contains(artist)
+            return titleFits && artistFits
+        }
+        return match?.id
+    }
+
+    /// a real video, not a song's still picture ("ATV" is YouTube Music's name for a plain audio track)
+    private static func isRealVideo(_ panel: J) -> Bool {
+        guard let type = panel.first("musicVideoType").string else { return false }
+        return type != "MUSIC_VIDEO_TYPE_ATV" && type != "MUSIC_VIDEO_TYPE_PODCAST_EPISODE"
+    }
+
+    /// lowercased, without brackets like "(Official Video)" and without punctuation, for comparing names
+    private static func plain(_ text: String) -> String {
+        var out = text.lowercased()
+        for (open, close) in [("(", ")"), ("[", "]")] {
+            while let start = out.range(of: open), let end = out.range(of: close, range: start.upperBound..<out.endIndex) {
+                out.removeSubrange(start.lowerBound..<end.upperBound)
+            }
+        }
+        out = String(out.unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) || $0 == " " })
+        return out.split(separator: " ").joined(separator: " ")
+    }
+
+    /// a link to the whole video, picture and sound, for the Video switch
+    func videoStream(for videoId: String) async throws -> Stream {
+        var reason = "This video can't be played right now"
+        // the iPhone client's HLS link picks the size that suits the connection by itself
+        for client in [Client.ios, .visionOS, .visionOSNew, .iosMusic] {
+            if client.musicOrigin { await ensureVisitorId() }
+            do {
+                let json = try await post("player", client: client, body: [
+                    "videoId": videoId,
+                    "contentCheckOk": true,
+                    "racyCheckOk": true,
+                ])
+                let status = json["playabilityStatus"]["status"].string ?? ""
+                guard status == "OK" else {
+                    reason = json["playabilityStatus"]["reason"].string ?? reason
+                    continue
+                }
+                if let hls = json["streamingData"]["hlsManifestUrl"].string.flatMap({ URL(string: $0) }) {
+                    return Stream(url: hls, userAgent: client.userAgent, client: client.tag, isHLS: true)
+                }
+                // otherwise a single file with picture and sound together: 720p when there is one, else 360p
+                let both = json["streamingData"]["formats"].array.filter { $0["url"].string != nil }
+                let best = both.first { $0["itag"].int == 22 } ?? both.first { $0["itag"].int == 18 } ?? both.first
+                if let link = best?["url"].string, let url = URL(string: YouTube.withPlaybackNonce(link)) {
+                    return Stream(url: url, userAgent: client.userAgent, client: client.tag)
+                }
+            } catch {
+                reason = error.localizedDescription
+            }
+        }
+        throw YouTubeError.noStream(reason)
+    }
+
     // MARK: - playable link
 
     func stream(for videoId: String, skipping: Set<String> = []) async throws -> Stream {
