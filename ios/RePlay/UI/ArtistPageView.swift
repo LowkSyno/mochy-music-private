@@ -161,23 +161,34 @@ struct ArtistView: View {
             let y = geo.frame(in: .named("artistPage")).minY
             let pull = max(y, 0)
             let lifted = max(-y, 0)
+            let size = CGSize(width: geo.size.width, height: band + pull)
+            let moving = appleArt?.motion != nil && motionReady && !reduceMotion
             ZStack {
-                if let photo {
-                    Image(uiImage: photo).resizable().scaledToFill()
-                } else {
-                    Color.white.opacity(0.04)
+                // the pictures fade right out once the video plays: the video can end up drawn under them,
+                // and a picture over the top of it left a hard line across the banner
+                ZStack {
+                    if let photo {
+                        Image(uiImage: photo).resizable().scaledToFill()
+                            .frame(width: size.width, height: size.height).clipped()
+                    } else {
+                        Color.white.opacity(0.04)
+                    }
+                    if let still {
+                        Image(uiImage: still).resizable().scaledToFill()
+                            .frame(width: size.width, height: size.height).clipped()
+                            .transition(.opacity)
+                    }
                 }
-                if let still {
-                    Image(uiImage: still).resizable().scaledToFill().transition(.opacity)
-                }
+                .opacity(moving ? 0 : 1)
                 if let motion = appleArt?.motion, !reduceMotion {
                     LoopingVideo(url: motion) {
                         withAnimation(.easeOut(duration: 0.6)) { motionReady = true }
                     }
+                    .frame(width: size.width, height: size.height)
                     .opacity(motionReady ? 1 : 0)
                 }
             }
-            .frame(width: geo.size.width, height: band + pull)
+            .frame(width: size.width, height: size.height)
             .clipped()
             .overlay { scrims }
             .offset(y: -pull + lifted * 0.2)
