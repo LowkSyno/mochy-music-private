@@ -19,6 +19,8 @@ val EnableHighRefreshRateKey = booleanPreferencesKey("enableHighRefreshRate")
 val DynamicThemeKey = booleanPreferencesKey("dynamicTheme")
 val SelectedThemeColorKey = intPreferencesKey("selectedThemeColor")
 val DarkModeKey = stringPreferencesKey("darkMode")
+/** light or dark from the Customisation switch (DarkMode: ON is dark, OFF is light, AUTO follows the phone). A new key so a value left in the old darkMode one from before the app went dark only can't turn anyone light by surprise */
+val ThemeModeKey = stringPreferencesKey("themeMode")
 val PureBlackKey = booleanPreferencesKey("pureBlack")
 val PureBlackMiniPlayerKey = booleanPreferencesKey("pureBlackMiniPlayer")
 val Enable26RecapKey = booleanPreferencesKey("enable26Recap")

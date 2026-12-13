@@ -2,6 +2,7 @@
 
 package com.mochyy.mochymusic.ui.component
 
+import com.mochyy.mochymusic.ui.theme.Ink
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.CubicBezierEasing
@@ -388,7 +389,7 @@ fun SubSettingsSearchBar(
                 .fillMaxWidth()
                 .height(52.dp)
                 .clip(barShape)
-                .lookFill(Color(0xFF1C1C1E), barShape)
+                .lookFill(com.mochyy.mochymusic.ui.theme.themed(Color(0xFF1C1C1E), Color.White), barShape)
                 .padding(horizontal = 20.dp),
             contentAlignment = Alignment.CenterStart
         ) {
@@ -403,10 +404,10 @@ fun SubSettingsSearchBar(
                 textStyle = androidx.compose.ui.text.TextStyle(
                     fontFamily = com.mochyy.mochymusic.ui.theme.InterFontFamily,
                     fontSize = 16.sp,
-                    color = Color.White,
+                    color = Ink,
                     fontWeight = FontWeight.Normal
                 ),
-                cursorBrush = androidx.compose.ui.graphics.SolidColor(Color.White),
+                cursorBrush = androidx.compose.ui.graphics.SolidColor(Ink),
                 modifier = Modifier.weight(1f),
                 decorationBox = { innerTextField ->
                     if (query.isEmpty()) {
@@ -414,7 +415,7 @@ fun SubSettingsSearchBar(
                             text = stringResource(R.string.settings_search_placeholder),
                             fontFamily = com.mochyy.mochymusic.ui.theme.InterFontFamily,
                             fontSize = 16.sp,
-                            color = Color.White.copy(alpha = 0.5f)
+                            color = Ink.copy(alpha = 0.5f)
                         )
                     }
                     innerTextField()
@@ -432,7 +433,7 @@ fun SubSettingsSearchBar(
                     Icon(
                         painter = painterResource(R.drawable.close),
                         contentDescription = stringResource(R.string.settings_clear_search),
-                        tint = Color.White.copy(alpha = 0.7f),
+                        tint = Ink.copy(alpha = 0.7f),
                         modifier = Modifier.size(20.dp)
                     )
                 }

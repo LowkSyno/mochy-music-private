@@ -2,6 +2,7 @@
 
 package com.mochyy.mochymusic.ui.screens.search
 
+import com.mochyy.mochymusic.ui.theme.Ink
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -85,6 +86,10 @@ import com.mochyy.mochymusic.ui.component.LocalPlayerBottomSheetState
 import com.mochyy.mochymusic.ui.component.ProgressiveGlassBackground
 import com.mochyy.mochymusic.ui.theme.CircleShape
 import com.mochyy.mochymusic.ui.theme.LookTheme
+import com.mochyy.mochymusic.ui.theme.LightUi
+import com.mochyy.mochymusic.ui.theme.Paper
+import com.mochyy.mochymusic.ui.theme.themed
+import androidx.compose.runtime.ReadOnlyComposable
 import com.mochyy.mochymusic.ui.theme.RoundedCornerShape
 import com.mochyy.mochymusic.ui.utils.resize
 import com.mochyy.mochymusic.ui.component.containerTransformSource
@@ -101,17 +106,20 @@ val SearchTitleBlockHeight = 62.dp
 
 val SearchTopClearance = 18.dp
 
+// search, library and the settings header share these, each one turned over while the page is drawn light (ThemedUi), and as made everywhere else
 object SearchColors {
-    val Field: Color get() = LookTheme.cardFill(Color(0xFF141416))
-    val FieldFocused: Color get() = LookTheme.cardFill(Color(0xFF1E1E21))
-    val Tile: Color get() = LookTheme.cardFill(Color(0xFF121214))
-    val TileHigh: Color get() = LookTheme.cardFill(Color(0xFF1C1C1F))
-    val Divider: Color get() = LookTheme.line ?: Color(0xFF232326)
-    val Primary: Color get() = LookTheme.ink ?: Color.White
-    val Secondary: Color get() = LookTheme.muted ?: Color(0xFF9A9AA0)
-    val Placeholder: Color get() = LookTheme.muted ?: Color(0xFF77777D)
+    val Field: Color @Composable @ReadOnlyComposable get() = LookTheme.cardFill(themed(Color(0xFF141416), Color.White))
+    val FieldFocused: Color @Composable @ReadOnlyComposable get() = LookTheme.cardFill(themed(Color(0xFF1E1E21), Color.White))
+    val Tile: Color @Composable @ReadOnlyComposable get() = LookTheme.cardFill(themed(Color(0xFF121214), Color.White))
+    val TileHigh: Color @Composable @ReadOnlyComposable get() = LookTheme.cardFill(themed(Color(0xFF1C1C1F), Color(0xFFEDEDF1)))
+    val Divider: Color @Composable @ReadOnlyComposable get() = LookTheme.line ?: themed(Color(0xFF232326), Color(0xFFDCDCE1))
+    val Primary: Color @Composable @ReadOnlyComposable get() = LookTheme.ink ?: themed(Color.White, LightUi.Ink)
+    val Secondary: Color @Composable @ReadOnlyComposable get() = LookTheme.muted ?: themed(Color(0xFF9A9AA0), LightUi.Muted)
+    val Placeholder: Color @Composable @ReadOnlyComposable get() = LookTheme.muted ?: themed(Color(0xFF77777D), Color(0xFF9A9AA2))
 
-    fun page(pureBlack: Boolean): Color = LookTheme.background ?: Color.Black
+    @Composable
+    @ReadOnlyComposable
+    fun page(pureBlack: Boolean): Color = LookTheme.background ?: Paper
 }
 
 val SearchCollapseEasing = CubicBezierEasing(0.57f, 0.53f, 0f, 1f)
@@ -577,8 +585,10 @@ fun MoodTile(
 
     var textRightPx by remember(title) { mutableFloatStateOf(0f) }
 
-    val tileStart = remember(tint) { blendOver(tint.copy(alpha = 0.55f), SearchColors.Tile) }
-    val tileEnd = remember(tint) { blendOver(tint.copy(alpha = 0.16f), SearchColors.Tile) }
+    // over white on a light page the same tint comes out as a pastel
+    val tileBase = SearchColors.Tile
+    val tileStart = remember(tint, tileBase) { blendOver(tint.copy(alpha = 0.55f), tileBase) }
+    val tileEnd = remember(tint, tileBase) { blendOver(tint.copy(alpha = 0.16f), tileBase) }
     val tileBrush = remember(tileStart, tileEnd) {
         Brush.horizontalGradient(colors = listOf(tileStart, tileEnd))
     }
@@ -739,7 +749,7 @@ fun SearchCategoryRow(
                 modifier = Modifier
                     .height(34.dp)
                     .clip(RoundedCornerShape(50))
-                    .background(if (selected) Color.White else SearchColors.Tile)
+                    .background(if (selected) Ink else SearchColors.Tile)
                     .clickable { onSelect(index) }
                     .padding(horizontal = 16.dp),
                 contentAlignment = Alignment.Center,
@@ -750,7 +760,7 @@ fun SearchCategoryRow(
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Medium,
                     ),
-                    color = if (selected) Color.Black else SearchColors.Primary,
+                    color = if (selected) Paper else SearchColors.Primary,
                     maxLines = 1,
                 )
             }
@@ -910,7 +920,7 @@ fun SearchLoadingDots(modifier: Modifier = Modifier) {
                         scaleY = s
                     }
                     .clip(CircleShape)
-                    .background(Color.White)
+                    .background(Ink)
             )
         }
     }

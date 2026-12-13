@@ -45,12 +45,14 @@ fun AppSwitch(
     val line = LookTheme.line?.takeIf { LookTheme.outline > 0.dp }
     val borderWidth = if (line != null) LookTheme.outline else 1.dp
     val trackShape = RoundedCornerShape(50)
+    // on a light page the lit track is mochy's ink, the white thumb still riding on it
+    val litTrack = if (com.mochyy.mochymusic.ui.theme.isLightUi) com.mochyy.mochymusic.ui.theme.LightUi.Ink else Grey
 
     val trackColor by animateColorAsState(
         targetValue = when {
             line != null -> line.copy(alpha = if (checked) 0.18f * alpha else 0f)
-            checked -> Grey.copy(alpha = alpha)
-            else -> Grey.copy(alpha = 0f)
+            checked -> litTrack.copy(alpha = alpha)
+            else -> litTrack.copy(alpha = 0f)
         },
         animationSpec = animSpec,
         label = "trackColor"

@@ -2,6 +2,7 @@
 
 package com.mochyy.mochymusic.ui.screens.library
 
+import com.mochyy.mochymusic.ui.theme.Ink
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -178,7 +179,7 @@ private fun LibraryGridTile(entry: LibraryGridEntry, onClick: () -> Unit, modifi
         Text(
             text = entry.title,
             style = TrackTitleStyle,
-            color = Color.White.copy(alpha = 0.92f),
+            color = Ink.copy(alpha = 0.92f),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -186,7 +187,7 @@ private fun LibraryGridTile(entry: LibraryGridEntry, onClick: () -> Unit, modifi
             Text(
                 text = entry.subtitle,
                 style = TrackSubtitleStyle,
-                color = Color.White.copy(alpha = 0.5f),
+                color = Ink.copy(alpha = 0.5f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )

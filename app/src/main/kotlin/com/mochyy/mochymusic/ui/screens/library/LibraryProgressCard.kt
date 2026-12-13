@@ -2,6 +2,7 @@
 
 package com.mochyy.mochymusic.ui.screens.library
 
+import com.mochyy.mochymusic.ui.theme.Ink
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
@@ -128,15 +129,16 @@ fun LibraryProgressCard(
 /** A white bar on a dim track, drawn from [fraction] in the draw phase so it moves without recomposing. */
 @Composable
 internal fun ProgressBar(fraction: State<Float>, modifier: Modifier = Modifier, height: Dp = 10.dp) {
+    val bar = Ink
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(height)
             .clip(RoundedCornerShape(percent = 50))
-            .background(Color.White.copy(alpha = 0.16f))
+            .background(Ink.copy(alpha = 0.16f))
             .drawBehind {
                 drawRoundRect(
-                    color = Color.White,
+                    color = bar,
                     size = Size(size.width * fraction.value.coerceIn(0.02f, 1f), size.height),
                     cornerRadius = CornerRadius(size.height / 2f),
                 )
@@ -168,11 +170,13 @@ internal fun TransferRing(state: TransferState, progress: Float, modifier: Modif
         animationSpec = tween(300),
         label = "transferRingSweep",
     )
+    val failedInk = SearchColors.Secondary
+    val ringInk = Ink
     Canvas(modifier = modifier.size(22.dp)) {
         val stroke = 2.6.dp.toPx()
         val inset = stroke / 2f
         val arcSize = Size(size.width - stroke, size.height - stroke)
-        val track = if (state == TransferState.Failed) Color.White.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.2f)
+        val track = if (state == TransferState.Failed) ringInk.copy(alpha = 0.12f) else ringInk.copy(alpha = 0.2f)
         drawCircle(color = track, radius = size.minDimension / 2f - inset, style = Stroke(stroke))
         if (sweep.value > 0f) {
             rotate(spin?.value ?: 0f) {
@@ -200,7 +204,7 @@ internal fun TransferRing(state: TransferState, progress: Float, modifier: Modif
                 style = mark,
             )
             TransferState.Failed -> {
-                val color = SearchColors.Secondary
+                val color = failedInk
                 drawLine(color, Offset(w * 0.36f, w * 0.36f), Offset(w * 0.64f, w * 0.64f), mark.width, StrokeCap.Round)
                 drawLine(color, Offset(w * 0.64f, w * 0.36f), Offset(w * 0.36f, w * 0.64f), mark.width, StrokeCap.Round)
             }

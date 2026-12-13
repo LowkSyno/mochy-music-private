@@ -110,9 +110,9 @@ internal fun BlurPreview() {
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.fillMaxWidth().padding(start = 9.dp, end = 9.dp, top = 13.dp),
         ) {
-            Box(Modifier.size(13.dp).background(Ink.copy(alpha = 0.7f), CircleShape))
+            Box(Modifier.size(13.dp).background(PreviewInk.copy(alpha = 0.7f), CircleShape))
             Spacer(Modifier.weight(1f))
-            Bar(16.dp, 4.dp, Ink.copy(alpha = 0.7f))
+            Bar(16.dp, 4.dp, PreviewInk.copy(alpha = 0.7f))
         }
         Box(
             Modifier
@@ -151,7 +151,7 @@ private fun BlurPreviewPage() {
                 cornerRadius = androidx.compose.ui.geometry.CornerRadius(3.dp.toPx()),
             )
             drawRoundRect(
-                color = Ink.copy(alpha = 0.6f),
+                color = PreviewInk.copy(alpha = 0.6f),
                 topLeft = Offset(side + 19.dp.toPx(), y + 2.dp.toPx()),
                 size = androidx.compose.ui.geometry.Size(38.dp.toPx(), 4.dp.toPx()),
                 cornerRadius = androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()),
@@ -353,7 +353,7 @@ internal fun StatusBarPreview(shown: Boolean) {
             Bar(18.dp, 5.dp)
             Spacer(Modifier.weight(1f))
             repeat(3) {
-                Box(Modifier.padding(start = 2.5.dp).size(4.dp).background(Ink, CircleShape))
+                Box(Modifier.padding(start = 2.5.dp).size(4.dp).background(PreviewInk, CircleShape))
             }
         }
         Box(

@@ -2,6 +2,7 @@
 
 package com.mochyy.mochymusic.ui.screens.settings
 
+import com.mochyy.mochymusic.ui.theme.Ink
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -38,7 +39,7 @@ internal fun SettingsSection(title: String?, items: List<SettingsItem>) {
             fontFamily = InterFontFamily,
             fontWeight = FontWeight.Bold,
             fontSize = 15.sp,
-            color = Color.White,
+            color = Ink,
             modifier = Modifier.padding(bottom = 10.dp, start = 4.dp),
         )
     }
@@ -69,7 +70,7 @@ internal fun ValueTitle(title: String, value: String) {
             fontFamily = InterFontFamily,
             fontWeight = FontWeight.Bold,
             fontSize = 13.sp,
-            color = Color.White.copy(alpha = 0.70f),
+            color = Ink.copy(alpha = 0.70f),
         )
     }
 }
@@ -126,7 +127,7 @@ private fun NextArrow() {
     Icon(
         painter = painterResource(R.drawable.navigate_next),
         contentDescription = null,
-        tint = Color.White.copy(alpha = 0.5f),
+        tint = Ink.copy(alpha = 0.5f),
         modifier = Modifier.size(20.dp),
     )
 }

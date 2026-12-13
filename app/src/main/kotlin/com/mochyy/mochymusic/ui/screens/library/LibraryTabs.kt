@@ -49,9 +49,10 @@ enum class LibraryTab(val labelRes: Int, val shelf: LibraryShelfKind? = null) {
     Imported(R.string.library_tab_imported),
 }
 
-private val ChipTrack = Color(0xFF161618)
-private val Chip = Color(0xFF232326)
-private val ChipSelected = Color(0xFF3D3D41)
+// the dark set as made, and the same steps turned over on a light page
+private val ChipTrack: Color @Composable @androidx.compose.runtime.ReadOnlyComposable get() = com.mochyy.mochymusic.ui.theme.themed(Color(0xFF161618), Color.White)
+private val Chip: Color @Composable @androidx.compose.runtime.ReadOnlyComposable get() = com.mochyy.mochymusic.ui.theme.themed(Color(0xFF232326), Color(0xFFF0F0F3))
+private val ChipSelected: Color @Composable @androidx.compose.runtime.ReadOnlyComposable get() = com.mochyy.mochymusic.ui.theme.themed(Color(0xFF3D3D41), Color(0xFFDADADF))
 
 private val ChipTrackPadding = 3.dp
 private val ChipGap = 4.dp
@@ -168,7 +169,7 @@ fun LibraryManagePill(text: String, onClick: () -> Unit, modifier: Modifier = Mo
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .clip(RoundedCornerShape(percent = 50))
-                .background(Color(0xFF2E2E31))
+                .background(com.mochyy.mochymusic.ui.theme.themed(Color(0xFF2E2E31), Color(0xFFE6E6EB)))
                 .clickable(role = Role.Button, onClick = onClick)
                 .heightIn(min = 30.dp)
                 .padding(horizontal = 18.dp, vertical = 6.dp),

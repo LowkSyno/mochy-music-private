@@ -639,10 +639,23 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        // light or dark: the root stays mochy's dark, and pages drawn for both turn light through ThemedUi when this says so
+        val (themeMode) = rememberEnumPreference(com.mochyy.mochymusic.constants.ThemeModeKey, defaultValue = com.mochyy.mochymusic.ui.screens.DarkMode.ON)
+        val systemDark = isSystemInDarkTheme()
+        // a look that paints its own paper and ink keeps them, light mode would fight it
+        val lookOwnsColours = com.mochyy.mochymusic.ui.theme.LookTheme.background != null || com.mochyy.mochymusic.ui.theme.LookTheme.ink != null ||
+            com.mochyy.mochymusic.modules.skin.ActiveSkin.appBackground != null
+        val appLight = !lookOwnsColours && when (themeMode) {
+            com.mochyy.mochymusic.ui.screens.DarkMode.AUTO -> !systemDark
+            com.mochyy.mochymusic.ui.screens.DarkMode.ON -> false
+            com.mochyy.mochymusic.ui.screens.DarkMode.OFF -> true
+        }
+
         MochyTheme(
             darkTheme = useDarkTheme,
             pureBlack = pureBlack,
         ) {
+          CompositionLocalProvider(com.mochyy.mochymusic.ui.theme.LocalAppLight provides appLight) {
             // a look theme's paper goes behind everything, and its screen shader over everything
             val lookPaper = com.mochyy.mochymusic.modules.skin.ActiveSkin.theme?.color { background }
             BoxWithConstraints(
@@ -784,6 +797,18 @@ class MainActivity : ComponentActivity() {
                     },
                     expandedBound = maxHeight,
                 )
+
+                // the status bar's icons go dark over a light page, and stay white over the open player, a dark page or home's cover hero
+                LaunchedEffect(appLight, playerBottomSheetState) {
+                    snapshotFlow {
+                        appLight && com.mochyy.mochymusic.ui.theme.LightPages.has(currentRoute) &&
+                            !(currentRoute == "home" && com.mochyy.mochymusic.ui.theme.LightPages.heroUnderStatusBar) &&
+                            playerBottomSheetState.progress < 0.5f
+                    }.collect { lightPage ->
+                        com.mochyy.mochymusic.ui.theme.LightPages.statusIconsDark = lightPage
+                        setSystemBarAppearance(isDark = !lightPage)
+                    }
+                }
 
                 PlayerSystemBarsSync(playerBottomSheetState)
 
@@ -1504,8 +1529,12 @@ class MainActivity : ComponentActivity() {
                         com.mochyy.mochymusic.ui.screens.profiles.WhosListening(onDone = { choosingProfile = false })
                     }
 
+                    // the light or dark wash, over everything while it plays
+                    com.mochyy.mochymusic.ui.component.ThemeSwitchOverlay()
+
                 }
             }
+          }
         }
     }
 

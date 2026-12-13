@@ -2,6 +2,7 @@
 
 package com.mochyy.mochymusic.ui.screens.settings
 
+import com.mochyy.mochymusic.ui.theme.Ink
 import android.content.Context
 import android.media.AudioManager
 import android.net.ConnectivityManager
@@ -325,7 +326,7 @@ internal fun RecommendedCard(recommendations: List<RecommendedSetting>, open: (S
             .fillMaxWidth()
             .padding(horizontal = 20.dp)
             .clip(RoundedCornerShape(24.dp))
-            .background(BubbleColor)
+            .background(bubbleColor)
             .padding(horizontal = 8.dp, vertical = 10.dp),
     ) {
         Text(
@@ -333,7 +334,7 @@ internal fun RecommendedCard(recommendations: List<RecommendedSetting>, open: (S
             fontFamily = InterFontFamily,
             fontWeight = FontWeight.Medium,
             fontSize = 13.sp,
-            color = Color.White.copy(alpha = 0.55f),
+            color = Ink.copy(alpha = 0.55f),
             modifier = Modifier.padding(start = 10.dp, top = 8.dp, bottom = 4.dp),
         )
         recommendations.forEachIndexed { index, recommendation ->
@@ -343,7 +344,7 @@ internal fun RecommendedCard(recommendations: List<RecommendedSetting>, open: (S
                         .fillMaxWidth()
                         .padding(start = 66.dp, end = 10.dp)
                         .height(0.8.dp)
-                        .background(Color.White.copy(alpha = 0.08f)),
+                        .background(Ink.copy(alpha = 0.08f)),
                 )
             }
             RecommendationRow(
@@ -371,13 +372,13 @@ private fun RecommendationRow(recommendation: RecommendedSetting, onClick: () ->
             modifier = Modifier
                 .size(44.dp)
                 .clip(CircleShape)
-                .background(IconBgColor),
+                .background(iconBgColor),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 painter = recommendation.icon(),
                 contentDescription = null,
-                tint = Color.White,
+                tint = Ink,
                 modifier = Modifier.size(22.dp),
             )
         }
@@ -388,7 +389,7 @@ private fun RecommendationRow(recommendation: RecommendedSetting, onClick: () ->
                 fontFamily = InterFontFamily,
                 fontWeight = FontWeight.Bold,
                 fontSize = 16.sp,
-                color = Color.White,
+                color = Ink,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -396,7 +397,7 @@ private fun RecommendationRow(recommendation: RecommendedSetting, onClick: () ->
                 text = stringResource(R.string.settings_crumb, stringResource(recommendation.pageRes)),
                 fontFamily = InterFontFamily,
                 fontSize = 13.sp,
-                color = Color.White.copy(alpha = 0.55f),
+                color = Ink.copy(alpha = 0.55f),
             )
         }
     }

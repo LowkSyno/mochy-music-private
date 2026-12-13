@@ -43,7 +43,7 @@ internal val FrameFill = Color(0xFF2B2B2D)
 internal val ArtFill = Brush.verticalGradient(listOf(Color(0xFF636365), Color(0xFF3F3F41)))
 private val SoftArtFill = Brush.verticalGradient(listOf(Color(0xFF545456), FrameFill))
 private val ArtLight = Color(0xFF7C7C7E)
-internal val Ink = Color.White.copy(alpha = 0.92f)
+internal val PreviewInk = Color.White.copy(alpha = 0.92f)
 internal val Bone = Color.White.copy(alpha = 0.2f)
 internal val BoneDim = Color.White.copy(alpha = 0.1f)
 private val Pill by squarable { RoundedCornerShape(50) }
@@ -58,6 +58,8 @@ internal fun PreviewFrame(
     floating: Boolean = false,
     content: @Composable BoxScope.() -> Unit,
 ) {
+    // the little screens are pictures of mochy's dark player, so they stay dark on a light page too, only the foot fades into whatever card they sit on
+    val card = LabColors.card
     Box(
         modifier = modifier
             .padding(top = top, end = 18.dp, bottom = if (floating) 18.dp else 0.dp)
@@ -65,16 +67,17 @@ internal fun PreviewFrame(
             .fillMaxHeight()
             .clip(if (floating) FloatingFrameShape else FrameShape)
             .background(FrameFill)
-            .then(if (floating) Modifier else SinkingFoot),
-        content = content,
-    )
+            .then(if (floating) Modifier else sinkingFoot(card)),
+    ) {
+        com.mochyy.mochymusic.ui.theme.DarkUi { Box(Modifier.fillMaxSize(), content = content) }
+    }
 }
 
 private val FloatingFrameShape by squarable { RoundedCornerShape(15.dp) }
 
-private val SinkingFoot = Modifier.drawWithCache {
+private fun sinkingFoot(card: Color) = Modifier.drawWithCache {
     val top = size.height * 0.72f
-    val foot = Brush.verticalGradient(0f to Color.Transparent, 1f to LabColors.Card, startY = top, endY = size.height)
+    val foot = Brush.verticalGradient(0f to Color.Transparent, 1f to card, startY = top, endY = size.height)
     onDrawWithContent {
         drawContent()
         drawRect(foot, topLeft = Offset(0f, top))
@@ -266,7 +269,7 @@ private fun NowPlayingBars() {
             modifier = Modifier.fillMaxWidth(),
         ) {
             Box(Modifier.size(9.dp).background(Bone, CircleShape))
-            Box(Modifier.size(14.dp).background(Ink, CircleShape))
+            Box(Modifier.size(14.dp).background(PreviewInk, CircleShape))
             Box(Modifier.size(9.dp).background(Bone, CircleShape))
         }
     }
@@ -330,7 +333,7 @@ private fun Shelf(shape: CornerBasedShape, modifier: Modifier = Modifier) {
 }
 
 @Composable
-internal fun Bar(width: Dp, height: Dp, color: Color = Ink) {
+internal fun Bar(width: Dp, height: Dp, color: Color = PreviewInk) {
     Box(Modifier.size(width, height).background(color, Pill))
 }
 

@@ -2,6 +2,7 @@
 
 package com.mochyy.mochymusic.ui.screens.settings
 
+import com.mochyy.mochymusic.ui.theme.Ink
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -88,6 +89,11 @@ private val SettingsGridCardShape by squarable { RoundedCornerShape(SettingsGrid
 private val SettingsGridCardColor = Color(0xFF171718)
 private val SettingsGridCardSelectedColor = Color(0xFF2B2B2F)
 private val SettingsSectionLabelColor = Color(0xFFAEAEB2)
+
+// the grid drawn for both themes: white cards on the light paper, with the artwork's cut outs following the card
+private val gridCardColor: Color @Composable @androidx.compose.runtime.ReadOnlyComposable get() = com.mochyy.mochymusic.ui.theme.themed(SettingsGridCardColor, Color.White)
+private val gridCardSelectedColor: Color @Composable @androidx.compose.runtime.ReadOnlyComposable get() = com.mochyy.mochymusic.ui.theme.themed(SettingsGridCardSelectedColor, Color(0xFFE4E4E9))
+private val sectionLabelColor: Color @Composable @androidx.compose.runtime.ReadOnlyComposable get() = com.mochyy.mochymusic.ui.theme.themed(SettingsSectionLabelColor, Color(0xFF8A8A90))
 private val SettingsCardHeight = 108.dp
 private val SettingsGridGap = 10.dp
 
@@ -351,7 +357,7 @@ private fun SettingsGridSectionTitle(
         fontWeight = FontWeight.Medium,
         fontSize = 14.sp,
         lineHeight = 18.sp,
-        color = SettingsSectionLabelColor,
+        color = sectionLabelColor,
         modifier = Modifier.padding(top = topPadding, bottom = 10.dp),
     )
 }
@@ -365,7 +371,7 @@ private fun GridRecommendationsCard(
         modifier = Modifier
             .fillMaxWidth()
             .clip(SettingsGridCardShape)
-            .background(SettingsGridCardColor),
+            .background(gridCardColor),
     ) {
         recommendations.forEachIndexed { index, recommendation ->
             if (index > 0) {
@@ -374,7 +380,7 @@ private fun GridRecommendationsCard(
                         .fillMaxWidth()
                         .padding(horizontal = 18.dp)
                         .height(0.8.dp)
-                        .background(Color.White.copy(alpha = 0.08f)),
+                        .background(Ink.copy(alpha = 0.08f)),
                 )
             }
             Column(
@@ -389,7 +395,7 @@ private fun GridRecommendationsCard(
                 Icon(
                     painter = recommendation.icon(),
                     contentDescription = null,
-                    tint = Color.White,
+                    tint = Ink,
                     modifier = Modifier.size(18.dp),
                 )
                 Spacer(modifier = Modifier.height(7.dp))
@@ -399,7 +405,7 @@ private fun GridRecommendationsCard(
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 15.sp,
                     lineHeight = 19.sp,
-                    color = Color.White,
+                    color = Ink,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -413,7 +419,7 @@ private fun GridRecommendationsCard(
                     fontWeight = FontWeight.Normal,
                     fontSize = 11.5.sp,
                     lineHeight = 14.sp,
-                    color = Color.White.copy(alpha = 0.55f),
+                    color = Ink.copy(alpha = 0.55f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -432,7 +438,7 @@ internal fun SettingsGridCard(
     modifier: Modifier = Modifier,
     artwork: @Composable BoxScope.() -> Unit,
 ) {
-    val bgColor = if (selected) SettingsGridCardSelectedColor else SettingsGridCardColor
+    val bgColor = if (selected) gridCardSelectedColor else gridCardColor
     Box(
         modifier = modifier
             .height(SettingsCardHeight)
@@ -450,7 +456,7 @@ internal fun SettingsGridCard(
             .background(bgColor)
             .then(
                 if (selected) {
-                    Modifier.border(1.dp, Color.White.copy(alpha = 0.14f), SettingsGridCardShape)
+                    Modifier.border(1.dp, Ink.copy(alpha = 0.14f), SettingsGridCardShape)
                 } else {
                     Modifier
                 },
@@ -466,7 +472,7 @@ internal fun SettingsGridCard(
             Icon(
                 painter = painterResource(iconRes),
                 contentDescription = null,
-                tint = Color.White,
+                tint = Ink,
                 modifier = Modifier.size(19.dp),
             )
             Spacer(modifier = Modifier.height(7.dp))
@@ -476,7 +482,7 @@ internal fun SettingsGridCard(
                 fontWeight = FontWeight.Medium,
                 fontSize = 14.5.sp,
                 lineHeight = 18.sp,
-                color = Color.White.copy(alpha = 0.94f),
+                color = Ink.copy(alpha = 0.94f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -523,7 +529,7 @@ internal fun SettingsViewSwitcher(
             modifier = Modifier
                 .size(width = pillWidth, height = pillHeight)
                 .clip(pillShape)
-                .background(Color(0xFF232325)),
+                .background(com.mochyy.mochymusic.ui.theme.themed(Color(0xFF232325), Color.White)),
         ) {
             // Sliding active pill indicator
             Box(
@@ -534,7 +540,7 @@ internal fun SettingsViewSwitcher(
                         translationX = slideFraction * size.width
                     }
                     .clip(thumbShape)
-                    .background(Color(0xFF3E3E42)),
+                    .background(com.mochyy.mochymusic.ui.theme.themed(Color(0xFF3E3E42), Color(0xFFE4E4E9))),
             )
 
             // Subtle vertical center divider matching the mockup
@@ -543,7 +549,7 @@ internal fun SettingsViewSwitcher(
                     .align(Alignment.Center)
                     .width(1.dp)
                     .height(16.dp)
-                    .background(Color.White.copy(alpha = 0.22f)),
+                    .background(Ink.copy(alpha = 0.22f)),
             )
 
             Row(modifier = Modifier.fillMaxSize()) {
@@ -565,7 +571,7 @@ internal fun SettingsViewSwitcher(
                     Icon(
                         imageVector = Icons.Rounded.GridView,
                         contentDescription = null,
-                        tint = Color.White.copy(alpha = if (isGridView) 0.95f else 0.55f),
+                        tint = Ink.copy(alpha = if (isGridView) 0.95f else 0.55f),
                         modifier = Modifier.size(18.dp),
                     )
                 }
@@ -588,7 +594,7 @@ internal fun SettingsViewSwitcher(
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.FormatListBulleted,
                         contentDescription = null,
-                        tint = Color.White.copy(alpha = if (!isGridView) 0.95f else 0.55f),
+                        tint = Ink.copy(alpha = if (!isGridView) 0.95f else 0.55f),
                         modifier = Modifier.size(18.dp),
                     )
                 }
@@ -744,6 +750,7 @@ private fun BoxScope.AppManagerCardArtwork() {
 
 @Composable
 private fun BoxScope.AppBehaviourCardArtwork() {
+    val card = gridCardColor
     Box(
         modifier = Modifier
             .matchParentSize()
@@ -774,7 +781,7 @@ private fun BoxScope.AppBehaviourCardArtwork() {
                 }
                 onDrawBehind {
                     drawPath(gearPath, color = color)
-                    drawCircle(color = SettingsGridCardColor, radius = holeR, center = center)
+                    drawCircle(color = card, radius = holeR, center = center)
                 }
             },
     )
@@ -782,6 +789,7 @@ private fun BoxScope.AppBehaviourCardArtwork() {
 
 @Composable
 private fun BoxScope.SecurityCardArtwork() {
+    val card = gridCardColor
     Box(
         modifier = Modifier
             .matchParentSize()
@@ -822,9 +830,9 @@ private fun BoxScope.SecurityCardArtwork() {
                 onDrawBehind {
                     rotate(degrees = -12f, pivot = Offset(cx, cy)) {
                         drawPath(shieldPath, color = shieldColor)
-                        drawPath(shacklePath, color = SettingsGridCardColor, style = shackleStroke)
+                        drawPath(shacklePath, color = card, style = shackleStroke)
                         drawRoundRect(
-                            color = SettingsGridCardColor,
+                            color = card,
                             topLeft = lockTopLeft,
                             size = Size(lockW, lockH),
                             cornerRadius = lockCorner,
@@ -875,6 +883,7 @@ private fun BoxScope.IntegrationsCardArtwork() {
 
 @Composable
 private fun BoxScope.ModuleManagerCardArtwork() {
+    val card = gridCardColor
     Box(
         modifier = Modifier
             .matchParentSize()
@@ -935,9 +944,9 @@ private fun BoxScope.ModuleManagerCardArtwork() {
                     drawPath(leftFace, color = color)
                     drawPath(rightFace, color = color)
                     // crisp seams separating cube faces
-                    drawLine(SettingsGridCardColor, Offset(cx - dx, cy - dy), Offset(cx, cy), strokeWidth = seamStroke.width)
-                    drawLine(SettingsGridCardColor, Offset(cx + dx, cy - dy), Offset(cx, cy), strokeWidth = seamStroke.width)
-                    drawLine(SettingsGridCardColor, Offset(cx, cy), Offset(cx, cy + r), strokeWidth = seamStroke.width)
+                    drawLine(card, Offset(cx - dx, cy - dy), Offset(cx, cy), strokeWidth = seamStroke.width)
+                    drawLine(card, Offset(cx + dx, cy - dy), Offset(cx, cy), strokeWidth = seamStroke.width)
+                    drawLine(card, Offset(cx, cy), Offset(cx, cy + r), strokeWidth = seamStroke.width)
                 }
             },
     )
@@ -977,6 +986,7 @@ private fun BoxScope.DeviceIntegrationCardArtwork() {
 
 @Composable
 private fun BoxScope.StorageCardArtwork() {
+    val card = gridCardColor
     Box(
         modifier = Modifier
             .matchParentSize()
@@ -1011,7 +1021,7 @@ private fun BoxScope.StorageCardArtwork() {
                             )
                             // subtle drive status dot on the right side
                             drawCircle(
-                                color = SettingsGridCardColor,
+                                color = card,
                                 radius = dotR,
                                 center = Offset(startX + 64.dp.toPx(), y + slabH / 2f),
                             )

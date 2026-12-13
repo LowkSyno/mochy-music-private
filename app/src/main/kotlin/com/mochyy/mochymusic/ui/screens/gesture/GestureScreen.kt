@@ -2,6 +2,9 @@
 
 package com.mochyy.mochymusic.ui.screens.gesture
 
+import com.mochyy.mochymusic.ui.theme.Paper
+import com.mochyy.mochymusic.ui.theme.Ink
+import com.mochyy.mochymusic.ui.theme.ThemedUi
 import android.widget.Toast
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
@@ -127,6 +130,7 @@ fun GestureScreen(navController: NavController) = CustomisationScreen(navControl
 
 // the customize page's parts in order, with what a search or a settings result can find each one by
 private enum class CustomiseSection(@StringRes val titleRes: Int, val keys: List<String>, val words: String) {
+    THEME(R.string.customise_theme, listOf(ThemeHighlightKey), "light dark mode theme night day sun moon white black bright appearance follow phone system"),
     SMOOTH(R.string.customise_smooth_mode, listOf("Smooth mode"), "smooth mode performance lag stutter fast speed battery lite light frames fps"),
     AMBIENT(R.string.customise_ambient_light, listOf("Ambient light"), "ambient light glow colour color lighting room song cover"),
     ICONS(R.string.customise_icons, listOf("Icons", "App icon"), "icon icons app launcher home screen mochy outline anime material you white black dark transparent"),
@@ -172,12 +176,14 @@ fun CustomisationScreen(navController: NavController) {
     val scroll = rememberScrollState()
     val settingsScroll = remember(scroll, statusTop) { SettingsScroll(scroll, statusTop + 16.dp) }
 
+    // drawn for both themes, so it turns light with the app
+    ThemedUi {
     CompositionLocalProvider(LocalSettingsScroll provides settingsScroll) {
         BoxWithConstraints(
             contentAlignment = Alignment.TopCenter,
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black)
+                .background(Paper)
                 .verticalScroll(scroll),
         ) {
             val landscape = maxWidth > maxHeight && maxWidth >= 600.dp
@@ -203,7 +209,7 @@ fun CustomisationScreen(navController: NavController) {
                         Text(
                             text = stringResource(R.string.customise_title),
                             style = PageTitleStyle.copy(fontSize = 26.sp, lineHeight = 30.sp),
-                            color = Color.White,
+                            color = Ink,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -216,7 +222,7 @@ fun CustomisationScreen(navController: NavController) {
                 } else {
                     LabBackButton(onBack = { navController.navigateUp() })
                     Spacer(Modifier.height(14.dp))
-                    Text(text = stringResource(R.string.customise_title), style = PageTitleStyle, color = Color.White)
+                    Text(text = stringResource(R.string.customise_title), style = PageTitleStyle, color = Ink)
                     Spacer(Modifier.height(16.dp))
                     SubSettingsSearchBar(query = query, onQueryChange = { query = it })
                     Spacer(Modifier.height(18.dp))
@@ -227,7 +233,7 @@ fun CustomisationScreen(navController: NavController) {
                         text = stringResource(R.string.customise_nothing_matches, query),
                         fontFamily = InterFontFamily,
                         fontSize = 15.sp,
-                        color = Color.White.copy(alpha = 0.6f),
+                        color = Ink.copy(alpha = 0.6f),
                         modifier = Modifier.padding(horizontal = 4.dp, vertical = 12.dp),
                     )
                 } else if (landscape && shown.size > 1) {
@@ -267,12 +273,14 @@ fun CustomisationScreen(navController: NavController) {
             }
         }
     }
+    }
 }
 
 @Composable
 private fun CustomiseSectionContent(section: CustomiseSection, fontSectionState: FontSectionState, bleedPager: Boolean = true) {
     val pagerBleed = if (bleedPager) Modifier.bleedHorizontally(CustomisePageMargin) else Modifier
     when (section) {
+        CustomiseSection.THEME -> ThemeSection()
         CustomiseSection.SMOOTH -> SmoothSection()
         CustomiseSection.AMBIENT -> AmbientLightSection()
         CustomiseSection.ICONS -> IconsSection()
@@ -368,7 +376,7 @@ private fun GestureSection() {
                 fontSize = 24.sp,
                 letterSpacing = (-0.05).em,
             ),
-            color = Color.White,
+            color = Ink,
         )
         Spacer(Modifier.height(14.dp))
         SwipeCard(
@@ -411,6 +419,7 @@ private fun Modifier.highlightTarget(keys: List<String>): Modifier {
             flash.animateTo(0f, tween(900))
         }
     }
+    val ink = Ink
     return this
         .bringIntoViewRequester(requester)
         .onPlaced { placement.coords = it }
@@ -419,7 +428,7 @@ private fun Modifier.highlightTarget(keys: List<String>): Modifier {
             val a = flash.value
             if (a > 0f) {
                 drawRoundRect(
-                    color = Color.White.copy(alpha = 0.9f * a),
+                    color = ink.copy(alpha = 0.9f * a),
                     cornerRadius = CornerRadius(22.dp.toPx()),
                     style = Stroke(width = 2.dp.toPx()),
                 )
@@ -431,7 +440,7 @@ private fun Modifier.highlightTarget(keys: List<String>): Modifier {
 private fun SectionRule() {
     HorizontalDivider(
         thickness = 1.dp,
-        color = Color.White.copy(alpha = 0.1f),
+        color = Ink.copy(alpha = 0.1f),
         modifier = Modifier.padding(top = 18.dp, bottom = 20.dp),
     )
 }
@@ -452,14 +461,14 @@ private fun SwipeCard(
             fontWeight = FontWeight.Bold,
             fontSize = 20.sp,
             letterSpacing = (-0.02).em,
-            color = LabColors.Primary,
+            color = LabColors.primary,
         )
         Text(
             subtitle,
             fontFamily = InterFontFamily,
             fontWeight = FontWeight.Medium,
             fontSize = 13.sp,
-            color = LabColors.Secondary,
+            color = LabColors.secondary,
             modifier = Modifier.padding(top = 2.dp),
         )
         Spacer(Modifier.height(20.dp))
@@ -485,7 +494,7 @@ private fun ActionDropdown(action: SongSwipeAction, onClick: () -> Unit) {
             .fillMaxWidth()
             .height(48.dp)
             .clip(RoundedCornerShape(24.dp))
-            .background(LabColors.Row)
+            .background(LabColors.row)
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp),
     ) {
@@ -497,7 +506,7 @@ private fun ActionDropdown(action: SongSwipeAction, onClick: () -> Unit) {
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 15.sp,
                 letterSpacing = (-0.01).em,
-                color = LabColors.Primary,
+                color = LabColors.primary,
                 textAlign = TextAlign.Center,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -507,7 +516,7 @@ private fun ActionDropdown(action: SongSwipeAction, onClick: () -> Unit) {
         Icon(
             painter = painterResource(R.drawable.expand_more),
             contentDescription = null,
-            tint = LabColors.Secondary,
+            tint = LabColors.secondary,
             modifier = Modifier.size(20.dp),
         )
     }
@@ -560,14 +569,14 @@ private fun PlayerGestureCard() {
             fontWeight = FontWeight.Bold,
             fontSize = 20.sp,
             letterSpacing = (-0.02).em,
-            color = LabColors.Primary,
+            color = LabColors.primary,
         )
         Text(
             stringResource(R.string.customise_player_gestures_desc),
             fontFamily = InterFontFamily,
             fontWeight = FontWeight.Medium,
             fontSize = 13.sp,
-            color = LabColors.Secondary,
+            color = LabColors.secondary,
             modifier = Modifier.padding(top = 2.dp),
         )
         Spacer(Modifier.height(14.dp))

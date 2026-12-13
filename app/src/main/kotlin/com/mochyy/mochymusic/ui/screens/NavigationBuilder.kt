@@ -295,7 +295,9 @@ fun NavGraphBuilder.navigationBuilder(
     ) {
 
         CompositionLocalProvider(LocalNavAnimatedContentScope provides this) {
-            HomeScreen(navController = navController, snackbarHostState = snackbarHostState)
+            com.mochyy.mochymusic.ui.theme.ThemedPage {
+                HomeScreen(navController = navController, snackbarHostState = snackbarHostState)
+            }
         }
     }
 
@@ -339,10 +341,12 @@ fun NavGraphBuilder.navigationBuilder(
         val pureBlack = remember(pureBlackEnabled, useDarkTheme) {
             pureBlackEnabled && useDarkTheme
         }
-        SearchScreen(
-            navController = navController,
-            pureBlack = pureBlack
-        )
+        com.mochyy.mochymusic.ui.theme.ThemedPage {
+            SearchScreen(
+                navController = navController,
+                pureBlack = pureBlack
+            )
+        }
     }
 
     composable(
@@ -354,10 +358,12 @@ fun NavGraphBuilder.navigationBuilder(
         val pureBlackEnabled by rememberPreference(PureBlackKey, defaultValue = false)
         val useDarkTheme = ForceDarkTheme
         CompositionLocalProvider(LocalNavAnimatedContentScope provides this) {
-            com.mochyy.mochymusic.ui.screens.library.LibraryHomeScreen(
-                navController = navController,
-                pureBlack = remember(pureBlackEnabled, useDarkTheme) { pureBlackEnabled && useDarkTheme },
-            )
+            com.mochyy.mochymusic.ui.theme.ThemedPage {
+                com.mochyy.mochymusic.ui.screens.library.LibraryHomeScreen(
+                    navController = navController,
+                    pureBlack = remember(pureBlackEnabled, useDarkTheme) { pureBlackEnabled && useDarkTheme },
+                )
+            }
         }
     }
 
@@ -802,7 +808,7 @@ fun NavGraphBuilder.navigationBuilder(
         },
     ) {
         CompositionLocalProvider(LocalNavAnimatedContentScope provides this) {
-            OnlineSearchResult(navController)
+            com.mochyy.mochymusic.ui.theme.ThemedPage { OnlineSearchResult(navController) }
         }
     }
 

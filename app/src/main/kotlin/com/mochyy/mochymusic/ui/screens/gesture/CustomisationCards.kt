@@ -2,6 +2,9 @@
 
 package com.mochyy.mochymusic.ui.screens.gesture
 
+import com.mochyy.mochymusic.ui.theme.Ink
+import com.mochyy.mochymusic.ui.theme.themed
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -98,7 +101,7 @@ private val ArcGap = 19.dp
 private val ArcTail = 12.dp
 
 // the outline round the style that's in use
-private val HighlightColor = Color.White.copy(alpha = 0.9f)
+private val HighlightColor: Color @Composable @ReadOnlyComposable get() = Ink.copy(alpha = 0.9f)
 
 private val CardLabelStyleCache = com.mochyy.mochymusic.ui.theme.subheadingTextStyle(
     TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 15.sp, lineHeight = 14.sp, letterSpacing = (-0.03).em),
@@ -136,7 +139,7 @@ fun CoverRoundingSection(
                 .fillMaxWidth()
                 .height(RoundingCardHeight)
                 .clip(CardShape)
-                .background(LabColors.Card),
+                .background(LabColors.card),
         ) {
             RoundingSwatch(radiusPx = radiusPx, modifier = Modifier.matchParentSize())
             CardTitle(
@@ -146,7 +149,7 @@ fun CoverRoundingSection(
             )
             BasicText(
                 text = "${radiusPx.roundToInt()}px",
-                style = CardValueStyle,
+                style = CardValueStyle.copy(color = Ink),
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .padding(start = CardTextInset, bottom = 24.dp),
@@ -179,12 +182,12 @@ fun CoverRoundingSection(
 internal fun CardTitle(title: String, canReset: Boolean, onReset: (() -> Unit)?) {
     val haptic = LocalHapticFeedback.current
     Row(modifier = Modifier.padding(start = CardTextInset, top = CardTextInset)) {
-        Text(text = title, style = CardLabelStyle, color = Color.White.copy(alpha = 0.9f))
+        Text(text = title, style = CardLabelStyle, color = Ink.copy(alpha = 0.9f))
         if (onReset != null) {
             Icon(
                 painter = painterResource(R.drawable.refresh),
                 contentDescription = stringResource(R.string.customise_reset),
-                tint = Color.White.copy(alpha = if (canReset) 0.8f else 0.25f),
+                tint = Ink.copy(alpha = if (canReset) 0.8f else 0.25f),
                 modifier = Modifier
                     // lifted so the icon sits on the title's first line, not below it
                     .offset(x = 2.dp, y = (-9).dp)
@@ -216,13 +219,13 @@ internal fun CustomiseSliderCard(
         modifier = modifier
             .fillMaxWidth()
             .clip(SliderCardShape)
-            .background(LabColors.Card)
+            .background(LabColors.card)
             .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
             .padding(start = CardTextInset, end = CardTextInset, top = 16.dp, bottom = 12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            Text(text = title, style = SliderTitleStyle, color = Color.White, modifier = Modifier.weight(1f))
-            if (valueText != null) Text(text = valueText, style = SliderTitleStyle, color = Color.White.copy(alpha = 0.7f))
+            Text(text = title, style = SliderTitleStyle, color = Ink, modifier = Modifier.weight(1f))
+            if (valueText != null) Text(text = valueText, style = SliderTitleStyle, color = Ink.copy(alpha = 0.7f))
         }
         Spacer(Modifier.height(4.dp))
         BareSlider(fraction = fraction, onFractionChange = onFractionChange, enabled = enabled)
@@ -230,8 +233,8 @@ internal fun CustomiseSliderCard(
             horizontalArrangement = Arrangement.SpaceBetween,
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Text(startLabel, style = SmallLabelStyle, color = Color.White.copy(alpha = 0.5f))
-            Text(endLabel, style = SmallLabelStyle, color = Color.White.copy(alpha = 0.5f))
+            Text(startLabel, style = SmallLabelStyle, color = Ink.copy(alpha = 0.5f))
+            Text(endLabel, style = SmallLabelStyle, color = Ink.copy(alpha = 0.5f))
         }
     }
 }
@@ -244,13 +247,15 @@ private val SliderTitleStyle: TextStyle get() = SliderTitleStyleCache.current()
 // the big cover corner tucked into the card's top right, with the white arc hugging its bend
 @Composable
 private fun RoundingSwatch(radiusPx: Float, modifier: Modifier) {
+    val swatch = themed(SwatchColor, Color(0xFFCFCFD4))
+    val ink = Ink
     Canvas(modifier = modifier) {
         val r = radiusPx.coerceIn(0f, MaxCoverRadius).dp.toPx()
         val left = size.width - SwatchWidth.toPx()
         val bottom = SwatchHeight.toPx()
         // only the bottom left corner shows, the other three run off past the card's edges
         drawRoundRect(
-            color = SwatchColor,
+            color = swatch,
             topLeft = Offset(left, -r),
             size = Size(size.width - left + r, bottom + r),
             cornerRadius = CornerRadius(r, r),
@@ -272,7 +277,7 @@ private fun RoundingSwatch(radiusPx: Float, modifier: Modifier) {
             )
             lineTo(x + arcR + tail, y)
         }
-        drawPath(path = path, color = Color.White, style = Stroke(width = 4.5.dp.toPx(), cap = StrokeCap.Round))
+        drawPath(path = path, color = ink, style = Stroke(width = 4.5.dp.toPx(), cap = StrokeCap.Round))
     }
 }
 
@@ -295,6 +300,7 @@ private fun BareSlider(fraction: Float, onFractionChange: (Float) -> Unit, enabl
         updateFromX(dragX)
     }
 
+    val ink = Ink
     Canvas(
         modifier = Modifier
             .fillMaxWidth()
@@ -312,8 +318,8 @@ private fun BareSlider(fraction: Float, onFractionChange: (Float) -> Unit, enabl
         val stroke = 3.dp.toPx()
         val start = stroke / 2f
         val end = size.width - stroke / 2f
-        drawLine(Color.White.copy(alpha = 0.2f), Offset(start, y), Offset(end, y), stroke, StrokeCap.Round)
-        drawLine(Color.White, Offset(start, y), Offset(start + (end - start) * shown, y), stroke, StrokeCap.Round)
+        drawLine(ink.copy(alpha = 0.2f), Offset(start, y), Offset(end, y), stroke, StrokeCap.Round)
+        drawLine(ink, Offset(start, y), Offset(start + (end - start) * shown, y), stroke, StrokeCap.Round)
     }
 }
 
@@ -381,7 +387,7 @@ private fun StyleCaption(text: String, modifier: Modifier = Modifier) {
     Text(
         text = text,
         style = CaptionStyle,
-        color = Color.White.copy(alpha = 0.45f),
+        color = Ink.copy(alpha = 0.45f),
         modifier = modifier.padding(top = 10.dp),
     )
 }
@@ -406,20 +412,20 @@ private fun StyleCard(
             .fillMaxWidth()
             .height(StyleCardHeight)
             .clip(CardShape)
-            .background(LabColors.Card)
+            .background(LabColors.card)
             .clickable(interactionSource = interaction, indication = RemoteFocus, onClick = onClick),
     ) {
         PreviewFrame(modifier = Modifier.align(Alignment.BottomEnd), content = preview)
         Text(
             text = category,
             style = CardLabelStyle,
-            color = Color.White.copy(alpha = 0.9f),
+            color = Ink.copy(alpha = 0.9f),
             modifier = Modifier.padding(start = CardTextInset, top = CardTextInset),
         )
         // a long name shrinks to fit beside the preview instead of breaking mid-word
         BasicText(
             text = title,
-            style = CardValueStyle,
+            style = CardValueStyle.copy(color = Ink),
             maxLines = 1,
             autoSize = TextAutoSize.StepBased(minFontSize = 20.sp, maxFontSize = 32.sp),
             modifier = Modifier

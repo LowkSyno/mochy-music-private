@@ -2,6 +2,8 @@
 
 package com.mochyy.mochymusic.ui.screens
 
+import com.mochyy.mochymusic.ui.theme.Paper
+import com.mochyy.mochymusic.ui.theme.Ink
 import com.mochyy.mochymusic.ui.component.lookCover
 import com.mochyy.mochymusic.ui.theme.CircleShape
 import com.mochyy.mochymusic.ui.theme.RoundedCornerShape
@@ -1340,7 +1342,7 @@ fun HomeScreen(
                 modifier = Modifier
                     .fillMaxSize()
             ) {
-                val backgroundColor = Color.Black
+                val backgroundColor = Paper
                 CompositionLocalProvider(
                     com.mochyy.mochymusic.ui.component.LocalGridItemPadding provides 0.dp
                 ) {
@@ -1873,20 +1875,22 @@ fun HomeScreen(
                     }
 
                     val progressiveBar = com.mochyy.mochymusic.ui.component.rememberProgressiveBlur()
+                    // the page's own colour, so on a light page the bar frosts to paper instead of to black
+                    val barShade = Paper
                     Box(
                         modifier = Modifier
                             .matchParentSize()
                             .drawWithCache {
-                                // every stop is black, so the fade is built once and only its alpha follows the scroll
+                                // every stop is the page colour, so the fade is built once and only its alpha follows the scroll
                                 val fade = if (progressiveBar) {
                                     Brush.verticalGradient(
-                                        0f to Color.Black.copy(alpha = 0.9f),
-                                        0.3f to Color.Black.copy(alpha = 0.6f),
-                                        0.6f to Color.Black.copy(alpha = 0.3f),
+                                        0f to barShade.copy(alpha = 0.9f),
+                                        0.3f to barShade.copy(alpha = 0.6f),
+                                        0.6f to barShade.copy(alpha = 0.3f),
                                         1f to Color.Transparent
                                     )
                                 } else {
-                                    androidx.compose.ui.graphics.SolidColor(Color.Black.copy(alpha = com.mochyy.mochymusic.ui.component.FlatBarScrimAlpha))
+                                    androidx.compose.ui.graphics.SolidColor(barShade.copy(alpha = com.mochyy.mochymusic.ui.component.FlatBarScrimAlpha))
                                 }
                                 onDrawBehind {
                                     drawRect(brush = fade, alpha = heroScrollProgressProvider().coerceIn(0f, 1f))
@@ -1910,6 +1914,10 @@ fun HomeScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     val isScrolled by remember { derivedStateOf { heroScrollProgress > 0.5f } }
+                    // tells the status bar the dark cover hero is still under it, so its icons stay white on a light home
+                    val heroUnderBar = homeStyle == HomeStyle.MOCHYY && !isScrolled
+                    LaunchedEffect(heroUnderBar) { com.mochyy.mochymusic.ui.theme.LightPages.heroUnderStatusBar = heroUnderBar }
+                    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { com.mochyy.mochymusic.ui.theme.LightPages.heroUnderStatusBar = false } }
                     val topBarProgressState = animateFloatAsState(
                         targetValue = if (isScrolled) 1f else 0f,
                         animationSpec = com.mochyy.mochymusic.ui.utils.MochyMotion.Header,
@@ -1947,7 +1955,7 @@ fun HomeScreen(
                                 fontSize = 32.sp,
                                 letterSpacing = (-0.06).em,
                             ),
-                            color = com.mochyy.mochymusic.ui.theme.LookTheme.ink ?: Color.White,
+                            color = com.mochyy.mochymusic.ui.theme.LookTheme.ink ?: Ink,
                             maxLines = 1,
                             modifier = Modifier.graphicsLayer {
                                 val p = topBarProgressState.value

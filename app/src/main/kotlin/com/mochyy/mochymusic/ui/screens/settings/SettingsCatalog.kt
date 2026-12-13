@@ -137,6 +137,7 @@ internal val LocalizedSettingsPages = mapOf(
 
 internal val SettingsIndex = listOf(
     // Customisation
+    SettingsEntry("Light mode", "Customisation", "customisation_settings", "light dark mode theme night day sun moon white black bright appearance follow phone system", R.string.customise_theme),
     SettingsEntry(FontHighlightKey, "Customisation", "customisation_settings", "font typeface ttf otf import system heading subheading global bold italic light customizer 폰트 글꼴", R.string.customise_font),
     SettingsEntry("Customisation", "Customisation", "customisation_settings", "customize cover rounding playlist player home styles gesture swipe blur animation lyrics"),
     SettingsEntry("Cover rounding", "Customisation", "customisation_settings", "square rounded corner radius px thumbnail art"),

@@ -2,6 +2,7 @@
 
 package com.mochyy.mochymusic.ui.screens.settings
 
+import com.mochyy.mochymusic.ui.theme.Ink
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -39,7 +40,7 @@ internal fun ModuleStoreCard(onClick: () -> Unit, modifier: Modifier = Modifier)
             .fillMaxWidth()
             .height(112.dp)
             .clip(CardShape)
-            .background(LabColors.Card)
+            .background(LabColors.card)
             .clickable(onClick = onClick)
             .padding(start = 24.dp, end = 18.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -54,7 +55,7 @@ internal fun ModuleStoreCard(onClick: () -> Unit, modifier: Modifier = Modifier)
         Text(
             stringResource(R.string.settings_module_store),
             fontFamily = InterFontFamily, fontWeight = FontWeight.Bold, fontSize = 21.sp, lineHeight = 24.sp,
-            letterSpacing = (-0.7).sp, color = Color.White, modifier = Modifier.weight(1f),
+            letterSpacing = (-0.7).sp, color = Ink, modifier = Modifier.weight(1f),
         )
     }
 }

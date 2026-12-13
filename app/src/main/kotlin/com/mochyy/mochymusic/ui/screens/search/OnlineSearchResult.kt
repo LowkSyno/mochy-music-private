@@ -20,6 +20,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.WindowInsets
 import com.mochyy.mochymusic.ui.theme.CircleShape
 import com.mochyy.mochymusic.ui.theme.RoundedCornerShape
+import com.mochyy.mochymusic.ui.theme.Ink
+import com.mochyy.mochymusic.ui.theme.Paper
+import com.mochyy.mochymusic.ui.theme.themed
 import com.mochyy.mochymusic.ui.utils.stableStatusBars
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -856,6 +859,8 @@ private fun TopResultCard(
         is PlaylistItem -> listOfNotNull(kind, item.author?.name?.let { stringResource(R.string.search_by_artist, it) }, item.songCountText)
             .joinToString("  •  ")
     }
+    // Light mode lays a white wash over the blurred cover so the dark title stays readable.
+    val scrim = themed(Color.Black, Color.White)
 
     Box(
         modifier = modifier
@@ -889,9 +894,9 @@ private fun TopResultCard(
                     .matchParentSize()
                     .background(
                         Brush.verticalGradient(
-                            0f to Color.Black.copy(alpha = 0.35f),
-                            0.55f to Color.Black.copy(alpha = 0.62f),
-                            1f to Color.Black.copy(alpha = 0.88f),
+                            0f to scrim.copy(alpha = 0.35f),
+                            0.55f to scrim.copy(alpha = 0.62f),
+                            1f to scrim.copy(alpha = 0.88f),
                         )
                     )
             )
@@ -934,7 +939,7 @@ private fun TopResultCard(
                     modifier = Modifier
                         .size(46.dp)
                         .clip(CircleShape)
-                        .background(Color.White)
+                        .background(Ink)
                         .clickable(onClick = onClick),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -943,7 +948,7 @@ private fun TopResultCard(
                             if (isActive && isPlaying) R.drawable.ic_untitled_pause else R.drawable.play
                         ),
                         contentDescription = null,
-                        tint = Color.Black,
+                        tint = Paper,
                         modifier = Modifier.size(22.dp),
                     )
                 }
@@ -1109,7 +1114,7 @@ private fun ServiceTopResultCard(
             .fillMaxWidth()
             .padding(horizontal = SearchHorizontalPadding)
             .clip(RoundedCornerShape(18.dp))
-            .background(Color.White.copy(alpha = 0.07f))
+            .background(Ink.copy(alpha = 0.07f))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = RemoteFocus,
@@ -1124,14 +1129,14 @@ private fun ServiceTopResultCard(
             modifier = Modifier
                 .size(64.dp)
                 .clip(if (circle) CircleShape else RoundedCornerShape(12.dp))
-                .background(Color.White.copy(alpha = 0.08f)),
+                .background(Ink.copy(alpha = 0.08f)),
         )
         Spacer(modifier = Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp, fontWeight = FontWeight.Bold),
-                color = Color.White,
+                color = Ink,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -1152,7 +1157,7 @@ private fun ServiceTopResultCard(
             modifier = Modifier
                 .size(38.dp)
                 .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.12f))
+                .background(Ink.copy(alpha = 0.12f))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = RemoteFocus,
@@ -1162,7 +1167,7 @@ private fun ServiceTopResultCard(
             Icon(
                 painter = painterResource(R.drawable.radio),
                 contentDescription = null,
-                tint = Color.White,
+                tint = Ink,
                 modifier = Modifier.size(18.dp),
             )
         }
@@ -1204,14 +1209,14 @@ private fun ServiceSearchTrackRow(
                 modifier = Modifier
                     .size(48.dp)
                     .clip(RoundedCornerShape(8.dp))
-                    .background(Color.White.copy(alpha = 0.08f)),
+                    .background(Ink.copy(alpha = 0.08f)),
             )
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = track.title,
                     style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, fontWeight = FontWeight.Medium),
-                    color = if (busy) Color.White.copy(alpha = 0.55f) else Color.White,
+                    color = if (busy) Ink.copy(alpha = 0.55f) else Ink,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -1241,7 +1246,7 @@ private fun ServiceSearchTrackRow(
                     Icon(
                         painter = painterResource(R.drawable.radio),
                         contentDescription = null,
-                        tint = Color.White.copy(alpha = 0.72f),
+                        tint = Ink.copy(alpha = 0.72f),
                         modifier = Modifier.size(18.dp),
                     )
                 }
@@ -1261,7 +1266,7 @@ private fun ServiceSearchTrackRow(
                     Icon(
                         painter = painterResource(R.drawable.link),
                         contentDescription = null,
-                        tint = Color.White.copy(alpha = 0.72f),
+                        tint = Ink.copy(alpha = 0.72f),
                         modifier = Modifier.size(18.dp),
                     )
                 }
@@ -1301,14 +1306,14 @@ private fun ServiceSearchMetaRow(
                 modifier = Modifier
                     .size(48.dp)
                     .clip(if (circle) CircleShape else RoundedCornerShape(8.dp))
-                    .background(Color.White.copy(alpha = 0.08f)),
+                    .background(Ink.copy(alpha = 0.08f)),
             )
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
                     style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, fontWeight = FontWeight.Medium),
-                    color = Color.White,
+                    color = Ink,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -1337,7 +1342,7 @@ private fun ServiceSearchMetaRow(
                     Icon(
                         painter = painterResource(R.drawable.radio),
                         contentDescription = null,
-                        tint = Color.White.copy(alpha = 0.72f),
+                        tint = Ink.copy(alpha = 0.72f),
                         modifier = Modifier.size(18.dp),
                     )
                 }
@@ -1357,7 +1362,7 @@ private fun ServiceSearchMetaRow(
                     Icon(
                         painter = painterResource(R.drawable.link),
                         contentDescription = null,
-                        tint = Color.White.copy(alpha = 0.72f),
+                        tint = Ink.copy(alpha = 0.72f),
                         modifier = Modifier.size(18.dp),
                     )
                 }
@@ -1424,7 +1429,7 @@ private fun SearchStatusMessage(
                     color = SearchColors.Primary,
                     modifier = Modifier
                         .clip(RoundedCornerShape(100.dp))
-                        .background(Color.White.copy(alpha = 0.10f))
+                        .background(Ink.copy(alpha = 0.10f))
                         .clickable(onClick = onAction)
                         .padding(horizontal = 18.dp, vertical = 8.dp),
                 )

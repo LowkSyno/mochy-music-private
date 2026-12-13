@@ -1161,6 +1161,8 @@ private fun BoxScope.HeroBlurBand(
 // the figma dim and the top and bottom gradients folded into one gradient, so it's one pass over the hero instead of three under every video frame
 @Composable
 internal fun BoxScope.HeroScrims() {
+    // on a light page the hero stays dark behind its words and then fades out into the paper, instead of stopping at a black edge
+    val paper = if (com.mochyy.mochymusic.ui.theme.isLightUi) com.mochyy.mochymusic.ui.theme.Paper else null
     Box(
         modifier = Modifier
             .matchParentSize()
@@ -1168,7 +1170,7 @@ internal fun BoxScope.HeroScrims() {
                 val topEnd = 0.463f
                 val bottomStart = 0.533f
                 val bottomEnd = 0.989f
-                val scrim = Brush.verticalGradient(
+                val scrim = if (paper == null) Brush.verticalGradient(
                     0f to heroScrimBlack(0.86f),
                     0.475f * topEnd to heroScrimBlack(0.59f),
                     topEnd to heroScrimBlack(0f),
@@ -1176,6 +1178,16 @@ internal fun BoxScope.HeroScrims() {
                     bottomStart + 0.457f * (bottomEnd - bottomStart) to heroScrimBlack(0.59f),
                     bottomEnd to heroScrimBlack(1f),
                     1f to heroScrimBlack(1f),
+                    startY = 0f,
+                    endY = size.height,
+                ) else Brush.verticalGradient(
+                    0f to heroScrimBlack(0.86f),
+                    0.475f * topEnd to heroScrimBlack(0.59f),
+                    topEnd to heroScrimBlack(0f),
+                    bottomStart to heroScrimBlack(0f),
+                    bottomStart + 0.457f * (bottomEnd - bottomStart) to heroScrimBlack(0.59f),
+                    0.88f to heroScrimBlack(0.9f),
+                    1f to paper,
                     startY = 0f,
                     endY = size.height,
                 )
@@ -1411,7 +1423,7 @@ fun HeroCarouselBones(modifier: Modifier = Modifier) {
 private fun QuietHero(modifier: Modifier = Modifier) {
     Box(
         modifier = modifier.background(
-            Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.06f), Color.Transparent))
+            Brush.verticalGradient(listOf(com.mochyy.mochymusic.ui.theme.Ink.copy(alpha = 0.06f), Color.Transparent))
         )
     ) {
         Column(
@@ -1419,11 +1431,11 @@ private fun QuietHero(modifier: Modifier = Modifier) {
                 .align(Alignment.BottomStart)
                 .padding(start = HomeContentInset, end = HomeContentInset, bottom = 64.dp)
         ) {
-            Text(text = stringResource(R.string.pc_hero_nothing_yet), style = HomeLabelStyle, color = HeroLabelColor, maxLines = 1)
+            Text(text = stringResource(R.string.pc_hero_nothing_yet), style = HomeLabelStyle, color = com.mochyy.mochymusic.ui.theme.Ink.copy(alpha = 0.69f), maxLines = 1)
             Text(
                 text = stringResource(R.string.pc_hero_play_something),
                 style = HomeTitleStyle,
-                color = Color.White,
+                color = com.mochyy.mochymusic.ui.theme.Ink,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )

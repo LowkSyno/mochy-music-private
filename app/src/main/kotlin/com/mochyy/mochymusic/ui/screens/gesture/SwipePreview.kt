@@ -2,6 +2,7 @@
 
 package com.mochyy.mochymusic.ui.screens.gesture
 
+import com.mochyy.mochymusic.ui.theme.Ink
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -150,6 +151,8 @@ fun SwipePreview(action: SongSwipeAction, toRight: Boolean, modifier: Modifier =
 /** a stand-in song row: cover, two lines of text and the round button at the end, on its slab */
 @Composable
 private fun SampleRow(modifier: Modifier = Modifier, wash: DrawScope.() -> Unit) {
+    // the slab is a soft grey on a light card, mochy's lit glass on a dark one
+    val slab = com.mochyy.mochymusic.ui.theme.themed(HighlightColor, Color(0xFFF0F0F3))
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
@@ -157,7 +160,7 @@ private fun SampleRow(modifier: Modifier = Modifier, wash: DrawScope.() -> Unit)
             .drawBehind {
                 val inset = SlabInset.toPx()
                 drawRoundRect(
-                    color = HighlightColor,
+                    color = slab,
                     topLeft = Offset(inset, 0f),
                     size = Size(size.width - inset * 2f, size.height),
                     cornerRadius = CornerRadius(size.height / 2f),
@@ -166,13 +169,13 @@ private fun SampleRow(modifier: Modifier = Modifier, wash: DrawScope.() -> Unit)
             }
             .padding(horizontal = SlabInset + 10.dp),
     ) {
-        Box(Modifier.size(40.dp).clip(RoundedCornerShape(11.dp)).background(Color.White.copy(alpha = 0.14f)))
+        Box(Modifier.size(40.dp).clip(RoundedCornerShape(11.dp)).background(Ink.copy(alpha = 0.14f)))
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-            Box(Modifier.fillMaxWidth(0.55f).height(8.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.22f)))
-            Box(Modifier.fillMaxWidth(0.32f).height(8.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.13f)))
+            Box(Modifier.fillMaxWidth(0.55f).height(8.dp).clip(CircleShape).background(Ink.copy(alpha = 0.22f)))
+            Box(Modifier.fillMaxWidth(0.32f).height(8.dp).clip(CircleShape).background(Ink.copy(alpha = 0.13f)))
         }
         Spacer(Modifier.width(12.dp))
-        Box(Modifier.size(26.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.5f)))
+        Box(Modifier.size(26.dp).clip(CircleShape).background(Ink.copy(alpha = 0.5f)))
     }
 }

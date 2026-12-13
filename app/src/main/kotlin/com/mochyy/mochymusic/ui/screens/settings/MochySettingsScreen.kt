@@ -2,6 +2,8 @@
 
 package com.mochyy.mochymusic.ui.screens.settings
 
+import com.mochyy.mochymusic.ui.theme.Paper
+import com.mochyy.mochymusic.ui.theme.Ink
 import com.mochyy.mochymusic.modules.browser.ModuleFeed
 import com.mochyy.mochymusic.ui.screens.settings.modules.ModuleBrowserRoute
 import com.mochyy.mochymusic.ui.component.navigateToTab
@@ -81,8 +83,18 @@ private val SettingsTitleBlockHeight = 88.dp
 private val SettingsMarkSize = 32.dp
 internal val IconBgColor = Color(0xFF333338)
 
+// the same three for a page drawn for both themes: white bubbles with soft grey icon wells while it's light
+internal val bubbleColor: Color @Composable @androidx.compose.runtime.ReadOnlyComposable get() = com.mochyy.mochymusic.ui.theme.themed(BubbleColor, Color.White)
+internal val selectedBubbleColor: Color @Composable @androidx.compose.runtime.ReadOnlyComposable get() = com.mochyy.mochymusic.ui.theme.themed(SelectedBubbleColor, Color(0xFFE4E4E9))
+internal val iconBgColor: Color @Composable @androidx.compose.runtime.ReadOnlyComposable get() = com.mochyy.mochymusic.ui.theme.themed(IconBgColor, Color(0xFFEDEDF1))
+
+// drawn for both themes, so it turns light with the app
 @Composable
-fun MochySettingsScreen(navController: NavController, pane: SettingsPane? = null) {
+fun MochySettingsScreen(navController: NavController, pane: SettingsPane? = null) =
+    com.mochyy.mochymusic.ui.theme.ThemedUi { MochySettingsPage(navController, pane) }
+
+@Composable
+private fun MochySettingsPage(navController: NavController, pane: SettingsPane?) {
     val focusManager = LocalFocusManager.current
     val sheets = com.mochyy.mochymusic.ui.component.LocalZoomOutOverlayState.current
     val devices = com.mochyy.mochymusic.ui.screens.devices.rememberDevicesLink()
@@ -166,7 +178,7 @@ fun MochySettingsScreen(navController: NavController, pane: SettingsPane? = null
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(if (customBg) Color.Transparent else Color.Black),
+            .background(if (customBg) Color.Transparent else Paper),
     ) {
         Box(
             modifier = Modifier
@@ -199,7 +211,7 @@ fun MochySettingsScreen(navController: NavController, pane: SettingsPane? = null
                                 text = stringResource(R.string.settings_nothing_matches, query.text),
                                 fontFamily = InterFontFamily,
                                 fontSize = 15.sp,
-                                color = Color.White.copy(alpha = 0.6f),
+                                color = Ink.copy(alpha = 0.6f),
                                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 12.dp)
                             )
                         } else {
@@ -208,7 +220,7 @@ fun MochySettingsScreen(navController: NavController, pane: SettingsPane? = null
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(20.dp))
-                                        .background(BubbleColor)
+                                        .background(bubbleColor)
                                         .clickable {
                                             SettingsHighlight.pending = item.key
                                             open(com.mochyy.mochymusic.ui.screens.devices.steeredSettingsRoute(section.id))
@@ -220,13 +232,13 @@ fun MochySettingsScreen(navController: NavController, pane: SettingsPane? = null
                                             modifier = Modifier
                                                 .size(38.dp)
                                                 .clip(CircleShape)
-                                                .background(IconBgColor),
+                                                .background(iconBgColor),
                                             contentAlignment = Alignment.Center
                                         ) {
                                             Icon(
                                                 painter = painterResource(section.iconRes),
                                                 contentDescription = null,
-                                                tint = Color.White,
+                                                tint = Ink,
                                                 modifier = Modifier.size(18.dp)
                                             )
                                         }
@@ -237,13 +249,13 @@ fun MochySettingsScreen(navController: NavController, pane: SettingsPane? = null
                                                 fontFamily = InterFontFamily,
                                                 fontWeight = FontWeight.SemiBold,
                                                 fontSize = 16.sp,
-                                                color = Color.White
+                                                color = Ink
                                             )
                                             Text(
                                                 text = section.title,
                                                 fontFamily = InterFontFamily,
                                                 fontSize = 12.sp,
-                                                color = Color.White.copy(alpha = 0.55f)
+                                                color = Ink.copy(alpha = 0.55f)
                                             )
                                         }
                                     }
@@ -255,7 +267,7 @@ fun MochySettingsScreen(navController: NavController, pane: SettingsPane? = null
                             text = stringResource(R.string.settings_nothing_matches, query.text),
                             fontFamily = InterFontFamily,
                             fontSize = 15.sp,
-                            color = Color.White.copy(alpha = 0.6f),
+                            color = Ink.copy(alpha = 0.6f),
                             modifier = Modifier.padding(horizontal = 4.dp, vertical = 12.dp)
                         )
                     } else {
@@ -264,7 +276,7 @@ fun MochySettingsScreen(navController: NavController, pane: SettingsPane? = null
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(20.dp))
-                                    .background(BubbleColor)
+                                    .background(bubbleColor)
                                     .clickable {
                                         SettingsHighlight.pending = entry.highlightKey
                                         open(entry.route)
@@ -276,13 +288,13 @@ fun MochySettingsScreen(navController: NavController, pane: SettingsPane? = null
                                         modifier = Modifier
                                             .size(38.dp)
                                             .clip(CircleShape)
-                                            .background(IconBgColor),
+                                            .background(iconBgColor),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
                                             painter = painterResource(R.drawable.settings),
                                             contentDescription = null,
-                                            tint = Color.White,
+                                            tint = Ink,
                                             modifier = Modifier.size(18.dp)
                                         )
                                     }
@@ -293,13 +305,13 @@ fun MochySettingsScreen(navController: NavController, pane: SettingsPane? = null
                                             fontFamily = InterFontFamily,
                                             fontWeight = FontWeight.SemiBold,
                                             fontSize = 16.sp,
-                                            color = Color.White
+                                            color = Ink
                                         )
                                         Text(
                                             text = (entry.pageRes ?: LocalizedSettingsPages[entry.page])?.let { stringResource(it) } ?: entry.page,
                                             fontFamily = InterFontFamily,
                                             fontSize = 12.sp,
-                                            color = Color.White.copy(alpha = 0.55f)
+                                            color = Ink.copy(alpha = 0.55f)
                                         )
                                     }
                                 }
@@ -366,7 +378,7 @@ fun MochySettingsScreen(navController: NavController, pane: SettingsPane? = null
                                         .fillMaxWidth()
                                         .padding(horizontal = 20.dp)
                                         .height(0.8.dp)
-                                        .background(Color.White.copy(alpha = 0.1f))
+                                        .background(Ink.copy(alpha = 0.1f))
                                 )
 
                                 Spacer(modifier = Modifier.height(18.dp))
@@ -496,7 +508,7 @@ fun MochySettingsScreen(navController: NavController, pane: SettingsPane? = null
                     Icon(
                         painter = painterResource(R.drawable.ic_mochy_mark),
                         contentDescription = "Mochy",
-                        tint = Color.White,
+                        tint = Ink,
                         modifier = Modifier.size(SettingsMarkSize),
                     )
                     Text(
@@ -505,7 +517,7 @@ fun MochySettingsScreen(navController: NavController, pane: SettingsPane? = null
                         fontWeight = FontWeight.Bold,
                         fontSize = 34.sp,
                         lineHeight = 40.sp,
-                        color = Color.White,
+                        color = Ink,
                         maxLines = 1,
                     )
                 }
@@ -537,7 +549,7 @@ fun MochySettingsScreen(navController: NavController, pane: SettingsPane? = null
                         Icon(
                             painter = painterResource(R.drawable.close),
                             contentDescription = stringResource(R.string.settings_clear_search),
-                            tint = Color.White.copy(alpha = 0.7f),
+                            tint = Ink.copy(alpha = 0.7f),
                             modifier = Modifier
                                 .size(20.dp)
                                 .clip(CircleShape)
@@ -565,7 +577,7 @@ internal fun CategoryBubble(
             .fillMaxWidth()
             .height(64.dp)
             .clip(RoundedCornerShape(22.dp))
-            .background(if (selected) SelectedBubbleColor else BubbleColor)
+            .background(if (selected) selectedBubbleColor else bubbleColor)
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp),
         contentAlignment = Alignment.CenterStart
@@ -578,13 +590,13 @@ internal fun CategoryBubble(
                 modifier = Modifier
                     .size(40.dp)
                     .clip(CircleShape)
-                    .background(IconBgColor),
+                    .background(iconBgColor),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     painter = painterResource(iconRes),
                     contentDescription = null,
-                    tint = Color.White,
+                    tint = Ink,
                     modifier = Modifier.size(20.dp)
                 )
             }
@@ -594,7 +606,7 @@ internal fun CategoryBubble(
                 fontFamily = InterFontFamily,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 17.sp,
-                color = Color.White,
+                color = Ink,
             )
         }
     }
@@ -610,7 +622,7 @@ private fun SteeringNote(link: com.mochyy.mochymusic.ui.screens.devices.DevicesL
         fontFamily = InterFontFamily,
         fontSize = 13.sp,
         lineHeight = 18.sp,
-        color = Color.White.copy(alpha = 0.6f),
+        color = Ink.copy(alpha = 0.6f),
         modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 14.dp),
     )
 }

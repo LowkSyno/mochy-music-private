@@ -458,25 +458,25 @@ private fun LibraryExportRow(onClick: () -> Unit, modifier: Modifier = Modifier)
             .fillMaxWidth()
             .pressBounce(interaction, pressedScale = 0.97f)
             .clip(androidx.compose.foundation.shape.RoundedCornerShape(18.dp))
-            .background(androidx.compose.ui.graphics.Color.White.copy(alpha = 0.06f))
+            .background(com.mochyy.mochymusic.ui.theme.Ink.copy(alpha = 0.06f))
             .clickable(interactionSource = interaction, indication = androidx.compose.material3.ripple(), onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 14.dp),
     ) {
         androidx.compose.material3.Icon(
             androidx.compose.ui.res.painterResource(R.drawable.share),
             contentDescription = null,
-            tint = androidx.compose.ui.graphics.Color.White,
+            tint = com.mochyy.mochymusic.ui.theme.Ink,
             modifier = Modifier.size(20.dp),
         )
         Spacer(Modifier.width(14.dp))
         androidx.compose.foundation.layout.Column(Modifier.weight(1f)) {
-            androidx.compose.material3.Text("Export your library", color = androidx.compose.ui.graphics.Color.White, fontSize = 15.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
-            androidx.compose.material3.Text("Save your songs and playlists as a file for other apps", color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.55f), fontSize = 12.sp)
+            androidx.compose.material3.Text("Export your library", color = com.mochyy.mochymusic.ui.theme.Ink, fontSize = 15.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+            androidx.compose.material3.Text("Save your songs and playlists as a file for other apps", color = com.mochyy.mochymusic.ui.theme.Ink.copy(alpha = 0.55f), fontSize = 12.sp)
         }
         androidx.compose.material3.Icon(
             androidx.compose.ui.res.painterResource(R.drawable.navigate_next),
             contentDescription = null,
-            tint = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.5f),
+            tint = com.mochyy.mochymusic.ui.theme.Ink.copy(alpha = 0.5f),
             modifier = Modifier.size(20.dp),
         )
     }

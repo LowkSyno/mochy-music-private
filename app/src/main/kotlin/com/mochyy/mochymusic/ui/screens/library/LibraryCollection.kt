@@ -2,6 +2,7 @@
 
 package com.mochyy.mochymusic.ui.screens.library
 
+import com.mochyy.mochymusic.ui.theme.Ink
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -352,7 +353,7 @@ internal fun listeningTime(totalSeconds: Int): String {
 private fun ViewSwitch(grid: Boolean, onChange: (Boolean) -> Unit) {
     Row(
         horizontalArrangement = Arrangement.spacedBy(4.dp),
-        modifier = Modifier.clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.08f)).padding(3.dp),
+        modifier = Modifier.clip(RoundedCornerShape(50)).background(Ink.copy(alpha = 0.08f)).padding(3.dp),
     ) {
         ViewSwitchButton(R.drawable.grid_view, stringResource(R.string.lib_view_grid), selected = grid) { onChange(true) }
         ViewSwitchButton(R.drawable.list, stringResource(R.string.lib_view_list), selected = !grid) { onChange(false) }
@@ -367,13 +368,13 @@ private fun ViewSwitchButton(icon: Int, description: String, selected: Boolean, 
         modifier = Modifier
             .size(26.dp)
             .clip(CircleShape)
-            .background(Color.White.copy(alpha = if (selected) 0.22f else 0f))
+            .background(Ink.copy(alpha = if (selected) 0.22f else 0f))
             .combinedClickable(onClick = onClick),
     ) {
         Icon(
             painter = painterResource(icon),
             contentDescription = description,
-            tint = Color.White.copy(alpha = if (selected) 1f else 0.55f),
+            tint = Ink.copy(alpha = if (selected) 1f else 0.55f),
             modifier = Modifier.size(15.dp),
         )
     }
@@ -418,7 +419,7 @@ internal fun CollectionTile(
         Text(
             text = entry.title,
             style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
-            color = Color.White.copy(alpha = 0.94f),
+            color = Ink.copy(alpha = 0.94f),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -426,7 +427,7 @@ internal fun CollectionTile(
             Text(
                 text = it,
                 style = TextStyle(fontSize = 11.sp),
-                color = Color.White.copy(alpha = 0.55f),
+                color = Ink.copy(alpha = 0.55f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )

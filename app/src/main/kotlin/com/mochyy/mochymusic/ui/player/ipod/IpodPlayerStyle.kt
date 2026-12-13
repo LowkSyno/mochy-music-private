@@ -55,6 +55,7 @@ import com.mochyy.mochymusic.constants.PlayerStatusBarDefault
 import com.mochyy.mochymusic.constants.PlayerStatusBarKey
 import com.mochyy.mochymusic.ui.player.findActivity
 import com.mochyy.mochymusic.ui.theme.ForceDarkTheme
+import com.mochyy.mochymusic.ui.theme.LightPages
 import com.mochyy.mochymusic.utils.rememberPreference
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalView
@@ -314,11 +315,12 @@ private fun DarkStatusIcons() {
         val window = view.context.findActivity()?.window ?: return@LaunchedEffect
         val controller = WindowCompat.getInsetsController(window, view)
         try {
-            snapshotFlow { sheet == null || sheet.progress > 0.5f }
+            // a light page under a closing player keeps dark icons too
+            snapshotFlow { sheet == null || sheet.progress > 0.5f || LightPages.statusIconsDark }
                 .distinctUntilChanged()
                 .collect { light -> controller.isAppearanceLightStatusBars = light || !ForceDarkTheme }
         } finally {
-            controller.isAppearanceLightStatusBars = !ForceDarkTheme
+            controller.isAppearanceLightStatusBars = LightPages.statusIconsDark || !ForceDarkTheme
         }
     }
 }

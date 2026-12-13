@@ -365,14 +365,14 @@ internal fun LabBackButton(onBack: () -> Unit, modifier: Modifier = Modifier) {
         modifier = modifier
             .size(BackSize)
             .clip(CircleShape)
-            .background(Color(0xFF5E5E62))
+            .background(com.mochyy.mochymusic.ui.theme.themed(Color(0xFF5E5E62), Color(0xFFE2E2E7)))
             .clickable(onClick = onBack),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
             painter = painterResource(R.drawable.arrow_back_ios),
             contentDescription = stringResource(R.string.lab_back),
-            tint = Color.White,
+            tint = com.mochyy.mochymusic.ui.theme.Ink,
             modifier = Modifier.size(15.dp),
         )
     }

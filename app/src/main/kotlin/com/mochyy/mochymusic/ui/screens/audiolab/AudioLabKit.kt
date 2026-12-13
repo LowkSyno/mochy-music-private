@@ -94,6 +94,9 @@ import com.mochyy.mochymusic.ui.theme.InterFontFamily
 import kotlinx.coroutines.flow.first
 import com.mochyy.mochymusic.ui.component.RemoteFocus
 import com.mochyy.mochymusic.ui.theme.LookTheme
+import com.mochyy.mochymusic.ui.theme.LightUi
+import com.mochyy.mochymusic.ui.theme.isLightUi
+import androidx.compose.runtime.ReadOnlyComposable
 import com.mochyy.mochymusic.ui.theme.RoundedCornerShape
 import com.mochyy.mochymusic.ui.theme.squarable
 
@@ -108,6 +111,17 @@ object LabColors {
     val Secondary: Color get() = LookTheme.muted ?: Color(0xFF9A9AA0)
     val Faint: Color get() = LookTheme.muted ?: Color(0xFF5C5C63)
     val Ink: Color get() = LookTheme.muted ?: Color(0xFF8A8A92)
+
+    // the same set for a page drawn for both themes, mochy's greys turned over while it's light
+    val card: Color @Composable @ReadOnlyComposable get() = if (isLightUi) LookTheme.cardFill(LightUi.Card) else Card
+    val row: Color @Composable @ReadOnlyComposable get() = if (isLightUi) LookTheme.cardFill(Color(0xFFF2F2F5)) else Row
+    val rowSelected: Color @Composable @ReadOnlyComposable get() = if (isLightUi) LookTheme.cardFill(Color(0xFFE4E4E9)) else RowSelected
+    val chip: Color @Composable @ReadOnlyComposable get() = if (isLightUi) LookTheme.cardFill(Color(0xFFEEEEF1)) else Chip
+    val stage: Color @Composable @ReadOnlyComposable get() = if (isLightUi) LookTheme.background ?: Color(0xFFEAEAEE) else Stage
+    val stageLine: Color @Composable @ReadOnlyComposable get() = if (isLightUi) LookTheme.line ?: Color(0xFFD8D8DE) else StageLine
+    val primary: Color @Composable @ReadOnlyComposable get() = if (isLightUi) LookTheme.ink ?: LightUi.Ink else Primary
+    val secondary: Color @Composable @ReadOnlyComposable get() = if (isLightUi) LookTheme.muted ?: LightUi.Muted else Secondary
+    val faint: Color @Composable @ReadOnlyComposable get() = if (isLightUi) LookTheme.muted ?: Color(0xFFAEAEB4) else Faint
 
     /** the equalizer's node colours, soft enough to sit on mochy's greys and apart enough to tell */
     val Nodes = listOf(
@@ -131,7 +145,7 @@ fun LabCard(
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(LabColors.Card)
+            .background(LabColors.card)
             .then(if (border != null) Modifier.border(border, shape) else Modifier)
             .padding(padding),
         content = content,
@@ -150,8 +164,8 @@ fun LabStage(
             .fillMaxWidth()
             .height(height)
             .clip(RoundedCornerShape(18.dp))
-            .background(LabColors.Stage)
-            .border(1.dp, LabColors.StageLine, RoundedCornerShape(18.dp))
+            .background(LabColors.stage)
+            .border(1.dp, LabColors.stageLine, RoundedCornerShape(18.dp))
             .damageBoundary(),
     ) {
         content()
@@ -193,6 +207,7 @@ fun LabToggleRow(
             }
         }
     }
+    val flashInk = com.mochyy.mochymusic.ui.theme.Ink
     val isFlashing = highlightKey != null && com.mochyy.mochymusic.ui.component.SettingsHighlight.active == highlightKey
     val highlightAlpha by animateFloatAsState(
         targetValue = if (isFlashing) 1f else 0f,
@@ -206,7 +221,7 @@ fun LabToggleRow(
             .clip(RoundedCornerShape(16.dp))
             .drawBehind {
                 if (highlightAlpha > 0.01f) {
-                    drawRect(color = Color.White.copy(alpha = 0.16f * highlightAlpha))
+                    drawRect(color = flashInk.copy(alpha = 0.16f * highlightAlpha))
                 }
             }
             .clickable(enabled = enabled) { onCheckedChange(!checked) }
@@ -229,7 +244,7 @@ fun LabToggleRow(
                 fontFamily = InterFontFamily,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 15.sp,
-                color = if (enabled) LabColors.Primary else LabColors.Faint,
+                color = if (enabled) LabColors.primary else LabColors.faint,
             )
             if (subtitle != null) {
                 Text(
@@ -237,7 +252,7 @@ fun LabToggleRow(
                     fontFamily = InterFontFamily,
                     fontSize = 12.sp,
                     lineHeight = 15.sp,
-                    color = if (enabled) LabColors.Secondary else LabColors.Faint,
+                    color = if (enabled) LabColors.secondary else LabColors.faint,
                 )
             }
         }
