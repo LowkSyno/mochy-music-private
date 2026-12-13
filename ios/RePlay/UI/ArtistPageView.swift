@@ -70,18 +70,6 @@ struct ArtistView: View {
         .contentMargins(.bottom, 20, for: .scrollContent)
         .background(tint.ignoresSafeArea())
         .ignoresSafeArea(edges: .top)
-        .overlay(alignment: .top) {
-            // once the name has gone under it, the bar fills in with the page's colour
-            // TEMP (TempShots): red and always on, to see whether this layer draws at all
-            LinearGradient(stops: [.init(color: TempShots.mode != nil ? .red : tint, location: 0), .init(color: tint.opacity(0.92), location: 0.55),
-                                   .init(color: tint.opacity(0), location: 1)],
-                           startPoint: .top, endPoint: .bottom)
-                .frame(height: 100)
-                .ignoresSafeArea(edges: .top)
-                .opacity(collapsed || TempShots.mode != nil ? 1 : 0)
-                .animation(.easeOut(duration: 0.25), value: collapsed)
-                .allowsHitTesting(false)
-        }
         .overlay(alignment: .top) { topBar }
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { screenHeight = max($0, 500) }
         .toolbar(.hidden, for: .navigationBar)
@@ -122,6 +110,18 @@ struct ArtistView: View {
         .padding(.horizontal, 24)
         .frame(height: 47)
         .padding(.top, 6)
+        .background {
+            // once the name has gone under it, the bar fills in with the page's colour, from behind the
+            // clock down to just under the bar (sized by padding: ignoring the safe area left it too short)
+            LinearGradient(stops: [.init(color: tint, location: 0), .init(color: tint, location: 0.7),
+                                   .init(color: tint.opacity(0.9), location: 0.8), .init(color: tint.opacity(0), location: 1)],
+                           startPoint: .top, endPoint: .bottom)
+                .padding(.top, -120)
+                .padding(.bottom, -36)
+                .opacity(collapsed ? 1 : 0)
+                .animation(.easeOut(duration: 0.25), value: collapsed)
+                .allowsHitTesting(false)
+        }
     }
 
     private var header: some View {
@@ -150,7 +150,6 @@ struct ArtistView: View {
         .onGeometryChange(for: Bool.self) { proxy in
             proxy.frame(in: .named("artistPage")).minY < -band * 0.62
         } action: { past in
-            if TempShots.mode != nil { AppLog.note("artist page: top bar \(past ? "collapsed" : "open")") } // TEMP
             withAnimation(.spring(response: 0.42, dampingFraction: past ? 0.7 : 0.9)) { collapsed = past }
         }
     }
