@@ -28,7 +28,7 @@ struct SettingsView: View {
         .init(title: "Apple Intelligence", group: .dj), .init(title: "The DJ writes its own lines", group: .dj),
         .init(title: "Wake up to a song", group: .alarms), .init(title: "Alarms", group: .alarms),
         .init(title: "fanart.tv key", group: .integrations), .init(title: "Artist logos", group: .integrations),
-        .init(title: "Bring over a Spotify playlist", group: .integrations),
+        .init(title: "Import from a playlist link", group: .integrations),
         .init(title: "Download songs I like", group: .downloads), .init(title: "Downloaded songs", group: .downloads),
         .init(title: "Shake to report a bug", group: .help), .init(title: "Report a bug", group: .help),
         .init(title: "Version", group: .about), .init(title: "Credits", group: .about), .init(title: "Mochy Music", group: .about),

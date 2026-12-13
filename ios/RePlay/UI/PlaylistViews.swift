@@ -253,7 +253,7 @@ struct PlaylistsSection: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 SectionTitle(title: "Your playlists")
-                // bring one over from Spotify by its link
+                // bring one over from another app by its link
                 Button {
                     importing = true
                 } label: {
@@ -264,7 +264,7 @@ struct PlaylistsSection: View {
                         .background(Circle().fill(Theme.surfaceStrong))
                 }
                 .buttonStyle(Pressable(scale: 0.85))
-                .accessibilityLabel("Bring over a Spotify playlist")
+                .accessibilityLabel("Import a playlist")
                 Button {
                     Prompts.shared.askNewPlaylist(with: [], from: "root")
                 } label: {
@@ -305,8 +305,8 @@ struct PlaylistsSection: View {
                         }
                         .frame(width: 54, height: 54)
                         VStack(alignment: .leading, spacing: 3) {
-                            Text("Bring one over from Spotify").font(.inter(.headline)).foregroundStyle(.white)
-                            Text("Paste a playlist or album link").font(.inter(.subheadline)).foregroundStyle(Theme.muted)
+                            Text("Bring one over from another app").font(.inter(.headline)).foregroundStyle(.white)
+                            Text("Spotify, Apple Music, YouTube or Deezer").font(.inter(.subheadline)).foregroundStyle(Theme.muted)
                         }
                         Spacer()
                     }
@@ -333,6 +333,6 @@ struct PlaylistsSection: View {
                 }
             }
         }
-        .sheet(isPresented: $importing) { SpotifyImportSheet() }
+        .sheet(isPresented: $importing) { PlaylistImportSheet() }
     }
 }

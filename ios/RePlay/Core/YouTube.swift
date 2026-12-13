@@ -295,6 +295,54 @@ actor YouTube {
         return (PodcastParse.episodes(in: json, show: show), PodcastParse.continuation(in: json))
     }
 
+    // MARK: - playlists and songs by link (the import sheet)
+
+    /// A public or unlisted YouTube / YouTube Music playlist by its id (the part after list=), with its name, owner and
+    /// cover. Follows YouTube's "more" pages up to 2,000 songs; `more` says there were still songs left after that.
+    func publicPlaylist(_ id: String) async throws -> (name: String, by: String?, cover: String?, songs: [Song], more: Bool) {
+        let browseId = id.hasPrefix("VL") ? id : "VL\(id)"
+        var json = try await post("browse", client: .web, body: ["browseId": browseId])
+        var header = json.first("musicResponsiveHeaderRenderer")
+        if !header.exists { header = json.first("musicDetailHeaderRenderer") }
+        let name = header["title"].runsText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let by = header["straplineTextOne"].runsText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cover = header["thumbnail"].first("thumbnails").array.last?["url"].string
+
+        var songs = YouTube.songs(in: json)
+        let shelf = json.first("musicPlaylistShelfRenderer")
+        var token = YouTube.nextPage(in: shelf.exists ? shelf : json)
+        var pages = 0
+        while let next = token, pages < 40, songs.count < 2000 {
+            json = try await post("browse", client: .web, body: ["continuation": next])
+            let more = YouTube.songs(in: json)
+            if more.isEmpty {
+                token = nil
+                break
+            }
+            songs += more
+            token = YouTube.nextPage(in: json)
+            pages += 1
+        }
+        let owner: String? = by.isEmpty ? nil : by
+        return (name, owner, cover, YouTube.unique(songs), token != nil)
+    }
+
+    /// one song or video by its id, the way YouTube Music lists it in its queue
+    func song(_ videoId: String) async throws -> Song? {
+        let json = try await post("next", client: .web, body: [
+            "videoId": videoId,
+            "playlistId": "RDAMVM\(videoId)",
+            "isAudioOnly": true,
+        ])
+        return json.findAll("playlistPanelVideoRenderer").compactMap { YouTube.panelSong($0) }.first { $0.id == videoId }
+    }
+
+    /// the token for a list's next page, in either of the two ways YouTube writes it
+    static func nextPage(in json: J) -> String? {
+        if let token = json.findAll("continuationCommand").lazy.compactMap({ $0["token"].string }).first { return token }
+        return json.findAll("nextContinuationData").lazy.compactMap { $0["continuation"].string }.first
+    }
+
     // MARK: - music videos (the player's Video switch)
 
     /// YouTube Music's own search filter for videos

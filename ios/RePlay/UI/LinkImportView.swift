@@ -1,0 +1,645 @@
+import SwiftUI
+
+/// Android's import sheet, 1:1: "Select provider" first, then "Paste a link". Signing in to the services comes later on
+/// iPhone, so for now their rows say so and every import goes through a link. Opened from Library → Playlists and from
+/// Settings → Integrations.
+struct PlaylistImportSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var step: ImportStep = .providers
+    @State private var link = ""
+    @State private var job = PlaylistImport()
+    @State private var soon: String?
+    @State private var showMissing = false
+    @FocusState private var typing: Bool
+
+    var body: some View {
+        ZStack {
+            ImportLook.page.ignoresSafeArea()
+            if step == .providers {
+                providers
+                    .transition(.move(edge: .leading).combined(with: .opacity))
+            } else {
+                paste
+                    .transition(.move(edge: .trailing).combined(with: .opacity))
+            }
+        }
+        .animation(.spring(response: 0.4, dampingFraction: 0.9), value: step)
+        .presentationDetents([.large])
+        .presentationDragIndicator(.visible)
+        .presentationCornerRadius(32)
+        .presentationBackground(ImportLook.page)
+        .interactiveDismissDisabled(job.busy)
+        .preferredColorScheme(.dark)
+    }
+
+    // MARK: - step 1: Select provider
+
+    private var providers: some View {
+        ImportPage(icon: "music.note.list", title: "Select provider") {
+            VStack(spacing: 10) {
+                ForEach(ImportProvider.allCases) { provider in
+                    Button {
+                        Haptics.tap()
+                        withAnimation(.easeOut(duration: 0.2)) {
+                            soon = "Signing in to \(provider.name) is coming soon on iPhone. Paste a playlist link for now."
+                        }
+                    } label: {
+                        ImportCard {
+                            HStack(spacing: 14) {
+                                ProviderLogo(provider: provider)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(provider.name)
+                                        .font(.inter(16, .bold))
+                                        .foregroundStyle(.white)
+                                    Text(provider.detail)
+                                        .font(.inter(12))
+                                        .foregroundStyle(ImportLook.muted)
+                                        .lineLimit(2)
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                Text("Soon")
+                                    .font(.inter(11, .bold))
+                                    .foregroundStyle(ImportLook.muted)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 5)
+                                    .background(Capsule().fill(ImportLook.buttonSecondary))
+                            }
+                        }
+                    }
+                    .buttonStyle(Pressable(scale: 0.97))
+                    .accessibilityHint("Coming soon on iPhone")
+                }
+
+                ImportOr()
+
+                Button {
+                    soon = nil
+                    step = .link
+                } label: {
+                    ImportCard {
+                        HStack(spacing: 14) {
+                            ImportBadge(icon: "link")
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Import from a playlist link")
+                                    .font(.inter(16, .bold))
+                                    .foregroundStyle(.white)
+                                Text("Spotify, Apple Music, YouTube or Deezer. No sign-in needed.")
+                                    .font(.inter(12))
+                                    .foregroundStyle(ImportLook.muted)
+                                    .lineLimit(2)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                }
+                .buttonStyle(Pressable(scale: 0.97))
+
+                if let soon {
+                    Text(soon)
+                        .font(.inter(13, .semibold))
+                        .foregroundStyle(ImportLook.muted)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.top, 2)
+                        .transition(.opacity)
+                }
+            }
+        } footer: {
+            ImportButton(title: "hell nah, go back", style: .secondary) { dismiss() }
+        }
+    }
+
+    // MARK: - step 2: Paste a link
+
+    private var paste: some View {
+        ImportPage(icon: "link", title: "Paste a link",
+                   subtitle: "Any public playlist or album from Spotify, Apple Music, YouTube Music, YouTube or Deezer.") {
+            VStack(alignment: .leading, spacing: 16) {
+                field
+                status
+            }
+        } footer: {
+            footerButtons
+        }
+        .onChange(of: link) { _, _ in
+            // a new link clears what the old one showed
+            if !job.busy, job.stage != .idle { job.reset() }
+        }
+    }
+
+    private var recognised: Bool { LinkReader.detect(link) != nil }
+
+    /// the link field, with a Paste chip while it's empty since a link nearly always comes from the clipboard
+    private var field: some View {
+        HStack(spacing: 10) {
+            TextField("", text: $link, prompt: Text("Playlist or album link").foregroundColor(ImportLook.faint))
+                .font(.inter(16, .semibold))
+                .foregroundStyle(.white)
+                .tint(.white)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .keyboardType(.URL)
+                .submitLabel(.go)
+                .focused($typing)
+                .onSubmit {
+                    if recognised, !job.busy, job.stage != .ready { job.read(link) }
+                }
+                .disabled(job.busy)
+            if link.isEmpty {
+                // the system's own Paste button, so iPhone doesn't ask "Allow Paste?" every time
+                PasteButton(payloadType: String.self) { pasted in
+                    if let first = pasted.first { link = first.trimmingCharacters(in: .whitespacesAndNewlines) }
+                }
+                .labelStyle(.titleOnly)
+                .buttonBorderShape(.capsule)
+                .controlSize(.small)
+                .tint(ImportLook.buttonPrimary)
+            } else if !job.busy {
+                Button {
+                    link = ""
+                    job.reset()
+                } label: {
+                    Text("Clear")
+                        .font(.inter(13, .bold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(Capsule().fill(ImportLook.buttonPrimary))
+                }
+                .buttonStyle(Pressable(scale: 0.92))
+            }
+        }
+        .padding(.leading, 20)
+        .padding(.trailing, 8)
+        .frame(minHeight: 50)
+        .background(Capsule().fill(ImportLook.field))
+    }
+
+    @ViewBuilder private var status: some View {
+        switch job.stage {
+        case .idle:
+            if !link.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !recognised {
+                Text("That link isn't from a service we can read yet.")
+                    .font(.inter(14))
+                    .foregroundStyle(ImportLook.muted)
+            }
+        case .reading:
+            HStack(spacing: 12) {
+                ProgressView()
+                    .controlSize(.small)
+                    .tint(.white)
+                Text("Reading the playlist…")
+                    .font(.inter(15, .semibold))
+                    .foregroundStyle(ImportLook.subtitle)
+            }
+        case .failed(let why):
+            Text(why)
+                .font(.inter(15, .semibold))
+                .foregroundStyle(ImportLook.error)
+        case .ready:
+            if let list = job.list { ImportPreviewCard(list: list) }
+        case .matching(let done, let total):
+            if let list = job.list { ImportPreviewCard(list: list) }
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Finding the songs on YouTube Music…")
+                    .font(.inter(15, .semibold))
+                    .foregroundStyle(ImportLook.subtitle)
+                ProgressView(value: Double(done), total: Double(max(total, 1)))
+                    .tint(.white)
+                Text("\(done) of \(total)")
+                    .font(.inter(12).monospacedDigit())
+                    .foregroundStyle(ImportLook.muted)
+            }
+        case .finished(let playlistId, let found, let total):
+            if let list = job.list { ImportPreviewCard(list: list) }
+            Label(result(playlistId: playlistId, found: found, total: total),
+                  systemImage: found > 0 ? "checkmark.circle.fill" : "xmark.circle")
+                .font(.inter(15, .semibold))
+                .foregroundStyle(found > 0 ? Color.white : ImportLook.error)
+            missing
+        }
+    }
+
+    private func result(playlistId: String?, found: Int, total: Int) -> String {
+        if job.list?.single == true {
+            return found > 0 ? "Playing it now" : "Couldn't find that song on YouTube Music"
+        }
+        if playlistId != nil {
+            return "Made \"\(job.list?.name ?? "your playlist")\" with \(found) of \(total) songs. It's in Library → Playlists."
+        }
+        return "None of the songs turned up on YouTube Music"
+    }
+
+    /// the songs nothing close enough was found for
+    @ViewBuilder private var missing: some View {
+        if !job.missing.isEmpty, job.list?.single != true {
+            VStack(alignment: .leading, spacing: 10) {
+                Button {
+                    withAnimation(.easeOut(duration: 0.2)) { showMissing.toggle() }
+                } label: {
+                    HStack {
+                        Text("Not found (\(job.missing.count))")
+                            .font(.inter(15, .bold))
+                            .foregroundStyle(.white)
+                        Spacer()
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(ImportLook.muted)
+                            .rotationEffect(.degrees(showMissing ? 180 : 0))
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                if showMissing {
+                    ForEach(Array(job.missing.enumerated()), id: \.offset) { _, track in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(track.title)
+                                .font(.inter(14, .semibold))
+                                .foregroundStyle(.white)
+                                .lineLimit(1)
+                            Text(track.artists.joined(separator: ", "))
+                                .font(.inter(12))
+                                .foregroundStyle(ImportLook.muted)
+                                .lineLimit(1)
+                        }
+                    }
+                }
+                Text("Search for these yourself and add them from any ••• menu.")
+                    .font(.inter(12))
+                    .foregroundStyle(ImportLook.faint)
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(ImportLook.card))
+        }
+    }
+
+    @ViewBuilder private var footerButtons: some View {
+        switch job.stage {
+        case .ready:
+            ImportButton(title: importTitle) {
+                typing = false
+                job.bringOver()
+            }
+        case .matching:
+            ImportButton(title: "Bringing it over…", enabled: false) {}
+        case .finished(let playlistId, _, _):
+            if let playlistId {
+                ImportButton(title: "Play it") {
+                    if let playlist = Library.shared.playlist(playlistId) {
+                        Player.shared.playAll(playlist.songs)
+                    }
+                    dismiss()
+                }
+            } else {
+                ImportButton(title: "Import another") {
+                    link = ""
+                    job.reset()
+                }
+            }
+        default:
+            ImportButton(title: job.stage == .reading ? "Reading…" : "Read playlist", enabled: recognised && !job.busy) {
+                typing = false
+                job.read(link)
+            }
+        }
+        ImportButton(title: backTitle, style: .secondary) { back() }
+    }
+
+    private var importTitle: String {
+        guard let list = job.list else { return "Import" }
+        if list.single { return "Play it" }
+        return list.tracks.count == 1 ? "Import 1 song" : "Import \(list.tracks.count) songs"
+    }
+
+    private var backTitle: String {
+        switch job.stage {
+        case .matching: return "Stop"
+        case .finished: return "Done"
+        default: return "hell nah, go back"
+        }
+    }
+
+    private func back() {
+        if job.busy {
+            job.cancel()
+            return
+        }
+        if case .finished = job.stage {
+            dismiss()
+            return
+        }
+        typing = false
+        step = .providers
+    }
+}
+
+private enum ImportStep {
+    case providers, link
+}
+
+// MARK: - the pieces, in Android's onboarding look
+
+/// Android's onboarding colours
+private enum ImportLook {
+    static let page = rgb(0x1C1C1C)
+    static let card = rgb(0x2C2C2C)
+    static let field = rgb(0x2C2C2C)
+    static let subtitle = rgb(0xBDBDBD)
+    static let muted = rgb(0x8C8C8C)
+    static let faint = rgb(0x6A6A6A)
+    static let buttonPrimary = rgb(0x5E5E5E)
+    static let buttonSecondary = rgb(0x353535)
+    static let badge = rgb(0xD9D9D9)
+    static let error = rgb(0xFF8A80)
+    static let deezer = rgb(0xA238FF)
+
+    static func rgb(_ hex: UInt32) -> Color {
+        Color(red: Double((hex >> 16) & 0xFF) / 255, green: Double((hex >> 8) & 0xFF) / 255, blue: Double(hex & 0xFF) / 255)
+    }
+}
+
+/// a page: badge, big title, grey subtitle, then the content, with the buttons pinned to the bottom
+private struct ImportPage<Content: View, Footer: View>: View {
+    let icon: String
+    let title: String
+    var subtitle: String? = nil
+    @ViewBuilder var content: Content
+    @ViewBuilder var footer: Footer
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    ImportBadge(icon: icon)
+                    Text(title)
+                        .font(.inter(34, .bold))
+                        .foregroundStyle(.white)
+                        .padding(.top, 22)
+                    if let subtitle {
+                        Text(subtitle)
+                            .font(.inter(18, .bold))
+                            .foregroundStyle(ImportLook.subtitle)
+                            .lineSpacing(2)
+                            .padding(.top, 10)
+                    }
+                    content
+                        .padding(.top, 22)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 24)
+                .padding(.top, 34)
+                .padding(.bottom, 16)
+            }
+            .scrollIndicators(.hidden)
+            .scrollDismissesKeyboard(.interactively)
+
+            VStack(spacing: 10) {
+                footer
+            }
+            .padding(.horizontal, 24)
+            .padding(.top, 6)
+            .padding(.bottom, 18)
+        }
+    }
+}
+
+/// the light circle with a dark icon at the top of each page
+private struct ImportBadge: View {
+    let icon: String
+    var size: CGFloat = 40
+
+    var body: some View {
+        Image(systemName: icon)
+            .font(.system(size: size * 0.42, weight: .bold))
+            .foregroundStyle(ImportLook.page)
+            .frame(width: size, height: size)
+            .background(Circle().fill(ImportLook.badge))
+    }
+}
+
+private struct ImportCard<Content: View>: View {
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        content
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(ImportLook.card))
+            .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+    }
+}
+
+/// a line, "or", a line
+private struct ImportOr: View {
+    var body: some View {
+        HStack(spacing: 14) {
+            Rectangle().fill(ImportLook.card).frame(height: 1)
+            Text("or")
+                .font(.inter(13, .semibold))
+                .foregroundStyle(ImportLook.muted)
+            Rectangle().fill(ImportLook.card).frame(height: 1)
+        }
+        .padding(.vertical, 6)
+    }
+}
+
+/// the pill buttons; pressing dips them like the app's other buttons
+private struct ImportButton: View {
+    enum Style { case primary, secondary }
+
+    let title: String
+    var style: Style = .primary
+    var enabled = true
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(.inter(15, .bold))
+                .foregroundStyle(style == .primary ? Color.white : ImportLook.muted)
+                .frame(maxWidth: .infinity, minHeight: 50)
+                .padding(.horizontal, 20)
+                .background(Capsule().fill(style == .primary ? ImportLook.buttonPrimary : ImportLook.buttonSecondary))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(Pressable(scale: 0.97))
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.25)
+    }
+}
+
+/// what the link holds: cover, name, where it's from and how many songs, then who made it
+private struct ImportPreviewCard: View {
+    let list: ImportedList
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 14) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 16, style: .continuous).fill(ImportLook.page)
+                    Image(systemName: "music.note.list")
+                        .font(.system(size: 28))
+                        .foregroundStyle(ImportLook.muted)
+                    if let cover = list.cover {
+                        AsyncImage(url: cover) { phase in
+                            if let image = phase.image {
+                                image.resizable().scaledToFill()
+                            }
+                        }
+                    }
+                }
+                .frame(width: 76, height: 76)
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(list.name)
+                        .font(.inter(17, .bold))
+                        .foregroundStyle(.white)
+                        .lineLimit(2)
+                    HStack(spacing: 6) {
+                        SourceMark(source: list.source, size: 18)
+                        Text("\(list.source.name) · \(songs)")
+                            .font(.inter(12))
+                            .foregroundStyle(ImportLook.muted)
+                            .lineLimit(1)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if let by = list.by, !by.isEmpty {
+                HStack(spacing: 8) {
+                    Text(String(by.prefix(1)).uppercased())
+                        .font(.inter(11, .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 24, height: 24)
+                        .background(Circle().fill(ImportLook.buttonPrimary))
+                    Text("by \(by)")
+                        .font(.inter(13, .semibold))
+                        .foregroundStyle(ImportLook.subtitle)
+                        .lineLimit(1)
+                }
+            }
+            if let note = list.note {
+                Text(note)
+                    .font(.inter(12))
+                    .foregroundStyle(ImportLook.muted)
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(ImportLook.card))
+    }
+
+    private var songs: String {
+        list.tracks.count == 1 ? "1 song" : "\(list.tracks.count) songs"
+    }
+}
+
+/// the four services on Android's provider list
+private enum ImportProvider: String, CaseIterable, Identifiable {
+    case spotify, appleMusic, youtubeMusic, tidal
+
+    var id: String { rawValue }
+
+    init?(_ source: ImportSource) {
+        switch source {
+        case .spotify: self = .spotify
+        case .appleMusic: self = .appleMusic
+        case .youtube: self = .youtubeMusic
+        case .deezer: return nil
+        }
+    }
+
+    var name: String {
+        switch self {
+        case .spotify: return "Spotify"
+        case .appleMusic: return "Apple Music"
+        case .youtubeMusic: return "YouTube Music"
+        case .tidal: return "Tidal"
+        }
+    }
+
+    var detail: String {
+        switch self {
+        case .spotify: return "Liked Songs and playlists"
+        case .appleMusic: return "Library playlists and Favorite Songs"
+        case .youtubeMusic: return "Liked music and playlists · also supports sync"
+        case .tidal: return "My Tracks and your playlists"
+        }
+    }
+
+    var asset: String {
+        switch self {
+        case .spotify: return "providerSpotify"
+        case .appleMusic: return "providerAppleMusic"
+        case .youtubeMusic: return "providerYouTubeMusic"
+        case .tidal: return "providerTidal"
+        }
+    }
+
+    /// how far the logo is blown up so its own edges fall outside the tile
+    var zoom: CGFloat {
+        switch self {
+        case .spotify: return 1
+        case .appleMusic: return 1.1
+        case .youtubeMusic, .tidal: return 1.06
+        }
+    }
+
+    var backdrop: [Color] {
+        switch self {
+        case .spotify: return [ImportLook.rgb(0x191414), ImportLook.rgb(0x191414)]
+        case .appleMusic: return [ImportLook.rgb(0xFA5C70), ImportLook.rgb(0xFA2D48)]
+        case .youtubeMusic: return [ImportLook.rgb(0xFF0000), ImportLook.rgb(0xFF0000)]
+        case .tidal: return [.black, .black]
+        }
+    }
+}
+
+/// each service's app icon in the rounded square app icons use
+private struct ProviderLogo: View {
+    let provider: ImportProvider
+    var size: CGFloat = 40
+
+    var body: some View {
+        ZStack {
+            LinearGradient(colors: provider.backdrop, startPoint: .top, endPoint: .bottom)
+            if provider == .tidal {
+                // a round logo on white: kept inside a black disc so no white edge shows
+                art.clipShape(Circle())
+            } else {
+                art
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(RoundedRectangle(cornerRadius: size * 0.27, style: .continuous))
+        .accessibilityLabel(provider.name)
+    }
+
+    private var art: some View {
+        Image(provider.asset)
+            .resizable()
+            .scaledToFill()
+            .frame(width: size, height: size)
+            .scaleEffect(provider.zoom)
+    }
+}
+
+/// the little logo next to "Spotify · 42 songs"
+private struct SourceMark: View {
+    let source: ImportSource
+    var size: CGFloat = 18
+
+    var body: some View {
+        if let provider = ImportProvider(source) {
+            ProviderLogo(provider: provider, size: size)
+        } else {
+            Image(systemName: "music.note")
+                .font(.system(size: size * 0.5, weight: .bold))
+                .foregroundStyle(.white)
+                .frame(width: size, height: size)
+                .background(RoundedRectangle(cornerRadius: size * 0.27, style: .continuous).fill(ImportLook.deezer))
+        }
+    }
+}

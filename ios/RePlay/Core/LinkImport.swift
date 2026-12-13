@@ -1,0 +1,588 @@
+import Foundation
+import Observation
+
+/// Bring a playlist over from another app by pasting its link: Spotify, Apple Music, YouTube Music, YouTube or Deezer.
+/// Re:Play reads the song list from the service's public page (no login, no key), finds each song on YouTube Music
+/// and makes a playlist of them on this phone. Only public (or unlisted) playlists can be read this way.
+enum ImportSource: String, Sendable {
+    case spotify, appleMusic, youtube, deezer
+
+    var name: String {
+        switch self {
+        case .spotify: return "Spotify"
+        case .appleMusic: return "Apple Music"
+        case .youtube: return "YouTube Music"
+        case .deezer: return "Deezer"
+        }
+    }
+}
+
+struct ImportTrack: Sendable, Hashable {
+    var title: String
+    var artists: [String]
+    /// seconds, 0 when the service didn't say
+    var seconds: Int
+    /// already a YouTube Music song (YouTube links), so there's nothing to look for
+    var song: Song? = nil
+}
+
+/// what a link turned out to hold, shown before anything gets brought over
+struct ImportedList: Sendable {
+    var source: ImportSource
+    var name: String
+    var by: String?
+    var cover: URL?
+    var tracks: [ImportTrack]
+    /// a link to one song, which just plays instead of becoming a playlist
+    var single: Bool
+    /// a heads-up when the service only showed part of the list
+    var note: String?
+}
+
+enum LinkImportError: LocalizedError {
+    case notALink, unknownService, notYet(String), cantOpen, privateOrGone(ImportSource), empty, mix, busy
+
+    var errorDescription: String? {
+        switch self {
+        case .notALink: return "That doesn't look like a playlist, album or song link."
+        case .unknownService: return "That link isn't from a service we can read yet."
+        case .notYet(let service): return "\(service) links can't be read on iPhone yet. Spotify, Apple Music, YouTube Music, YouTube and Deezer work."
+        case .cantOpen: return "Couldn't reach it. Check your internet and try again."
+        case .privateOrGone(let source):
+            switch source {
+            case .spotify: return "Spotify wouldn't show that one. If it's a private playlist, make it public in Spotify (••• → Make public) and try again."
+            case .appleMusic: return "Apple Music wouldn't show that one. Make sure the playlist is shared publicly and try again."
+            case .youtube: return "Couldn't open that YouTube playlist. Is it public or unlisted?"
+            case .deezer: return "That Deezer playlist is private or doesn't exist."
+            }
+        case .empty: return "That playlist looks empty."
+        case .mix: return "That's a YouTube mix, it changes every time. Save it as a playlist first, then paste that."
+        case .busy: return "Deezer is busy right now. Try again in a moment."
+        }
+    }
+}
+
+enum LinkReader {
+    private static let session: URLSession = {
+        let config = URLSessionConfiguration.default
+        config.timeoutIntervalForRequest = 20
+        return URLSession(configuration: config)
+    }()
+
+    private static let browser = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
+
+    /// the most songs one import brings over
+    private static let most = 1000
+
+    private static let spotifyPattern = #"(?:open\.spotify\.com/(?:intl-[a-zA-Z-]+/)?(?:embed/)?(?:user/[^/?#]+/)?|spotify:(?:user:[^:]+:)?)(playlist|album|track)[/:]([A-Za-z0-9]{22})"#
+    private static let applePattern = #"(?:music|geo\.music|beta\.music|classical\.music|itunes)\.apple\.com/(?:([a-zA-Z]{2})/)?(playlist|album|song)/(?:[^/?#]+/)?(pl\.[A-Za-z0-9._-]+|\d+)"#
+    private static let deezerPattern = #"deezer\.com/(?:[a-zA-Z]{2}(?:-[a-zA-Z]{2})?/)?(playlist|album|track)/(\d+)"#
+    private static let shortHosts = ["spotify.link", "spotify.app.link", "spoti.fi", "apple.co", "deezer.page.link", "link.deezer.com", "dzr.page.link"]
+
+    /// which service a pasted link is from, or nil when it's none Re:Play can read
+    static func detect(_ text: String) -> ImportSource? {
+        let t = text.lowercased()
+        if t.contains("spotify") || t.contains("spoti.fi") { return .spotify }
+        if t.contains("music.apple.com") || t.contains("itunes.apple.com") || t.contains("apple.co/") { return .appleMusic }
+        if t.contains("deezer") || t.contains("dzr.page.link") { return .deezer }
+        if t.contains("youtube.com") || t.contains("youtu.be") { return .youtube }
+        return nil
+    }
+
+    /// services Android can read but iPhone can't yet, so the message can say which
+    private static func notYet(_ text: String) -> String? {
+        let t = text.lowercased()
+        if t.contains("tidal.com") { return "Tidal" }
+        if t.contains("soundcloud.com") { return "SoundCloud" }
+        return nil
+    }
+
+    /// reads what's behind a pasted link: its name, cover and songs
+    static func read(_ pasted: String) async throws -> ImportedList {
+        let text = pasted.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard var link = firstLink(in: text) else {
+            if let other = notYet(text) { throw LinkImportError.notYet(other) }
+            throw LinkImportError.notALink
+        }
+        if shortHosts.contains(where: { link.lowercased().contains($0) }) {
+            link = await unshorten(link)
+        }
+        guard let source = detect(link) else {
+            if let other = notYet(link) { throw LinkImportError.notYet(other) }
+            throw LinkImportError.unknownService
+        }
+        var list: ImportedList
+        switch source {
+        case .spotify: list = try await spotify(link)
+        case .appleMusic: list = try await appleMusic(link)
+        case .youtube: list = try await youtube(link)
+        case .deezer: list = try await deezer(link)
+        }
+        guard !list.tracks.isEmpty else { throw LinkImportError.empty }
+        if list.tracks.count > most {
+            list.note = "That's \(list.tracks.count) songs, so the first \(most) come over."
+            list.tracks = Array(list.tracks.prefix(most))
+        }
+        return list
+    }
+
+    /// share sheets paste "check out this playlist! https://…", so take just the link
+    private static func firstLink(in text: String) -> String? {
+        if text.lowercased().hasPrefix("spotify:") {
+            return text.components(separatedBy: .whitespacesAndNewlines).first
+        }
+        if let found = groups(#"https?://\S+"#, in: text)?.first {
+            return found.trimmingCharacters(in: CharacterSet(charactersIn: ".,)\"'>]"))
+        }
+        // pasted without the https:// in front
+        let bare = text.components(separatedBy: .whitespacesAndNewlines).first { detect($0) != nil && $0.contains(".") }
+        return bare.map { "https://" + $0 }
+    }
+
+    /// short links bounce to the real page, or name it somewhere in the page they land on
+    private static func unshorten(_ link: String) async -> String {
+        guard let url = URL(string: link), let fetched = try? await get(url) else { return link }
+        let (data, response) = fetched
+        let final = response.url?.absoluteString ?? link
+        for pattern in [spotifyPattern, applePattern, deezerPattern] where groups(pattern, in: final) != nil {
+            return final
+        }
+        let page = String(data: data, encoding: .utf8) ?? ""
+        if let g = groups(spotifyPattern, in: page) {
+            return "https://open.spotify.com/\(g[1].lowercased())/\(g[2])"
+        }
+        if let g = groups(applePattern, in: page) {
+            return "https://music.apple.com/\(g[1].isEmpty ? "us" : g[1].lowercased())/\(g[2].lowercased())/\(g[3])"
+        }
+        if let g = groups(deezerPattern, in: page) {
+            return "https://www.deezer.com/\(g[1].lowercased())/\(g[2])"
+        }
+        return final
+    }
+
+    // MARK: - Spotify (its public embed page)
+
+    private static func spotify(_ link: String) async throws -> ImportedList {
+        guard let g = groups(spotifyPattern, in: link) else { throw LinkImportError.notALink }
+        let kind = g[1].lowercased(), id = g[2]
+        guard let url = URL(string: "https://open.spotify.com/embed/\(kind)/\(id)") else { throw LinkImportError.notALink }
+        let (data, response) = try await get(url)
+        guard response.statusCode == 200, let page = String(data: data, encoding: .utf8) else {
+            throw LinkImportError.privateOrGone(.spotify)
+        }
+        guard let blob = script(id: "__NEXT_DATA__", in: page) else {
+            await AppLog.note("spotify embed page had no data block")
+            throw LinkImportError.privateOrGone(.spotify)
+        }
+        let entity = J(data: Data(blob.utf8)).first("entity")
+        guard entity.exists else { throw LinkImportError.privateOrGone(.spotify) }
+        let name = entity["name"].string ?? entity["title"].string ?? "From Spotify"
+
+        var tracks: [ImportTrack] = entity["trackList"].array.compactMap { row in
+            guard let title = row["title"].string ?? row["name"].string, !title.isEmpty else { return nil }
+            return ImportTrack(title: title, artists: spotifyArtists(of: row), seconds: (row["duration"].int ?? 0) / 1000)
+        }
+        // a single song's page has the song itself as the entity
+        if tracks.isEmpty, kind == "track" {
+            tracks = [ImportTrack(title: name, artists: spotifyArtists(of: entity), seconds: (entity["duration"].int ?? 0) / 1000)]
+        }
+        let cover = entity["coverArt"]["sources"].array
+            .max { ($0["width"].int ?? 0) < ($1["width"].int ?? 0) }?["url"].string
+        let by = entity["subtitle"].string?.replacingOccurrences(of: "\u{00a0}", with: " ")
+        return ImportedList(source: .spotify, name: name, by: by, cover: cover.flatMap { URL(string: $0) },
+                            tracks: tracks, single: kind == "track", note: nil)
+    }
+
+    /// "Artist, Other Artist" from a row's subtitle, or its artists list
+    private static func spotifyArtists(of row: J) -> [String] {
+        let listed = row["artists"].array.compactMap { $0["name"].string }
+        if !listed.isEmpty { return listed }
+        let subtitle = (row["subtitle"].string ?? "").replacingOccurrences(of: "\u{00a0}", with: " ")
+        return subtitle.components(separatedBy: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    }
+
+    // MARK: - Apple Music (the data block in its public web page)
+
+    private static func appleMusic(_ link: String) async throws -> ImportedList {
+        guard let g = groups(applePattern, in: link) else { throw LinkImportError.notALink }
+        let storefront = g[1].count == 2 ? g[1].lowercased() : nil
+        var kind = g[2].lowercased(), id = g[3]
+        // a song shared from an album is the album's link with ?i=SONG on the end
+        if kind == "album", let song = groups(#"[?&]i=(\d+)"#, in: link)?[1] {
+            kind = "song"
+            id = song
+        }
+        // the pasted page first, then the same thing in the US and UK stores, for links from other countries
+        var pages: [String] = []
+        if kind == g[2].lowercased(), link.lowercased().hasPrefix("https://"), link.lowercased().contains("music.apple.com") {
+            pages.append(link.components(separatedBy: "#")[0])
+        }
+        for front in [storefront ?? "us", "us", "gb"] {
+            let page = "https://music.apple.com/\(front)/\(kind)/\(id)"
+            if !pages.contains(page) { pages.append(page) }
+        }
+        var problem = LinkImportError.privateOrGone(.appleMusic)
+        for page in pages {
+            guard let url = URL(string: page) else { continue }
+            do {
+                let (data, response) = try await get(url)
+                guard response.statusCode == 200, let html = String(data: data, encoding: .utf8) else { continue }
+                if let list = appleList(html, kind: kind) { return list }
+            } catch let error as LinkImportError {
+                problem = error
+            }
+        }
+        throw problem
+    }
+
+    private static func appleList(_ html: String, kind: String) -> ImportedList? {
+        guard let blob = script(id: "serialized-server-data", in: html) else { return nil }
+        let root = J(data: Data(blob.utf8))
+        var data = root["data"][0]["data"]
+        if !data.exists { data = root[0]["data"] }
+        let sections = data["sections"].array
+        guard !sections.isEmpty else { return nil }
+
+        let headerKinds: Set<String> = ["containerDetailHeaderLockup", "songDetailHeaderLockup"]
+        let trackKinds: Set<String> = ["trackLockup", "songLockup", "musicTrackLockup"]
+        let header = sections.first { headerKinds.contains($0["itemKind"].string ?? "") }?["items"][0] ?? J(nil)
+        let name = header["title"].string ?? "From Apple Music"
+        let owner = header["subtitleLinks"][0]["title"].string
+
+        var tracks: [ImportTrack] = []
+        for section in sections where trackKinds.contains(section["itemKind"].string ?? "") {
+            for item in section["items"].array {
+                guard let title = item["title"].string, !title.isEmpty else { continue }
+                var artists = item["subtitleLinks"].array.compactMap { $0["title"].string }
+                if let named = item["artistName"].string, !named.isEmpty { artists = [named] }
+                if artists.isEmpty, kind == "album", let owner { artists = [owner] }
+                tracks.append(ImportTrack(title: title, artists: artists, seconds: (item["duration"].int ?? 0) / 1000))
+            }
+        }
+        // a song's own page only has the song in its header
+        if tracks.isEmpty, kind == "song", header["title"].string != nil {
+            tracks = [ImportTrack(title: name, artists: owner.map { [$0] } ?? [], seconds: 0)]
+        }
+        guard !tracks.isEmpty else { return nil }
+
+        let cover = header["artwork"]["dictionary"]["url"].string?
+            .replacingOccurrences(of: "{w}", with: "600")
+            .replacingOccurrences(of: "{h}", with: "600")
+            .replacingOccurrences(of: "{c}", with: "bb")
+            .replacingOccurrences(of: "{f}", with: "jpg")
+        var note: String?
+        if let total = header["trackCount"].int, total > tracks.count {
+            note = "Apple Music's page only listed \(tracks.count) of its \(total) songs."
+        }
+        return ImportedList(source: .appleMusic, name: name, by: owner, cover: cover.flatMap { URL(string: $0) },
+                            tracks: tracks, single: kind == "song", note: note)
+    }
+
+    // MARK: - YouTube and YouTube Music (already YouTube songs, nothing to look for)
+
+    private static func youtube(_ link: String) async throws -> ImportedList {
+        let browse = groups(#"music\.youtube\.com/(?:browse|playlist)/((?:VL|MPREb_)?[A-Za-z0-9_-]+)"#, in: link)?[1]
+        let list = groups(#"[?&]list=([A-Za-z0-9_-]+)"#, in: link)?[1]
+        let video = groups(#"(?:youtu\.be/|[?&]v=|/shorts/|/live/)([A-Za-z0-9_-]{11})"#, in: link)?[1]
+
+        if let browse, browse.hasPrefix("MPREb_") {
+            let album: AlbumPage
+            do {
+                album = try await YouTube.shared.albumPage(MusicList(id: browse, title: "", subtitle: "", artwork: nil))
+            } catch {
+                throw LinkImportError.privateOrGone(.youtube)
+            }
+            return ImportedList(source: .youtube, name: album.title.isEmpty ? "From YouTube Music" : album.title,
+                                by: album.artists.first?.name, cover: album.cover.flatMap { URL(string: $0) },
+                                tracks: album.songs.map { track($0) }, single: false, note: nil)
+        }
+        if let id = list ?? browse.map({ $0.hasPrefix("VL") ? String($0.dropFirst(2)) : $0 }) {
+            // RDCLAK5uy_… are YouTube Music's own playlists; other RD… lists are mixes made on the fly
+            if id.hasPrefix("RD"), !id.hasPrefix("RDCLAK") { throw LinkImportError.mix }
+            let found: (name: String, by: String?, cover: String?, songs: [Song], more: Bool)
+            do {
+                found = try await YouTube.shared.publicPlaylist(id)
+            } catch {
+                throw LinkImportError.privateOrGone(.youtube)
+            }
+            guard !found.songs.isEmpty else { throw LinkImportError.privateOrGone(.youtube) }
+            return ImportedList(source: .youtube, name: found.name.isEmpty ? "From YouTube" : found.name,
+                                by: found.by, cover: found.cover.flatMap { URL(string: $0) },
+                                tracks: found.songs.map { track($0) }, single: false,
+                                note: found.more ? "YouTube only showed the first \(found.songs.count) songs of this playlist." : nil)
+        }
+        if let video {
+            guard let song = try? await YouTube.shared.song(video) else { throw LinkImportError.privateOrGone(.youtube) }
+            return ImportedList(source: .youtube, name: song.title, by: song.artist.isEmpty ? nil : song.artist,
+                                cover: song.artworkLarge, tracks: [track(song)], single: true, note: nil)
+        }
+        throw LinkImportError.notALink
+    }
+
+    private static func track(_ song: Song) -> ImportTrack {
+        ImportTrack(title: song.title, artists: song.artist.isEmpty ? [] : [song.artist], seconds: song.duration, song: song)
+    }
+
+    // MARK: - Deezer (its public API)
+
+    private static func deezer(_ link: String) async throws -> ImportedList {
+        guard let g = groups(deezerPattern, in: link) else { throw LinkImportError.notALink }
+        let kind = g[1].lowercased(), id = g[2]
+
+        if kind == "track" {
+            let info = try await deezerJSON("https://api.deezer.com/track/\(id)")
+            guard let title = info["title"].string, !title.isEmpty else { throw LinkImportError.privateOrGone(.deezer) }
+            let artist = info["artist"]["name"].string
+            return ImportedList(source: .deezer, name: title, by: artist,
+                                cover: info["album"]["cover_xl"].string.flatMap { URL(string: $0) },
+                                tracks: [ImportTrack(title: title, artists: artist.map { [$0] } ?? [], seconds: info["duration"].int ?? 0)],
+                                single: true, note: nil)
+        }
+
+        let info = try await deezerJSON("https://api.deezer.com/\(kind)/\(id)")
+        let name = info["title"].string ?? "From Deezer"
+        let by = kind == "album" ? info["artist"]["name"].string : info["creator"]["name"].string
+        let cover = info["picture_xl"].string ?? info["cover_xl"].string
+        var tracks: [ImportTrack] = []
+        var next: String? = "https://api.deezer.com/\(kind)/\(id)/tracks?limit=100"
+        var pages = 0
+        while let page = next, pages < 20, tracks.count < most {
+            let json = try await deezerJSON(page)
+            for row in json["data"].array {
+                guard let title = row["title"].string, !title.isEmpty else { continue }
+                let artist = row["artist"]["name"].string
+                tracks.append(ImportTrack(title: title, artists: artist.map { [$0] } ?? [], seconds: row["duration"].int ?? 0))
+            }
+            next = json["next"].string.flatMap { $0.hasPrefix("https://api.deezer.com/") ? $0 : nil }
+            pages += 1
+        }
+        return ImportedList(source: .deezer, name: name, by: by, cover: cover.flatMap { URL(string: $0) },
+                            tracks: tracks, single: false, note: nil)
+    }
+
+    /// Deezer answers "slow down" (code 4) inside a normal reply, so that gets a few patient retries
+    private static func deezerJSON(_ address: String) async throws -> J {
+        guard let url = URL(string: address) else { throw LinkImportError.notALink }
+        for attempt in 0..<4 {
+            let (data, response) = try await get(url)
+            guard response.statusCode == 200 else { throw LinkImportError.privateOrGone(.deezer) }
+            let json = J(data: data)
+            let problem = json["error"]
+            guard problem.exists else { return json }
+            if problem["code"].int == 4, attempt < 3 {
+                try await Task.sleep(nanoseconds: UInt64(attempt + 1) * 1_500_000_000)
+                continue
+            }
+            throw LinkImportError.privateOrGone(.deezer)
+        }
+        throw LinkImportError.busy
+    }
+
+    // MARK: - helpers
+
+    private static func get(_ url: URL) async throws -> (Data, HTTPURLResponse) {
+        var request = URLRequest(url: url)
+        request.setValue(browser, forHTTPHeaderField: "User-Agent")
+        request.setValue("en-US,en;q=0.9", forHTTPHeaderField: "Accept-Language")
+        let fetched: (Data, URLResponse)
+        do {
+            fetched = try await session.data(for: request)
+        } catch {
+            if Task.isCancelled { throw CancellationError() }
+            throw LinkImportError.cantOpen
+        }
+        guard let http = fetched.1 as? HTTPURLResponse else { throw LinkImportError.cantOpen }
+        return (fetched.0, http)
+    }
+
+    /// the whole match and each bracketed part ("" for a part that didn't take part), or nil for no match
+    private static func groups(_ pattern: String, in text: String) -> [String]? {
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]),
+              let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) else { return nil }
+        return (0..<match.numberOfRanges).map { index in
+            Range(match.range(at: index), in: text).map { String(text[$0]) } ?? ""
+        }
+    }
+
+    /// the JSON inside a page's <script id="…"> tag
+    private static func script(id: String, in page: String) -> String? {
+        guard let marker = page.range(of: "id=\"\(id)\""),
+              let open = page.range(of: ">", range: marker.upperBound..<page.endIndex),
+              let close = page.range(of: "</script>", range: open.upperBound..<page.endIndex) else { return nil }
+        return String(page[open.upperBound..<close.lowerBound])
+    }
+
+    // MARK: - finding each song on YouTube Music
+
+    /// the best YouTube Music song for one from another service, or nil when nothing is close enough
+    static func match(_ track: ImportTrack) async -> Song? {
+        if let song = track.song { return song }
+        let main = track.artists.first ?? ""
+        let query = "\(cleaned(track.title)) \(main)".trimmingCharacters(in: .whitespaces)
+        guard let found = try? await YouTube.shared.search(query), !found.isEmpty else { return nil }
+        let scored = found.prefix(8).map { ($0, score($0, against: track)) }
+        guard let best = scored.max(by: { $0.1 < $1.1 }), best.1 >= 3 else { return nil }
+        return best.0
+    }
+
+    private static func score(_ song: Song, against track: ImportTrack) -> Int {
+        let a = normalized(cleaned(song.title)), b = normalized(cleaned(track.title))
+        var points = 0
+        if a == b {
+            points += 3
+        } else if a.contains(b) || b.contains(a) {
+            points += 2
+        } else {
+            let mine = Set(a.split(separator: " ")), theirs = Set(b.split(separator: " "))
+            let shared = mine.intersection(theirs).count
+            if !theirs.isEmpty, Double(shared) / Double(theirs.count) >= 0.6 { points += 1 } else { return 0 }
+        }
+        let artist = normalized(song.artist)
+        if track.artists.contains(where: { let name = normalized($0); return !name.isEmpty && (artist.contains(name) || name.contains(artist)) }) {
+            points += 2
+        }
+        if track.seconds > 0, song.duration > 0 {
+            let gap = abs(track.seconds - song.duration)
+            if gap <= 3 { points += 2 } else if gap <= 10 { points += 1 } else if gap > 30 { points -= 2 }
+        }
+        return points
+    }
+
+    /// drops the bits that differ between the two catalogues: "(feat. …)", "- Remastered 2011", "[Live]"
+    private static func cleaned(_ title: String) -> String {
+        var out = title
+        for pattern in [#"\s*[\(\[][^\)\]]*[\)\]]"#, #"\s+-\s+.*$"#] {
+            out = out.replacingOccurrences(of: pattern, with: "", options: .regularExpression)
+        }
+        return out.isEmpty ? title : out
+    }
+
+    private static func normalized(_ text: String) -> String {
+        text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+            .replacingOccurrences(of: "&", with: " and ")
+            .components(separatedBy: CharacterSet.alphanumerics.inverted)
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+    }
+}
+
+/// One import from start to finish, for the sheet to show: read the link, show what's in it, then bring it over.
+@MainActor
+@Observable
+final class PlaylistImport {
+    enum Stage: Equatable {
+        case idle
+        case reading
+        /// read, waiting for "Import N songs"
+        case ready
+        case matching(done: Int, of: Int)
+        case finished(playlistId: String?, found: Int, of: Int)
+        case failed(String)
+    }
+
+    private(set) var stage: Stage = .idle
+    private(set) var list: ImportedList?
+    /// the songs nothing close enough was found for, to show at the end
+    private(set) var missing: [ImportTrack] = []
+    private var job: Task<Void, Never>?
+
+    var busy: Bool {
+        switch stage {
+        case .reading, .matching: return true
+        default: return false
+        }
+    }
+
+    func read(_ pasted: String) {
+        job?.cancel()
+        list = nil
+        missing = []
+        stage = .reading
+        job = Task { [weak self] in
+            do {
+                let found = try await LinkReader.read(pasted)
+                guard let self, !Task.isCancelled else { return }
+                self.list = found
+                self.stage = .ready
+                // counts only, never names or links
+                AppLog.note("link import: read \(found.tracks.count) songs from \(found.source.rawValue)")
+            } catch {
+                guard let self, !Task.isCancelled else { return }
+                self.stage = .failed(error.localizedDescription)
+            }
+        }
+    }
+
+    func bringOver() {
+        guard let list, stage == .ready else { return }
+        job?.cancel()
+        missing = []
+        job = Task { [weak self] in
+            guard let self else { return }
+            let songs = await self.findAll(list.tracks)
+            guard !Task.isCancelled else { return }
+            let found = songs.compactMap { $0 }
+            self.missing = zip(list.tracks, songs).filter { $0.1 == nil }.map { $0.0 }
+            if list.single {
+                // a single song just plays
+                if let song = found.first { Player.shared.play(song) }
+                self.stage = .finished(playlistId: nil, found: found.isEmpty ? 0 : 1, of: 1)
+                return
+            }
+            var playlistId: String?
+            if !found.isEmpty {
+                playlistId = Library.shared.createPlaylist(list.name, with: found).id
+            }
+            self.stage = .finished(playlistId: playlistId, found: found.count, of: list.tracks.count)
+            AppLog.note("link import: \(found.count) of \(list.tracks.count) found")
+        }
+    }
+
+    /// stops whatever is running; stopping the search goes back to the read playlist
+    func cancel() {
+        let wasMatching: Bool
+        if case .matching = stage { wasMatching = true } else { wasMatching = false }
+        job?.cancel()
+        job = nil
+        if wasMatching, list != nil {
+            stage = .ready
+        } else {
+            reset()
+        }
+    }
+
+    func reset() {
+        job?.cancel()
+        job = nil
+        list = nil
+        missing = []
+        stage = .idle
+    }
+
+    /// four at a time, keeping the playlist's order
+    private func findAll(_ tracks: [ImportTrack]) async -> [Song?] {
+        var results = [Song?](repeating: nil, count: tracks.count)
+        var done = 0
+        stage = .matching(done: 0, of: tracks.count)
+        await withTaskGroup(of: (Int, Song?).self) { group in
+            var next = 0
+            while next < min(4, tracks.count) {
+                let index = next, track = tracks[index]
+                group.addTask { (index, await LinkReader.match(track)) }
+                next += 1
+            }
+            for await (index, song) in group {
+                if Task.isCancelled { group.cancelAll(); break }
+                results[index] = song
+                done += 1
+                stage = .matching(done: done, of: tracks.count)
+                if next < tracks.count {
+                    let more = next, track = tracks[more]
+                    group.addTask { (more, await LinkReader.match(track)) }
+                    next += 1
+                }
+            }
+        }
+        return results
+    }
+}
