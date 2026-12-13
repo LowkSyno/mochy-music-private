@@ -107,6 +107,12 @@ actor MovingCoverFiles {
             try? FileManager.default.removeItem(at: target)
             return await give("joined file doesn't play")
         }
+        // a joined file that reads much shorter than the list says only plays its first bit, then sits on one frame
+        let listed = Self.listedSeconds(list)
+        guard listed <= 0 || seconds >= listed * 0.8 else {
+            try? FileManager.default.removeItem(at: target)
+            return await give("joined file runs \(Int(seconds)) s of \(Int(listed)) s")
+        }
         clearOut()
         await AppLog.note("moving cover saved: \(pieces.count) pieces, \(written / 1024) KB, \(Int(seconds)) s, \(Int(Date().timeIntervalSince(started) * 1000)) ms")
         return target
@@ -176,6 +182,16 @@ actor MovingCoverFiles {
             }
         }
         return out
+    }
+
+    /// how long the list says the video runs: its pieces' lengths added up
+    static func listedSeconds(_ list: String) -> Double {
+        list.components(separatedBy: .newlines).reduce(0) { total, raw in
+            let line = raw.trimmingCharacters(in: .whitespaces)
+            guard line.hasPrefix("#EXTINF:") else { return total }
+            let number = line.dropFirst(8).prefix { $0 != "," }
+            return total + (Double(number.trimmingCharacters(in: .whitespaces)) ?? 0)
+        }
     }
 
     /// NAME=value or NAME="value" out of a list line

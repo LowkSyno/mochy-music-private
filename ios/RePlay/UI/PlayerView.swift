@@ -190,7 +190,7 @@ struct PlayerView: View {
             }
             // Apple Music's moving cover, when the album has one, fades in over the still
             if let moving = player.movingCover, !reduceMotion, !showsVideo {
-                MovingCoverLayer(url: moving).id(moving)
+                MovingCoverLayer(url: moving, backup: player.movingCoverBackup).id(moving)
             }
             if video.isOn, !player.isPodcast {
                 // under the clock, the grabber and the Song/Video switch
@@ -629,12 +629,16 @@ struct QueueView: View {
 /// Apple Music's moving cover, silent and looping, fading in once its first frame is ready
 struct MovingCoverLayer: View {
     let url: URL
+    var backup: URL? = nil
     @State private var ready = false
 
     var body: some View {
-        LoopingVideo(url: url) {
+        LoopingVideo(url: url, fallback: backup, onReady: {
             withAnimation(.easeOut(duration: 0.7)) { ready = true }
-        }
+        }, onFail: {
+            // it wouldn't keep moving: the still cover rather than a frozen frame
+            withAnimation(.easeOut(duration: 0.4)) { ready = false }
+        })
         .opacity(ready ? 1 : 0)
         .allowsHitTesting(false)
     }

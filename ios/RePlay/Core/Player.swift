@@ -31,9 +31,11 @@ final class Player {
     var showFullPlayer = false
     /// the album page's lyrics button: the next time the player opens, it opens on the lyrics
     var openOnLyrics = false
-    /// Apple Music's moving cover for what's playing, ready to show in the full screen player: a file on
-    /// the phone on iOS 26 (the Lock Screen plays that same file), otherwise Apple's stream
+    /// Apple Music's moving cover for what's playing, for the full screen player: Apple's own stream, which plays
+    /// smoothly (the copy saved for the iOS 26 Lock Screen could stall on one frame in the app)
     private(set) var movingCover: URL?
+    /// the saved copy on iOS 26, for when the stream won't play
+    private(set) var movingCoverBackup: URL?
     static let movingCoversKey = "rp.movingCovers"
 
     var current: Song? { queue[safe: index] }
@@ -542,6 +544,7 @@ final class Player {
     private func loadMovingCover(for song: Song) {
         motionTask?.cancel()
         movingCover = nil
+        movingCoverBackup = nil
         lockMotion = nil
         let on = UserDefaults.standard.object(forKey: Self.movingCoversKey) as? Bool ?? true
         guard on, !isPodcast, !ProcessInfo.processInfo.isLowPowerModeEnabled else { return }
@@ -549,10 +552,9 @@ final class Player {
             guard let found = await AppleMusicArt.shared.motion(title: song.title, album: song.album, artist: song.artist),
                   !Task.isCancelled, let self, self.current?.id == song.id else { return }
             let stream = found.tall ?? found.square
-            guard #available(iOS 26.0, *) else {
-                self.movingCover = stream
-                return
-            }
+            // the player starts on Apple's stream straight away, no waiting for the Lock Screen copy
+            self.movingCover = stream
+            guard #available(iOS 26.0, *) else { return }
             // the tall one fills the Lock Screen, the square one the smaller spots
             var tall: URL?
             var square: URL?
@@ -560,8 +562,8 @@ final class Player {
             if let link = found.square { square = await MovingCoverFiles.shared.file(for: link) }
             let preview = await MovingCoverFiles.shared.picture(found.preview)
             guard !Task.isCancelled, self.current?.id == song.id else { return }
-            // if it couldn't be saved, the player streams it and the Lock Screen keeps the still cover
-            self.movingCover = tall ?? square ?? stream
+            // the saved copy stands by in case the stream won't play; if it couldn't be saved the Lock Screen keeps the still cover
+            self.movingCoverBackup = tall ?? square
             if tall != nil || square != nil {
                 var entries: [String: Any] = [:]
                 Player.addMovingCover(to: &entries, square: square, tall: tall, preview: preview ?? self.cover, id: song.id)
