@@ -1,9 +1,10 @@
 import SwiftUI
 
 /// Opens the wake-up sheet from anywhere (a song's menu), the same way artist pages open.
+@MainActor
 enum WakeAlarmPresenter {
     static func show(_ song: Song) {
-        Task {
+        Task { @MainActor in
             // let the menu that asked finish closing first
             try? await Task.sleep(nanoseconds: 350_000_000)
             ArtistPresenter.present(WakeAlarmSheet(song: song, presentedByUIKit: true))
