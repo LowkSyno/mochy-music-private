@@ -68,7 +68,7 @@ struct ArtistView: View {
             }
             .coordinateSpace(name: "artistPage")
         }
-        .contentMargins(.bottom, 20, for: .scrollContent)
+        .barRoom(20)
         .background(tint.ignoresSafeArea())
         .ignoresSafeArea(edges: .top)
         .overlay(alignment: .top) { topBar }

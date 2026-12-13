@@ -202,7 +202,7 @@ struct PlaylistView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .contentMargins(.bottom, 20, for: .scrollContent)
+        .barRoom(20)
         .background(Theme.background.ignoresSafeArea())
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {

@@ -90,7 +90,7 @@ struct StatsView: View {
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
         }
-        .contentMargins(.bottom, 20, for: .scrollContent)
+        .barRoom(20)
         .background(Theme.background.ignoresSafeArea())
         .navigationTitle("Your listening")
         .navigationBarTitleDisplayMode(.inline)

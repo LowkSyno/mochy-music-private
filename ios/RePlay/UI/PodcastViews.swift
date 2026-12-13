@@ -34,7 +34,7 @@ struct PodcastsView: View {
             }
             .padding(.vertical, 12)
         }
-        .contentMargins(.bottom, 20, for: .scrollContent)
+        .barRoom(20)
         .background(Theme.background.ignoresSafeArea())
         .navigationTitle("Podcasts")
         .searchable(text: $query, prompt: "Search podcasts")
@@ -390,7 +390,7 @@ struct PodcastShowView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .contentMargins(.bottom, 20, for: .scrollContent)
+        .barRoom(20)
         .background(Theme.background.ignoresSafeArea())
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }

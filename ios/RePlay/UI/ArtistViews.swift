@@ -154,7 +154,7 @@ struct FollowedArtistsView: View {
                 .padding(20)
             }
         }
-        .contentMargins(.bottom, 20, for: .scrollContent)
+        .barRoom(20)
         .background(Theme.background.ignoresSafeArea())
         .navigationTitle("Artists")
     }

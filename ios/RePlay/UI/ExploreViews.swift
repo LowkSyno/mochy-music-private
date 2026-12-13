@@ -91,7 +91,7 @@ struct BrowseShelvesView: View {
             }
             .padding(.vertical, 12)
         }
-        .contentMargins(.bottom, 20, for: .scrollContent)
+        .barRoom(20)
         .background(Theme.background.ignoresSafeArea())
         .navigationTitle(target.title)
         .task {

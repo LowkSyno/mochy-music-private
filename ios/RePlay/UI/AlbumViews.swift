@@ -77,7 +77,7 @@ struct AlbumView: View {
         }
         .coordinateSpace(name: "albumPage")
         .scrollDismissesKeyboard(.immediately)
-        .contentMargins(.bottom, 20, for: .scrollContent)
+        .barRoom(20)
         .background(tint.ignoresSafeArea())
         .ignoresSafeArea(edges: .top)
         .overlay(alignment: .top) {

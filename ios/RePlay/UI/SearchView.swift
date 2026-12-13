@@ -85,7 +85,7 @@ struct SearchView: View {
                     .listStyle(.plain)
                     .scrollContentBackground(.hidden)
                     .scrollDismissesKeyboard(.immediately)
-                    .contentMargins(.bottom, 20, for: .scrollContent)
+                    .barRoom(20)
                 }
             }
             .background(Theme.background.ignoresSafeArea())
@@ -126,7 +126,7 @@ struct SearchView: View {
         }
         .scrollIndicators(.hidden)
         .scrollDismissesKeyboard(.immediately)
-        .contentMargins(.bottom, 20, for: .scrollContent)
+        .barRoom(20)
     }
 
     /// one past search as a dark pill, like Android's; the cross forgets it

@@ -58,7 +58,7 @@ struct ProfileView: View {
             }
         }
         .scrollIndicators(.hidden)
-        .contentMargins(.bottom, 20, for: .scrollContent)
+        .barRoom(20)
         .background(Theme.background.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
         .sheet(isPresented: $showReport) { ReportSheet() }

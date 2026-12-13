@@ -104,7 +104,7 @@ struct LibraryView: View {
                 .padding(.top, 8)
             }
             .scrollDismissesKeyboard(.immediately)
-            .contentMargins(.bottom, 24, for: .scrollContent)
+            .barRoom(24)
             .background(Theme.background.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
             .navigationTitle("Library")
@@ -575,7 +575,7 @@ struct LibraryPlaylistsView: View {
                 .padding(.horizontal, LibraryLook.padding)
                 .padding(.top, 8)
         }
-        .contentMargins(.bottom, 24, for: .scrollContent)
+        .barRoom(24)
         .background(Theme.background.ignoresSafeArea())
         .navigationTitle("Playlists")
     }
@@ -610,7 +610,7 @@ struct LibraryAlbumsView: View {
                 .padding(.top, 8)
             }
         }
-        .contentMargins(.bottom, 24, for: .scrollContent)
+        .barRoom(24)
         .background(Theme.background.ignoresSafeArea())
         .navigationTitle("Albums")
     }

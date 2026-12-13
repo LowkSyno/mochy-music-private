@@ -128,7 +128,7 @@ struct FriendsView: View {
             }
             .padding(.bottom, 10)
         }
-        .contentMargins(.bottom, 20, for: .scrollContent)
+        .barRoom(20)
         .refreshable {
             await social.refreshFriends()
             await social.refreshBoard()

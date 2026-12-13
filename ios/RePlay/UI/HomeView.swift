@@ -61,7 +61,7 @@ struct HomeView: View {
             }
             .scrollIndicators(.hidden)
             .ignoresSafeArea(edges: .top)
-            .contentMargins(.bottom, 20, for: .scrollContent)
+            .barRoom(20)
             .background(Theme.background.ignoresSafeArea())
             .refreshable { await load() }
             .task {
