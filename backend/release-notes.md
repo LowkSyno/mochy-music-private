@@ -1,11 +1,9 @@
-Light mode is here ☀️🌙
+Albums glow now ✨
 
-- New Light & dark switch in Settings → Customisation: a glass lens that slides from the moon to the sun, with a little eclipse on the way. Tap it or drag it.
-- Flip it and the new theme spreads out from the switch instead of the whole screen snapping.
-- "Match my phone" follows your phone's own dark mode, so Re:Play turns light in the day and dark at night with it.
-- Home, Search, Library, Settings and Customisation go light. The player, Friends and album / artist / playlist pages stay dark for now; they're next.
-- The clock and battery icons at the top turn dark on light pages so you can still read them.
-- Using a look that brings its own colours? It keeps them, and the switch steps aside until you turn the look off.
-- Everyone starts on dark like before, nothing changes until you flip it.
+- Album pages light up in the colours of their cover: the page takes the shade along the bottom of the art, so every album feels like its own room.
+- The Play button wears a soft colour from the cover too, and the round buttons go see-through so the colour shows through.
+- Albums with a moving cover play it right at the top of the page, and the page shifts to match its colours. It rests once you scroll past it.
+- Moving covers follow your animated canvas setting, and stay still on Data Saver, battery saver or Wi-Fi only away from Wi-Fi.
+- Friends: your status no longer gets stuck on the song before the one you're playing.
 
-Re:Play grew out of Mochy Music by realidkroo – github.com/realidkroo/mochy-music, show it some love
+Re:Play is a fork of Mochy Music by realidkroo, go check it out at github.com/realidkroo/mochy-music
