@@ -53,6 +53,10 @@ final class Player {
     /// set when YouTube hands over a stream far longer than the song (a song with its video glued on after it, say):
     /// the song ends here instead of playing on into whatever comes next
     @ObservationIgnored private var cutAt: Double?
+    /// how long the song really is by YouTube's own count, nil for downloaded songs
+    @ObservationIgnored private var realLength: Double?
+    /// gives a song that ran dry right at its end a moment, then moves on
+    @ObservationIgnored private var endWatch: Task<Void, Never>?
     @ObservationIgnored private var streams: [String: (stream: Stream, at: Date)] = [:]
     @ObservationIgnored private var triedClients: Set<String> = []
     /// songs in a row that wouldn't play; after a few we stop skipping instead of burning through the queue
@@ -290,6 +294,8 @@ final class Player {
         position = 0
         duration = Double(song.duration)
         cutAt = nil
+        realLength = nil
+        endWatch?.cancel()
         isLoading = true
         triedClients = []
         resumeAt = nil
@@ -346,6 +352,7 @@ final class Player {
     }
 
     private func attach(_ stream: Stream, for song: Song) {
+        realLength = stream.length
         let asset = AVURLAsset(url: stream.url, options: ["AVURLAssetHTTPHeaderFieldsKey": ["User-Agent": stream.userAgent]])
         let item = AVPlayerItem(asset: asset)
         item.preferredForwardBufferDuration = 30
@@ -386,8 +393,8 @@ final class Player {
             failuresInARow = 0
             if let seconds = player.currentItem?.duration.seconds, seconds.isFinite, seconds > 0 {
                 duration = trusted(seconds)
-                if let cutAt {
-                    AppLog.note("stream is \(Int(seconds))s but the song is listed at \(Int(cutAt))s, stopping at the listed end")
+                if cutAt != nil {
+                    AppLog.note("the phone reads the stream as \(Int(seconds))s but the song is \(Int(duration))s, stopping at the song's end")
                 }
             }
             if let resume = resumeAt, resume > 1 {
@@ -452,17 +459,36 @@ final class Player {
         }
     }
 
-    /// how long the song really is: the stream's own length, unless it's way past what the song is listed at.
-    /// "Let You Down" came back at 7:11 for a 3:32 song, so the player showed 7:11 and kept going after the song.
+    /// How long the song really is. The phone works the length out from the audio file and with YouTube's files
+    /// that guess often runs long: "Let You Down" read as 7:11 for a 3:32 song, and most songs a little over, so they
+    /// sat in silence at the end waiting for a finish that never came. YouTube's own count for the stream wins, or
+    /// the song's listed length for downloaded songs, and the song ends there.
     private func trusted(_ seconds: Double) -> Double {
         guard let song = current, !isPodcast else { return seconds }
         let listed = Double(song.duration)
-        guard listed > 30, seconds > listed * 1.8 else {
+        // listed lengths are whole seconds, so being a little over them is only rounding
+        var known = listed, slack: Double = 3, tail: Double = 1.5
+        // YouTube's count wins, unless it's way past the listing too (a song with its video glued on after it)
+        if let real = realLength, !(listed > 30 && real > listed * 1.8) {
+            known = real
+            slack = 1.5
+            tail = 0.5
+        }
+        guard known > 30, seconds > known + slack else {
             cutAt = nil
             return seconds
         }
-        cutAt = listed + 1.5
-        return listed
+        cutAt = known + tail
+        return known
+    }
+
+    /// within a few seconds of where the song really ends
+    private var nearEnd: Bool {
+        guard let song = current, !isPodcast else { return false }
+        let candidates: [Double?] = [realLength, song.duration > 30 ? Double(song.duration) : nil, duration > 30 ? duration : nil]
+        let ends = candidates.compactMap { $0 }
+        guard let end = ends.min(), position > 30 else { return false }
+        return position >= end - 4
     }
 
     private func finished() {
@@ -624,7 +650,7 @@ final class Player {
             }
         }
         // the stream runs on past the song: end it where the song ends
-        if let cutAt, position >= cutAt, !seeking, player.timeControlStatus == .playing {
+        if let cutAt, position >= cutAt, !seeking, player.timeControlStatus != .paused {
             self.cutAt = nil
             finished()
             return
@@ -659,6 +685,19 @@ final class Player {
         if status == .playing { isLoading = false }
         updateNowPlaying()
         VideoMode.shared.follow(current, at: position, playing: status == .playing)
+        // right at the end the stream can run dry before the player thinks the song is over, leaving it waiting
+        // in silence: give it a moment, then move on
+        endWatch?.cancel()
+        if status == .waitingToPlayAtSpecifiedRate, nearEnd, !seeking {
+            let songId = current?.id
+            endWatch = Task { [weak self] in
+                try? await Task.sleep(nanoseconds: 2_500_000_000)
+                guard !Task.isCancelled, let self, self.current?.id == songId,
+                      self.player.timeControlStatus == .waitingToPlayAtSpecifiedRate, self.nearEnd else { return }
+                AppLog.note("the stream ran dry at the end of the song, moving on")
+                self.finished()
+            }
+        }
     }
 
     private func configureRemote() {

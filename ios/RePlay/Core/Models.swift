@@ -119,6 +119,8 @@ struct Stream {
     var userAgent: String
     var client: String
     var isHLS = false
+    /// how long the audio really is in seconds, by YouTube's own count; the phone's guess from the file can run long
+    var length: Double? = nil
 }
 
 extension Array {

@@ -455,17 +455,18 @@ actor YouTube {
                 let best = audio.first { $0["itag"].int == 140 }
                     ?? audio.max { ($0["bitrate"].int ?? 0) < ($1["bitrate"].int ?? 0) }
                 let hls = json["streamingData"]["hlsManifestUrl"].string.flatMap { URL(string: $0) }
+                let length = YouTube.realLength(of: best, in: json)
                 // the iPhone client's direct links can be refused without extra tokens; its HLS ones play fine
                 if client.name == "IOS", let hls {
                     let audioOnly = await audioPlaylist(in: hls, userAgent: client.userAgent)
-                    return Stream(url: audioOnly ?? hls, userAgent: client.userAgent, client: client.tag, isHLS: true)
+                    return Stream(url: audioOnly ?? hls, userAgent: client.userAgent, client: client.tag, isHLS: true, length: length)
                 }
                 if let link = best?["url"].string, let url = URL(string: YouTube.withPlaybackNonce(link)) {
-                    return Stream(url: url, userAgent: client.userAgent, client: client.tag)
+                    return Stream(url: url, userAgent: client.userAgent, client: client.tag, length: length)
                 }
                 if let hls {
                     let audioOnly = await audioPlaylist(in: hls, userAgent: client.userAgent)
-                    return Stream(url: audioOnly ?? hls, userAgent: client.userAgent, client: client.tag, isHLS: true)
+                    return Stream(url: audioOnly ?? hls, userAgent: client.userAgent, client: client.tag, isHLS: true, length: length)
                 }
                 await AppLog.note("\(client.tag) gave no playable audio")
             } catch {
@@ -474,6 +475,20 @@ actor YouTube {
             }
         }
         throw YouTubeError.noStream(reason)
+    }
+
+    /// How long a song's audio really is, from the numbers YouTube sends with it: the audio file's own length, else
+    /// the video's. The phone works the length out from the file itself and that guess can run long, which left songs
+    /// sitting in silence at the end waiting for a finish that never came.
+    static func realLength(of format: J?, in json: J) -> Double? {
+        let audio = json["streamingData"]["adaptiveFormats"].array.first(where: { ($0["mimeType"].string ?? "").hasPrefix("audio/") })
+        if let ms = format?["approxDurationMs"].double ?? audio?["approxDurationMs"].double, ms > 1000 {
+            return ms / 1000
+        }
+        if let seconds = json["videoDetails"]["lengthSeconds"].double, seconds > 1 {
+            return seconds
+        }
+        return nil
     }
 
     /// a plain audio file link (not HLS) that can be saved to the phone in pieces
