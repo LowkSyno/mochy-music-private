@@ -61,8 +61,6 @@ struct RootView: View {
                 .tag(AppTab.settings)
         }
         .tint(Theme.accent)
-        // TEMP screenshot check, see TempShots
-        .overlay { if let temp = TempShots.mode { TempShotsCover(mode: temp) } }
         // Mochy's floating glass: the mini player riding on the tab bar
         .overlay {
             GeometryReader { geo in
