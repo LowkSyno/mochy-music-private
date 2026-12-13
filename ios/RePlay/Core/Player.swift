@@ -50,6 +50,9 @@ final class Player {
     @ObservationIgnored private var sleepTask: Task<Void, Never>?
     /// the next song gets ready but waits for you to press play (after the sleep timer stopped the music)
     @ObservationIgnored private var startPaused = false
+    /// set when YouTube hands over a stream far longer than the song (a song with its video glued on after it, say):
+    /// the song ends here instead of playing on into whatever comes next
+    @ObservationIgnored private var cutAt: Double?
     @ObservationIgnored private var streams: [String: (stream: Stream, at: Date)] = [:]
     @ObservationIgnored private var triedClients: Set<String> = []
     /// songs in a row that wouldn't play; after a few we stop skipping instead of burning through the queue
@@ -286,6 +289,7 @@ final class Player {
         index = i
         position = 0
         duration = Double(song.duration)
+        cutAt = nil
         isLoading = true
         triedClients = []
         resumeAt = nil
@@ -381,7 +385,10 @@ final class Player {
             isLoading = false
             failuresInARow = 0
             if let seconds = player.currentItem?.duration.seconds, seconds.isFinite, seconds > 0 {
-                duration = seconds
+                duration = trusted(seconds)
+                if let cutAt {
+                    AppLog.note("stream is \(Int(seconds))s but the song is listed at \(Int(cutAt))s, stopping at the listed end")
+                }
             }
             if let resume = resumeAt, resume > 1 {
                 resumeAt = nil
@@ -443,6 +450,19 @@ final class Player {
             self.radioTask = nil
             self.save()
         }
+    }
+
+    /// how long the song really is: the stream's own length, unless it's way past what the song is listed at.
+    /// "Let You Down" came back at 7:11 for a 3:32 song, so the player showed 7:11 and kept going after the song.
+    private func trusted(_ seconds: Double) -> Double {
+        guard let song = current, !isPodcast else { return seconds }
+        let listed = Double(song.duration)
+        guard listed > 30, seconds > listed * 1.8 else {
+            cutAt = nil
+            return seconds
+        }
+        cutAt = listed + 1.5
+        return listed
     }
 
     private func finished() {
@@ -594,9 +614,18 @@ final class Player {
     private func tick(_ seconds: Double) {
         guard seconds.isFinite else { return }
         if !seeking { position = seconds }
-        if let total = player.currentItem?.duration.seconds, total.isFinite, total > 0, abs(total - duration) > 0.5 {
-            duration = total
-            updateNowPlaying()
+        if let total = player.currentItem?.duration.seconds, total.isFinite, total > 0 {
+            let length = trusted(total)
+            if abs(length - duration) > 0.5 {
+                duration = length
+                updateNowPlaying()
+            }
+        }
+        // the stream runs on past the song: end it where the song ends
+        if let cutAt, position >= cutAt, !seeking, player.timeControlStatus == .playing {
+            self.cutAt = nil
+            finished()
+            return
         }
         if player.timeControlStatus == .playing {
             // moves the live lyrics card on to the next line when it's time

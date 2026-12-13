@@ -19,7 +19,6 @@ struct PlayerView: View {
     @State private var lyricCard: LyricShareRequest?
     @State private var wallpaper: Song?
     @State private var artistLookup: ArtistLookup?
-    @State private var scrubbing: Double?
     @State private var drift = false
     /// how far the player has been pulled down to close it
     @State private var pull: CGFloat = 0
@@ -272,43 +271,7 @@ struct PlayerView: View {
         .padding(.horizontal, 32)
     }
 
-    private var scrubber: some View {
-        let total = max(player.duration, 1)
-        let shown = scrubbing ?? player.position
-        return VStack(spacing: 6) {
-            GeometryReader { geo in
-                let fraction = max(0, min(1, shown / total))
-                ZStack(alignment: .leading) {
-                    Capsule().fill(Color.white.opacity(0.22))
-                    Capsule().fill(Color.white)
-                        .frame(width: max(14, fraction * geo.size.width))
-                }
-                .frame(height: scrubbing == nil ? 6 : 11)
-                .frame(maxHeight: .infinity)
-                .contentShape(Rectangle())
-                .gesture(
-                    DragGesture(minimumDistance: 0)
-                        .onChanged { drag in
-                            scrubbing = min(max(0, drag.location.x / max(geo.size.width, 1)), 1) * total
-                        }
-                        .onEnded { _ in
-                            if let target = scrubbing { player.seek(to: target) }
-                            scrubbing = nil
-                        }
-                )
-            }
-            .frame(height: 22)
-            .animation(.spring(response: 0.3, dampingFraction: 0.7), value: scrubbing == nil)
-            HStack {
-                Text(Song.clock(shown))
-                Spacer()
-                Text(Song.clock(player.duration))
-            }
-            .font(.inter(12, .medium).monospacedDigit())
-            .foregroundStyle(Color.white.opacity(0.75))
-        }
-        .padding(.horizontal, 32)
-    }
+    private var scrubber: some View { PlayerScrubber() }
 
     /// back, play, forward: big and plain, no circle behind them
     private var controls: some View {
@@ -463,6 +426,51 @@ struct PlayerView: View {
     }
 }
 
+/// The progress bar and times. Its own view, because it reads the song's position (twice a second) and only it needs
+/// to redraw for that, not the whole player with its cover and background.
+private struct PlayerScrubber: View {
+    @State private var scrubbing: Double?
+    private var player: Player { Player.shared }
+
+    var body: some View {
+        let total = max(player.duration, 1)
+        let shown = scrubbing ?? player.position
+        VStack(spacing: 6) {
+            GeometryReader { geo in
+                let fraction = max(0, min(1, shown / total))
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.white.opacity(0.22))
+                    Capsule().fill(Color.white)
+                        .frame(width: max(14, fraction * geo.size.width))
+                }
+                .frame(height: scrubbing == nil ? 6 : 11)
+                .frame(maxHeight: .infinity)
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 0)
+                        .onChanged { drag in
+                            scrubbing = min(max(0, drag.location.x / max(geo.size.width, 1)), 1) * total
+                        }
+                        .onEnded { _ in
+                            if let target = scrubbing { player.seek(to: target) }
+                            scrubbing = nil
+                        }
+                )
+            }
+            .frame(height: 22)
+            .animation(.spring(response: 0.3, dampingFraction: 0.7), value: scrubbing == nil)
+            HStack {
+                Text(Song.clock(shown))
+                Spacer()
+                Text(Song.clock(player.duration))
+            }
+            .font(.inter(12, .medium).monospacedDigit())
+            .foregroundStyle(Color.white.opacity(0.75))
+        }
+        .padding(.horizontal, 32)
+    }
+}
+
 /// Lyrics that follow the song; tap a line to jump there, hold it to share it.
 struct LyricsPanel: View {
     let song: Song
@@ -470,19 +478,18 @@ struct LyricsPanel: View {
     var onShare: ((Int) -> Void)? = nil
     @State private var lines: [LyricLine] = []
     @State private var loading = true
+    /// the line being sung, set by LyricsClock only when it moves on, so the lines aren't redrawn twice a second
+    @State private var active: Int?
 
     private var player: Player { Player.shared }
 
-    private var active: Int? {
-        guard lines.first?.time != nil else { return nil }
-        let now = player.position + 0.35
-        return lines.last(where: { ($0.time ?? 0) <= now })?.id
-    }
-
-    /// lines further from the one being sung go softer, like Mochy's lyrics
+    /// lines near the one being sung go softer, like Mochy's lyrics; ones further off are only dimmed, because a
+    /// blur on every line of a long song made scrolling heavy
     private func blur(for id: Int) -> CGFloat {
         guard let active else { return 0 }
-        return min(CGFloat(abs(id - active)) * 0.9, 3.5)
+        let gap = abs(id - active)
+        guard gap <= 8 else { return 0 }
+        return min(CGFloat(gap) * 0.9, 3.5)
     }
 
     var body: some View {
@@ -539,11 +546,28 @@ struct LyricsPanel: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(LyricsClock(lines: lines, active: $active))
         .task(id: song.id) {
             loading = true
+            active = nil
             lines = await Lyrics.shared.lines(for: song)
             loading = false
         }
+    }
+}
+
+/// Reads the song's position (it changes twice a second) and only tells the lyrics when the line being sung changes,
+/// so only this empty view redraws on every tick.
+private struct LyricsClock: View {
+    let lines: [LyricLine]
+    @Binding var active: Int?
+
+    var body: some View {
+        let now: Double? = lines.first?.time == nil ? nil : Player.shared.position + 0.35
+        let line = now.flatMap { now in lines.last(where: { ($0.time ?? 0) <= now })?.id }
+        Color.clear
+            .onAppear { active = line }
+            .onChange(of: line) { _, fresh in active = fresh }
     }
 }
 

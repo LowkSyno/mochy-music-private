@@ -94,6 +94,7 @@ struct StatsView: View {
         .background(Theme.background.ignoresSafeArea())
         .navigationTitle("Your listening")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.visible, for: .navigationBar)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 if let shareImage {

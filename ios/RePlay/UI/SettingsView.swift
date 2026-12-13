@@ -751,6 +751,8 @@ struct SettingsGroupPage: View {
         .background(Theme.background.ignoresSafeArea())
         .navigationTitle(group.title)
         .navigationBarTitleDisplayMode(.inline)
+        // Settings hides the top bar; say so out loud here or iOS can leave this page with no back button
+        .toolbar(.visible, for: .navigationBar)
         .onAppear { nameDraft = social.me?.displayName ?? "" }
         .onChange(of: pickedPhoto) { _, item in
             Task { await upload(item) }
