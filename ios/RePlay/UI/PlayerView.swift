@@ -285,6 +285,17 @@ struct PlayerView: View {
                             Button { videoPick = song } label: {
                                 Label("Wrong video?", systemImage: "film.stack")
                             }
+                            if VideoMode.shared.isOn {
+                                Picker(selection: Binding(get: { VideoMode.shared.quality },
+                                                          set: { VideoMode.shared.setQuality($0) })) {
+                                    ForEach(VideoMode.Quality.allCases) { quality in
+                                        Text(quality.label).tag(quality)
+                                    }
+                                } label: {
+                                    Label("Video quality", systemImage: "slider.horizontal.3")
+                                }
+                                .pickerStyle(.menu)
+                            }
                         }
                     }
                     SongMenuItems(song: song)

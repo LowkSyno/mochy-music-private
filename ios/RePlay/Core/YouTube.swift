@@ -570,6 +570,38 @@ actor YouTube {
         return YouTube.bestAudio(inManifest: text, relativeTo: master)
     }
 
+    /// one picture size out of a video's HLS link, for a quality picked by hand: the biggest that isn't over it
+    func videoVariant(in master: URL, userAgent: String, height: Int) async -> URL? {
+        var request = URLRequest(url: master)
+        request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        guard let result = try? await session.data(for: request), let text = String(data: result.0, encoding: .utf8) else { return nil }
+        return YouTube.videoVariant(inManifest: text, relativeTo: master, height: height)
+    }
+
+    static func videoVariant(inManifest text: String, relativeTo master: URL, height wanted: Int) -> URL? {
+        struct Variant { let height: Int; let bandwidth: Int; let avc: Bool; let url: URL }
+        func attribute(_ name: String, in line: String) -> String? {
+            // after a ":" or ",", so BANDWIDTH doesn't find AVERAGE-BANDWIDTH
+            guard let match = line.range(of: "(?:^|[:,])\(name)=(\"[^\"]*\"|[^,]*)", options: .regularExpression) else { return nil }
+            let value = line[match].drop { $0 != "=" }.dropFirst()
+            return value.trimmingCharacters(in: CharacterSet(charactersIn: "\""))
+        }
+        let lines = text.components(separatedBy: .newlines)
+        var variants: [Variant] = []
+        for (i, line) in lines.enumerated() where line.hasPrefix("#EXT-X-STREAM-INF:") {
+            guard let size = attribute("RESOLUTION", in: line)?.split(separator: "x").compactMap({ Int($0) }), size.count == 2,
+                  let link = lines[(i + 1)...].first(where: { !$0.isEmpty && !$0.hasPrefix("#") }),
+                  let url = URL(string: link, relativeTo: master)?.absoluteURL else { continue }
+            // "1080p" is the short side, so an upright video counts the same way
+            variants.append(Variant(height: min(size[0], size[1]), bandwidth: Int(attribute("BANDWIDTH", in: line) ?? "") ?? 0,
+                                    avc: (attribute("CODECS", in: line) ?? "").contains("avc1"), url: url))
+        }
+        guard let top = variants.map(\.height).filter({ $0 <= wanted }).max() ?? variants.map(\.height).min() else { return nil }
+        let same = variants.filter { $0.height == top }
+        // H.264 plays on every iPhone, so it goes first; above 1080p YouTube only has its other format
+        return (same.filter(\.avc).max { $0.bandwidth < $1.bandwidth } ?? same.max { $0.bandwidth < $1.bandwidth })?.url
+    }
+
     static func bestAudio(inManifest text: String, relativeTo master: URL) -> URL? {
         let lines = text.components(separatedBy: .newlines).filter { $0.hasPrefix("#EXT-X-MEDIA:") && $0.contains("TYPE=AUDIO") }
         func uri(_ line: String) -> URL? {

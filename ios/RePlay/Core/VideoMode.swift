@@ -13,6 +13,7 @@ final class VideoMode {
     /// a new key, so everyone starts with videos on now that there's no Song/Video switch
     static let onKey = "rp.playerVideos"
     static let picksKey = "rp.videoPicks"
+    static let qualityKey = "rp.videoQuality"
     private static let noneMark = "none"
 
     /// the video that goes with a song: Re:Play's own find, one you picked yourself, or none at all
@@ -20,6 +21,20 @@ final class VideoMode {
         case auto
         case noVideo
         case video(String)
+    }
+
+    /// the video's picture size, picked in the player's menu; Auto fits the connection by itself
+    enum Quality: Int, CaseIterable, Identifiable {
+        case auto = 0, p2160 = 2160, p1440 = 1440, p1080 = 1080, p720 = 720, p480 = 480, p360 = 360, p240 = 240, p144 = 144
+
+        var id: Int { rawValue }
+        var label: String {
+            switch self {
+            case .auto: return "Auto"
+            case .p2160: return "4K"
+            default: return "\(rawValue)p"
+            }
+        }
     }
 
     enum Look: Equatable {
@@ -37,6 +52,8 @@ final class VideoMode {
 
     /// on unless it's turned off in Settings
     private(set) var isOn = UserDefaults.standard.object(forKey: VideoMode.onKey) as? Bool ?? true
+    /// stays where you leave it, from song to song
+    private(set) var quality = Quality(rawValue: UserDefaults.standard.integer(forKey: VideoMode.qualityKey)) ?? .auto
     private(set) var look: Look = .off
     /// videos you picked yourself, kept for good: song id → video id, or "none" for no video
     private var picks: [String: String] = UserDefaults.standard.dictionary(forKey: VideoMode.picksKey) as? [String: String] ?? [:]
@@ -53,6 +70,9 @@ final class VideoMode {
     @ObservationIgnored private var songId: String?
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var statusWatch: NSKeyValueObservation?
+    /// the video's own HLS link, to fall back on when the size picked by hand won't play
+    @ObservationIgnored private var fullStream: Stream?
+    @ObservationIgnored private var playingPicked = false
     /// song id → the video that goes with it, so going back to a song doesn't ask again
     @ObservationIgnored private var found: [String: String] = [:]
     @ObservationIgnored private var noVideo: Set<String> = []
@@ -71,6 +91,16 @@ final class VideoMode {
         } else {
             stop()
         }
+    }
+
+    func setQuality(_ new: Quality) {
+        guard new != quality else { return }
+        quality = new
+        UserDefaults.standard.set(new.rawValue, forKey: VideoMode.qualityKey)
+        // the video on screen switches over now and picks up where the song is
+        guard songId != nil, look != .off else { return }
+        songId = nil
+        followPlayer()
     }
 
     func choice(for songId: String) -> Choice {
@@ -202,8 +232,19 @@ final class VideoMode {
             self.look = .loading
             do {
                 let stream = try await YouTube.shared.videoStream(for: videoId)
+                var picked: URL?
+                if self.quality != .auto, stream.isHLS {
+                    picked = await YouTube.shared.videoVariant(in: stream.url, userAgent: stream.userAgent, height: self.quality.rawValue)
+                }
                 guard !Task.isCancelled, self.songId == song.id else { return }
-                self.attach(stream)
+                self.fullStream = stream
+                if let picked {
+                    var fixed = stream
+                    fixed.url = picked
+                    self.attach(fixed, picked: true)
+                } else {
+                    self.attach(stream)
+                }
             } catch {
                 guard !Task.isCancelled, self.songId == song.id else { return }
                 self.look = .failed
@@ -212,16 +253,19 @@ final class VideoMode {
         }
     }
 
-    private func attach(_ stream: Stream) {
+    private func attach(_ stream: Stream, picked: Bool = false) {
+        playingPicked = picked
         let asset = AVURLAsset(url: stream.url, options: ["AVURLAssetHTTPHeaderFieldsKey": ["User-Agent": stream.userAgent]])
         let item = AVPlayerItem(asset: asset)
         item.preferredForwardBufferDuration = 8
-        // 1080p at most, and lighter in Low Power Mode
-        item.preferredMaximumResolution = ProcessInfo.processInfo.isLowPowerModeEnabled
-            ? CGSize(width: 854, height: 480)
-            : CGSize(width: 1920, height: 1080)
-        // on mobile data a video plays with every song now, so it stays light there
-        item.preferredMaximumResolutionForExpensiveNetworks = CGSize(width: 854, height: 480)
+        // a size picked by hand is the only one in its link; on Auto, 1080p at most, lighter in Low Power Mode
+        // and on mobile data, where a video plays with every song
+        if !picked {
+            item.preferredMaximumResolution = ProcessInfo.processInfo.isLowPowerModeEnabled
+                ? CGSize(width: 854, height: 480)
+                : CGSize(width: 1920, height: 1080)
+            item.preferredMaximumResolutionForExpensiveNetworks = CGSize(width: 854, height: 480)
+        }
         let songId = self.songId
         statusWatch = item.observe(\.status, options: [.new]) { [weak self] observed, _ in
             let status = observed.status
@@ -240,6 +284,12 @@ final class VideoMode {
             lastSeek = .distantPast
             followPlayer()
         case .failed:
+            // the size picked by hand won't play on this iPhone (4K can need a newer one): Auto takes over
+            if playingPicked, let full = fullStream {
+                AppLog.note("picked video quality wouldn't play, back to auto")
+                attach(full)
+                return
+            }
             look = .failed
             AppLog.note("video link refused")
         default:
@@ -251,6 +301,8 @@ final class VideoMode {
         task?.cancel()
         task = nil
         statusWatch = nil
+        fullStream = nil
+        playingPicked = false
         player.pause()
         player.replaceCurrentItem(with: nil)
         songId = nil
