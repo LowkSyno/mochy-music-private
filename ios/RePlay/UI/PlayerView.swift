@@ -447,17 +447,18 @@ struct PlayerView: View {
                     Image(systemName: "list.bullet").frame(width: 40, height: 40)
                 }
             }
-            .font(.system(size: 18, weight: .semibold))
+            .font(.system(size: 18, weight: .medium))
         }
         .padding(.horizontal, 16)
         .padding(.top, 14)
         .padding(.bottom, 6)
         .background(
-            UnevenRoundedRectangle(topLeadingRadius: 30, topTrailingRadius: 30, style: .continuous)
-                .fill(Color.white.opacity(0.07))
+            // Mochy's flagship card: barely-there glass with a hairline edge, so the cover's colours show through
+            UnevenRoundedRectangle(topLeadingRadius: 24, topTrailingRadius: 24, style: .continuous)
+                .fill(Color.white.opacity(0.025))
                 .overlay(
-                    UnevenRoundedRectangle(topLeadingRadius: 30, topTrailingRadius: 30, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.1), lineWidth: 1)
+                    UnevenRoundedRectangle(topLeadingRadius: 24, topTrailingRadius: 24, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.08), lineWidth: 1.15)
                 )
                 .ignoresSafeArea(edges: .bottom)
         )
