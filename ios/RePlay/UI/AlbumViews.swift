@@ -20,6 +20,12 @@ struct AlbumView: View {
     @State private var tint: Color = Theme.background
     /// the Play button's colour, taken from the cover; nil until the cover is in
     @State private var accent: Color?
+    /// the album's moving cover, and the page colours from its first frame, used once it plays
+    @State private var motion: URL?
+    @State private var motionReady = false
+    @State private var motionTint: Color?
+    @State private var motionAccent: Color?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var screenHeight: CGFloat = 820
     @State private var aboutOpen = false
     @State private var searching = false
@@ -108,6 +114,9 @@ struct AlbumView: View {
             guard page == nil else { return }
             await load()
         }
+        .task(id: page?.id) {
+            await loadMotion()
+        }
     }
 
     // MARK: - the top: cover, title, artists, chips and buttons
@@ -160,6 +169,20 @@ struct AlbumView: View {
                     AsyncImage(url: list.artworkURL) { phase in
                         if case .success(let image) = phase { image.resizable().scaledToFill() } else { Color.white.opacity(0.04) }
                     }
+                }
+                // the moving cover fades in over the photo once its first frame is up
+                if let motion, !reduceMotion {
+                    LoopingVideo(url: motion, onReady: {
+                        withAnimation(.easeOut(duration: 0.6)) {
+                            motionReady = true
+                            if let motionTint { tint = motionTint }
+                            if let motionAccent { accent = motionAccent }
+                        }
+                    }, onFail: {
+                        withAnimation(.easeOut(duration: 0.3)) { motionReady = false }
+                    })
+                    .frame(width: geo.size.width, height: band + pull)
+                    .opacity(motionReady ? 1 : 0)
                 }
             }
             .frame(width: geo.size.width, height: band + pull)
@@ -390,6 +413,33 @@ struct AlbumView: View {
         }
     }
 
+    /// The album's moving cover (Apple Music's motion art), when it has one: the tall one fits the top of the page best.
+    /// The page's colours come from the loop's own still, so the moving cover melts into the page too. Off with Low Power
+    /// Mode, Reduce Motion or "Moving covers" switched off in Settings.
+    private func loadMotion() async {
+        guard motion == nil, let page, !reduceMotion, !ProcessInfo.processInfo.isLowPowerModeEnabled,
+              UserDefaults.standard.object(forKey: Player.movingCoversKey) as? Bool ?? true else { return }
+        let artist = page.mainArtist?.name ?? page.artists.first?.name ?? fallbackArtist
+        guard !artist.isEmpty else { return }
+        var found: URL?
+        var still: URL?
+        if let apple = await AppleMusicArt.shared.motion(title: page.title, album: page.title, artist: artist) {
+            found = apple.tall ?? apple.square
+            still = apple.tall != nil ? apple.tallPreview : apple.preview
+        }
+        if found == nil { found = await CanvasSources.albumLoop(album: page.title, artist: artist) }
+        guard let found, !Task.isCancelled else { return }
+        if let still, let (data, response) = try? await URLSession.shared.data(from: still),
+           (response as? HTTPURLResponse)?.statusCode == 200,
+           let image = UIImage(data: data), let ambient = Covers.ambient(of: image) {
+            motionTint = Color(hexString: ambient.page)
+            motionAccent = Color(hexString: ambient.accent)
+        }
+        guard !Task.isCancelled else { return }
+        motion = found
+        AppLog.note("album page: moving cover")
+    }
+
     /// the big cover, and the page's colour taken from it
     private func loadCover(_ url: URL?) async {
         guard let url, cover == nil,
@@ -401,8 +451,11 @@ struct AlbumView: View {
         let pageColor = ambient.map { Color(hexString: $0.page) } ?? Color(hexString: Covers.palette(of: image).deep)
         withAnimation(.easeOut(duration: 0.45)) {
             cover = image
-            tint = pageColor
-            accent = ambient.map { Color(hexString: $0.accent) }
+            // once the moving cover plays, the page keeps the colours of its frame instead
+            if !motionReady {
+                tint = pageColor
+                accent = ambient.map { Color(hexString: $0.accent) }
+            }
         }
     }
 }

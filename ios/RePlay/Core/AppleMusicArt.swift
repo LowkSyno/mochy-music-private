@@ -266,6 +266,8 @@ struct CoverMotion: Sendable, Equatable {
     var tall: URL?
     /// a still of the loop, shown until the video starts
     var preview: URL?
+    /// a still of the tall loop, when there is one
+    var tallPreview: URL? = nil
 }
 
 extension AppleMusicArt {
@@ -342,7 +344,8 @@ extension AppleMusicArt {
         var preview: URL?
         if let frame = square?.frame { preview = Self.sized(frame, width: 1200, height: 1200, format: "jpg") }
         else if let frame = tall?.frame { preview = Self.sized(frame, width: 900, height: 1200, format: "jpg") }
-        return CoverMotion(square: square?.url, tall: tall?.url, preview: preview)
+        let tallPreview = tall?.frame.flatMap { Self.sized($0, width: 900, height: 1200, format: "jpg") }
+        return CoverMotion(square: square?.url, tall: tall?.url, preview: preview, tallPreview: tallPreview)
     }
 
     /// a catalog search, asking the US catalog when this country has no Apple Music

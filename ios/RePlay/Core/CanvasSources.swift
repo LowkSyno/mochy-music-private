@@ -35,6 +35,11 @@ actor CanvasSources {
         return found
     }
 
+    /// an album's moving cover by name, for the album page when Apple Music's own lookup finds none
+    static func albumLoop(album: String, artist: String) async -> URL? {
+        await boidu(album: album, artist: artist)
+    }
+
     /// an album's moving cover, by album and artist
     private static func boidu(album: String, artist: String) async -> URL? {
         guard let json = await LyricSources.getJSON("https://artwork.boidu.dev/", ["s": album, "a": artist]),
