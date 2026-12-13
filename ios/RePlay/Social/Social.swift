@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import UIKit
 
 /// Someone's friends profile: the name friends search for and the code they share.
 struct Profile: Hashable, Identifiable {
@@ -157,6 +158,12 @@ final class Social {
     @ObservationIgnored private var live: Realtime?
     @ObservationIgnored private var liveToken: String?
     @ObservationIgnored private var heartbeat: Task<Void, Never>?
+    /// re-reads friends' statuses every so often, so a dropped live connection can't leave one stuck on an old song
+    @ObservationIgnored private var statusWatch: Task<Void, Never>?
+    /// one status send at a time: two at once could land out of order and leave friends seeing the older song
+    @ObservationIgnored private var sending = false
+    @ObservationIgnored private var sendAgain = false
+    @ObservationIgnored private var sendAgainForced = false
     @ObservationIgnored private var refreshSoon: Task<Void, Never>?
     @ObservationIgnored private var playing: Song?
     @ObservationIgnored private var lastPlayingAt = Date()
@@ -231,6 +238,7 @@ final class Social {
         await refreshFriends()
         await connectLive()
         startHeartbeat()
+        startStatusWatch()
         await publish(force: true)
         await uploadWeeks()
     }
@@ -587,7 +595,25 @@ final class Social {
         Task { await publish() }
     }
 
+    /// sends your status; a send asked for while one is on its way goes right after it, with what's playing by then
     private func publish(force: Bool = false) async {
+        if sending {
+            sendAgain = true
+            sendAgainForced = sendAgainForced || force
+            return
+        }
+        sending = true
+        defer { sending = false }
+        var forced = force
+        repeat {
+            sendAgain = false
+            await sendStatus(force: forced)
+            forced = sendAgainForced
+            sendAgainForced = false
+        } while sendAgain
+    }
+
+    private func sendStatus(force: Bool) async {
         guard let api, let mine = me else { return }
         let quiet = playing == nil && Date().timeIntervalSince(lastPlayingAt) > 10 * 60
         let shown = (status == "online" && quiet) ? "idle" : status
@@ -617,6 +643,35 @@ final class Social {
     private static func orNull(_ value: String?) -> Any {
         if let value { return value }
         return NSNull()
+    }
+
+    /// every 30 seconds while the app is on screen, friends' statuses are read again
+    private func startStatusWatch() {
+        guard statusWatch == nil else { return }
+        statusWatch = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 30_000_000_000)
+                guard !Task.isCancelled, let self else { return }
+                guard UIApplication.shared.applicationState == .active, self.state == .ready else { continue }
+                await self.refreshStatuses()
+            }
+        }
+    }
+
+    private func refreshStatuses() async {
+        guard let api, !friends.isEmpty else { return }
+        let ids = friends.map(\.id)
+        guard let rows = try? await api.rest("GET", "presence", ["user_id": "in.(\(ids.joined(separator: ",")))"]).array else { return }
+        var byId: [String: Presence] = [:]
+        for row in rows {
+            if let p = Presence(row) { byId[p.userId] = p }
+        }
+        let updated = friends.map { friend in
+            guard let fresh = byId[friend.id], fresh != friend.presence else { return friend }
+            return Friend(profile: friend.profile, presence: fresh)
+        }
+        // set even when nothing changed: someone whose last check-in got too old now shows as offline
+        friends = Social.sorted(updated)
     }
 
     private func startHeartbeat() {

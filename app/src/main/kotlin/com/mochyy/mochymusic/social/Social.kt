@@ -197,6 +197,8 @@ private const val CodeLetters = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 object Social {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val lock = Mutex()
+    // one status send at a time: two at once could land out of order and leave friends seeing the older song
+    private val sendLock = Mutex()
     private var client: SupabaseClient? = null
     private var appContext: Context? = null
 
@@ -514,7 +516,10 @@ object Social {
         if (_state.value is SocialState.Ready) scope.launch { publish(context.applicationContext, force = true) }
     }
 
-    private suspend fun publish(context: Context, force: Boolean = false) {
+    private suspend fun publish(context: Context, force: Boolean = false) = sendLock.withLock { send(context, force) }
+
+    // reads what's playing only once it's this send's turn, so the last send out is always the newest song
+    private suspend fun send(context: Context, force: Boolean) {
         val c = client ?: return
         val me = myId() ?: return
         val picked = SocialStatus.of(context.dataStore.get(SocialStatusKey, SocialStatus.ONLINE.name))
