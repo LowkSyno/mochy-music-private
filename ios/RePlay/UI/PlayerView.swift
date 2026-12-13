@@ -49,6 +49,11 @@ struct PlayerView: View {
                         }
                         .transition(.opacity)
                     } else {
+                        if VideoMode.shared.isOn, !player.isPodcast {
+                            // the music video fills the whole screen behind everything, like on Android
+                            VideoBackdrop()
+                                .transition(.opacity)
+                        }
                         cover(song, width: geo.size.width, height: coverHeight, top: top)
                             .padding(.top, -top)
                             .transition(.opacity)
@@ -199,13 +204,12 @@ struct PlayerView: View {
             if let moving = player.movingCover, !reduceMotion, !showsVideo {
                 MovingCoverLayer(url: moving, backup: player.movingCoverBackup).id(moving)
             }
-            if video.isOn, !player.isPodcast {
-                // the music video fades in over both once it's ready
-                VideoStage()
-            }
         }
         .frame(width: width, height: height)
         .clipped()
+        // once the full screen video plays the cover steps aside; the spot stays, for swiping songs
+        .opacity(showsVideo ? 0 : 1)
+        .animation(.easeInOut(duration: 0.45), value: showsVideo)
         // fades into the colour below instead of ending on a hard edge; a video keeps more of itself before the fade
         .mask(
             LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: showsVideo ? 0.82 : 0.62),
