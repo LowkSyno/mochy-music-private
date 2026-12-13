@@ -9,7 +9,11 @@ import android.os.Looper
 import android.view.PixelCopy
 import android.view.View
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -79,8 +83,21 @@ private val ToggleWidth = 124.dp
 private val ToggleHeight = 56.dp
 private val TogglePad = 5.dp
 
-// how the lens settles: a little overshoot, like glass that has weight
-private val LensSpring = spring<Float>(dampingRatio = 0.72f, stiffness = 260f)
+// how the lens settles after a drag lets go part way: unhurried, with a little give, like glass that has weight
+private val LensSpring = spring<Float>(dampingRatio = 0.8f, stiffness = 110f)
+
+// a full run from one end: eases in, drifts slowly through the eclipse so it can be seen, then carries on and
+// presses a touch past the end before settling
+private fun lensMotion(from: Float, to: Float): AnimationSpec<Float> =
+    if (abs(to - from) < 0.9f) LensSpring
+    else keyframes {
+        durationMillis = 880
+        fun at(p: Float) = from + (to - from) * p
+        from at 0 using CubicBezierEasing(0.4f, 0f, 0.6f, 1f)
+        at(0.45f) at 330 using LinearEasing
+        at(0.57f) at 520 using CubicBezierEasing(0.3f, 0f, 0.25f, 1f)
+        at(1.03f) at 760 using FastOutSlowInEasing
+    }
 
 /**
  * The light and dark switch. [light] is what the app is now; [onFlip] is called once the lens has been sent to the
@@ -103,12 +120,12 @@ fun ThemeToggle(
 
     // the app turned on its own, the phone going dark while following it: the lens goes along
     LaunchedEffect(light) {
-        if (!dragging) t.animateTo(if (light) 1f else 0f, LensSpring)
+        if (!dragging) { val to = if (light) 1f else 0f; t.animateTo(to, lensMotion(t.value, to)) }
     }
 
     fun commit(toLight: Boolean) {
         haptic.performHapticFeedback(if (toLight) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff)
-        scope.launch { t.animateTo(if (toLight) 1f else 0f, LensSpring) }
+        scope.launch { val to = if (toLight) 1f else 0f; t.animateTo(to, lensMotion(t.value, to)) }
         if (toLight != currentLight) flip(toLight, bounds.center)
     }
 
@@ -134,7 +151,7 @@ fun ThemeToggle(
                 detectHorizontalDragGestures(
                     onDragStart = {
                         dragging = true
-                        travel = size.width * 0.44f - TogglePad.toPx() * 2f
+                        travel = (size.width - TogglePad.toPx() * 2f) * 0.46f
                         lastDx = 0f
                     },
                     onDragEnd = {
@@ -163,21 +180,26 @@ fun ThemeToggle(
 }
 
 // the whole switch in one pass, every colour taken from where the lens is rather than from the theme so it moves without a jump when the page underneath turns
-private fun DrawScope.drawToggle(t: Float) {
+private fun DrawScope.drawToggle(raw: Float) {
+    // the spring's overshoot never carries the lens out of the pill, it presses it a little flatter against the end instead
+    val t = raw.coerceIn(0f, 1f)
+    val press = (max(raw - 1f, -raw)).coerceIn(0f, 0.2f)
+    // the glass stays dark through the eclipse and only clears to silver once the sun is coming out
+    val lit = smooth((t - 0.5f) / 0.42f)
     val pad = TogglePad.toPx()
     val h = size.height
     val w = size.width
     val track = RoundRect(0f, 0f, w, h, CornerRadius(h / 2f))
 
     // the pill: clear glass on the dark, frosted silver on the light, with a thin bevel
-    val trackFill = lerp(Color.White.copy(alpha = 0.06f), Color.Black.copy(alpha = 0.045f), t)
+    val trackFill = lerp(Color.White.copy(alpha = 0.06f), Color.Black.copy(alpha = 0.045f), lit)
     val trackPath = Path().apply { addRoundRect(track) }
     drawPath(trackPath, trackFill)
     clipPath(trackPath) {
         // a little shade pooled at the top inside edge, the pill reads as pressed in
         drawRect(
             Brush.verticalGradient(
-                0f to lerp(Color.Black.copy(alpha = 0.35f), Color.Black.copy(alpha = 0.07f), t),
+                0f to lerp(Color.Black.copy(alpha = 0.35f), Color.Black.copy(alpha = 0.07f), lit),
                 0.45f to Color.Transparent,
             ),
         )
@@ -185,30 +207,35 @@ private fun DrawScope.drawToggle(t: Float) {
     drawPath(
         trackPath,
         Brush.verticalGradient(
-            0f to lerp(Color.White.copy(alpha = 0.20f), Color.Black.copy(alpha = 0.07f), t),
-            1f to lerp(Color.White.copy(alpha = 0.07f), Color.White.copy(alpha = 0.95f), t),
+            0f to lerp(Color.White.copy(alpha = 0.20f), Color.Black.copy(alpha = 0.07f), lit),
+            1f to lerp(Color.White.copy(alpha = 0.07f), Color.White.copy(alpha = 0.95f), lit),
         ),
         style = Stroke(width = 1.dp.toPx()),
     )
 
     // the lens: wide at either end, squeezed to a round drop in the middle of its run
     val innerH = h - pad * 2f
-    val restW = w * 0.56f
+    val innerW = w - pad * 2f
+    val restW = innerW * 0.54f
     val squeeze = 4f * t * (1f - t)
-    val lensW = restW + (innerH - restW) * squeeze
-    val lensH = innerH * (1f + 0.03f * squeeze)
+    val lensW = (restW + (innerH - restW) * squeeze) * (1f - press * 0.35f)
+    val lensH = innerH * (1f + 0.03f * squeeze + press * 0.06f)
     val leftCx = pad + restW / 2f
     val rightCx = w - pad - restW / 2f
+    val sunX = pad + innerW * 0.25f
+    val moonX = w - pad - innerW * 0.25f
     val cx = rightCx + (leftCx - rightCx) * t
     val cy = h / 2f
 
     // the small sun and moon on the pill, fading as the lens comes over them
-    val faint = lerp(Color.White.copy(alpha = 0.5f), Color.Black.copy(alpha = 0.38f), t)
+    val faint = lerp(Color.White.copy(alpha = 0.5f), Color.Black.copy(alpha = 0.38f), lit)
     val iconR = innerH * 0.13f
-    val sunShown = (abs(cx - leftCx) / (restW * 0.55f)).coerceIn(0f, 1f)
-    val moonShown = (abs(cx - rightCx) / (restW * 0.55f)).coerceIn(0f, 1f)
-    if (sunShown > 0.01f) drawSmallSun(Offset(leftCx, cy), iconR, faint.copy(alpha = faint.alpha * sunShown))
-    if (moonShown > 0.01f) drawSmallMoon(Offset(rightCx, cy), iconR, faint.copy(alpha = faint.alpha * moonShown))
+    // each one comes back only once the lens's edge has cleared it, so it never ghosts through the glass
+    val clear = lensW / 2f + iconR * 1.4f
+    val sunShown = ((abs(cx - sunX) - clear) / (restW * 0.22f)).coerceIn(0f, 1f)
+    val moonShown = ((abs(cx - moonX) - clear) / (restW * 0.22f)).coerceIn(0f, 1f)
+    if (sunShown > 0.01f) drawSmallSun(Offset(sunX, cy), iconR, faint.copy(alpha = faint.alpha * sunShown))
+    if (moonShown > 0.01f) drawSmallMoon(Offset(moonX, cy), iconR, faint.copy(alpha = faint.alpha * moonShown))
 
     val lens = RoundRect(cx - lensW / 2f, cy - lensH / 2f, cx + lensW / 2f, cy + lensH / 2f, CornerRadius(lensH / 2f))
     val lensPath = Path().apply { addRoundRect(lens) }
@@ -217,7 +244,7 @@ private fun DrawScope.drawToggle(t: Float) {
     clipPath(lensPath, clipOp = ClipOp.Difference) { drawIntoNative { canvas ->
         val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
             color = android.graphics.Color.TRANSPARENT
-            setShadowLayer(7.dp.toPx(), 0f, 2.5.dp.toPx(), lerp(Color.Black.copy(alpha = 0.55f), Color.Black.copy(alpha = 0.16f), t).toArgb())
+            setShadowLayer(7.dp.toPx(), 0f, 2.5.dp.toPx(), lerp(Color.Black.copy(alpha = 0.55f), Color.Black.copy(alpha = 0.16f), lit).toArgb())
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             canvas.drawRoundRect(lens.left, lens.top, lens.right, lens.bottom, lensH / 2f, lensH / 2f, paint)
@@ -228,8 +255,8 @@ private fun DrawScope.drawToggle(t: Float) {
     drawPath(
         lensPath,
         Brush.radialGradient(
-            0f to lerp(Color.White.copy(alpha = 0.05f), Color.White.copy(alpha = 0.72f), t),
-            1f to lerp(Color.White.copy(alpha = 0.16f), Color.White.copy(alpha = 0.97f), t),
+            0f to lerp(Color.White.copy(alpha = 0.025f), Color.White.copy(alpha = 0.72f), lit),
+            1f to lerp(Color.White.copy(alpha = 0.10f), Color.White.copy(alpha = 0.97f), lit),
             center = Offset(cx, cy),
             radius = max(lensW, lensH) * 0.62f,
         ),
@@ -254,7 +281,7 @@ private fun DrawScope.drawToggle(t: Float) {
     clipPath(lensPath) {
         drawOval(
             Brush.verticalGradient(
-                0f to Color.White.copy(alpha = mix(0.30f, 0.9f, t)),
+                0f to Color.White.copy(alpha = mix(0.14f, 0.9f, lit)),
                 1f to Color.Transparent,
                 startY = lens.top,
                 endY = lens.top + lensH * 0.5f,
@@ -268,8 +295,8 @@ private fun DrawScope.drawToggle(t: Float) {
         lensPath,
         Brush.linearGradient(
             0f to Color.White.copy(alpha = 0.9f),
-            0.35f to Color.White.copy(alpha = mix(0.22f, 0.5f, t)),
-            0.7f to lerp(Color.White.copy(alpha = 0.12f), Color.Black.copy(alpha = 0.10f), t),
+            0.35f to Color.White.copy(alpha = mix(0.22f, 0.5f, lit)),
+            0.7f to lerp(Color.White.copy(alpha = 0.12f), Color.Black.copy(alpha = 0.10f), lit),
             1f to Color.White.copy(alpha = 0.7f),
             start = Offset(lens.left, lens.top),
             end = Offset(lens.right, lens.bottom),
@@ -279,7 +306,7 @@ private fun DrawScope.drawToggle(t: Float) {
     // and the inner edge of the glass, a thinner line a little way in
     val inset = 3.2.dp.toPx()
     drawRoundRect(
-        color = lerp(Color.White.copy(alpha = 0.16f), Color.Black.copy(alpha = 0.06f), t),
+        color = lerp(Color.White.copy(alpha = 0.16f), Color.Black.copy(alpha = 0.06f), lit),
         topLeft = Offset(lens.left + inset, lens.top + inset),
         size = Size(lensW - inset * 2f, lensH - inset * 2f),
         cornerRadius = CornerRadius((lensH - inset * 2f) / 2f),
@@ -287,7 +314,7 @@ private fun DrawScope.drawToggle(t: Float) {
     )
 
     // the moon becoming the sun
-    drawCelestial(Offset(cx, cy), innerH * 0.21f, t)
+    drawCelestial(Offset(cx, cy), innerH * 0.21f, t, lit)
 }
 
 private inline fun DrawScope.drawIntoNative(block: (android.graphics.Canvas) -> Unit) {
@@ -295,12 +322,13 @@ private inline fun DrawScope.drawIntoNative(block: (android.graphics.Canvas) -> 
 }
 
 // crescent at 0, a thin eclipse ring halfway, a dark sun with its rays at 1
-private fun DrawScope.drawCelestial(center: Offset, r: Float, t: Float) {
-    val ink = lerp(Color.White, Color(0xFF17171A), ((t - 0.42f) / 0.3f).coerceIn(0f, 1f))
-    if (t <= 0.5f) {
-        // the shadow disc slides over the moon until only its rim is left lit
-        val a = smooth(t / 0.5f)
-        val shadowR = r * 0.84f
+private fun DrawScope.drawCelestial(center: Offset, r: Float, t: Float, lit: Float) {
+    // white on the dark glass, turning dark only once the glass has mostly cleared
+    val ink = lerp(Color.White, Color(0xFF17171A), smooth((lit - 0.3f) / 0.35f))
+    if (t <= 0.56f) {
+        // the shadow disc slides over the moon until only its rim is left lit, and holds there a moment
+        val a = smooth(t / 0.45f)
+        val shadowR = r * 0.88f
         val shadow = Offset(center.x + r * 0.62f * (1f - a), center.y - r * 0.42f * (1f - a))
         drawContext.canvas.saveLayer(Rect(center, r * 1.2f), androidx.compose.ui.graphics.Paint())
         drawCircle(ink, r, center)
@@ -313,12 +341,12 @@ private fun DrawScope.drawCelestial(center: Offset, r: Float, t: Float) {
         }
     } else {
         // the ring tightens and fills to the sun's dark face, the rays turning out from it
-        val b = smooth((t - 0.5f) / 0.5f)
+        val b = smooth((t - 0.56f) / 0.4f)
         val outer = r * (1f - 0.30f * b)
-        val hole = r * 0.84f * (1f - b)
+        val hole = r * 0.88f * (1f - b)
         drawContext.canvas.saveLayer(Rect(center, r * 1.2f), androidx.compose.ui.graphics.Paint())
         drawCircle(ink, outer, center)
-        if (hole > 0.5f) drawCircle(Color.Black, hole, center, blendMode = BlendMode.Clear)
+        if (hole > r * 0.1f) drawCircle(Color.Black, hole, center, blendMode = BlendMode.Clear)
         drawContext.canvas.restore()
         if (b > 0.05f) {
             val inner = outer + r * 0.24f
