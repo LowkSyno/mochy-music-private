@@ -72,7 +72,7 @@ enum LinkReader {
     private static let browser = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
 
     /// the most songs one import brings over
-    private static let most = 1000
+    private static let most = 2000
 
     private static let spotifyPattern = #"(?:open\.spotify\.com/(?:intl-[a-zA-Z-]+/)?(?:embed/)?(?:user/[^/?#]+/)?|spotify:(?:user:[^:]+:)?)(playlist|album|track)[/:]([A-Za-z0-9]{22})"#
     private static let applePattern = #"(?:music|geo\.music|beta\.music|classical\.music|itunes)\.apple\.com/(?:([a-zA-Z]{2})/)?(playlist|album|song)/(?:[^/?#]+/)?(pl\.[A-Za-z0-9._-]+|\d+)"#
@@ -160,11 +160,140 @@ enum LinkReader {
         return final
     }
 
-    // MARK: - Spotify (its public embed page)
+    // MARK: - Spotify (its web API with a guest pass for the whole list, else its public embed page)
 
     private static func spotify(_ link: String) async throws -> ImportedList {
         guard let g = groups(spotifyPattern, in: link) else { throw LinkImportError.notALink }
         let kind = g[1].lowercased(), id = g[2]
+        // the embed page only ever lists the first 100 songs, so the whole list comes from Spotify's web API with the
+        // guest pass its web player uses before anyone signs in, the way Android's Spotify module does it
+        if let token = await spotifyGuestPass(),
+           let list = await spotifyAPI(kind: kind, id: id, token: token), !list.tracks.isEmpty {
+            return list
+        }
+        return try await spotifyEmbed(kind: kind, id: id)
+    }
+
+    private static let desktop = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36"
+    private static let spotifyAPIBase = "https://api.spotify.com/v1"
+
+    /// the short-lived guest pass Spotify's web player starts with; fetched fresh each time, never stored or logged
+    private static func spotifyGuestPass() async -> String? {
+        guard let url = URL(string: "https://open.spotify.com/get_access_token?reason=transport&productType=web-player") else { return nil }
+        var request = URLRequest(url: url)
+        request.setValue(desktop, forHTTPHeaderField: "User-Agent")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        guard let fetched = try? await session.data(for: request),
+              (fetched.1 as? HTTPURLResponse)?.statusCode == 200,
+              let token = J(data: fetched.0)["accessToken"].string, token.count >= 20 else { return nil }
+        return token
+    }
+
+    private static func spotifyJSON(_ address: String, token: String) async -> (code: Int, json: J) {
+        guard let url = URL(string: address) else { return (0, J(nil)) }
+        var request = URLRequest(url: url)
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        guard let fetched = try? await session.data(for: request) else { return (0, J(nil)) }
+        return ((fetched.1 as? HTTPURLResponse)?.statusCode ?? 0, J(data: fetched.0))
+    }
+
+    /// a playlist, album or song through Spotify's web API, 100 songs a page; nil when Spotify says no
+    private static func spotifyAPI(kind: String, id: String, token: String) async -> ImportedList? {
+        switch kind {
+        case "playlist":
+            var meta = J(nil)
+            var market = "US"
+            for candidate in spotifyMarkets {
+                let answer = await spotifyJSON("\(spotifyAPIBase)/playlists/\(id)?market=\(candidate)&fields=name,owner(display_name,id),images", token: token)
+                if answer.code == 200 {
+                    meta = answer.json
+                    market = candidate
+                    break
+                }
+                if answer.code == 401 { return nil }
+            }
+            guard let name = meta["name"].string else { return nil }
+            var tracks: [ImportTrack] = []
+            var next: String? = "\(spotifyAPIBase)/playlists/\(id)/tracks?limit=100&market=\(market)"
+            var triedItems = false
+            var pages = 0
+            while let page = next, pages < 40, tracks.count < most {
+                pages += 1
+                let answer = await spotifyJSON(page, token: token)
+                // newer playlists can live under /items instead
+                if answer.code == 403 || answer.code == 404, !triedItems {
+                    triedItems = true
+                    next = "\(spotifyAPIBase)/playlists/\(id)/items?limit=100&market=\(market)"
+                    continue
+                }
+                guard answer.code == 200 else { break }
+                triedItems = true
+                for entry in answer.json["items"].array {
+                    let row = entry["track"].exists ? entry["track"] : entry["item"]
+                    if let track = spotifyTrack(row) { tracks.append(track) }
+                }
+                next = answer.json["next"].string.flatMap { $0.hasPrefix(spotifyAPIBase) ? $0 : nil }
+            }
+            guard !tracks.isEmpty else { return nil }
+            let owner = meta["owner"]["display_name"].string ?? meta["owner"]["id"].string
+            return ImportedList(source: .spotify, name: name, by: owner, cover: largestImage(meta["images"]),
+                                tracks: tracks, single: false, note: nil)
+        case "album":
+            for market in spotifyMarkets {
+                let answer = await spotifyJSON("\(spotifyAPIBase)/albums/\(id)?market=\(market)", token: token)
+                if answer.code == 401 { return nil }
+                guard answer.code == 200, let name = answer.json["name"].string else { continue }
+                var tracks = answer.json["tracks"]["items"].array.compactMap { spotifyTrack($0) }
+                var next = answer.json["tracks"]["next"].string
+                var pages = 0
+                while let page = next, page.hasPrefix(spotifyAPIBase), pages < 20 {
+                    pages += 1
+                    let more = await spotifyJSON(page, token: token)
+                    guard more.code == 200 else { break }
+                    tracks += more.json["items"].array.compactMap { spotifyTrack($0) }
+                    next = more.json["next"].string
+                }
+                guard !tracks.isEmpty else { return nil }
+                return ImportedList(source: .spotify, name: name, by: answer.json["artists"][0]["name"].string,
+                                    cover: largestImage(answer.json["images"]), tracks: tracks, single: false, note: nil)
+            }
+            return nil
+        case "track":
+            for market in spotifyMarkets {
+                let answer = await spotifyJSON("\(spotifyAPIBase)/tracks/\(id)?market=\(market)", token: token)
+                if answer.code == 401 { return nil }
+                guard answer.code == 200, let track = spotifyTrack(answer.json) else { continue }
+                return ImportedList(source: .spotify, name: track.title, by: track.artists.first,
+                                    cover: largestImage(answer.json["album"]["images"]), tracks: [track], single: true, note: nil)
+            }
+            return nil
+        default:
+            return nil
+        }
+    }
+
+    /// the phone's own country first, then the big stores, so songs locked to a region still turn up
+    private static var spotifyMarkets: [String] {
+        var out: [String] = []
+        if let region = Locale.current.region?.identifier, region.count == 2 { out.append(region.uppercased()) }
+        for market in ["US", "GB", "JP"] where !out.contains(market) { out.append(market) }
+        return out
+    }
+
+    private static func spotifyTrack(_ row: J) -> ImportTrack? {
+        guard row["type"].string != "episode", let title = row["name"].string, !title.isEmpty else { return nil }
+        return ImportTrack(title: title, artists: row["artists"].array.compactMap { $0["name"].string },
+                           seconds: (row["duration_ms"].int ?? 0) / 1000)
+    }
+
+    private static func largestImage(_ images: J) -> URL? {
+        let best = images.array.max(by: { ($0["width"].int ?? 0) < ($1["width"].int ?? 0) }) ?? images[0]
+        return best["url"].string.flatMap { URL(string: $0) }
+    }
+
+    /// the public embed page: no pass needed, but Spotify only puts the first 100 songs on it
+    private static func spotifyEmbed(kind: String, id: String) async throws -> ImportedList {
         guard let url = URL(string: "https://open.spotify.com/embed/\(kind)/\(id)") else { throw LinkImportError.notALink }
         let (data, response) = try await get(url)
         guard response.statusCode == 200, let page = String(data: data, encoding: .utf8) else {
@@ -189,8 +318,11 @@ enum LinkReader {
         let cover = entity["coverArt"]["sources"].array
             .max { ($0["width"].int ?? 0) < ($1["width"].int ?? 0) }?["url"].string
         let by = entity["subtitle"].string?.replacingOccurrences(of: "\u{00a0}", with: " ")
+        let note = kind == "playlist" && tracks.count >= 100
+            ? "Spotify only shows the first 100 songs of a shared link right now, so a longer playlist comes over cut short."
+            : nil
         return ImportedList(source: .spotify, name: name, by: by, cover: cover.flatMap { URL(string: $0) },
-                            tracks: tracks, single: kind == "track", note: nil)
+                            tracks: tracks, single: kind == "track", note: note)
     }
 
     /// "Artist, Other Artist" from a row's subtitle, or its artists list
@@ -416,53 +548,7 @@ enum LinkReader {
 
     /// the best YouTube Music song for one from another service, or nil when nothing is close enough
     static func match(_ track: ImportTrack) async -> Song? {
-        if let song = track.song { return song }
-        let main = track.artists.first ?? ""
-        let query = "\(cleaned(track.title)) \(main)".trimmingCharacters(in: .whitespaces)
-        guard let found = try? await YouTube.shared.search(query), !found.isEmpty else { return nil }
-        let scored = found.prefix(8).map { ($0, score($0, against: track)) }
-        guard let best = scored.max(by: { $0.1 < $1.1 }), best.1 >= 3 else { return nil }
-        return best.0
-    }
-
-    private static func score(_ song: Song, against track: ImportTrack) -> Int {
-        let a = normalized(cleaned(song.title)), b = normalized(cleaned(track.title))
-        var points = 0
-        if a == b {
-            points += 3
-        } else if a.contains(b) || b.contains(a) {
-            points += 2
-        } else {
-            let mine = Set(a.split(separator: " ")), theirs = Set(b.split(separator: " "))
-            let shared = mine.intersection(theirs).count
-            if !theirs.isEmpty, Double(shared) / Double(theirs.count) >= 0.6 { points += 1 } else { return 0 }
-        }
-        let artist = normalized(song.artist)
-        if track.artists.contains(where: { let name = normalized($0); return !name.isEmpty && (artist.contains(name) || name.contains(artist)) }) {
-            points += 2
-        }
-        if track.seconds > 0, song.duration > 0 {
-            let gap = abs(track.seconds - song.duration)
-            if gap <= 3 { points += 2 } else if gap <= 10 { points += 1 } else if gap > 30 { points -= 2 }
-        }
-        return points
-    }
-
-    /// drops the bits that differ between the two catalogues: "(feat. …)", "- Remastered 2011", "[Live]"
-    private static func cleaned(_ title: String) -> String {
-        var out = title
-        for pattern in [#"\s*[\(\[][^\)\]]*[\)\]]"#, #"\s+-\s+.*$"#] {
-            out = out.replacingOccurrences(of: pattern, with: "", options: .regularExpression)
-        }
-        return out.isEmpty ? title : out
-    }
-
-    private static func normalized(_ text: String) -> String {
-        text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
-            .replacingOccurrences(of: "&", with: " and ")
-            .components(separatedBy: CharacterSet.alphanumerics.inverted)
-            .filter { !$0.isEmpty }
-            .joined(separator: " ")
+        await TrackMatch.best(for: track)
     }
 }
 

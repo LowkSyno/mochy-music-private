@@ -348,6 +348,12 @@ actor YouTube {
     /// YouTube Music's own search filter for videos
     private static let videosFilter = "EgWKAQIQAWoKEAkQBRAKEAMQBA=="
 
+    /// videos only, for the import's last try and for picking a song's video yourself
+    func searchVideos(_ query: String) async throws -> [Song] {
+        let json = try await post("search", client: .web, body: ["query": query, "params": YouTube.videosFilter])
+        return YouTube.unique(YouTube.songs(in: json))
+    }
+
     /// The music video that goes with a song: the song itself when it already is a video, the official video YouTube
     /// Music pairs with it (what its own Song/Video switch flips to), or else a search among videos by name.
     func musicVideo(for song: Song) async -> String? {
