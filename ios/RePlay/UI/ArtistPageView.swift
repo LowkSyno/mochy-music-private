@@ -22,6 +22,7 @@ struct ArtistView: View {
     /// Apple Music's art; set means Apple knows an artist by exactly this name
     @State private var appleArt: AppleArtistArt?
     @State private var logo: UIImage?
+    @State private var logoAspect: Double = 1
     @State private var still: UIImage?
     @State private var photo: UIImage?
     @State private var motionReady = false
@@ -214,8 +215,8 @@ struct ArtistView: View {
 
     /// Apple Music's logo of the name when it has one (fitted in 260 × 72), the name until then
     @ViewBuilder private var artistName: some View {
-        if let logo, let raw = appleArt?.logoAspect {
-            let aspect = min(max(raw, 0.6), 12)
+        if let logo {
+            let aspect = min(max(logoAspect, 0.6), 12)
             let width = min(260, 72 * aspect)
             Image(uiImage: logo)
                 .resizable()
@@ -594,10 +595,13 @@ struct ArtistView: View {
     private func loadAppleArt() async {
         guard let art = await AppleMusicArt.shared.art(for: name) else { return }
         withAnimation(.easeOut(duration: 0.3)) { appleArt = art }
-        async let logoImage = Self.image(art.logo)
+        async let logoImage = Self.cutOutLogo(art.logos)
         async let stillImage = Self.image(art.still)
-        if let loaded = await logoImage {
-            withAnimation(.easeOut(duration: 0.35)) { logo = loaded }
+        if let (loaded, aspect) = await logoImage {
+            withAnimation(.easeOut(duration: 0.35)) {
+                logoAspect = aspect
+                logo = loaded
+            }
         }
         if let loaded = await stillImage {
             withAnimation(.easeOut(duration: 0.45)) {
@@ -605,6 +609,38 @@ struct ArtistView: View {
                 tint = Self.tint(of: loaded)
             }
         }
+    }
+
+    /// the first of Apple's logos that's really cut out; some only come as a picture on a solid box,
+    /// and those would sit on the banner like a sticker, so the plain name shows instead
+    private static func cutOutLogo(_ logos: [AppleArtistArt.Logo]) async -> (UIImage, Double)? {
+        for candidate in logos {
+            if let image = await image(candidate.url), isCutOut(image) { return (image, candidate.aspect) }
+        }
+        return nil
+    }
+
+    /// true when some of the picture is see-through (checked on a 24 × 24 copy)
+    private static func isCutOut(_ image: UIImage) -> Bool {
+        guard let cg = image.cgImage else { return false }
+        switch cg.alphaInfo {
+        case .none, .noneSkipFirst, .noneSkipLast: return false
+        default: break
+        }
+        let side = 24
+        var pixels = [UInt8](repeating: 0, count: side * side * 4)
+        let drew = pixels.withUnsafeMutableBytes { buffer -> Bool in
+            guard let context = CGContext(data: buffer.baseAddress, width: side, height: side, bitsPerComponent: 8,
+                                          bytesPerRow: side * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            context.clear(CGRect(x: 0, y: 0, width: side, height: side))
+            context.draw(cg, in: CGRect(x: 0, y: 0, width: side, height: side))
+            return true
+        }
+        guard drew else { return false }
+        let clear = stride(from: 3, to: pixels.count, by: 4).filter { pixels[$0] < 200 }.count
+        // a real cut-out logo leaves plenty of gaps between the letters
+        return clear >= side * side / 10
     }
 
     private static func image(_ url: URL?) async -> UIImage? {

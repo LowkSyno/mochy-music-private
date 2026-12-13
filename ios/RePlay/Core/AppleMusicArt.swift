@@ -4,15 +4,20 @@ import UIKit
 /// Apple Music's own art for an artist: the name logo it puts on artist pages (the "wordmark"),
 /// a still banner, and the short moving banner. Same source as the Android app.
 struct AppleArtistArt: Sendable {
-    /// the trimmed logo, white on clear, and how wide it is for its height
-    var logo: URL?
-    var logoAspect: Double = 1
+    /// the trimmed logos Apple has (plain first, then in colour), each with how wide it is for its height;
+    /// the page shows the first one that's really cut out, never one on a solid box
+    var logos: [Logo] = []
     /// a still frame or wide banner, shown before (or instead of) the moving one
     var still: URL?
     /// the moving banner, a short silent loop (HLS)
     var motion: URL?
 
-    var isEmpty: Bool { logo == nil && still == nil && motion == nil }
+    var isEmpty: Bool { logos.isEmpty && still == nil && motion == nil }
+
+    struct Logo: Sendable {
+        var url: URL
+        var aspect: Double
+    }
 }
 
 /// Asks Apple Music's web catalog the way music.apple.com itself does. There's no key in the app:
@@ -119,9 +124,9 @@ actor AppleMusicArt {
             guard let template = logo["url"].string,
                   let w = logo["width"].double, let h = logo["height"].double, w > 0, h > 0 else { continue }
             let aspect = w / h
-            art.logo = Self.sized(template, width: 900, height: Int((900 / aspect).rounded()), format: "png")
-            art.logoAspect = aspect
-            break
+            if let url = Self.sized(template, width: 900, height: Int((900 / aspect).rounded()), format: "png") {
+                art.logos.append(.init(url: url, aspect: aspect))
+            }
         }
 
         let video = artist["editorialVideo"]
@@ -139,7 +144,7 @@ actor AppleMusicArt {
         if art.still == nil, let template = artwork["bannerUber"]["url"].string {
             art.still = Self.sized(template, width: 2400, height: 600, format: "jpg")
         }
-        await note("logo \(art.logo != nil ? "yes" : "no"), still \(art.still != nil ? "yes" : "no"), motion \(art.motion != nil ? "yes" : "no")")
+        await note("logos \(art.logos.count), still \(art.still != nil ? "yes" : "no"), motion \(art.motion != nil ? "yes" : "no")")
         return art
     }
 
