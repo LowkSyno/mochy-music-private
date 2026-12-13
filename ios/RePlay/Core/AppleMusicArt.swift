@@ -30,6 +30,8 @@ actor AppleMusicArt {
     private var token: (value: String, expires: Date)?
     /// by artist name, so going back and forth costs nothing; nil means Apple has nothing for them
     private var found: [String: AppleArtistArt?] = [:]
+    /// moving album covers, by album and artist; nil means Apple has none for that album
+    private var motions: [String: CoverMotion?] = [:]
     private var tokenTask: Task<String?, Never>?
 
     init() {
@@ -248,5 +250,130 @@ actor AppleMusicArt {
     private static func expiry(of jwt: String) -> Date? {
         guard let text = payload(of: jwt), let seconds = J(data: Data(text.utf8))["exp"].double else { return nil }
         return Date(timeIntervalSince1970: seconds)
+    }
+}
+
+/// Apple Music's moving cover for an album (its "motion art"): a short silent loop, square and tall (3:4).
+struct CoverMotion: Sendable, Equatable {
+    var square: URL?
+    var tall: URL?
+    /// a still of the loop, shown until the video starts
+    var preview: URL?
+}
+
+extension AppleMusicArt {
+    /// the moving cover of the album a song is on, when Apple has one. The album has to match by name
+    /// and artist (or Apple's copy of the song has to), so nobody gets another record's cover.
+    func motion(title: String, album: String?, artist: String) async -> CoverMotion? {
+        let lead = Self.leadArtist(artist)
+        let key = Self.plain((album.map { "album:" + $0 } ?? "song:" + title) + "|" + lead)
+        if let kept = motions[key] { return kept }
+        guard let token = await currentToken() else { return nil }
+        do {
+            let found = try await lookUpMotion(title: title, album: album, artist: lead, token: token)
+            motions[key] = .some(found)
+            return found
+        } catch AppleArtError.expired {
+            self.token = nil
+            UserDefaults.standard.removeObject(forKey: Self.tokenKey)
+            await note("token turned away")
+            return nil
+        } catch {
+            // not remembered: the next song from this album tries again
+            await note("moving cover lookup failed")
+            return nil
+        }
+    }
+
+    private func lookUpMotion(title: String, album: String?, artist: String, token: String) async throws -> CoverMotion? {
+        let wantedArtist = Self.plain(artist)
+        func sameArtist(_ name: String?) -> Bool {
+            let theirs = Self.plain(name ?? "")
+            return !theirs.isEmpty && (theirs == wantedArtist || theirs.contains(wantedArtist))
+        }
+        var front = storefront
+        var albumId: String?
+        if let album, !album.isEmpty {
+            let (answer, used) = try await search(types: "albums", term: "\(album) \(artist)", front: front, token: token)
+            front = used
+            albumId = answer["results"]["albums"]["data"].array.first { item in
+                Self.sameTitle(item["attributes"]["name"].string, album) && sameArtist(item["attributes"]["artistName"].string)
+            }?["id"].string
+        }
+        if albumId == nil {
+            // no album name, or no album by that name: find Apple's copy of the song and take its album
+            let (answer, used) = try await search(types: "songs", term: "\(title) \(artist)", front: front, token: token)
+            front = used
+            let song = answer["results"]["songs"]["data"].array.first { item in
+                Self.sameTitle(item["attributes"]["name"].string, title) && sameArtist(item["attributes"]["artistName"].string)
+            }
+            // a song's link is .../album/<name>/<album id>?i=<song id>
+            if let link = song?["attributes"]["url"].string, let path = URLComponents(string: link)?.path {
+                albumId = path.split(separator: "/").last.map(String.init)
+            }
+        }
+        guard let albumId, !albumId.isEmpty else {
+            await note("moving cover: no matching album")
+            return nil
+        }
+        var page = URLComponents(string: Self.api + front + "/albums/" + albumId)
+        page?.queryItems = [.init(name: "extend", value: "editorialVideo"), .init(name: "platform", value: "web")]
+        let answer = try await get(page?.url, token: token)
+        let video = answer["data"][0]["attributes"]["editorialVideo"]
+        func clip(_ keys: [String]) -> (url: URL, frame: String?)? {
+            for key in keys {
+                if let link = video[key]["video"].string, let url = URL(string: link) {
+                    return (url, video[key]["previewFrame"]["url"].string)
+                }
+            }
+            return nil
+        }
+        let square = clip(["motionDetailSquare", "motionSquareVideo1x1"])
+        let tall = clip(["motionDetailTall", "motionTallVideo3x4"])
+        await note("moving cover: square \(square != nil ? "yes" : "no"), tall \(tall != nil ? "yes" : "no")")
+        guard square != nil || tall != nil else { return nil }
+        var preview: URL?
+        if let frame = square?.frame { preview = Self.sized(frame, width: 1200, height: 1200, format: "jpg") }
+        else if let frame = tall?.frame { preview = Self.sized(frame, width: 900, height: 1200, format: "jpg") }
+        return CoverMotion(square: square?.url, tall: tall?.url, preview: preview)
+    }
+
+    /// a catalog search, asking the US catalog when this country has no Apple Music
+    private func search(types: String, term: String, front: String, token: String) async throws -> (J, String) {
+        func link(_ front: String) -> URL? {
+            var parts = URLComponents(string: Self.api + front + "/search")
+            parts?.queryItems = [.init(name: "types", value: types), .init(name: "limit", value: "10"), .init(name: "term", value: term)]
+            return parts?.url
+        }
+        do {
+            return (try await get(link(front), token: token), front)
+        } catch AppleArtError.http(let code) where (code == 400 || code == 404) && front != "us" {
+            return (try await get(link("us"), token: token), "us")
+        }
+    }
+
+    /// "The Weeknd & Daft Punk" and "The Weeknd, Daft Punk" are The Weeknd's
+    private static func leadArtist(_ artist: String) -> String {
+        var lead = artist
+        for separator in [", ", " & ", " x ", " X ", " feat. ", " ft. ", " featuring "] {
+            if let range = lead.range(of: separator) { lead = String(lead[..<range.lowerBound]) }
+        }
+        return lead.trimmingCharacters(in: .whitespaces)
+    }
+
+    /// the same name, also when one side adds "(Deluxe)", "- Single" or "(feat. …)"
+    private static func sameTitle(_ theirs: String?, _ ours: String) -> Bool {
+        guard let theirs else { return false }
+        if plain(theirs) == plain(ours) { return true }
+        let a = trimmed(theirs), b = trimmed(ours)
+        return !a.isEmpty && a == b
+    }
+
+    private static func trimmed(_ name: String) -> String {
+        var text = name
+        for pattern in [#"\s*[\(\[][^\)\]]*[\)\]]"#, #"\s+-\s+(Single|EP)$"#] {
+            text = text.replacingOccurrences(of: pattern, with: "", options: [.regularExpression, .caseInsensitive])
+        }
+        return plain(text)
     }
 }

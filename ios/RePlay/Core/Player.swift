@@ -31,6 +31,10 @@ final class Player {
     var showFullPlayer = false
     /// the album page's lyrics button: the next time the player opens, it opens on the lyrics
     var openOnLyrics = false
+    /// Apple Music's moving cover for what's playing, ready to show in the full screen player: a file on
+    /// the phone on iOS 26 (the Lock Screen plays that same file), otherwise Apple's stream
+    private(set) var movingCover: URL?
+    static let movingCoversKey = "rp.movingCovers"
 
     var current: Song? { queue[safe: index] }
     var upNext: [Song] { index + 1 < queue.count ? Array(queue[(index + 1)...]) : [] }
@@ -54,6 +58,10 @@ final class Player {
     @ObservationIgnored private var stallTask: Task<Void, Never>?
     @ObservationIgnored private var radioOn = false
     @ObservationIgnored private var coverFor: String?
+    @ObservationIgnored private var motionTask: Task<Void, Never>?
+    /// the iOS 26 Lock Screen's moving cover entries, made once per song (the now playing info is
+    /// refreshed often, and a new cover object every time could restart the video)
+    @ObservationIgnored private var lockMotion: (entries: [String: Any], songId: String)?
     @ObservationIgnored private var seeking = false
     @ObservationIgnored private var listened: Double = 0
     /// seconds of the current song heard; at 30 it counts as a play (for the DJ)
@@ -288,6 +296,7 @@ final class Player {
         player.pause()
         player.replaceCurrentItem(with: nil)
         loadCover(for: song)
+        loadMovingCover(for: song)
         updateNowPlaying()
         Library.shared.recordPlay(song)
         songListened = 0
@@ -483,6 +492,39 @@ final class Player {
         }
     }
 
+    /// finds the album's moving cover on Apple Music; on iOS 26 saves it for the Lock Screen too
+    private func loadMovingCover(for song: Song) {
+        motionTask?.cancel()
+        movingCover = nil
+        lockMotion = nil
+        let on = UserDefaults.standard.object(forKey: Self.movingCoversKey) as? Bool ?? true
+        guard on, !isPodcast, !ProcessInfo.processInfo.isLowPowerModeEnabled else { return }
+        motionTask = Task { [weak self] in
+            guard let found = await AppleMusicArt.shared.motion(title: song.title, album: song.album, artist: song.artist),
+                  !Task.isCancelled, let self, self.current?.id == song.id else { return }
+            let stream = found.tall ?? found.square
+            guard #available(iOS 26.0, *) else {
+                self.movingCover = stream
+                return
+            }
+            // the tall one fills the Lock Screen, the square one the smaller spots
+            var tall: URL?
+            var square: URL?
+            if let link = found.tall { tall = await MovingCoverFiles.shared.file(for: link) }
+            if let link = found.square { square = await MovingCoverFiles.shared.file(for: link) }
+            let preview = await MovingCoverFiles.shared.picture(found.preview)
+            guard !Task.isCancelled, self.current?.id == song.id else { return }
+            // if it couldn't be saved, the player streams it and the Lock Screen keeps the still cover
+            self.movingCover = tall ?? square ?? stream
+            if tall != nil || square != nil {
+                var entries: [String: Any] = [:]
+                Player.addMovingCover(to: &entries, square: square, tall: tall, preview: preview ?? self.cover, id: song.id)
+                self.lockMotion = (entries, song.id)
+                self.updateNowPlaying()
+            }
+        }
+    }
+
     // MARK: - system hooks
 
     private func configureSession() {
@@ -637,6 +679,9 @@ final class Player {
         ]
         if let album = song.album { info[MPMediaItemPropertyAlbumTitle] = album }
         if let cover, coverFor == song.id { info[MPMediaItemPropertyArtwork] = Player.artwork(cover) }
+        if let motion = lockMotion, motion.songId == song.id {
+            info.merge(motion.entries) { _, moving in moving }
+        }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
         // the Lock Screen shows skip-back/forward for podcasts and previous/next for music
         let center = MPRemoteCommandCenter.shared()
@@ -655,6 +700,25 @@ final class Player {
     // built outside the main actor: the system asks for the picture from its own thread
     nonisolated private static func artwork(_ image: UIImage) -> MPMediaItemArtwork {
         MPMediaItemArtwork(boundsSize: image.size) { _ in image }
+    }
+
+    /// iOS 26's moving Lock Screen cover: the system asks for a still and the video file when it shows it
+    @available(iOS 26.0, *)
+    nonisolated private static func addMovingCover(to info: inout [String: Any], square: URL?, tall: URL?, preview: UIImage?, id: String) {
+        if let square {
+            info[MPNowPlayingInfoProperty1x1AnimatedArtwork] = MPMediaItemAnimatedArtwork(
+                artworkID: "\(id)-square",
+                previewImageRequestHandler: { _ in preview },
+                videoAssetFileURLRequestHandler: { _ in square }
+            )
+        }
+        if let tall {
+            info[MPNowPlayingInfoProperty3x4AnimatedArtwork] = MPMediaItemAnimatedArtwork(
+                artworkID: "\(id)-tall",
+                previewImageRequestHandler: { _ in preview },
+                videoAssetFileURLRequestHandler: { _ in tall }
+            )
+        }
     }
 
     // MARK: - remembering the queue between launches

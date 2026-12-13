@@ -13,6 +13,7 @@ struct PlayerView: View {
     }
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showLyrics = UserDefaults.standard.bool(forKey: "rpLyrics")
     @State private var showQueue = false
     @State private var lyricCard: LyricShareRequest?
@@ -176,11 +177,15 @@ struct PlayerView: View {
     }
 
     private func cover(_ song: Song, width: CGFloat, height: CGFloat) -> some View {
-        Group {
+        ZStack {
             if let image = player.cover {
                 Image(uiImage: image).resizable().scaledToFill()
             } else {
                 Artwork(url: song.artworkLarge, corner: 0)
+            }
+            // Apple Music's moving cover, when the album has one, fades in over the still
+            if let moving = player.movingCover, !reduceMotion {
+                MovingCoverLayer(url: moving).id(moving)
             }
         }
         .frame(width: width, height: height)
@@ -586,5 +591,19 @@ struct QueueView: View {
             }
         }
         .newPlaylistPrompt(host: "queue")
+    }
+}
+
+/// Apple Music's moving cover, silent and looping, fading in once its first frame is ready
+struct MovingCoverLayer: View {
+    let url: URL
+    @State private var ready = false
+
+    var body: some View {
+        LoopingVideo(url: url) {
+            withAnimation(.easeOut(duration: 0.7)) { ready = true }
+        }
+        .opacity(ready ? 1 : 0)
+        .allowsHitTesting(false)
     }
 }

@@ -700,6 +700,7 @@ struct SettingsGroupPage: View {
     @AppStorage("rp.shakeToReport") private var shakeToReport = true
     @AppStorage(LiveLyrics.settingKey) private var liveLyrics = true
     @AppStorage(Downloads.autoLikesKey) private var downloadLikes = false
+    @AppStorage(Player.movingCoversKey) private var movingCovers = true
     @State private var showReport = false
     @State private var pickedPhoto: PhotosPickerItem?
     @State private var nameDraft = ""
@@ -769,7 +770,7 @@ struct SettingsGroupPage: View {
         .listRowBackground(SettingsLook.bubble)
     }
 
-    private var lockScreenSection: some View {
+    @ViewBuilder private var lockScreenSection: some View {
         Section {
             Toggle("Live lyrics on the Lock Screen", isOn: $liveLyrics)
                 .onChange(of: liveLyrics) { _, _ in LiveLyrics.shared.settingChanged() }
@@ -777,6 +778,20 @@ struct SettingsGroupPage: View {
             Text("Shows the line being sung, with play, pause and skip, on your Lock Screen and in the Dynamic Island. The cover fills the Lock Screen either way.")
         }
         .listRowBackground(SettingsLook.bubble)
+        Section {
+            Toggle("Moving covers", isOn: $movingCovers)
+        } footer: {
+            Text(movingCoversNote)
+        }
+        .listRowBackground(SettingsLook.bubble)
+    }
+
+    private var movingCoversNote: String {
+        let base = "When Apple Music has a moving cover for the album, it plays in the full screen player"
+        if #available(iOS 26.0, *) {
+            return base + " and on your Lock Screen. Each one is a few MB, skipped in Low Data Mode and Low Power Mode."
+        }
+        return base + ". Skipped in Low Power Mode. On iOS 26 it plays on the Lock Screen too."
     }
 
     private var downloadsSection: some View {
