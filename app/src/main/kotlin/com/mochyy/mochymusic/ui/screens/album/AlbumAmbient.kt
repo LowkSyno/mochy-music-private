@@ -20,6 +20,7 @@ import com.mochyy.mochymusic.ui.player.canvasSources
 import com.mochyy.mochymusic.ui.player.normalizeCanvasArtistName
 import com.mochyy.mochymusic.ui.player.normalizeCanvasSongTitle
 import com.mochyy.mochymusic.utils.DataSaver
+import com.mochyy.mochymusic.utils.OfflineMode
 import com.mochyy.mochymusic.utils.dataStore
 import com.mochyy.mochymusic.utils.get
 import kotlinx.coroutines.CancellationException
@@ -115,36 +116,83 @@ object AlbumAmbientLight {
         return AlbumAmbient(page, Color(android.graphics.Color.HSVToColor(main)))
     }
 
+    // album → its moving cover link, or "" when it has none, so going back to an album doesn't ask again
+    private val motionCache = LruCache<String, String>(64)
+
+    private val http by lazy {
+        okhttp3.OkHttpClient.Builder()
+            .connectTimeout(8, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
+            .build()
+    }
+
     /**
-     * the album's moving cover: Apple Music's motion art, or Tidal's video cover, from the canvas sources in their set
-     * order. Never Spotify's, that one is a single song's. Null when animated canvas is off, on data saver, in battery
-     * saver, or on mobile data with "Wi-Fi only" set.
+     * the album's moving cover: Apple Music's motion art through artwork.boidu.dev like the iPhone, else Apple Music's or
+     * Tidal's from the canvas sources in their set order. Never Spotify's, that one is a single song's. Null when
+     * animated canvas is off, offline, on data saver, in battery saver, or on mobile data with "Wi-Fi only" set.
      */
     suspend fun motion(context: Context, album: String, artist: String, firstSong: String?, durationSec: Int?): CanvasArtwork? {
-        if (CanvasBackend.providers.isEmpty()) return null
+        if (OfflineMode.isOn) return null
         if (!context.dataStore.get(CanvasThumbnailAnimationKey, true)) return null
         if (DataSaver.isActive(context)) return null
         val network = context.getSystemService(android.net.ConnectivityManager::class.java)
         if (context.dataStore.get(CanvasWifiOnlyKey, true) && network?.isActiveNetworkMetered == true) return null
         val power = context.getSystemService(android.os.PowerManager::class.java)
         if (power?.isPowerSaveMode == true) return null
+        if (artist.isBlank() || album.isBlank()) return null
+        val key = "${artist.lowercase(Locale.ROOT)}|${album.lowercase(Locale.ROOT)}"
+        motionCache.get(key)?.let { return if (it.isEmpty()) null else CanvasArtwork(albumName = album, artist = artist, animated = it) }
+        // the album's own moving cover by album and artist, the way the iPhone asks; then the canvas sources by its first song
+        val found = albumLoop(album, artist)?.let { CanvasArtwork(albumName = album, artist = artist, animated = it) }
+            ?: fromCanvasSources(context, album, artist, firstSong, durationSec)
+        val link = found?.preferredAnimationUrl
+        motionCache.put(key, link.orEmpty())
+        return found?.takeIf { !link.isNullOrBlank() }
+    }
+
+    // artwork.boidu.dev answers an album and artist with the album's moving cover from Apple Music, when it has one
+    private suspend fun albumLoop(album: String, artist: String): String? = withContext(Dispatchers.IO) {
+        try {
+            val url = okhttp3.HttpUrl.Builder()
+                .scheme("https")
+                .host("artwork.boidu.dev")
+                .addQueryParameter("s", album)
+                .addQueryParameter("a", artist)
+                .build()
+            http.newCall(okhttp3.Request.Builder().url(url).build()).execute().use { response ->
+                if (!response.isSuccessful) return@use null
+                val body = response.body.string()
+                val link = org.json.JSONObject(body).optString("videoUrl")
+                link.takeIf { it.startsWith("https://") }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    private suspend fun fromCanvasSources(context: Context, album: String, artist: String, firstSong: String?, durationSec: Int?): CanvasArtwork? {
+        if (CanvasBackend.providers.isEmpty()) return null
+        // spotify's canvas belongs to one song, not the album, so it stays on the player
         val order = canvasSources(context).filter { it != SlotItems.CanvasSpotify }
         if (order.isEmpty()) return null
         val lead = normalizeCanvasArtistName(artist)
-        if (lead.isBlank() || album.isBlank()) return null
+        if (lead.isBlank()) return null
         val title = normalizeCanvasSongTitle(firstSong ?: album).ifBlank { album }
         val storefront = Locale.getDefault().country.takeIf { it.length == 2 }?.lowercase(Locale.ROOT) ?: "us"
-        val query = TrackQuery(
-            title = title,
-            artists = listOf(lead),
-            album = album,
-            durationMs = durationSec?.takeIf { it > 0 }?.times(1000L),
-        )
-        return CanvasBackend.canvasForTrack(
-            track = query,
-            preferredOrder = order,
-            allowSpotify = false,
-            storefront = storefront,
-        )?.takeIf { !it.preferredAnimationUrl.isNullOrBlank() }
+        val durationMs = durationSec?.takeIf { it > 0 }?.times(1000L)
+        // with the album first, then without it the way the player asks, since a source can miss on the album's spelling
+        for (withAlbum in listOf(album, null)) {
+            val query = TrackQuery(title = title, artists = listOf(lead), album = withAlbum, durationMs = durationMs)
+            val found = CanvasBackend.canvasForTrack(
+                track = query,
+                preferredOrder = order,
+                allowSpotify = false,
+                storefront = storefront,
+            )
+            if (!found?.preferredAnimationUrl.isNullOrBlank()) return found
+        }
+        return null
     }
 }
