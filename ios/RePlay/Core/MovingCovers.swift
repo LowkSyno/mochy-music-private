@@ -7,7 +7,7 @@ import UIKit
 ///
 /// Apple sends a moving cover as a stream cut into short mp4 pieces. Laid end to end those pieces are
 /// one ordinary video file, so that's all this does: pick a sensible size, fetch the pieces, join them.
-/// It skips Low Data Mode, keeps the last couple dozen covers and throws the rest away.
+/// It saves on Wi-Fi only (never mobile data or Low Data Mode), keeps the last dozen files and throws the rest away.
 actor MovingCoverFiles {
     static let shared = MovingCoverFiles()
 
@@ -16,7 +16,7 @@ actor MovingCoverFiles {
     private var working: [URL: Task<URL?, Never>] = [:]
 
     /// the most covers kept on the phone, and the biggest single one
-    private let keep = 24
+    private let keep = 12
     private let biggest = 40 * 1024 * 1024
 
     init() {
@@ -25,8 +25,9 @@ actor MovingCoverFiles {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let config = URLSessionConfiguration.default
         config.timeoutIntervalForRequest = 20
-        // Low Data Mode means no moving covers
+        // each one is 10-30 MB, so Wi-Fi only: no mobile data, no Low Data Mode
         config.allowsConstrainedNetworkAccess = false
+        config.allowsExpensiveNetworkAccess = false
         session = URLSession(configuration: config)
     }
 

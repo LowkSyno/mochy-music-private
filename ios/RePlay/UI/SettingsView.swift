@@ -804,7 +804,7 @@ struct SettingsGroupPage: View {
     private var movingCoversNote: String {
         let base = "When Apple Music has a moving cover for the album, it plays in the full screen player"
         if #available(iOS 26.0, *) {
-            return base + " and on your Lock Screen. Each one is a few MB, skipped in Low Data Mode and Low Power Mode."
+            return base + ". For your Lock Screen they're saved on Wi-Fi only, about 10-30 MB a song, and old ones get cleared out. Off in Low Power Mode."
         }
         return base + ". Skipped in Low Power Mode. On iOS 26 it plays on the Lock Screen too."
     }
