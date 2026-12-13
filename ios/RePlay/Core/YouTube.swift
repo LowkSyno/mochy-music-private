@@ -348,6 +348,16 @@ actor YouTube {
     /// YouTube Music's own search filter for videos
     private static let videosFilter = "EgWKAQIQAWoKEAkQBRAKEAMQBA=="
 
+    /// the plain lyrics on a song's Lyrics tab in YouTube Music, no timing; nil when it has none
+    func lyricsText(for videoId: String) async -> String? {
+        guard let next = try? await post("next", client: .web, body: ["videoId": videoId, "isAudioOnly": true]) else { return nil }
+        // the Lyrics tab opens a page whose id starts with MPLYt
+        guard let browseId = next.findAll("browseId").compactMap(\.string).first(where: { $0.hasPrefix("MPLYt") }),
+              let page = try? await post("browse", client: .web, body: ["browseId": browseId]) else { return nil }
+        let text = page.first("musicDescriptionShelfRenderer")["description"].runsText
+        return text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : text
+    }
+
     /// videos only, for the import's last try and for picking a song's video yourself
     func searchVideos(_ query: String) async throws -> [Song] {
         let json = try await post("search", client: .web, body: ["query": query, "params": YouTube.videosFilter])

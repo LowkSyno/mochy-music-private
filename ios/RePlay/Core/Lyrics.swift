@@ -10,69 +10,35 @@ struct LyricLine: Identifiable, Hashable {
     let text: String
 }
 
-/// Synced lyrics from LRCLIB, a free and open lyrics library.
+/// Lyrics for a song, from the Lyrics Pack brought over from Mochy's Android app (see LyricSources): up to a dozen
+/// free sources, graded so timed lyrics in the song's own words win.
 actor Lyrics {
     static let shared = Lyrics()
 
     private var cache: [String: [LyricLine]] = [:]
-    private let session: URLSession
-
-    init() {
-        let config = URLSessionConfiguration.default
-        config.timeoutIntervalForRequest = 12
-        config.httpAdditionalHeaders = ["User-Agent": "RePlay-iOS/0.1 (a Mochy Music fork)"]
-        session = URLSession(configuration: config)
-    }
+    /// the player, the Live Activity and a lyrics card can all ask for the same song at once: one search serves them
+    private var working: [String: Task<[LyricLine], Never>] = [:]
 
     func lines(for song: Song) async -> [LyricLine] {
         if let hit = cache[song.id] { return hit }
-        let artist = Lyrics.cleanArtist(song.artist)
-        let title = Lyrics.clean(song.title, artist: artist)
-        var found: [LyricLine] = []
-
-        var exact = URLComponents(string: "https://lrclib.net/api/get")
-        exact?.queryItems = [
-            URLQueryItem(name: "track_name", value: title),
-            URLQueryItem(name: "artist_name", value: artist),
-        ] + (song.duration > 0 ? [URLQueryItem(name: "duration", value: String(song.duration))] : [])
-        if let url = exact?.url, let json = await fetch(url) {
-            found = Lyrics.parse(json)
-        }
-        if found.isEmpty {
-            var search = URLComponents(string: "https://lrclib.net/api/search")
-            search?.queryItems = [URLQueryItem(name: "q", value: "\(title) \(artist)")]
-            if let url = search?.url, let json = await fetch(url) {
-                let results = json.array
-                let synced = results.first { ($0["syncedLyrics"].string ?? "").isEmpty == false }
-                if let best = synced ?? results.first { found = Lyrics.parse(best) }
-            }
-        }
-        cache[song.id] = found
+        if let task = working[song.id] { return await task.value }
+        let task = Task.detached(priority: .userInitiated) { await LyricSources.best(for: song) }
+        working[song.id] = task
+        let found = await task.value
+        working[song.id] = nil
+        // nothing found stays unsaved, so a song tried offline gets another go later
+        if !found.isEmpty { cache[song.id] = found }
         return found
     }
 
-    private func fetch(_ url: URL) async -> J? {
-        guard let result = try? await session.data(from: url),
-              (result.1 as? HTTPURLResponse)?.statusCode == 200 else { return nil }
-        return J(data: result.0)
-    }
-
+    /// an LRCLIB answer: its timed lyrics, else its plain ones
     static func parse(_ json: J) -> [LyricLine] {
         if let synced = json["syncedLyrics"].string, !synced.isEmpty {
-            var lines: [LyricLine] = []
-            for raw in synced.components(separatedBy: "\n") {
-                // "[01:23.45] words"
-                guard raw.hasPrefix("["), let close = raw.firstIndex(of: "]") else { continue }
-                let stamp = raw[raw.index(after: raw.startIndex)..<close]
-                let parts = stamp.split(separator: ":")
-                guard parts.count == 2, let minutes = Double(parts[0]), let seconds = Double(parts[1]) else { continue }
-                let text = raw[raw.index(after: close)...].trimmingCharacters(in: .whitespaces)
-                lines.append(LyricLine(id: lines.count, time: minutes * 60 + seconds, text: text))
-            }
-            if !lines.isEmpty { return lines }
+            let lines = LyricSources.lrc(synced)
+            if lines.contains(where: { $0.time != nil }) { return lines }
         }
         if let plain = json["plainLyrics"].string, !plain.isEmpty {
-            return plain.components(separatedBy: "\n").enumerated().map { LyricLine(id: $0.offset, time: nil, text: $0.element) }
+            return LyricSources.lrc(plain).map { LyricLine(id: $0.id, time: nil, text: $0.text) }
         }
         return []
     }
