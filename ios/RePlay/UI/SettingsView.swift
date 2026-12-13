@@ -23,10 +23,12 @@ struct SettingsView: View {
         .init(title: "Change profile picture", group: .profile), .init(title: "Display name", group: .profile),
         .init(title: "Status", group: .profile), .init(title: "Show friends what I'm playing", group: .profile),
         .init(title: "Live lyrics on the Lock Screen", group: .lockScreen), .init(title: "Dynamic Island", group: .lockScreen),
+        .init(title: "Moving covers", group: .lockScreen),
         .init(title: "The DJ talks", group: .dj), .init(title: "DJ voice", group: .dj),
+        .init(title: "Apple Intelligence", group: .dj), .init(title: "The DJ writes its own lines", group: .dj),
         .init(title: "Wake up to a song", group: .alarms), .init(title: "Alarms", group: .alarms),
         .init(title: "fanart.tv key", group: .integrations), .init(title: "Artist logos", group: .integrations),
-        .init(title: "Spotify playlist import", group: .integrations),
+        .init(title: "Bring over a Spotify playlist", group: .integrations),
         .init(title: "Download songs I like", group: .downloads), .init(title: "Downloaded songs", group: .downloads),
         .init(title: "Shake to report a bug", group: .help), .init(title: "Report a bug", group: .help),
         .init(title: "Version", group: .about), .init(title: "Credits", group: .about), .init(title: "Mochy Music", group: .about),
@@ -51,11 +53,13 @@ struct SettingsView: View {
     /// the two settings worth a look right now
     private var picks: [SettingsPick] {
         var list: [SettingsPick] = []
-        if !liveLyrics { list.append(.init(title: "Turn on live lyrics", group: .lockScreen, icon: "music.note.list")) }
-        if !downloadLikes { list.append(.init(title: "Download songs you like", group: .downloads, icon: "arrow.down.circle")) }
-        if social.me != nil, !social.shareListening { list.append(.init(title: "Show friends what you play", group: .profile, icon: "person.2")) }
-        list.append(.init(title: "Pick how the DJ talks", group: .dj, icon: "waveform"))
-        list.append(.init(title: "Shake to report a bug", group: .help, icon: "iphone.radiowaves.left.and.right"))
+        if !liveLyrics { list.append(.init(title: "Turn on live lyrics", group: .lockScreen, icon: "music.note.list", row: "Live lyrics on the Lock Screen")) }
+        if !downloadLikes { list.append(.init(title: "Download songs you like", group: .downloads, icon: "arrow.down.circle", row: "Download songs I like")) }
+        if social.me != nil, !social.shareListening {
+            list.append(.init(title: "Show friends what you play", group: .profile, icon: "person.2", row: "Show friends what I'm playing"))
+        }
+        list.append(.init(title: "Pick how the DJ talks", group: .dj, icon: "waveform", row: "The DJ talks"))
+        list.append(.init(title: "Shake to report a bug", group: .help, icon: "iphone.radiowaves.left.and.right", row: "Shake to report a bug"))
         return Array(list.prefix(2))
     }
 
@@ -230,7 +234,7 @@ struct SettingsView: View {
         let list = picks
         return VStack(spacing: 0) {
             ForEach(Array(list.enumerated()), id: \.offset) { index, pick in
-                NavigationLink { SettingsGroupPage(group: pick.group) } label: {
+                NavigationLink { SettingsGroupPage(group: pick.group, highlight: pick.row) } label: {
                     HStack(spacing: 14) {
                         Image(systemName: pick.icon)
                             .font(.system(size: 19, weight: .regular))
@@ -338,7 +342,7 @@ struct SettingsView: View {
         } else {
             VStack(spacing: 10) {
                 ForEach(matches, id: \.self) { match in
-                    NavigationLink { SettingsGroupPage(group: match.group) } label: {
+                    NavigationLink { SettingsGroupPage(group: match.group, highlight: match.title) } label: {
                         SettingsResultRow(title: match.title, path: match.group.path, icon: match.group.icon)
                     }
                     .buttonStyle(Pressable(scale: 0.97))
@@ -368,6 +372,8 @@ struct SettingsPick {
     let title: String
     let group: SettingsGroup
     let icon: String
+    /// the row on that page to light up when it opens
+    var row: String? = nil
 }
 
 /// where a tile goes: one of the settings groups, or your listening stats
@@ -720,9 +726,11 @@ struct SettingsResultRow: View {
     }
 }
 
-/// the page behind one bubble: the same settings as before, on Mochy's dark rows
+/// the page behind one tile, built like Mochy's Android settings pages: big title, search pill, rounded cards
 struct SettingsGroupPage: View {
     let group: SettingsGroup
+    /// a row a search on the main Settings page pointed at; it lights up when the page opens
+    var highlight: String? = nil
 
     @AppStorage("rp.shakeToReport") private var shakeToReport = true
     @AppStorage(LiveLyrics.settingKey) private var liveLyrics = false
@@ -735,11 +743,11 @@ struct SettingsGroupPage: View {
     private var social: Social { Social.shared }
 
     var body: some View {
-        Form {
+        SettingsPage(title: group.title, highlight: highlight) {
             switch group {
             case .profile: profileSection
             case .lockScreen: lockScreenSection
-            case .dj: DJSettingsSection().listRowBackground(SettingsLook.bubble)
+            case .dj: DJSettingsSection()
             case .alarms: WakeAlarmsSection()
             case .integrations: IntegrationsSection()
             case .downloads: downloadsSection
@@ -747,15 +755,13 @@ struct SettingsGroupPage: View {
             case .about: aboutSection
             }
         }
-        .scrollContentBackground(.hidden)
-        .background(Theme.background.ignoresSafeArea())
-        .navigationTitle(group.title)
-        .navigationBarTitleDisplayMode(.inline)
-        // Settings hides the top bar; say so out loud here or iOS can leave this page with no back button
-        .toolbar(.visible, for: .navigationBar)
         .onAppear { nameDraft = social.me?.displayName ?? "" }
         .onChange(of: pickedPhoto) { _, item in
             Task { await upload(item) }
+        }
+        .onChange(of: liveLyrics) { _, _ in LiveLyrics.shared.settingChanged() }
+        .onChange(of: downloadLikes) { _, on in
+            if on { Downloads.shared.download(Library.shared.liked, quietly: true) }
         }
         .sheet(isPresented: $showReport) {
             ReportSheet()
@@ -763,58 +769,68 @@ struct SettingsGroupPage: View {
     }
 
     @ViewBuilder private var profileSection: some View {
-        Section {
-            if let me = social.me {
-                HStack(spacing: 14) {
-                    Avatar(name: me.name, data: social.avatars[me.id], size: 52)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(me.name).font(.inter(.headline))
-                        Text("@\(me.username) · \(me.friendCode)").font(.inter(.subheadline)).foregroundStyle(Theme.muted)
+        if let me = social.me {
+            SettingsGroupCard(label: "You") {
+                SettingsSearchable(words: [me.name, me.username, "Profile"]) {
+                    HStack(spacing: 14) {
+                        Avatar(name: me.name, data: social.avatars[me.id], size: 52)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(me.name)
+                                .font(.inter(17, .semibold))
+                                .tracking(-0.4)
+                                .foregroundStyle(.white)
+                            Text("@\(me.username) · \(me.friendCode)")
+                                .font(.inter(13, .medium))
+                                .foregroundStyle(SettingsKit.detail)
+                        }
+                        Spacer(minLength: 0)
                     }
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 12)
+                    .accessibilityElement(children: .combine)
                 }
-                PhotosPicker(selection: $pickedPhoto, matching: .images) {
-                    Label("Change profile picture", systemImage: "photo.on.rectangle")
-                }
-                TextField("Display name", text: $nameDraft)
-                    .submitLabel(.done)
-                    .onSubmit {
-                        Task {
-                            if let problem = await social.setDisplayName(nameDraft) {
-                                Toaster.shared.show("Name not saved", detail: problem, icon: "exclamationmark.triangle.fill")
-                            } else {
-                                Toaster.shared.show("Name saved", icon: "checkmark.circle.fill")
-                            }
+                SettingsSearchable(words: ["Change profile picture"]) {
+                    PhotosPicker(selection: $pickedPhoto, matching: .images) {
+                        SettingsRowLayout(icon: "photo.on.rectangle", title: "Change profile picture") {
+                            SettingsChevron()
                         }
                     }
-                Picker("Status", selection: Binding(get: { social.status }, set: { social.setStatus($0) })) {
-                    ForEach(Social.statuses, id: \.self) { option in
-                        Text(option.label).tag(option.wire)
+                    .buttonStyle(SettingsRowPress())
+                }
+                SettingsFieldRow(icon: "pencil", title: "Display name", prompt: "Your name", text: $nameDraft) {
+                    Task {
+                        if let problem = await social.setDisplayName(nameDraft) {
+                            Toaster.shared.show("Name not saved", detail: problem, icon: "exclamationmark.triangle.fill")
+                        } else {
+                            Toaster.shared.show("Name saved", icon: "checkmark.circle.fill")
+                        }
                     }
                 }
-                Toggle("Show friends what I'm playing", isOn: Binding(get: { social.shareListening }, set: { social.setShareListening($0) }))
-            } else {
-                Text(friendsLine).foregroundStyle(Theme.muted)
             }
-        } header: {
-            Text("Friends")
+            SettingsGroupCard(label: "Friends") {
+                SettingsMenuRow(icon: "face.smiling", title: "Status",
+                                selection: Binding(get: { social.status }, set: { social.setStatus($0) }),
+                                options: Social.statuses.map { SettingsOption(label: $0.label, value: $0.wire) })
+                SettingsToggleRow(icon: "person.2", title: "Show friends what I'm playing",
+                                  isOn: Binding(get: { social.shareListening }, set: { social.setShareListening($0) }))
+            }
+        } else {
+            SettingsGroupCard(label: "Friends") {
+                SettingsSearchable(words: [friendsLine, "Friends"]) {
+                    SettingsRowLayout(icon: "person.2", title: friendsLine) { EmptyView() }
+                }
+            }
         }
-        .listRowBackground(SettingsLook.bubble)
     }
 
     @ViewBuilder private var lockScreenSection: some View {
-        Section {
-            Toggle("Live lyrics on the Lock Screen", isOn: $liveLyrics)
-                .onChange(of: liveLyrics) { _, _ in LiveLyrics.shared.settingChanged() }
-        } footer: {
-            Text("Adds a second card under the iPhone's own music player, with the line being sung, on your Lock Screen and in the Dynamic Island. The cover fills the Lock Screen either way.")
+        SettingsGroupCard(label: "Lock Screen",
+                          note: "Adds a second card under the iPhone's own music player, with the line being sung, on your Lock Screen and in the Dynamic Island. The cover fills the Lock Screen either way.") {
+            SettingsToggleRow(icon: "music.note.list", title: "Live lyrics on the Lock Screen", isOn: $liveLyrics)
         }
-        .listRowBackground(SettingsLook.bubble)
-        Section {
-            Toggle("Moving covers", isOn: $movingCovers)
-        } footer: {
-            Text(movingCoversNote)
+        SettingsGroupCard(label: "Player", note: movingCoversNote) {
+            SettingsToggleRow(icon: "play.rectangle", title: "Moving covers", isOn: $movingCovers)
         }
-        .listRowBackground(SettingsLook.bubble)
     }
 
     private var movingCoversNote: String {
@@ -826,35 +842,33 @@ struct SettingsGroupPage: View {
     }
 
     private var downloadsSection: some View {
-        Section {
-            Toggle("Download songs I like", isOn: $downloadLikes)
-                .onChange(of: downloadLikes) { _, on in
-                    if on { Downloads.shared.download(Library.shared.liked, quietly: true) }
-                }
-            NavigationLink("Downloaded songs") { DownloadsView() }
-        } footer: {
-            Text("Every song you ♡ gets saved to this iPhone, so it plays without internet.")
+        SettingsGroupCard(label: "Offline", note: "Every song you ♡ gets saved to this iPhone, so it plays without internet.") {
+            SettingsToggleRow(icon: "heart", title: "Download songs I like", isOn: $downloadLikes)
+            SettingsLinkRow(icon: "arrow.down.circle", title: "Downloaded songs") { DownloadsView() }
         }
-        .listRowBackground(SettingsLook.bubble)
     }
 
     private var helpSection: some View {
-        Section {
-            Toggle("Shake to report a bug", isOn: $shakeToReport)
-            Button("Report a bug") { showReport = true }
-        } footer: {
-            Text("Shake your iPhone anywhere in the app to send the dev a quick note.")
+        SettingsGroupCard(label: "Feedback", note: "Shake your iPhone anywhere in the app to send the dev a quick note.") {
+            SettingsToggleRow(icon: "iphone.radiowaves.left.and.right", title: "Shake to report a bug", isOn: $shakeToReport)
+            SettingsButtonRow(icon: "ladybug", title: "Report a bug", action: { showReport = true }) {
+                SettingsChevron()
+            }
         }
-        .listRowBackground(SettingsLook.bubble)
     }
 
-    private var aboutSection: some View {
-        Section {
-            LabeledContent("Version", value: Bundle.main.versionText)
-            ReplayCredits()
-                .padding(.vertical, 4)
+    @ViewBuilder private var aboutSection: some View {
+        SettingsGroupCard(label: "This app") {
+            SettingsValueRow(icon: "info.circle", title: "Version", value: Bundle.main.versionText)
         }
-        .listRowBackground(SettingsLook.bubble)
+        SettingsGroupCard(label: "Credits") {
+            SettingsSearchable(words: ["Credits", "Mochy Music", "Re:Play"]) {
+                ReplayCredits()
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
     }
 
     private var friendsLine: String {

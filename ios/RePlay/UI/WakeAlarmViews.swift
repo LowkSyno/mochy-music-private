@@ -226,106 +226,128 @@ struct WakeAlarmsSection: View {
 
     var body: some View {
         if WakeAlarms.supported {
-            Section {
+            SettingsGroupCard(label: "Alarms",
+                              note: "Rings like a real alarm, even on silent, with 30 seconds of the song. Hold one to delete it.") {
                 if alarms.alarms.isEmpty {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Image(systemName: "alarm")
-                            .font(.system(size: 26, weight: .regular))
-                            .foregroundStyle(.white.opacity(0.7))
-                        Text("No wake-up songs yet")
-                            .font(.inter(17, .semibold))
-                            .tracking(-0.4)
-                        Text("Hold any song and pick Wake me up with this.")
-                            .font(.inter(13, .medium))
-                            .foregroundStyle(Theme.muted)
+                    SettingsSearchable(words: ["No wake-up songs yet", "Alarms"]) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Image(systemName: "alarm")
+                                .font(.system(size: 26, weight: .regular))
+                                .foregroundStyle(.white.opacity(0.7))
+                            Text("No wake-up songs yet")
+                                .font(.inter(17, .semibold))
+                                .tracking(-0.4)
+                                .foregroundStyle(.white)
+                            Text("Hold any song and pick Wake me up with this.")
+                                .font(.inter(13, .medium))
+                                .foregroundStyle(SettingsKit.detail)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 14)
                     }
-                    .padding(.vertical, 8)
-                    .listRowBackground(SettingsLook.bubble)
                 }
                 ForEach(alarms.alarms) { alarm in
-                    row(alarm)
-                        .listRowBackground(SettingsLook.bubble)
-                        .swipeActions {
-                            Button(role: .destructive) {
-                                alarms.remove(alarm)
-                            } label: {
-                                Label("Delete", systemImage: "trash")
-                            }
-                        }
+                    SettingsSearchable(words: [alarm.song.title, alarm.timeText, "Alarms"]) {
+                        row(alarm)
+                    }
                 }
-            } footer: {
-                Text("Rings like a real alarm, even on silent, with 30 seconds of the song. Swipe left to delete one.")
             }
             .onAppear { alarms.settle() }
 
             if let song = player.current, !Podcasts.shared.isEpisode(song.id) {
-                Section {
-                    Button { picking = song } label: {
-                        HStack(spacing: 12) {
-                            Artwork(url: song.artworkSmall, corner: 8).frame(width: 40, height: 40)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Wake me up with this")
-                                    .font(.inter(15, .semibold))
-                                Text(song.title)
-                                    .font(.inter(13, .medium))
-                                    .foregroundStyle(Theme.muted)
-                                    .lineLimit(1)
+                SettingsGroupCard(label: "Playing now") {
+                    SettingsSearchable(words: ["Wake me up with this", "Wake up to a song", song.title]) {
+                        Button {
+                            Haptics.tap()
+                            picking = song
+                        } label: {
+                            HStack(spacing: 14) {
+                                Artwork(url: song.artworkSmall, corner: 8).frame(width: 40, height: 40)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Wake me up with this")
+                                        .font(.inter(16, .semibold))
+                                        .tracking(-0.3)
+                                        .foregroundStyle(.white)
+                                    Text(song.title)
+                                        .font(.inter(13, .medium))
+                                        .foregroundStyle(SettingsKit.detail)
+                                        .lineLimit(1)
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                Image(systemName: "plus.circle.fill")
+                                    .font(.system(size: 22))
+                                    .foregroundStyle(.white.opacity(0.8))
                             }
-                            Spacer()
-                            Image(systemName: "plus.circle.fill")
-                                .font(.system(size: 22))
-                                .foregroundStyle(.white.opacity(0.8))
+                            .padding(.horizontal, 20)
+                            .padding(.vertical, 12)
+                            .contentShape(Rectangle())
                         }
+                        .buttonStyle(SettingsRowPress())
                     }
-                    .foregroundStyle(.white)
-                    .listRowBackground(SettingsLook.bubble)
-                    .sheet(item: $picking) { song in
-                        WakeAlarmSheet(song: song)
-                            .presentationDetents([.large])
-                            .presentationBackground(Theme.background)
-                            .presentationCornerRadius(32)
-                    }
-                } header: {
-                    Text("Playing now")
+                }
+                .sheet(item: $picking) { song in
+                    WakeAlarmSheet(song: song)
+                        .presentationDetents([.large])
+                        .presentationBackground(Theme.background)
+                        .presentationCornerRadius(32)
                 }
             }
         } else {
-            Section {
-                Label("Wake-up songs need iOS 26", systemImage: "alarm")
-                    .listRowBackground(SettingsLook.bubble)
-            } footer: {
-                Text("Update your iPhone to iOS 26 to wake up to any song, even on silent.")
+            SettingsGroupCard(note: "Update your iPhone to iOS 26 to wake up to any song, even on silent.") {
+                SettingsSearchable(words: ["Wake-up songs need iOS 26", "Alarms"]) {
+                    SettingsRowLayout(icon: "alarm", title: "Wake-up songs need iOS 26") { EmptyView() }
+                }
             }
         }
     }
 
     private func row(_ alarm: WakeAlarm) -> some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(alarm.timeText)
-                    .font(.inter(34, .bold))
-                    .tracking(-1.6)
-                    .monospacedDigit()
-                Text("\(alarm.song.title) · \(alarm.daysText)")
-                    .font(.inter(13, .medium))
-                    .foregroundStyle(Theme.muted)
-                    .lineLimit(1)
-            }
-            .opacity(alarm.on ? 1 : 0.45)
-            Spacer(minLength: 8)
-            Toggle("", isOn: Binding(get: { alarm.on }, set: { on in
-                Task {
-                    do {
-                        try await alarms.setOn(alarm, on)
-                    } catch {
-                        Toaster.shared.show("Alarm not changed", detail: error.localizedDescription, icon: "exclamationmark.triangle.fill")
-                    }
+        Button {
+            Haptics.tap()
+            setOn(alarm, !alarm.on)
+        } label: {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(alarm.timeText)
+                        .font(.inter(34, .bold))
+                        .tracking(-1.6)
+                        .monospacedDigit()
+                        .foregroundStyle(.white)
+                    Text("\(alarm.song.title) · \(alarm.daysText)")
+                        .font(.inter(13, .medium))
+                        .foregroundStyle(SettingsKit.detail)
+                        .lineLimit(1)
                 }
-            }))
-            .labelsHidden()
-            .tint(Theme.pillFill)
+                .opacity(alarm.on ? 1 : 0.45)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                SettingsSwitch(isOn: alarm.on)
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 10)
+            .contentShape(Rectangle())
         }
-        .padding(.vertical, 4)
+        .buttonStyle(SettingsRowPress())
+        .contextMenu {
+            Button(role: .destructive) {
+                alarms.remove(alarm)
+            } label: {
+                Label("Delete", systemImage: "trash")
+            }
+        }
         .accessibilityElement(children: .combine)
+        .accessibilityValue(alarm.on ? "On" : "Off")
+        .accessibilityAddTraits(.isToggle)
+        .accessibilityAction(named: "Delete") { alarms.remove(alarm) }
+    }
+
+    private func setOn(_ alarm: WakeAlarm, _ on: Bool) {
+        Task {
+            do {
+                try await alarms.setOn(alarm, on)
+            } catch {
+                Toaster.shared.show("Alarm not changed", detail: error.localizedDescription, icon: "exclamationmark.triangle.fill")
+            }
+        }
     }
 }

@@ -14,43 +14,29 @@ struct IntegrationsSection: View {
     }
 
     var body: some View {
-        Section {
-            Button {
-                importing = true
-            } label: {
-                Label("Bring over a playlist", systemImage: "arrow.down.circle")
-                    .foregroundStyle(.white)
+        SettingsGroupCard(label: "Spotify",
+                          note: "Paste a Spotify playlist or album link and Re:Play makes it a playlist here, matched song by song on YouTube Music. No Spotify login needed.") {
+            SettingsButtonRow(icon: "arrow.down.circle", title: "Bring over a Spotify playlist", detail: "Matched song by song on YouTube Music",
+                              action: { importing = true }) {
+                SettingsChevron()
             }
-        } header: {
-            Text("Spotify")
-        } footer: {
-            Text("Paste a Spotify playlist or album link and Re:Play makes it a playlist here, matched song by song on YouTube Music. No Spotify login needed.")
         }
-        .listRowBackground(SettingsLook.bubble)
         .sheet(isPresented: $importing) { SpotifyImportSheet() }
 
-        Section {
-            LabeledContent("Artist logos", value: status)
-            SecureField("Your own key (optional)", text: $draft)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .submitLabel(.done)
-                .onSubmit(save)
+        SettingsGroupCard(label: "fanart.tv",
+                          note: Fanart.builtInKey.isEmpty
+                              ? "Fan-made HD logos for artists Apple Music has no clean logo for. Get a free key at fanart.tv and paste it here to switch them on."
+                              : "Fan-made HD logos for artists Apple Music has no clean logo for. They're on already; paste your own free fanart.tv key only if you'd rather use yours.") {
+            SettingsValueRow(icon: "photo.artframe", title: "Artist logos", value: status)
+            SettingsFieldRow(icon: "key", title: "fanart.tv key", prompt: "Your own key (optional)", text: $draft, secure: true, onSubmit: save)
             if !ownKey.isEmpty {
-                Button("Use the built-in key again", role: .destructive) {
+                SettingsButtonRow(icon: "arrow.uturn.backward", title: "Use the built-in key again", tint: .red, action: {
                     ownKey = ""
                     draft = ""
                     Toaster.shared.show("Your key is removed", icon: "checkmark.circle.fill")
-                }
+                })
             }
-        } header: {
-            Text("fanart.tv")
-        } footer: {
-            Text(Fanart.builtInKey.isEmpty
-                 ? "Fan-made HD logos for artists Apple Music has no clean logo for. Get a free key at fanart.tv and paste it here to switch them on."
-                 : "Fan-made HD logos for artists Apple Music has no clean logo for. They're on already; paste your own free fanart.tv key only if you'd rather use yours.")
         }
-        .listRowBackground(SettingsLook.bubble)
         .onAppear { draft = ownKey }
     }
 

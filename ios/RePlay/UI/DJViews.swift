@@ -100,33 +100,20 @@ struct DJSettingsSection: View {
     @AppStorage(OnDeviceAI.djWritesKey) private var djWrites = true
 
     var body: some View {
-        Section {
-            LabeledContent("Apple Intelligence", value: OnDeviceAI.status)
+        SettingsGroupCard(label: "Smarts",
+                          note: OnDeviceAI.isReady
+                              ? "The DJ writes what it says and makes vibe playlists with Apple Intelligence, right on your iPhone. Nothing is sent anywhere."
+                              : "On an iPhone with Apple Intelligence (iOS 26), the DJ writes what it says and makes smarter vibe playlists, right on the phone.") {
+            SettingsValueRow(icon: "sparkles", title: "Apple Intelligence", value: OnDeviceAI.status)
             if OnDeviceAI.isReady {
-                Toggle("The DJ writes its own lines", isOn: $djWrites)
+                SettingsToggleRow(icon: "text.bubble", title: "The DJ writes its own lines", isOn: $djWrites)
             }
-        } header: {
-            Text("Smarts")
-        } footer: {
-            Text(OnDeviceAI.isReady
-                 ? "The DJ writes what it says and makes vibe playlists with Apple Intelligence, right on your iPhone. Nothing is sent anywhere."
-                 : "On an iPhone with Apple Intelligence (iOS 26), the DJ writes what it says and makes smarter vibe playlists, right on the phone.")
         }
-        Section {
-            Picker("The DJ talks", selection: $talk) {
-                ForEach(DJ.Talk.allCases) { option in
-                    Text(option.label).tag(option.rawValue)
-                }
-            }
-            NavigationLink {
-                DJVoicesView()
-            } label: {
-                LabeledContent("Voice", value: voiceName)
-            }
-        } header: {
-            Text("DJ")
-        } footer: {
-            Text("For a voice that sounds like a real radio host: in iPhone Settings, search “Voices” and download an English voice marked Enhanced or Premium. It shows up here after.")
+        SettingsGroupCard(label: "DJ",
+                          note: "For a voice that sounds like a real radio host: in iPhone Settings, search “Voices” and download an English voice marked Enhanced or Premium. It shows up here after.") {
+            SettingsMenuRow(icon: "waveform", title: "The DJ talks", selection: $talk,
+                            options: DJ.Talk.allCases.map { SettingsOption(label: $0.label, value: $0.rawValue) })
+            SettingsLinkRow(icon: "person.wave.2", title: "DJ voice", detail: voiceName) { DJVoicesView() }
         }
     }
 
@@ -141,40 +128,33 @@ struct DJVoicesView: View {
     @State private var voices: [AVSpeechSynthesisVoice] = []
 
     var body: some View {
-        List {
-            Section {
+        SettingsPage(title: "DJ voice") {
+            SettingsGroupCard {
                 row(id: "", name: "Best on this iPhone", detail: "Picks the clearest English voice")
             }
-            Section {
+            SettingsGroupCard(label: "Voices", note: "Tap a voice to hear it.") {
                 ForEach(voices, id: \.identifier) { voice in
                     row(id: voice.identifier, name: voice.name, detail: detail(voice))
                 }
-            } footer: {
-                Text("Tap a voice to hear it.")
             }
         }
-        .navigationTitle("DJ voice")
         .onAppear { voices = DJ.voices() }
     }
 
     private func row(id: String, name: String, detail: String) -> some View {
-        Button {
+        SettingsButtonRow(icon: nil, title: name, detail: detail, action: {
             voiceId = id
             if let voice = id.isEmpty ? DJ.voices().first : AVSpeechSynthesisVoice(identifier: id) {
                 DJ.shared.preview(voice.identifier)
             }
-        } label: {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(name).foregroundStyle(.white)
-                    Text(detail).font(.inter(.caption)).foregroundStyle(Theme.muted)
-                }
-                Spacer()
-                if voiceId == id {
-                    Image(systemName: "checkmark").foregroundStyle(Theme.accent)
-                }
+        }) {
+            if voiceId == id {
+                Image(systemName: "checkmark")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(.white)
             }
         }
+        .accessibilityAddTraits(voiceId == id ? .isSelected : [])
     }
 
     private func detail(_ voice: AVSpeechSynthesisVoice) -> String {
