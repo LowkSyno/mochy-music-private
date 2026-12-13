@@ -527,7 +527,7 @@ enum SettingsTileArt: View {
 
 /// Settings hides the bar at the top and draws its own back button; this keeps the swipe from the left edge
 /// working while it's on screen, and hands the swipe back to iOS as soon as you leave.
-private struct SwipeBackEnabler: UIViewControllerRepresentable {
+struct SwipeBackEnabler: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> Controller { Controller() }
     func updateUIViewController(_ controller: Controller, context: Context) {}
 

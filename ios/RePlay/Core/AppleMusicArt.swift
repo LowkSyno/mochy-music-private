@@ -109,9 +109,6 @@ actor AppleMusicArt {
         page?.queryItems = [.init(name: "extend", value: "editorialVideo,editorialArtwork,artistBio"), .init(name: "platform", value: "web")]
         let answer = try await get(page?.url, token: token)
         let artist = answer["data"][0]["attributes"]
-        // TEMP: which fields Apple sent (names only), to find where the art lives
-        await note("artist answer keys: \(answer.keys.sorted()), data \(answer["data"].array.count), attributes: \(artist.keys.sorted())")
-        await note("editorialArtwork: \(artist["editorialArtwork"].keys.sorted()); editorialVideo: \(artist["editorialVideo"].keys.sorted())")
 
         var art = AppleArtistArt()
         let artwork = artist["editorialArtwork"]
@@ -141,7 +138,7 @@ actor AppleMusicArt {
             art.still = Self.sized(template, width: 2400, height: 600, format: "jpg")
         }
         await note("logo \(art.logo != nil ? "yes" : "no"), still \(art.still != nil ? "yes" : "no"), motion \(art.motion != nil ? "yes" : "no")")
-        return art.isEmpty ? nil : art
+        return art
     }
 
     private func get(_ url: URL?, token: String) async throws -> J {

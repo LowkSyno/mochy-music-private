@@ -490,6 +490,7 @@ struct AlbumCircleButton: View {
 /// one song on the album page: cover, title, "Artist • 3:41", stars, ♡ and •••
 struct AlbumTrackRow: View {
     let song: Song
+    var showStars = true
     let onTap: () -> Void
 
     private var player: Player { Player.shared }
@@ -526,7 +527,7 @@ struct AlbumTrackRow: View {
                 }
             }
             Spacer(minLength: 4)
-            AlbumStars(songId: song.id)
+            if showStars { AlbumStars(songId: song.id) }
             Button { library.toggleLike(song) } label: {
                 Image(systemName: isLiked ? "heart.fill" : "heart")
                     .font(.system(size: 18, weight: .medium))
@@ -625,6 +626,7 @@ struct AlbumEndOfLine: View {
 /// a quiet section title with a chevron, like Android's PlaylistSectionTitle
 struct AlbumSectionTitle: View {
     let title: String
+    var chevron = true
 
     var body: some View {
         HStack(spacing: 6) {
@@ -633,9 +635,11 @@ struct AlbumSectionTitle: View {
                 .tracking(-0.96)
                 .foregroundStyle(.white)
                 .lineLimit(1)
-            Image(systemName: "chevron.right")
-                .font(.system(size: 13, weight: .bold))
-                .foregroundStyle(.white.opacity(0.6))
+            if chevron {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(.white.opacity(0.6))
+            }
         }
         .padding(.horizontal, albumInset)
     }
@@ -672,10 +676,12 @@ struct AlbumShelfSection: View {
 /// everyone singing on the album, most songs first
 struct FeaturedArtistsRow: View {
     let artists: [ArtistRef]
+    var title = "Featured Artist"
+    var chevron = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
-            AlbumSectionTitle(title: "Featured Artist")
+            AlbumSectionTitle(title: title, chevron: chevron)
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: 15) {
                     ForEach(artists) { artist in

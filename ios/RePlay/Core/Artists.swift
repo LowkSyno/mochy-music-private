@@ -26,6 +26,9 @@ struct ArtistPage {
     /// YouTube Music's own radio and shuffle for the artist
     var radioId: String?
     var shuffleId: String?
+    /// "40.5M subscribers" and "251M monthly audience", each when YouTube shows it
+    var subscribers: String? = nil
+    var monthly: String? = nil
 
     var bannerURL: URL? { banner.flatMap(URL.init(string:)) ?? artist.artworkURL }
 }
@@ -112,11 +115,10 @@ enum ArtistParse {
         guard !name.isEmpty else { return nil }
 
         let banner = largest(header["thumbnail"]) ?? largest(header["foregroundThumbnail"])
-        var audience = header["monthlyListenerCount"].runsText
-        if audience.isEmpty {
-            let subscribers = header.first("subscriberCountText").runsText
-            if !subscribers.isEmpty { audience = "\(subscribers) subscribers" }
-        }
+        let monthly = header["monthlyListenerCount"].runsText
+        let subscribers = header.first("subscriberCountText").runsText
+        var audience = monthly
+        if audience.isEmpty, !subscribers.isEmpty { audience = "\(subscribers) subscribers" }
         let about = header["description"].runsText
         let artist = ArtistRef(id: id, name: name, subtitle: audience.isEmpty ? nil : audience, thumbnail: banner)
 
@@ -161,7 +163,8 @@ enum ArtistParse {
 
         return ArtistPage(artist: artist, banner: banner, about: about.isEmpty ? nil : about,
                           topSongs: topSongs, allSongs: allSongs, shelves: shelves, similar: similar,
-                          radioId: radio, shuffleId: shuffle)
+                          radioId: radio, shuffleId: shuffle,
+                          subscribers: subscribers.isEmpty ? nil : subscribers, monthly: monthly.isEmpty ? nil : monthly)
     }
 
     /// "Metro Boomin, The Weeknd & 21 Savage" → "Metro Boomin"
