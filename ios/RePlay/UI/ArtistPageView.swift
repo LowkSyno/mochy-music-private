@@ -129,7 +129,7 @@ struct ArtistView: View {
         VStack(alignment: .leading, spacing: 0) {
             avatar
             artistName.padding(.top, 14)
-            if appleArt != nil {
+            if verified {
                 verifiedBadge.padding(.top, 8).transition(.opacity)
             }
             if !stats.isEmpty {
@@ -244,6 +244,17 @@ struct ArtistView: View {
                 .minimumScaleFactor(0.7)
                 .transition(.opacity)
         }
+    }
+
+    /// The check mark is for real artists only: Apple Music has to have them by exactly this name (almost everyone is on
+    /// Apple through a distributor, so that alone isn't enough) and YouTube Music has to show a real following, 50K+
+    /// subscribers or 250K+ monthly audience. SHADØWRE always has it.
+    private var verified: Bool {
+        if ArtistCheck.alwaysVerified(name) { return true }
+        guard appleArt != nil else { return false }
+        let subscribers = ArtistCheck.count(page?.subscribers) ?? 0
+        let monthly = ArtistCheck.count(page?.monthly) ?? 0
+        return subscribers >= 50_000 || monthly >= 250_000
     }
 
     private var verifiedBadge: some View {
@@ -834,5 +845,29 @@ struct ArtistVideoCard: View {
         text = text.replacingOccurrences(of: #"\s*[\(\[](official\s+)?(music\s+)?(video|audio|visualizer|lyric video)[\)\]]"#,
                                          with: "", options: [.regularExpression, .caseInsensitive])
         return text.trimmingCharacters(in: .whitespaces).isEmpty ? song.title : text.trimmingCharacters(in: .whitespaces)
+    }
+}
+
+/// Who gets the "Verified artist" check mark (see ArtistPageView.verified)
+enum ArtistCheck {
+    /// artists who always get the check mark, by name with spaces and symbols left out
+    private static let always: Set<String> = ["shadøwre", "shadowre"]
+
+    static func alwaysVerified(_ name: String) -> Bool {
+        always.contains(name.lowercased().filter { $0.isLetter || $0.isNumber })
+    }
+
+    /// "40.5M subscribers" → 40,500,000; "1,234" → 1,234; nil when there's no number
+    static func count(_ text: String?) -> Double? {
+        guard let text, let range = text.range(of: #"\d[\d,]*(\.\d+)?\s*[KMBkmb]?(?![A-Za-z])"#, options: .regularExpression) else { return nil }
+        let match = String(text[range])
+        guard var value = Double(match.filter { $0.isNumber || $0 == "." }) else { return nil }
+        switch String(match.last ?? " ").uppercased() {
+        case "K": value *= 1_000
+        case "M": value *= 1_000_000
+        case "B": value *= 1_000_000_000
+        default: break
+        }
+        return value
     }
 }
