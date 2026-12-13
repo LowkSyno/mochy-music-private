@@ -602,13 +602,20 @@ struct ArtistView: View {
         }
     }
 
-    /// Apple Music's art for this artist: the logo, the still, then the moving banner. Nothing changes when Apple has none.
+    /// Apple Music's art for this artist: the logo, the still, then the moving banner. When Apple has no clean
+    /// logo, fanart.tv's HD one is used instead. Nothing changes when neither has anything.
     private func loadAppleArt() async {
-        guard let art = await AppleMusicArt.shared.art(for: name) else { return }
-        withAnimation(.easeOut(duration: 0.3)) { appleArt = art }
-        async let logoImage = Self.cutOutLogo(art.logos)
-        async let stillImage = Self.image(art.still)
-        if let (loaded, aspect) = await logoImage {
+        let art = await AppleMusicArt.shared.art(for: name)
+        if let art {
+            withAnimation(.easeOut(duration: 0.3)) { appleArt = art }
+        }
+        async let logoImage = Self.cutOutLogo(art?.logos ?? [])
+        async let stillImage = Self.image(art?.still)
+        var chosen = await logoImage
+        if chosen == nil, let fan = await Fanart.shared.logo(for: name) {
+            chosen = (fan.image, fan.aspect)
+        }
+        if let (loaded, aspect) = chosen {
             withAnimation(.easeOut(duration: 0.35)) {
                 logoAspect = aspect
                 logo = loaded

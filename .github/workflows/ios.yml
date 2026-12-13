@@ -47,12 +47,14 @@ jobs:
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          FANART_API_KEY: ${{ secrets.FANART_API_KEY }}
         run: |
           if [ -z "$SUPABASE_URL" ]; then echo "::warning::No SUPABASE_URL secret: this build has friends switched off"; fi
+          if [ -z "$FANART_API_KEY" ]; then echo "::warning::No FANART_API_KEY secret: fanart.tv artist logos only work with a key from Settings"; fi
           xcodebuild -project RePlay.xcodeproj -scheme RePlay -configuration Release \
             -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build -quiet \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
-            SUPABASE_URL="$SUPABASE_URL" SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY" \
+            SUPABASE_URL="$SUPABASE_URL" SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY" FANART_API_KEY="$FANART_API_KEY" \
             build > build.log 2>&1 || {
               echo "---- compile errors ----"
               grep -E "error:" build.log | sort -u | head -120
@@ -71,7 +73,7 @@ jobs:
           codesign --force --sign - --timestamp=none Payload/RePlay.app || true
           zip -qry RePlay.ipa Payload
           ls -la RePlay.ipa Payload/RePlay.app/RePlay
-          plutil -p Payload/RePlay.app/Info.plist | grep -v -i supabase | head -40
+          plutil -p Payload/RePlay.app/Info.plist | grep -v -i "supabase\|fanart" | head -40
 
       - uses: actions/upload-artifact@v4
         with:
@@ -138,11 +140,13 @@ jobs:
 
       - name: Build for the simulator
         working-directory: ios
+        env:
+          FANART_API_KEY: ${{ secrets.FANART_API_KEY }}
         run: |
           xcodegen generate
           xcodebuild -project RePlay.xcodeproj -scheme RePlay -configuration Debug \
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build -quiet \
-            CODE_SIGNING_ALLOWED=NO build > sim.log 2>&1 || { grep -E "error:" sim.log | sort -u | head -80; exit 1; }
+            CODE_SIGNING_ALLOWED=NO FANART_API_KEY="$FANART_API_KEY" build > sim.log 2>&1 || { grep -E "error:" sim.log | sort -u | head -80; exit 1; }
 
       - name: Photograph the screens
         working-directory: ios

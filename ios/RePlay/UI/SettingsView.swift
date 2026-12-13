@@ -25,6 +25,7 @@ struct SettingsView: View {
         .init(title: "Live lyrics on the Lock Screen", group: .lockScreen), .init(title: "Dynamic Island", group: .lockScreen),
         .init(title: "The DJ talks", group: .dj), .init(title: "DJ voice", group: .dj),
         .init(title: "Wake up to a song", group: .alarms), .init(title: "Alarms", group: .alarms),
+        .init(title: "fanart.tv key", group: .integrations), .init(title: "Artist logos", group: .integrations),
         .init(title: "Download songs I like", group: .downloads), .init(title: "Downloaded songs", group: .downloads),
         .init(title: "Shake to report a bug", group: .help), .init(title: "Report a bug", group: .help),
         .init(title: "Version", group: .about), .init(title: "Credits", group: .about), .init(title: "Mochy Music", group: .about),
@@ -34,7 +35,7 @@ struct SettingsView: View {
     private static let sections: [SettingsSection] = [
         .init(label: "You & friends", tiles: [.init(spot: .group(.profile), art: .crowd, wide: true)]),
         .init(label: "Audio stuff", tiles: [.init(spot: .group(.dj), art: .bars), .init(spot: .group(.lockScreen), art: .roundedSquare)]),
-        .init(label: "Mornings", tiles: [.init(spot: .group(.alarms), art: .sunrise, wide: true)]),
+        .init(label: "Extras", tiles: [.init(spot: .group(.alarms), art: .sunrise), .init(spot: .group(.integrations), art: .links)]),
         .init(label: "App usage", tiles: [.init(spot: .group(.downloads), art: .slabs), .init(spot: .stats, art: .target)]),
         .init(label: "Help & about", tiles: [.init(spot: .group(.help), art: .hexagon), .init(spot: .group(.about), art: .triangle)]),
     ]
@@ -446,7 +447,7 @@ struct SettingsTile: View {
 
 /// the soft shapes in the tiles' corners, in muted colours, each half tucked out of sight
 enum SettingsTileArt: View {
-    case crowd, bars, roundedSquare, slabs, target, hexagon, triangle, sunrise
+    case crowd, bars, roundedSquare, slabs, target, hexagon, triangle, sunrise, links
 
     private static func rgb(_ r: Int, _ g: Int, _ b: Int) -> Color {
         Color(red: Double(r) / 255, green: Double(g) / 255, blue: Double(b) / 255)
@@ -531,6 +532,14 @@ enum SettingsTileArt: View {
                 Circle().fill(Self.rgb(0x6A, 0x43, 0x24)).frame(width: 74)
             }
             .offset(x: 30, y: -58)
+        case .links:
+            // two linked rings in dusty plum, for the services Re:Play talks to
+            ZStack {
+                Circle().strokeBorder(Self.rgb(0x4A, 0x2A, 0x44), lineWidth: 14).frame(width: 84).offset(x: -24)
+                Circle().strokeBorder(Self.rgb(0x6A, 0x3C, 0x60), lineWidth: 14).frame(width: 84).offset(x: 24)
+            }
+            .rotationEffect(.degrees(-18))
+            .offset(x: 36, y: -28)
         }
     }
 }
@@ -573,7 +582,7 @@ struct SwipeBackEnabler: UIViewControllerRepresentable {
 
 /// the groups on the Settings page, each with its own page
 enum SettingsGroup: String, CaseIterable, Identifiable, Hashable {
-    case profile, lockScreen, dj, alarms, downloads, help, about
+    case profile, lockScreen, dj, alarms, integrations, downloads, help, about
     var id: String { rawValue }
 
     var title: String {
@@ -582,6 +591,7 @@ enum SettingsGroup: String, CaseIterable, Identifiable, Hashable {
         case .lockScreen: return "Lock Screen & lyrics"
         case .dj: return "DJ"
         case .alarms: return "Wake-up songs"
+        case .integrations: return "Integrations"
         case .downloads: return "Downloads"
         case .help: return "Help & feedback"
         case .about: return "About"
@@ -595,6 +605,7 @@ enum SettingsGroup: String, CaseIterable, Identifiable, Hashable {
         case .lockScreen: return "settings/lock-screen"
         case .dj: return "settings/dj"
         case .alarms: return "settings/wake-up"
+        case .integrations: return "settings/integrations"
         case .downloads: return "settings/downloads"
         case .help: return "settings/help"
         case .about: return "settings/about"
@@ -608,6 +619,7 @@ enum SettingsGroup: String, CaseIterable, Identifiable, Hashable {
         case .lockScreen: return "lock.iphone"
         case .dj: return "waveform"
         case .alarms: return "alarm"
+        case .integrations: return "puzzlepiece.extension"
         case .downloads: return "arrow.down.circle"
         case .help: return "questionmark.bubble"
         case .about: return "info.circle"
@@ -620,6 +632,7 @@ enum SettingsGroup: String, CaseIterable, Identifiable, Hashable {
         case .lockScreen: return "lock.iphone"
         case .dj: return "waveform"
         case .alarms: return "alarm.fill"
+        case .integrations: return "puzzlepiece.extension.fill"
         case .downloads: return "arrow.down.circle.fill"
         case .help: return "questionmark.bubble.fill"
         case .about: return "info.circle.fill"
@@ -728,6 +741,7 @@ struct SettingsGroupPage: View {
             case .lockScreen: lockScreenSection
             case .dj: DJSettingsSection().listRowBackground(SettingsLook.bubble)
             case .alarms: WakeAlarmsSection()
+            case .integrations: IntegrationsSection()
             case .downloads: downloadsSection
             case .help: helpSection
             case .about: aboutSection

@@ -37,6 +37,8 @@ targets:
         # filled in by the GitHub build from the repository's secrets; empty means friends are switched off
         SUPABASE_URL: ""
         SUPABASE_ANON_KEY: ""
+        # fanart.tv key for artist logos, filled in by the GitHub build from the FANART_API_KEY secret; empty means only your own key from Settings
+        FANART_API_KEY: ""
     info:
       path: Support/Info.plist
       properties:
@@ -79,6 +81,7 @@ targets:
             CFBundleURLSchemes: [replay]
         RPSupabaseURL: $(SUPABASE_URL)
         RPSupabaseKey: $(SUPABASE_ANON_KEY)
+        RPFanartKey: $(FANART_API_KEY)
     scheme: {}
   # the live lyrics card (Lock Screen and Dynamic Island) and the Control Center buttons
   RePlayWidgets:
