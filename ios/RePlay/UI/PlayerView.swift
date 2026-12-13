@@ -453,13 +453,9 @@ struct PlayerView: View {
         .padding(.top, 14)
         .padding(.bottom, 6)
         .background(
-            // Mochy's flagship card: barely-there glass with a hairline edge, so the cover's colours show through
+            // fully see-through, only Mochy's hairline edge shows where the card is
             UnevenRoundedRectangle(topLeadingRadius: 24, topTrailingRadius: 24, style: .continuous)
-                .fill(Color.white.opacity(0.025))
-                .overlay(
-                    UnevenRoundedRectangle(topLeadingRadius: 24, topTrailingRadius: 24, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.08), lineWidth: 1.15)
-                )
+                .strokeBorder(Color.white.opacity(0.08), lineWidth: 1.15)
                 .ignoresSafeArea(edges: .bottom)
         )
         .buttonStyle(Pressable(scale: 0.86))
