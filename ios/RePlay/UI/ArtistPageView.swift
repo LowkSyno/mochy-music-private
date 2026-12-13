@@ -72,12 +72,13 @@ struct ArtistView: View {
         .ignoresSafeArea(edges: .top)
         .overlay(alignment: .top) {
             // once the name has gone under it, the bar fills in with the page's colour
-            LinearGradient(stops: [.init(color: tint, location: 0), .init(color: tint.opacity(0.92), location: 0.55),
+            // TEMP (TempShots): red and always on, to see whether this layer draws at all
+            LinearGradient(stops: [.init(color: TempShots.mode != nil ? .red : tint, location: 0), .init(color: tint.opacity(0.92), location: 0.55),
                                    .init(color: tint.opacity(0), location: 1)],
                            startPoint: .top, endPoint: .bottom)
                 .frame(height: 100)
                 .ignoresSafeArea(edges: .top)
-                .opacity(collapsed ? 1 : 0)
+                .opacity(collapsed || TempShots.mode != nil ? 1 : 0)
                 .animation(.easeOut(duration: 0.25), value: collapsed)
                 .allowsHitTesting(false)
         }
@@ -149,6 +150,7 @@ struct ArtistView: View {
         .onGeometryChange(for: Bool.self) { proxy in
             proxy.frame(in: .named("artistPage")).minY < -band * 0.62
         } action: { past in
+            if TempShots.mode != nil { AppLog.note("artist page: top bar \(past ? "collapsed" : "open")") } // TEMP
             withAnimation(.spring(response: 0.42, dampingFraction: past ? 0.7 : 0.9)) { collapsed = past }
         }
     }
