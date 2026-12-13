@@ -1,9 +1,6 @@
-Albums glow now ✨
+Albums move for real now 🎞️
 
-- Album pages light up in the colours of their cover: the page takes the shade along the bottom of the art, so every album feels like its own room.
-- The Play button wears a soft colour from the cover too, and the round buttons go see-through so the colour shows through.
-- Albums with a moving cover play it right at the top of the page, and the page shifts to match its colours. It rests once you scroll past it.
-- Moving covers follow your animated canvas setting, and stay still on Data Saver, battery saver or Wi-Fi only away from Wi-Fi.
-- Friends: your status no longer gets stuck on the song before the one you're playing.
+- Moving album covers actually play: albums that have one show it right at the top of the page, and the page takes on its colours. Before, most albums stayed still because Re:Play was looking in the wrong place.
+- 8D Audio is easy to find: type "8D" in the Settings search and it takes you straight to the switch in Audio Lab. Headphones on, Balanced preset, enjoy 🎧
 
-Re:Play is a fork of Mochy Music by realidkroo, go check it out at github.com/realidkroo/mochy-music
+Re:Play started life as a fork of Mochy Music by realidkroo, find the original at github.com/realidkroo/mochy-music
