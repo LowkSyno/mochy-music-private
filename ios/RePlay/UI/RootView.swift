@@ -230,8 +230,26 @@ private struct BottomBarSpace: ViewModifier {
     }
 }
 
+/// For pages opened inside a tab: when the room the tab leaves for the floating bar and mini player doesn't reach
+/// the page (Settings' last row ended up under them), the page leaves that room itself. Where it does reach, this
+/// adds nothing.
+private struct BarRoom: ViewModifier {
+    var extra: CGFloat
+    @State private var safeBottom: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        let bars: CGFloat = Player.shared.current != nil ? 134 : 62
+        content
+            .contentMargins(.bottom, extra + (safeBottom >= bars ? 0 : bars), for: .scrollContent)
+            .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { safeBottom = $0 }
+    }
+}
+
 extension View {
     func bottomBarSpace() -> some View { modifier(BottomBarSpace()) }
+
+    /// space under a scrolling page so its last row clears the floating bar and mini player
+    func barRoom(_ extra: CGFloat = 20) -> some View { modifier(BarRoom(extra: extra)) }
 
     /// Mochy's floating chrome. On iOS 26 and newer it's Apple's real Liquid Glass, a touch darker so
     /// the white icons stay easy to read over bright covers; before that, dark frosted glass with a

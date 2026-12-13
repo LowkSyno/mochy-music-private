@@ -127,7 +127,7 @@ struct SettingsPage<Content: View>: View {
             .coordinateSpace(name: "settingsSubpage")
             .scrollIndicators(.hidden)
             .scrollDismissesKeyboard(.immediately)
-            .contentMargins(.bottom, 140, for: .scrollContent)
+            .barRoom(16)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             // waits for the page's width so the pill doesn't flash in at the wrong size
             .overlay(alignment: .top) { header.opacity(width > 0 ? 1 : 0) }

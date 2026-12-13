@@ -93,7 +93,7 @@ struct SettingsView: View {
         }
         .scrollIndicators(.hidden)
         .scrollDismissesKeyboard(.immediately)
-        .contentMargins(.bottom, 24, for: .scrollContent)
+        .barRoom(24)
         .background(Theme.background.ignoresSafeArea())
         .navigationTitle("Settings")
         .toolbar(.hidden, for: .navigationBar)
