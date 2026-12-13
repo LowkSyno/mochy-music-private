@@ -19,7 +19,7 @@ struct Song: Codable, Hashable, Identifiable {
     /// the sharpest covers to try for the lock screen, best first: a big square cover, or a video still to crop square
     var artworkCandidates: [URL] {
         var out: [URL] = []
-        if let raw = artwork, raw.contains("googleusercontent.com") || raw.contains("ggpht.com") {
+        if let raw = artwork, ["googleusercontent.com", "ggpht.com", "mzstatic.com", "dzcdn.net"].contains(where: { raw.contains($0) }) {
             if let huge = Song.sized(raw, 1200) { out.append(huge) }
         }
         out.append(contentsOf: ["maxresdefault", "sddefault", "hqdefault"].compactMap { URL(string: "https://i.ytimg.com/vi/\(id)/\($0).jpg") })
@@ -43,6 +43,15 @@ struct Song: Codable, Hashable, Identifiable {
             if let eq = s.lastIndex(of: "=") {
                 s = String(s[..<eq]) + "=w\(px)-h\(px)-l90-rj"
             }
+        }
+        // Apple Music covers ("…/1200x1200bb.jpg") come in any size asked for
+        if s.contains("mzstatic.com") {
+            s = s.replacingOccurrences(of: #"/\d+x\d+bb\."#, with: "/\(px)x\(px)bb.", options: .regularExpression)
+        }
+        // Deezer's ("…/1000x1000-000000-80-0-0.jpg") in a few set sizes
+        if s.contains("dzcdn.net") {
+            let side = px <= 250 ? 250 : px <= 500 ? 500 : 1000
+            s = s.replacingOccurrences(of: #"/\d+x\d+-"#, with: "/\(side)x\(side)-", options: .regularExpression)
         }
         return URL(string: s)
     }

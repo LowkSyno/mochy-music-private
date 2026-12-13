@@ -68,6 +68,7 @@ final class Player {
     @ObservationIgnored private var radioOn = false
     @ObservationIgnored private var coverFor: String?
     @ObservationIgnored private var motionTask: Task<Void, Never>?
+    @ObservationIgnored private var albumCoverTask: Task<Void, Never>?
     /// the iOS 26 Lock Screen's moving cover entries, made once per song (the now playing info is
     /// refreshed often, and a new cover object every time could restart the video)
     @ObservationIgnored private var lockMotion: (entries: [String: Any], songId: String)?
@@ -291,8 +292,9 @@ final class Player {
     // MARK: - loading a song
 
     private func load(_ i: Int) {
-        guard let song = queue[safe: i] else { return }
+        guard var song = queue[safe: i] else { return }
         index = i
+        song = withAlbumCover(song)
         position = 0
         duration = Double(song.duration)
         cutAt = nil
@@ -538,6 +540,31 @@ final class Player {
             // the live lyrics card takes its colours and little cover from it
             LiveLyrics.shared.cover(image, for: song.id)
         }
+    }
+
+    /// a song playing from its music video only has a video still for a cover: its real album cover from Apple Music
+    /// or Deezer takes its place, everywhere the song shows (Mochy's Cover & Artist Art pack)
+    private func withAlbumCover(_ song: Song) -> Song {
+        albumCoverTask?.cancel()
+        guard !isPodcast, AlbumCovers.needsOne(song) else { return song }
+        // found before: swapped in straight away, before anything shows the still
+        if let known = AlbumCovers.known(song.id) { return swapCover(known, of: song) }
+        albumCoverTask = Task { [weak self] in
+            guard let found = await AlbumCovers.shared.cover(for: song) else { return }
+            guard !Task.isCancelled, let self, self.current?.id == song.id else { return }
+            let better = self.swapCover(found, of: song)
+            // the Lock Screen and the player's colours follow the new cover
+            self.loadCover(for: better)
+        }
+        return song
+    }
+
+    private func swapCover(_ link: String, of song: Song) -> Song {
+        var better = song
+        better.artwork = link
+        if queue[safe: index]?.id == song.id { queue[index] = better }
+        save()
+        return better
     }
 
     /// finds the album's moving cover on Apple Music; on iOS 26 saves it for the Lock Screen too
