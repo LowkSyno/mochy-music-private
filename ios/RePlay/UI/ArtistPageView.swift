@@ -70,6 +70,17 @@ struct ArtistView: View {
         .contentMargins(.bottom, 20, for: .scrollContent)
         .background(tint.ignoresSafeArea())
         .ignoresSafeArea(edges: .top)
+        .overlay(alignment: .top) {
+            // once the name has gone under it, the bar fills in with the page's colour
+            LinearGradient(stops: [.init(color: tint, location: 0), .init(color: tint.opacity(0.92), location: 0.55),
+                                   .init(color: tint.opacity(0), location: 1)],
+                           startPoint: .top, endPoint: .bottom)
+                .frame(height: 100)
+                .ignoresSafeArea(edges: .top)
+                .opacity(collapsed ? 1 : 0)
+                .animation(.easeOut(duration: 0.25), value: collapsed)
+                .allowsHitTesting(false)
+        }
         .overlay(alignment: .top) { topBar }
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { screenHeight = max($0, 500) }
         .toolbar(.hidden, for: .navigationBar)
@@ -110,14 +121,6 @@ struct ArtistView: View {
         .padding(.horizontal, 24)
         .frame(height: 47)
         .padding(.top, 6)
-        .background(alignment: .top) {
-            // once the name has gone under it the bar fills in with the page's colour
-            LinearGradient(colors: [tint, tint.opacity(0.92), tint.opacity(0)], startPoint: .top, endPoint: .bottom)
-                .frame(height: 90)
-                .ignoresSafeArea(edges: .top)
-                .opacity(collapsed ? 1 : 0)
-                .allowsHitTesting(false)
-        }
     }
 
     private var header: some View {
