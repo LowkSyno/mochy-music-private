@@ -1,9 +1,11 @@
 import SwiftUI
 
-/// Settings → Integrations: where fanart.tv's artist logos come from, and room for your own key.
+/// Settings → Integrations: bringing playlists over from Spotify, where fanart.tv's artist logos come from, and room
+/// for your own key.
 struct IntegrationsSection: View {
     @AppStorage(Fanart.ownKeyKey) private var ownKey = ""
     @State private var draft = ""
+    @State private var importing = false
 
     private var status: String {
         if !ownKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "On, your key" }
@@ -12,6 +14,21 @@ struct IntegrationsSection: View {
     }
 
     var body: some View {
+        Section {
+            Button {
+                importing = true
+            } label: {
+                Label("Bring over a playlist", systemImage: "arrow.down.circle")
+                    .foregroundStyle(.white)
+            }
+        } header: {
+            Text("Spotify")
+        } footer: {
+            Text("Paste a Spotify playlist or album link and Re:Play makes it a playlist here, matched song by song on YouTube Music. No Spotify login needed.")
+        }
+        .listRowBackground(SettingsLook.bubble)
+        .sheet(isPresented: $importing) { SpotifyImportSheet() }
+
         Section {
             LabeledContent("Artist logos", value: status)
             SecureField("Your own key (optional)", text: $draft)

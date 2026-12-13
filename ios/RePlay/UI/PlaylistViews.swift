@@ -247,11 +247,24 @@ struct PlaylistView: View {
 /// The playlists part of the Library tab.
 struct PlaylistsSection: View {
     private var library: Library { Library.shared }
+    @State private var importing = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 SectionTitle(title: "Your playlists")
+                // bring one over from Spotify by its link
+                Button {
+                    importing = true
+                } label: {
+                    Image(systemName: "arrow.down.circle")
+                        .font(.inter(.headline))
+                        .foregroundStyle(.white)
+                        .frame(width: 34, height: 34)
+                        .background(Circle().fill(Theme.surfaceStrong))
+                }
+                .buttonStyle(Pressable(scale: 0.85))
+                .accessibilityLabel("Bring over a Spotify playlist")
                 Button {
                     Prompts.shared.askNewPlaylist(with: [], from: "root")
                 } label: {
@@ -282,6 +295,24 @@ struct PlaylistsSection: View {
                     .padding(12)
                     .card(20)
                 }
+                Button {
+                    importing = true
+                } label: {
+                    HStack(spacing: 14) {
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.surfaceStrong)
+                            Image(systemName: "arrow.down.circle").font(.inter(.title3)).foregroundStyle(.white)
+                        }
+                        .frame(width: 54, height: 54)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("Bring one over from Spotify").font(.inter(.headline)).foregroundStyle(.white)
+                            Text("Paste a playlist or album link").font(.inter(.subheadline)).foregroundStyle(Theme.muted)
+                        }
+                        Spacer()
+                    }
+                    .padding(12)
+                    .card(20)
+                }
             } else {
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)], spacing: 16) {
                     ForEach(library.playlists) { playlist in
@@ -302,5 +333,6 @@ struct PlaylistsSection: View {
                 }
             }
         }
+        .sheet(isPresented: $importing) { SpotifyImportSheet() }
     }
 }

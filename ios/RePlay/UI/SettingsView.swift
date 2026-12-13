@@ -26,6 +26,7 @@ struct SettingsView: View {
         .init(title: "The DJ talks", group: .dj), .init(title: "DJ voice", group: .dj),
         .init(title: "Wake up to a song", group: .alarms), .init(title: "Alarms", group: .alarms),
         .init(title: "fanart.tv key", group: .integrations), .init(title: "Artist logos", group: .integrations),
+        .init(title: "Spotify playlist import", group: .integrations),
         .init(title: "Download songs I like", group: .downloads), .init(title: "Downloaded songs", group: .downloads),
         .init(title: "Shake to report a bug", group: .help), .init(title: "Report a bug", group: .help),
         .init(title: "Version", group: .about), .init(title: "Credits", group: .about), .init(title: "Mochy Music", group: .about),
