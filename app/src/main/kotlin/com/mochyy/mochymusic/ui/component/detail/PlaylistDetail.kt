@@ -166,6 +166,9 @@ internal val PlaylistInset = 36.dp
 internal val PlaylistTracking = (-0.06).em
 internal val PillContent = Color(0xFF2F2F2F)
 internal val PillFill = Color.White.copy(alpha = 0.64f)
+
+/** a page lit by its cover (the album page's ambient light): Play wears this colour with white words, and the round buttons go see-through so the page's colour shows; null keeps the light pills */
+internal val LocalDetailPlayTint = androidx.compose.runtime.compositionLocalOf<Color?> { null }
 internal val TrackShape by squarable { RoundedCornerShape(9.dp) }
 // matches the 47dp pill's 17dp corner around the 37dp mini cover (5dp vertical inset)
 internal val PillCoverShape by squarable { RoundedCornerShape(12.dp) }
@@ -287,8 +290,12 @@ fun PlaylistDetailScaffold(
     roundCapsule: Boolean = false,
     // a cover drawn in code instead of the cover url's picture like liked songs, it fills the modifier it's given and both the backdrop and the small copy draw it
     cover: (@Composable (Modifier) -> Unit)? = null,
-    /** the theme colour for a drawn [cover], which has no picture to sample one from */
+    /** the theme colour for a drawn [cover], which has no picture to sample one from; with a cover url it replaces the sampled one (the album page's ambient light) */
     coverThemeColor: Color? = null,
+    /** a moving cover that plays over the cover in the full-bleed band once its first frame is up */
+    motionUrl: String? = null,
+    /** told when the moving cover shows and when it's gone, so the page can take the colours of its frame */
+    onMotionReady: ((Boolean) -> Unit)? = null,
     content: LazyListScope.() -> Unit,
 ) {
     // a bar that replaces the top bar sits over the list and there's no cover band to push the first rows down, so the list starts below the bar's measured height and from the top when it opens
@@ -340,7 +347,7 @@ fun PlaylistDetailScaffold(
     }
 
     val sampledThemeColor by rememberCoverThemeColor(if (cover != null) null else coverUrl)
-    val themeColor = if (LookTheme.noCoverTint) null else if (cover != null) coverThemeColor else sampledThemeColor
+    val themeColor = if (LookTheme.noCoverTint) null else if (cover != null) coverThemeColor else (coverThemeColor ?: sampledThemeColor)
     val background = animateColorAsState(
         targetValue = themeColor ?: MaterialTheme.colorScheme.background,
         animationSpec = tween(600),
@@ -454,6 +461,8 @@ fun PlaylistDetailScaffold(
                     coverHeight = coverHeight,
                     scrollProgress = { maxOf(scrollProgress.value, searchSoftness) },
                     background = background,
+                    motionUrl = motionUrl,
+                    onMotionReady = onMotionReady,
                 )
             } else if (classicBackdrop) {
                 PlaylistClassicBackdrop(
@@ -514,8 +523,12 @@ private fun PlaylistCoverBackdrop(
     coverHeight: Dp,
     scrollProgress: () -> Float,
     background: State<Color>,
+    motionUrl: String? = null,
+    onMotionReady: ((Boolean) -> Unit)? = null,
 ) {
     val context = LocalContext.current
+    // the moving cover rests once the band has mostly scrolled away
+    val motionPlays by remember { derivedStateOf { scrollProgress() < 0.9f } }
     // the card already holds the 544px copy in memory, so that shows instantly while the sharp one loads
     val request = remember(coverUrl) {
         ImageRequest.Builder(context)
@@ -577,6 +590,16 @@ private fun PlaylistCoverBackdrop(
                         }
                     ),
             )
+            // the album's moving cover fades in over the picture once its first frame is up
+            if (!motionUrl.isNullOrBlank()) {
+                com.mochyy.mochymusic.ui.player.CanvasArtworkPlayer(
+                    primaryUrl = motionUrl,
+                    fallbackUrl = null,
+                    isPlaying = motionPlays,
+                    modifier = Modifier.lookCover().fillMaxSize(),
+                    onReadyChange = onMotionReady,
+                )
+            }
         }
         Box(
             modifier = Modifier
@@ -1226,14 +1249,17 @@ internal fun PlaylistDescription(text: String, modifier: Modifier = Modifier) {
 internal fun PlayPill(isPlaying: Boolean, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val shape = RoundedCornerShape(50)
-    val contentTint = if (LookTheme.pureOutline) LookTheme.ink ?: Color.White else PillContent
+    val tint = LocalDetailPlayTint.current
+    val fill by animateColorAsState(tint ?: PillFill, tween(600), label = "playPillFill")
+    val ink by animateColorAsState(if (tint != null) Color.White else PillContent, tween(600), label = "playPillInk")
+    val contentTint = if (LookTheme.pureOutline) LookTheme.ink ?: Color.White else ink
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .pressBounce(interaction)
             .height(33.dp)
             .clip(shape)
-            .lookFill(PillFill, shape)
+            .lookFill(fill, shape)
             .clickable(interactionSource = interaction, indication = RemoteFocus, onClick = onClick)
             .animateContentSize(spring(dampingRatio = 0.7f, stiffness = 500f))
             .padding(start = 21.dp, end = 17.dp)
@@ -1276,14 +1302,17 @@ internal fun CircleAction(
     val interaction = remember { MutableInteractionSource() }
     val spin = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
-    val contentTint = if (LookTheme.pureOutline) LookTheme.ink ?: Color.White else PillContent
+    val see = LocalDetailPlayTint.current != null
+    val fill by animateColorAsState(if (see) Color.White.copy(alpha = 0.13f) else PillFill, tween(600), label = "circleFill")
+    val ink by animateColorAsState(if (see) Color.White else PillContent, tween(600), label = "circleInk")
+    val contentTint = if (LookTheme.pureOutline) LookTheme.ink ?: Color.White else ink
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .pressBounce(interaction)
             .size(33.dp)
             .clip(CircleShape)
-            .lookFill(PillFill, CircleShape)
+            .lookFill(fill, CircleShape)
             .clickable(interactionSource = interaction, indication = RemoteFocus) {
                 if (spinOnClick) {
                     scope.launch {

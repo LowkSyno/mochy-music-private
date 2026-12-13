@@ -186,6 +186,38 @@ fun AlbumScreen(
     val lazyListState = rememberLazyListState()
     val revealSeen = rememberRevealSeenState()
     val album = albumWithSongs
+
+    // ambient light, like the iPhone: the page takes the colour along the bottom of the cover, Play a soft one from it
+    val context = LocalContext.current
+    val coverUrl = album?.album?.thumbnailUrl
+    var ambient by remember(coverUrl) { mutableStateOf(com.mochyy.mochymusic.ui.screens.album.AlbumAmbientLight.cached(coverUrl)) }
+    LaunchedEffect(coverUrl) {
+        if (coverUrl != null && ambient == null) {
+            ambient = com.mochyy.mochymusic.ui.screens.album.AlbumAmbientLight.extract(context, coverUrl)
+        }
+    }
+    // the album's moving cover, and the colours of its still, used once it shows so it melts into the page too
+    val albumKey = album?.album?.id
+    var motion by remember(albumKey) { mutableStateOf<com.mochyy.mochymusic.module.catalog.CanvasArtwork?>(null) }
+    var motionAmbient by remember(albumKey) { mutableStateOf<com.mochyy.mochymusic.ui.screens.album.AlbumAmbient?>(null) }
+    var motionShowing by remember(albumKey) { mutableStateOf(false) }
+    LaunchedEffect(albumKey) {
+        val current = album ?: return@LaunchedEffect
+        val artist = current.artists.firstOrNull()?.name ?: return@LaunchedEffect
+        val first = current.songs.firstOrNull()?.song
+        val found = com.mochyy.mochymusic.ui.screens.album.AlbumAmbientLight.motion(
+            context = context,
+            album = current.album.title,
+            artist = artist,
+            firstSong = first?.title,
+            durationSec = first?.duration,
+        ) ?: return@LaunchedEffect
+        motionAmbient = found.static?.takeIf { it.isNotBlank() }?.let {
+            com.mochyy.mochymusic.ui.screens.album.AlbumAmbientLight.extract(context, it)
+        }
+        motion = found
+    }
+    val shownAmbient = if (motionShowing) motionAmbient ?: ambient else ambient
     val totalSeconds = remember(filteredSongs) { filteredSongs.sumOf { it.song.duration } }
     val featuredArtists = rememberFeaturedArtists(filteredSongs, { filteredSongs.flatMap { it.artists } }, id = { it.id }, name = { it.name })
     val mainArtistName = album?.artists?.firstOrNull()?.name
@@ -225,6 +257,9 @@ fun AlbumScreen(
     PlaylistDetailScaffold(
         sharedElementKey = "album-${viewModel.albumId}",
         coverUrl = album?.album?.thumbnailUrl,
+        coverThemeColor = shownAmbient?.page,
+        motionUrl = motion?.preferredAnimationUrl,
+        onMotionReady = { motionShowing = it },
         lazyListState = lazyListState,
         onBackClick = { navController.navigateUp() },
         onBackLongClick = { navController.backToMain() },
@@ -286,6 +321,9 @@ fun AlbumScreen(
         if (!isSearching) item(key = "album_header", contentType = "header") {
             // read here, not at the top of the screen: a track change then only redraws the header
             val isThisAlbum = mediaMetadata?.album?.id == album.album.id
+            androidx.compose.runtime.CompositionLocalProvider(
+                com.mochyy.mochymusic.ui.component.detail.LocalDetailPlayTint provides shownAmbient?.accent,
+            ) {
             PlaylistHeader(
                 onSearchClick = { isSearching = true },
                 title = album.album.title,
@@ -341,6 +379,7 @@ fun AlbumScreen(
                     }
                 },
             )
+            }
         }
 
         itemsIndexed(
