@@ -549,8 +549,15 @@ final class Player {
         let on = UserDefaults.standard.object(forKey: Self.movingCoversKey) as? Bool ?? true
         guard on, !isPodcast, !ProcessInfo.processInfo.isLowPowerModeEnabled else { return }
         motionTask = Task { [weak self] in
-            guard let found = await AppleMusicArt.shared.motion(title: song.title, album: song.album, artist: song.artist),
-                  !Task.isCancelled, let self, self.current?.id == song.id else { return }
+            let apple = await AppleMusicArt.shared.motion(title: song.title, album: song.album, artist: song.artist)
+            guard !Task.isCancelled, let self, self.current?.id == song.id else { return }
+            guard let found = apple else {
+                // no Apple Music moving cover: Mochy's other canvas sources, in the player only
+                let other = await CanvasSources.shared.find(for: song)
+                guard !Task.isCancelled, self.current?.id == song.id else { return }
+                self.movingCover = other
+                return
+            }
             let stream = found.tall ?? found.square
             // the player starts on Apple's stream straight away, no waiting for the Lock Screen copy
             self.movingCover = stream
