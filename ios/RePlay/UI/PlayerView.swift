@@ -638,7 +638,7 @@ private struct WavySeekBar: View {
                             kick()
                         }
                         let x = drag.location.x - 32
-                        scrubbing = min(max(x / width, 0), 1) * total
+                        scrubbing = Double(min(max(x / width, 0), 1)) * total
                     }
                     .onEnded { _ in
                         if let target = scrubbing { player.seek(to: target) }
@@ -1091,12 +1091,14 @@ private struct DeckCard<Content: View>: View, Animatable {
         // the body runs on past the screen's bottom edge, so there's no line along the bottom
         let length = height + 160
         let shown = exposed > 0 ? min(exposed, length) : length
+        // the same amount as a Double, for see-through-ness (a sum can't mix the two kinds of number)
+        let glass = Double(f)
         return ZStack(alignment: .top) {
             RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .fill(Color.white.opacity(0.012 + 0.013 * f))
+                .fill(Color.white.opacity(0.012 + 0.013 * glass))
                 .overlay(
                     RoundedRectangle(cornerRadius: 24, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.04 + 0.04 * f), lineWidth: 1.15)
+                        .strokeBorder(Color.white.opacity(0.04 + 0.04 * glass), lineWidth: 1.15)
                 )
                 .padding(.horizontal, 10 * (1 - f))
                 .frame(height: length)
@@ -1106,7 +1108,7 @@ private struct DeckCard<Content: View>: View, Animatable {
             content
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .frame(height: PlayerDeck.cardHeight)
-                .opacity(Double(f * f * (3 - 2 * f)))
+                .opacity(glass * glass * (3 - 2 * glass))
         }
         .frame(height: height, alignment: .top)
         .scaleEffect(scale, anchor: .bottom)
@@ -1197,8 +1199,8 @@ private struct TickerLine: View {
             let through = (Player.shared.exactPosition - start) / max(end - start, 0.5)
             let eased = min(max((through - 0.1) / 0.75, 0), 1)
             let x = overflow * CGFloat(eased * eased * (3 - 2 * eased))
-            let leftFade = overflow > 0 ? min(x / 18, 1) : 0
-            let rightFade = overflow > 0 ? min((overflow - x) / 18, 1) : 0
+            let leftFade = overflow > 0 ? Double(min(x / 18, 1)) : 0
+            let rightFade = overflow > 0 ? Double(min((overflow - x) / 18, 1)) : 0
             Text(text)
                 .font(.inter(17, .bold))
                 .tracking(-0.85)
@@ -1247,7 +1249,7 @@ private struct TickerDots: View {
                     Circle()
                         .fill(Color.white.opacity(0.3 + 0.7 * lit))
                         .frame(width: 8, height: 8)
-                        .scaleEffect(0.8 + 0.25 * lit)
+                        .scaleEffect(CGFloat(0.8 + 0.25 * lit))
                 }
             }
         }
@@ -1339,7 +1341,7 @@ private struct QueuePage: View {
                     }
                 }
                 if let current = all[safe: player.index] {
-                    heading("Now playing")
+                    heading("Now playing") { EmptyView() }
                     row(current, playing: true)
                         .id("now")
                 }
@@ -1419,7 +1421,7 @@ private struct QueuePage: View {
     }
 
     private func heading<Trailing: View>(_ title: String, subtitle: String? = nil,
-                                         @ViewBuilder trailing: () -> Trailing = { EmptyView() }) -> some View {
+                                         @ViewBuilder trailing: () -> Trailing) -> some View {
         HStack(alignment: .center) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)

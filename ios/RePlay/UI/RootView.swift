@@ -441,8 +441,9 @@ struct MochyTabBar: View {
         let slot = max(barWidth - NavPill.rowPadding * 2, 0) / CGFloat(tabs.count)
         let start = CGFloat(pill.start.value(at: now))
         let end = CGFloat(pill.end.value(at: now))
-        let lift = CGFloat(max(pill.lift.value(at: now), 0))
-        let grow = lift * 3
+        // kept as two number types on purpose: Swift can't pick between them when one sum mixes both
+        let lift = max(pill.lift.value(at: now), 0)
+        let grow = CGFloat(lift * 3)
         let left = NavPill.rowPadding + min(start, end) * slot + 2 - grow
         let right = NavPill.rowPadding + (max(start, end) + 1) * slot - 2 + grow
         return Capsule()

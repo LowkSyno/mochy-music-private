@@ -150,6 +150,8 @@ struct HomeTopBar: View {
 
     var body: some View {
         let p: CGFloat = titled ? 1 : 0
+        // the same as a Double, for see-through-ness (Swift won't mix the two kinds of number in one sum)
+        let shown: Double = titled ? 1 : 0
         HStack {
             ZStack(alignment: .leading) {
                 Image("navLogo")
@@ -161,7 +163,7 @@ struct HomeTopBar: View {
                     .scaleEffect(1 - p * 0.25, anchor: .leading)
                     .blur(radius: p * 6)
                     // hidden while the opening's mark flies in, which lands right here
-                    .opacity(LaunchState.shared.markFlying ? 0 : 1 - p)
+                    .opacity(LaunchState.shared.markFlying ? 0 : 1 - shown)
                 Text("Home")
                     .font(.inter(32, .bold))
                     .tracking(-1.9)
@@ -169,7 +171,7 @@ struct HomeTopBar: View {
                     .lineLimit(1)
                     .fixedSize()
                     .blur(radius: (1 - p) * 6)
-                    .opacity(p)
+                    .opacity(shown)
                     .accessibilityHidden(!titled)
             }
             .frame(height: 36, alignment: .leading)
@@ -197,7 +199,7 @@ struct HomeTopBar: View {
                                    .init(color: Theme.background.opacity(0), location: 1)],
                            startPoint: .top, endPoint: .bottom)
                 .padding(.bottom, -28)
-                .opacity(scroll.progress)
+                .opacity(Double(scroll.progress))
                 .allowsHitTesting(false)
         }
         .animation(.spring(response: 0.42, dampingFraction: 0.9), value: titled)

@@ -282,9 +282,13 @@ enum AudioMatcher {
                 }
             }
         }
-        let ranked = votes.map { entry in
-            (offset: entry.key, weight: entry.value + (votes[entry.key - 1] ?? 0) + (votes[entry.key + 1] ?? 0))
-        }.sorted { $0.weight > $1.weight }
+        // each shift's votes plus its neighbours', since a shift can land a frame either side
+        var ranked: [(offset: Int, weight: Int)] = []
+        for (offset, count) in votes {
+            let near: Int = (votes[offset - 1] ?? 0) + (votes[offset + 1] ?? 0)
+            ranked.append((offset: offset, weight: count + near))
+        }
+        ranked.sort { $0.weight > $1.weight }
         var picked: [Int] = []
         for entry in ranked {
             if picked.count >= maxCandidates { break }
