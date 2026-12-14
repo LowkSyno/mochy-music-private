@@ -61,6 +61,8 @@ struct RootView: View {
                 .tag(AppTab.settings)
         }
         .tint(Theme.accent)
+        // the playing song's colour lighting the room, under the floating glass (Settings → Customisation)
+        .overlay { AmbientLightView() }
         // Mochy's floating glass: the mini player riding on the tab bar
         .overlay {
             GeometryReader { geo in

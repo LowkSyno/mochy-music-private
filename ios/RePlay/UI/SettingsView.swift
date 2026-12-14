@@ -25,6 +25,9 @@ struct SettingsView: View {
         .init(title: "Live lyrics on the Lock Screen", group: .lockScreen), .init(title: "Dynamic Island", group: .lockScreen),
         .init(title: "Moving covers", group: .lockScreen), .init(title: "Music videos in the player", group: .lockScreen),
         .init(title: "Canvas", group: .lockScreen),
+        .init(title: "Ambient light", group: .customisation), .init(title: "Smooth mode", group: .customisation),
+        .init(title: "App icon", group: .customisation), .init(title: "Card finish", group: .customisation),
+        .init(title: "Banner", group: .customisation), .init(title: "Gold card", group: .customisation),
         .init(title: "Play alongside other apps", group: .playback), .init(title: "Resume on Bluetooth", group: .playback),
         .init(title: "Pause when muted", group: .playback), .init(title: "Remember what was playing", group: .playback),
         .init(title: "Keep shuffle on", group: .playback), .init(title: "Gesture", group: .playback),
@@ -43,6 +46,7 @@ struct SettingsView: View {
     /// the tiles, in the sections Android groups them into
     private static let sections: [SettingsSection] = [
         .init(label: "You & friends", tiles: [.init(spot: .group(.profile), art: .crowd, wide: true)]),
+        .init(label: "Look & feel", tiles: [.init(spot: .group(.customisation), art: .palette, wide: true)]),
         .init(label: "Audio stuff", tiles: [.init(spot: .group(.playback), art: .play, wide: true),
                                             .init(spot: .group(.dj), art: .bars), .init(spot: .group(.lockScreen), art: .roundedSquare)]),
         .init(label: "Extras", tiles: [.init(spot: .group(.alarms), art: .sunrise), .init(spot: .group(.integrations), art: .links)]),
@@ -460,7 +464,7 @@ struct SettingsTile: View {
 
 /// the soft shapes in the tiles' corners, in muted colours, each half tucked out of sight
 enum SettingsTileArt: View {
-    case crowd, bars, roundedSquare, slabs, target, hexagon, triangle, sunrise, links, play
+    case crowd, bars, roundedSquare, slabs, target, hexagon, triangle, sunrise, links, play, palette
 
     private static func rgb(_ r: Int, _ g: Int, _ b: Int) -> Color {
         Color(red: Double(r) / 255, green: Double(g) / 255, blue: Double(b) / 255)
@@ -564,6 +568,14 @@ enum SettingsTileArt: View {
                     .offset(x: 3)
             }
             .offset(x: 40, y: -50)
+        case .palette:
+            // three soft paint dabs overlapping, for how the app looks
+            ZStack {
+                Circle().fill(Self.rgb(0x4A, 0x24, 0x3A)).frame(width: 96).offset(x: -40, y: 10)
+                Circle().fill(Self.rgb(0x24, 0x34, 0x52)).frame(width: 96).offset(x: 10, y: -24)
+                Circle().fill(Self.rgb(0x2E, 0x4A, 0x36)).frame(width: 96).offset(x: 46, y: 26)
+            }
+            .offset(x: 30, y: -30)
         }
     }
 }
@@ -606,12 +618,13 @@ struct SwipeBackEnabler: UIViewControllerRepresentable {
 
 /// the groups on the Settings page, each with its own page
 enum SettingsGroup: String, CaseIterable, Identifiable, Hashable {
-    case profile, playback, lockScreen, dj, alarms, integrations, downloads, help, about
+    case profile, customisation, playback, lockScreen, dj, alarms, integrations, downloads, help, about
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .profile: return "Profile & friends"
+        case .customisation: return "Customisation"
         case .playback: return "Playback & gestures"
         case .lockScreen: return "Lock Screen & lyrics"
         case .dj: return "DJ"
@@ -627,6 +640,7 @@ enum SettingsGroup: String, CaseIterable, Identifiable, Hashable {
     var path: String {
         switch self {
         case .profile: return "settings/profile"
+        case .customisation: return "settings/customisation"
         case .playback: return "settings/playback"
         case .lockScreen: return "settings/lock-screen"
         case .dj: return "settings/dj"
@@ -642,6 +656,7 @@ enum SettingsGroup: String, CaseIterable, Identifiable, Hashable {
     var outlineIcon: String {
         switch self {
         case .profile: return "person.2"
+        case .customisation: return "paintpalette"
         case .playback: return "play.circle"
         case .lockScreen: return "lock.iphone"
         case .dj: return "waveform"
@@ -656,6 +671,7 @@ enum SettingsGroup: String, CaseIterable, Identifiable, Hashable {
     var icon: String {
         switch self {
         case .profile: return "person.2.fill"
+        case .customisation: return "paintpalette.fill"
         case .playback: return "play.circle.fill"
         case .lockScreen: return "lock.iphone"
         case .dj: return "waveform"
@@ -758,6 +774,9 @@ struct SettingsGroupPage: View {
     @AppStorage(LiveLyrics.settingKey) private var liveLyrics = false
     @AppStorage(Downloads.autoLikesKey) private var downloadLikes = false
     @AppStorage(Player.movingCoversKey) private var movingCovers = true
+    @AppStorage(AmbientLightView.key) private var ambientLight = true
+    @AppStorage(SmoothMode.key) private var smoothMode = false
+    @AppStorage(CardFinish.key) private var cardFinish = CardFinish.graphite.rawValue
     @AppStorage(PlaybackPrefs.playAlongsideKey) private var playAlongside = false
     @AppStorage(PlaybackPrefs.resumeOnBluetoothKey) private var resumeOnBluetooth = false
     @AppStorage(PlaybackPrefs.pauseWhenMutedKey) private var pauseWhenMuted = false
@@ -773,6 +792,7 @@ struct SettingsGroupPage: View {
         SettingsPage(title: group.title, highlight: highlight) {
             switch group {
             case .profile: profileSection
+            case .customisation: customisationSection
             case .playback: playbackSection
             case .lockScreen: lockScreenSection
             case .dj: DJSettingsSection()
@@ -836,6 +856,11 @@ struct SettingsGroupPage: View {
                     }
                 }
             }
+            SettingsGroupCard(label: "Your card") {
+                SettingsLinkRow(icon: "creditcard", title: "Card finish",
+                                detail: (CardFinish(rawValue: cardFinish) ?? .graphite).label) { CardFinishPage() }
+                SettingsLinkRow(icon: "photo.artframe", title: "Banner", detail: "A picture or GIF behind your card") { BannerPage() }
+            }
             SettingsGroupCard(label: "Friends") {
                 SettingsMenuRow(icon: "face.smiling", title: "Status",
                                 selection: Binding(get: { social.status }, set: { social.setStatus($0) }),
@@ -849,6 +874,22 @@ struct SettingsGroupPage: View {
                     SettingsRowLayout(icon: "person.2", title: friendsLine) { EmptyView() }
                 }
             }
+        }
+    }
+
+    /// like Android's Customisation page
+    @ViewBuilder private var customisationSection: some View {
+        SettingsGroupCard(label: "Look", note: "Smooth mode keeps the live card finishes and moving banners still, for a smoother, cooler phone.") {
+            SettingsToggleRow(icon: "light.max", title: "Ambient light", detail: "The song's colour glows behind every page", isOn: $ambientLight)
+            SettingsToggleRow(icon: "tortoise", title: "Smooth mode", detail: "Fewer moving effects", isOn: $smoothMode)
+        }
+        SettingsGroupCard(label: "Your card") {
+            SettingsLinkRow(icon: "creditcard", title: "Card finish",
+                            detail: (CardFinish(rawValue: cardFinish) ?? .graphite).label) { CardFinishPage() }
+            SettingsLinkRow(icon: "photo.artframe", title: "Banner", detail: "A picture or GIF behind your card") { BannerPage() }
+        }
+        SettingsGroupCard(label: "Home Screen") {
+            SettingsLinkRow(icon: "app.badge", title: "App icon", detail: "Re:Play, Outline or Anime, on any colour") { AppIconPicker() }
         }
     }
 
@@ -940,6 +981,8 @@ struct SettingsGroupPage: View {
 
     private func upload(_ item: PhotosPickerItem?) async {
         guard let item, let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) else { return }
+        // a GIF keeps moving on this phone (your card, your profile); friends get its first frame, like before
+        ProfileMedia.shared.setLoop(ProfileMedia.moves(data) ? data : nil)
         guard let jpeg = image.squareThumbnail(256).jpegData(compressionQuality: 0.82) else { return }
         if let problem = await Social.shared.uploadAvatar(jpeg) {
             Toaster.shared.show("Picture not changed", detail: problem, icon: "photo")

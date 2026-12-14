@@ -238,13 +238,18 @@ struct IDCard: View {
     let avatar: Data?
     @Binding var flipped: Bool
 
+    @AppStorage(CardFinish.key) private var finish = CardFinish.graphite.rawValue
+    @AppStorage(CardFinish.customKey) private var custom = ""
+
     var body: some View {
+        let look = CardLook(finish: CardFinish(rawValue: finish) ?? .graphite, custom: CustomFinish.decode(custom))
         LeaningCard(flipped: flipped, hasBack: true, onTap: {
             Haptics.tap()
             flipped.toggle()
         }) { moment in
             MochyCardFace(name: me.name, avatar: avatar, number: me.friendCode, caption: "@\(me.username)",
-                          owner: me.isOwner, pressed: moment.pressed, sheen: moment.sheen, marquee: moment.marquee)
+                          owner: me.isOwner, pressed: moment.pressed, sheen: moment.sheen, marquee: moment.marquee,
+                          look: look, mine: true)
         } back: {
             MochyCardBack(me: me)
         }
@@ -349,8 +354,16 @@ struct FriendSheet: View {
     var body: some View {
         VStack(spacing: 18) {
             if let friend {
-                Avatar(name: friend.profile.name, data: social.avatars[friend.id], size: 96, status: friend.shownStatus)
-                    .padding(.top, 28)
+                // their RePlay card, in the finish they picked (on either phone)
+                LeaningCard { moment in
+                    MochyCardFace(name: friend.profile.name, avatar: social.avatars[friend.id],
+                                  number: friend.profile.friendCode.replacingOccurrences(of: "RP-", with: ""),
+                                  caption: "@\(friend.profile.username)", owner: friend.profile.isOwner,
+                                  pressed: moment.pressed, sheen: moment.sheen, marquee: moment.marquee,
+                                  look: CardLook.from(wire: social.cards[friend.id]) ?? .plain)
+                }
+                .frame(maxWidth: 340)
+                .padding(.top, 28)
                 VStack(spacing: 4) {
                     HStack(spacing: 6) {
                         Text(friend.profile.name).font(.inter(.title2, .bold))
@@ -442,7 +455,7 @@ struct FriendSheet: View {
             .allowsHitTesting(false)
         }
         .background(Theme.background.ignoresSafeArea())
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.fraction(0.8), .large])
         .presentationDragIndicator(.visible)
         .sheet(isPresented: $showBlend) {
             BlendView(friendIds: [friendId])

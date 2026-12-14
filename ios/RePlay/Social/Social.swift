@@ -149,6 +149,8 @@ final class Social {
     private(set) var requests: [FriendRequest] = []
     /// profile pictures as small jpegs, by user id
     private(set) var avatars: [String: Data] = [:]
+    /// friends' card looks by their id, as CardLook.from(wire:) reads them; missing until they pick one
+    private(set) var cards: [String: String] = [:]
     private(set) var board: [BoardEntry] = []
     private(set) var lastReaction: IncomingReaction?
     private(set) var status: String = UserDefaults.standard.string(forKey: "rp.status") ?? "online"
@@ -172,6 +174,7 @@ final class Social {
     @ObservationIgnored private var starting = false
     @ObservationIgnored private var avatarVersions: [String: String] = [:]
     @ObservationIgnored private var reactionSentAt: [String: Date] = [:]
+    @ObservationIgnored private var cardSend: Task<Void, Never>?
 
     private init() {}
 
@@ -240,6 +243,8 @@ final class Social {
         startHeartbeat()
         startStatusWatch()
         await publish(force: true)
+        // your card's finish, if it changed since it was last sent
+        await sendCard()
         await uploadWeeks()
     }
 
@@ -404,6 +409,7 @@ final class Social {
             friends = Social.sorted(accepted.map { Friend(profile: $0, presence: presenceById[$0.id]) })
             requests = fresh
             await fetchAvatars(for: Array(byId.values))
+            await fetchCards(for: accepted.map(\.id))
         } catch {
             AppLog.note("friends refresh failed: \(error.localizedDescription)")
         }
@@ -425,6 +431,41 @@ final class Social {
             try? await Task.sleep(nanoseconds: 600_000_000)
             guard !Task.isCancelled else { return }
             await self?.refreshFriends()
+        }
+    }
+
+    // MARK: - card looks, the same "card" column the Android app uses
+
+    /// friends' card finishes; an older server without the column just means plain cards
+    private func fetchCards(for ids: [String]) async {
+        guard let api, !ids.isEmpty else { return }
+        guard let rows = try? await api.rest("GET", "profiles", ["select": "id,card", "id": "in.(\(ids.joined(separator: ",")))"]).array else { return }
+        var next: [String: String] = [:]
+        for row in rows {
+            if let id = row["id"].string, let card = row["card"].string, !card.isEmpty { next[id] = card }
+        }
+        cards = next
+    }
+
+    /// you picked another finish: sent a moment after you stop picking, so trying a few isn't a send each
+    func cardChanged() {
+        cardSend?.cancel()
+        cardSend = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            guard !Task.isCancelled else { return }
+            await self?.sendCard()
+        }
+    }
+
+    private func sendCard() async {
+        guard let api, let mine = me else { return }
+        let wire = String(CardLook.mine.wire.prefix(40))
+        guard wire != UserDefaults.standard.string(forKey: "rp.cardSent") else { return }
+        do {
+            try await api.rest("PATCH", "profiles", ["id": "eq.\(mine.id)"], body: ["card": wire], prefer: "return=minimal")
+            UserDefaults.standard.set(wire, forKey: "rp.cardSent")
+        } catch {
+            AppLog.note("card look not sent")
         }
     }
 

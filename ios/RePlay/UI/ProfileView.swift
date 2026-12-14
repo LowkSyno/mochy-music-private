@@ -10,6 +10,7 @@ struct ProfileView: View {
 
     private var social: Social { Social.shared }
     private var library: Library { Library.shared }
+    private var media: ProfileMedia { ProfileMedia.shared }
 
     static let greetings = ["Hello again", "Hey", "Welcome back", "Good to see you"]
 
@@ -109,16 +110,23 @@ struct ProfileView: View {
                 // Android's header sheet: near black #0A0A0A with a faint dot grid, so the card stands out on it
                 UnevenRoundedRectangle(bottomLeadingRadius: 32, bottomTrailingRadius: 32, style: .continuous)
                     .fill(Color(red: 0x0A / 255, green: 0x0A / 255, blue: 0x0A / 255))
-                DotGrid()
-                // a giant faint word down the side, like the Android sheet's watermark
-                Text("RE:PLAY")
-                    .font(.inter(150, .black))
-                    .tracking(-8)
-                    .foregroundStyle(Color(red: 0x12 / 255, green: 0x12 / 255, blue: 0x12 / 255))
-                    .fixedSize()
-                    .rotationEffect(.degrees(90))
-                    .frame(width: 170)
-                    .offset(x: 40, y: 120)
+                if let banner = media.banner {
+                    // your banner (Settings → Profile & friends), a GIF keeps moving, shaded so the writing reads
+                    AnimatedPicture(data: banner, key: "banner-\(media.version)")
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    LinearGradient(colors: [.black.opacity(0.3), .black.opacity(0.7)], startPoint: .top, endPoint: .bottom)
+                } else {
+                    DotGrid()
+                    // a giant faint word down the side, like the Android sheet's watermark
+                    Text("RE:PLAY")
+                        .font(.inter(150, .black))
+                        .tracking(-8)
+                        .foregroundStyle(Color(red: 0x12 / 255, green: 0x12 / 255, blue: 0x12 / 255))
+                        .fixedSize()
+                        .rotationEffect(.degrees(90))
+                        .frame(width: 170)
+                        .offset(x: 40, y: 120)
+                }
             }
             .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: 32, bottomTrailingRadius: 32, style: .continuous))
             .ignoresSafeArea(edges: .top)

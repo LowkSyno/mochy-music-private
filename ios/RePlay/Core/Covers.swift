@@ -133,6 +133,35 @@ extension Covers {
         return (page: page, accent: accent)
     }
 
+    /// The playing song's colour made into light, for the ambient glow (Settings → Customisation): the cover's main
+    /// colour with its saturation kept and lifted to a glowing brightness, so dark covers still give off some. Nil for
+    /// a grey cover, which would only light the room grey.
+    static func light(of image: UIImage) -> String? {
+        guard let cg = image.cgImage else { return nil }
+        let side = 16
+        var pixels = [UInt8](repeating: 0, count: side * side * 4)
+        let drawn: Bool = pixels.withUnsafeMutableBytes { raw in
+            guard let context = CGContext(data: raw.baseAddress, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4,
+                                          space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            context.interpolationQuality = .medium
+            context.draw(cg, in: CGRect(x: 0, y: 0, width: side, height: side))
+            return true
+        }
+        guard drawn else { return nil }
+        var r = 0.0, g = 0.0, b = 0.0, total = 0.0
+        for i in stride(from: 0, to: pixels.count, by: 4) {
+            let pr = Double(pixels[i]) / 255, pg = Double(pixels[i + 1]) / 255, pb = Double(pixels[i + 2]) / 255
+            let high = max(pr, pg, pb), low = min(pr, pg, pb)
+            let weight = 0.15 + (high - low) * 2 + high * 0.3
+            r += pr * weight; g += pg * weight; b += pb * weight; total += weight
+        }
+        guard total > 0 else { return nil }
+        var hue: CGFloat = 0, saturation: CGFloat = 0, brightness: CGFloat = 0, alpha: CGFloat = 0
+        UIColor(red: r / total, green: g / total, blue: b / total, alpha: 1).getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: &alpha)
+        guard saturation > 0.08 else { return nil }
+        return hex(hue, min(max(saturation * 1.15, 0.35), 1), 0.9)
+    }
+
     /// a cover small enough to ride along in a Live Activity update
     static func tinyJPEG(_ image: UIImage) -> Data? {
         for (side, quality) in [(64.0, 0.6), (52.0, 0.55), (40.0, 0.5)] {

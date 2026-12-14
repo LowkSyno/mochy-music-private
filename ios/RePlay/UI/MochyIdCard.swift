@@ -21,6 +21,10 @@ struct MochyCardFace: View {
     var sheen: Double = 0.5
     /// 0...1, how far the side strip's text has slid
     var marquee: Double = 0
+    /// what the card is made of (Settings → Customisation → Your card), graphite unless picked
+    var look: CardLook = .plain
+    /// your own card: your moving picture plays on it when you picked a GIF
+    var mine = false
 
     /// width to height, from the Android mock (332 x 176)
     static let aspect: CGFloat = 1.89
@@ -44,20 +48,8 @@ struct MochyCardFace: View {
                     }
                 }
             }
-            .background(Self.graphite)
-            .overlay {
-                // a soft light that slides across as the card leans
-                GeometryReader { geo in
-                    let w = geo.size.width
-                    let centre = CGFloat(min(max(sheen, -0.2), 1.2)) * w
-                    LinearGradient(stops: [.init(color: .clear, location: 0),
-                                           .init(color: .white.opacity(0.07), location: 0.5),
-                                           .init(color: .clear, location: 1)],
-                                   startPoint: UnitPoint(x: (centre - w * 0.35) / max(w, 1), y: 0),
-                                   endPoint: UnitPoint(x: (centre + w * 0.15) / max(w, 1), y: 1))
-                }
-                .allowsHitTesting(false)
-            }
+            // the finish, with the light sliding across it as the card leans
+            .background(CardFinishView(look: look, sheen: sheen).allowsHitTesting(false))
             .overlay {
                 if pressed { Color.white.opacity(0.10).allowsHitTesting(false) }
             }
@@ -71,7 +63,7 @@ struct MochyCardFace: View {
                 .resizable()
                 .scaledToFit()
                 .frame(width: 14 * u, height: 15.5 * u)
-                .foregroundStyle(Self.mutedText)
+                .foregroundStyle(look.mutedInk)
             Spacer(minLength: 0)
             HStack(spacing: 16 * u) {
                 picture(84 * u)
@@ -81,7 +73,7 @@ struct MochyCardFace: View {
                             .font(.inter(26 * u, .bold))
                             .tracking(-0.6)
                             .lineLimit(1)
-                            .foregroundStyle(Self.bodyText)
+                            .foregroundStyle(look.ink)
                         if owner {
                             Image(systemName: "checkmark.seal.fill")
                                 .font(.system(size: 18 * u, weight: .semibold))
@@ -91,13 +83,13 @@ struct MochyCardFace: View {
                     Text(caption)
                         .font(.inter(11 * u, .medium))
                         .lineLimit(1)
-                        .foregroundStyle(Self.mutedText)
+                        .foregroundStyle(look.mutedInk)
                 }
             }
             Spacer(minLength: 0)
             HStack(spacing: 0) {
                 Text("USR  #\(number)")
-                    .foregroundStyle(Self.mutedText)
+                    .foregroundStyle(look.mutedInk)
                 if owner {
                     Text(" · OWNER")
                         .fontWeight(.bold)
@@ -116,7 +108,9 @@ struct MochyCardFace: View {
     }
 
     @ViewBuilder private func picture(_ size: CGFloat) -> some View {
-        if let avatar, let image = UIImage(data: avatar) {
+        if mine {
+            MyPicture(name: name, still: avatar, size: size)
+        } else if let avatar, let image = UIImage(data: avatar) {
             Image(uiImage: image)
                 .resizable()
                 .scaledToFill()
@@ -563,10 +557,14 @@ struct ProfileLeaningCard: View {
     let caption: String
     var onTap: (() -> Void)? = nil
 
+    @AppStorage(CardFinish.key) private var finish = CardFinish.graphite.rawValue
+    @AppStorage(CardFinish.customKey) private var custom = ""
+
     private var social: Social { Social.shared }
 
     var body: some View {
         let me = social.me
+        let look = CardLook(finish: CardFinish(rawValue: finish) ?? .graphite, custom: CustomFinish.decode(custom))
         LeaningCard(onTap: onTap) { moment in
             MochyCardFace(name: name,
                           avatar: me.flatMap { social.avatars[$0.id] },
@@ -575,7 +573,9 @@ struct ProfileLeaningCard: View {
                           owner: me?.isOwner ?? false,
                           pressed: moment.pressed,
                           sheen: moment.sheen,
-                          marquee: moment.marquee)
+                          marquee: moment.marquee,
+                          look: look,
+                          mine: true)
         }
         .frame(maxWidth: 380)
     }
