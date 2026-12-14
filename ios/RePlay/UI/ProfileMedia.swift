@@ -175,13 +175,15 @@ struct ProfileBannerPicker: View {
     private var media: ProfileMedia { ProfileMedia.shared }
 
     var body: some View {
+        let banner = media.banner
+        let version = media.version
         VStack(alignment: .leading, spacing: 10) {
             PhotosPicker(selection: $picked, matching: .images) {
                 ZStack {
                     RoundedRectangle(cornerRadius: 20, style: .continuous)
                         .fill(Color(red: 0x4F / 255, green: 0x4F / 255, blue: 0x4F / 255))
-                    if let banner = media.banner {
-                        AnimatedPicture(data: banner, key: "banner-\(media.version)")
+                    if let banner {
+                        AnimatedPicture(data: banner, key: "banner-\(version)")
                             .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
                     } else {
                         Image(systemName: "plus")

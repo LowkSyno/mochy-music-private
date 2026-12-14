@@ -296,6 +296,11 @@ enum BlendStore {
         saved.first { $0.key == key }.flatMap { Library.shared.playlist($0.playlistId) != nil ? $0.playlistId : nil }
     }
 
+    /// the Blends you saved that still have their playlist, for the Library
+    static var playlists: [Playlist] {
+        saved.compactMap { Library.shared.playlist($0.playlistId) }
+    }
+
     /// puts the songs in the Blend's playlist, making it the first time
     static func save(key: String, name: String, songs: [BlendSong]) {
         let list = songs.map(\.song.song)

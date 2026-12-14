@@ -30,6 +30,28 @@ extension View {
     }
 }
 
+extension View {
+    /// glass behind a field, a pill or a row sitting on the page (the search fields, the Library
+    /// pills); before iOS 26 the flat colour it always had. Never squishy, so taps and typing on a
+    /// scrolling page always land.
+    @ViewBuilder
+    func glassFill<S: Shape>(_ shape: S, fallback: Color, lift: Double = 0.05) -> some View {
+        if #available(iOS 26.0, *) {
+            glassEffect(.regular.tint(Color.white.opacity(lift)), in: shape)
+        } else {
+            background(shape.fill(fallback))
+        }
+    }
+}
+
+/// true on iOS 26 and newer, where the glass is real
+enum LiquidGlass {
+    static let isOn: Bool = {
+        if #available(iOS 26.0, *) { return true }
+        return false
+    }()
+}
+
 /// Puts glass pieces in one group so iOS 26 draws them as one sheet of glass and lets them melt
 /// into each other as they move (the mini player rising off the tab bar). Does nothing before 26.
 struct GlassGroup<Content: View>: View {

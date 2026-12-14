@@ -472,7 +472,10 @@ private struct HueSlider: View {
                 .frame(maxHeight: .infinity)
                 .contentShape(Rectangle())
                 .gesture(DragGesture(minimumDistance: 0)
-                    .onChanged { onHue(min(max($0.location.x / width, 0), 1) * 360) }
+                    .onChanged { drag in
+                        let along = Double(min(max(drag.location.x / width, 0), 1))
+                        onHue(along * 360)
+                    }
                     .onEnded { _ in
                         Haptics.tap()
                         done()

@@ -1,3 +1,6 @@
+import AVKit
+import Combine
+import MediaPlayer
 import SwiftUI
 import UIKit
 
@@ -129,27 +132,32 @@ struct PlayerView: View {
         withAnimation(.easeInOut(duration: 0.6)) { palette = fresh }
     }
 
-    /// a dark wash of the cover's own colour below it; the lyrics get a slow blur of the cover on top
+    /// Like Android's flagship: the cover fades into a frosted, slowly drifting copy of itself, with a soft shade
+    /// under the controls so white writing always reads. The cover's own colour sits underneath while it loads.
     private var background: some View {
         ZStack {
             Color(hexString: palette.deep)
             LinearGradient(colors: [Color(hexString: palette.tint).opacity(0.55), .clear], startPoint: .top, endPoint: .center)
-            if showLyrics, let cover = player.cover {
+            if let cover = player.cover {
                 Rectangle()
                     .fill(Color.clear)
                     .overlay {
                         Image(uiImage: cover)
                             .resizable()
                             .scaledToFill()
-                            .blur(radius: 70)
+                            .blur(radius: showLyrics ? 70 : 54)
                             .scaleEffect(drift ? 1.5 : 1.25)
-                            .opacity(0.75)
+                            .opacity(showLyrics ? 0.75 : 0.85)
                             .animation(.easeInOut(duration: 14).repeatForever(autoreverses: true), value: drift)
                     }
                     .clipped()
-                    .onAppear { drift = true }
+                    .onAppear { drift = !reduceMotion && !SmoothMode.on }
             }
-            Color.black.opacity(showLyrics ? 0.45 : 0.3)
+            // the controls' shade: clear at the top, a quarter black by the middle, then held
+            LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black.opacity(0.24), location: 0.46),
+                                   .init(color: .black.opacity(0.24), location: 1)],
+                           startPoint: .top, endPoint: .bottom)
+            Color.black.opacity(showLyrics ? 0.35 : 0.12)
         }
         .ignoresSafeArea()
     }
@@ -315,6 +323,32 @@ struct PlayerView: View {
                             }
                         }
                     }
+                    Section {
+                        Menu {
+                            if sleeping {
+                                Button("Turn off sleep timer") { player.sleep(after: nil) }
+                            }
+                            Button(player.isPodcast ? "When this episode ends" : "When this song ends") { player.sleepAtEndOfSong() }
+                            ForEach([10, 20, 30, 45, 60, 90], id: \.self) { minutes in
+                                Button("\(minutes) minutes") { player.sleep(after: minutes) }
+                            }
+                        } label: {
+                            Label(sleeping ? "Sleep timer is on" : "Sleep timer", systemImage: sleeping ? "moon.zzz.fill" : "moon.zzz")
+                        }
+                        if let url = song.shareURL {
+                            ShareLink(item: url, message: Text("\(song.title) · \(song.artist)")) {
+                                Label(player.isPodcast ? "Share episode" : "Share song", systemImage: "square.and.arrow.up")
+                            }
+                        }
+                        if !player.isPodcast {
+                            Button { lyricCard = LyricShareRequest(song: song, line: nil) } label: {
+                                Label("Lyrics card", systemImage: "quote.bubble")
+                            }
+                        }
+                        Button { wallpaper = song } label: {
+                            Label("Make wallpaper", systemImage: "photo.on.rectangle.angled")
+                        }
+                    }
                     SongMenuItems(song: song)
                 } label: {
                     Image(systemName: "chevron.up")
@@ -329,45 +363,98 @@ struct PlayerView: View {
 
     private var scrubber: some View { PlayerScrubber() }
 
-    /// back, play, forward: big and plain, no circle behind them
+    /// Android's flagship row: shuffle, back, play, forward, repeat (talk speed and 15/30 second skips for episodes),
+    /// big and plain, no circles behind them
     private var controls: some View {
-        HStack {
-            Spacer()
+        HStack(spacing: 0) {
             if player.isPodcast {
-                Button { player.skip(by: -15) } label: {
-                    Image(systemName: "gobackward.15").font(.system(size: 34, weight: .semibold)).frame(width: 70, height: 70)
-                }
-            } else {
-                Button { player.previous() } label: {
-                    Image(systemName: "backward.fill").font(.system(size: 40, weight: .bold)).frame(width: 70, height: 70)
-                }
-            }
-            Spacer()
-            Button { player.toggle() } label: {
-                ZStack {
-                    if player.isLoading {
-                        ProgressView().tint(.white).scaleEffect(1.4)
-                    } else {
-                        Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                            .font(.system(size: 50, weight: .bold))
-                            .contentTransition(.symbolEffect(.replace))
+                // talk speed: 1× → 1.25× → 1.5× → 2× → 0.8×
+                slot {
+                    Button { Podcasts.shared.nextSpeed() } label: {
+                        Text(Self.speedLabel(Podcasts.shared.speed))
+                            .font(.inter(15, .heavy).monospacedDigit())
+                            .opacity(Podcasts.shared.speed == 1 ? 0.7 : 1)
+                            .frame(width: 48, height: 48)
                     }
                 }
-                .frame(width: 80, height: 80)
-            }
-            Spacer()
-            if player.isPodcast {
-                Button { player.skip(by: 30) } label: {
-                    Image(systemName: "goforward.30").font(.system(size: 34, weight: .semibold)).frame(width: 70, height: 70)
+                slot {
+                    Button { player.skip(by: -15) } label: {
+                        Image(systemName: "gobackward.15").font(.system(size: 30, weight: .semibold)).frame(width: 64, height: 64)
+                    }
                 }
             } else {
-                Button { player.next() } label: {
-                    Image(systemName: "forward.fill").font(.system(size: 40, weight: .bold)).frame(width: 70, height: 70)
+                slot {
+                    Button { player.toggleShuffle() } label: {
+                        Image(systemName: "shuffle")
+                            .font(.system(size: 19, weight: .semibold))
+                            .opacity(player.shuffled ? 1 : 0.5)
+                            .frame(width: 48, height: 48)
+                    }
+                    .accessibilityLabel(player.shuffled ? "Shuffle on" : "Shuffle off")
+                }
+                slot {
+                    Button { player.previous() } label: {
+                        Image(systemName: "backward.fill").font(.system(size: 36, weight: .bold)).frame(width: 64, height: 64)
+                    }
+                    .accessibilityLabel("Previous")
                 }
             }
-            Spacer()
+            slot {
+                Button { player.toggle() } label: {
+                    ZStack {
+                        if player.isLoading {
+                            ProgressView().tint(.white).scaleEffect(1.4)
+                        } else {
+                            Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+                                .font(.system(size: 50, weight: .bold))
+                                .contentTransition(.symbolEffect(.replace))
+                        }
+                    }
+                    .frame(width: 80, height: 80)
+                }
+                .accessibilityLabel(player.isPlaying ? "Pause" : "Play")
+            }
+            if player.isPodcast {
+                slot {
+                    Button { player.skip(by: 30) } label: {
+                        Image(systemName: "goforward.30").font(.system(size: 30, weight: .semibold)).frame(width: 64, height: 64)
+                    }
+                }
+                slot {
+                    // the next episode in the list
+                    Button { player.next() } label: {
+                        Image(systemName: "forward.end.fill")
+                            .font(.system(size: 19, weight: .semibold))
+                            .opacity(player.upNext.isEmpty ? 0.3 : 0.7)
+                            .frame(width: 48, height: 48)
+                    }
+                    .disabled(player.upNext.isEmpty)
+                }
+            } else {
+                slot {
+                    Button { player.next() } label: {
+                        Image(systemName: "forward.fill").font(.system(size: 36, weight: .bold)).frame(width: 64, height: 64)
+                    }
+                    .accessibilityLabel("Next")
+                }
+                slot {
+                    Button { player.cycleRepeat() } label: {
+                        Image(systemName: player.repeatMode == .one ? "repeat.1" : "repeat")
+                            .font(.system(size: 19, weight: .semibold))
+                            .opacity(player.repeatMode == .off ? 0.5 : 1)
+                            .frame(width: 48, height: 48)
+                    }
+                    .accessibilityLabel(player.repeatMode == .off ? "Repeat off" : (player.repeatMode == .one ? "Repeat one" : "Repeat all"))
+                }
+            }
         }
+        .padding(.horizontal, 22)
         .buttonStyle(Pressable(scale: 0.84))
+    }
+
+    /// one of the row's five equal slots, its button in the middle
+    private func slot<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        content().frame(maxWidth: .infinity)
     }
 
     private var sleeping: Bool { player.sleepAt != nil || player.sleepAtEnd }
@@ -376,110 +463,153 @@ struct PlayerView: View {
         speed == speed.rounded() ? "\(Int(speed))×" : String(format: "%g×", speed)
     }
 
-    /// the card at the bottom: which page you're on, and the player's smaller buttons
+    /// Android's flagship bar: the phone's volume as a thin line, then where the music plays on the left and the
+    /// lyrics and queue pill on the right
     private var bottomCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 5) {
-                ForEach(0..<2, id: \.self) { i in
-                    Circle()
-                        .fill(Color.white.opacity((i == 1) == showLyrics ? 0.95 : 0.3))
-                        .frame(width: 6, height: 6)
-                }
+        VStack(spacing: 16) {
+            VolumeLine()
+                .frame(height: 28)
+            HStack(spacing: 12) {
+                OutputPill()
+                Spacer(minLength: 0)
+                pagesPill
             }
-            .padding(.leading, 6)
-            HStack {
-                Button {
-                    withAnimation(.spring(response: 0.45, dampingFraction: 0.85)) { showLyrics.toggle() }
-                } label: {
-                    Image(systemName: showLyrics ? "quote.bubble.fill" : "quote.bubble")
-                        .frame(width: 40, height: 40)
-                }
-                Spacer()
-                if player.isPodcast {
-                    // talk speed: 1× → 1.25× → 1.5× → 2× → 0.8×
-                    Button { Podcasts.shared.nextSpeed() } label: {
-                        Text(Self.speedLabel(Podcasts.shared.speed))
-                            .font(.inter(15, .heavy).monospacedDigit())
-                            .opacity(Podcasts.shared.speed == 1 ? 0.7 : 1)
-                            .frame(width: 40, height: 40)
-                    }
-                } else {
-                    Button { player.toggleShuffle() } label: {
-                        Image(systemName: "shuffle")
-                            .opacity(player.shuffled ? 1 : 0.55)
-                            .frame(width: 40, height: 40)
-                    }
-                }
-                Spacer()
-                if player.isPodcast {
-                    // the next episode in the list
-                    Button { player.next() } label: {
-                        Image(systemName: "forward.end.fill")
-                            .opacity(player.upNext.isEmpty ? 0.3 : 0.7)
-                            .frame(width: 40, height: 40)
-                    }
-                    .disabled(player.upNext.isEmpty)
-                } else {
-                    Button { player.cycleRepeat() } label: {
-                        Image(systemName: player.repeatMode == .one ? "repeat.1" : "repeat")
-                            .opacity(player.repeatMode == .off ? 0.55 : 1)
-                            .frame(width: 40, height: 40)
-                    }
-                }
-                Spacer()
-                Menu {
-                    if sleeping {
-                        Button("Turn off sleep timer") { player.sleep(after: nil) }
-                    }
-                    Button(player.isPodcast ? "When this episode ends" : "When this song ends") { player.sleepAtEndOfSong() }
-                    ForEach([10, 20, 30, 45, 60, 90], id: \.self) { minutes in
-                        Button("\(minutes) minutes") { player.sleep(after: minutes) }
-                    }
-                } label: {
-                    Image(systemName: sleeping ? "moon.zzz.fill" : "moon.zzz")
-                        .frame(width: 40, height: 40)
-                }
-                Spacer()
-                AirPlayButton().frame(width: 40, height: 40)
-                Spacer()
-                if let song = player.current {
-                    Menu {
-                        if let url = song.shareURL {
-                            ShareLink(item: url, message: Text("\(song.title) · \(song.artist)")) {
-                                Label(player.isPodcast ? "Share episode" : "Share song", systemImage: "link")
-                            }
-                        }
-                        if !player.isPodcast {
-                            Button { lyricCard = LyricShareRequest(song: song, line: nil) } label: {
-                                Label("Lyrics card", systemImage: "quote.bubble")
-                            }
-                        }
-                        Button { wallpaper = song } label: {
-                            Label("Make wallpaper", systemImage: "photo.on.rectangle.angled")
-                        }
-                    } label: {
-                        Image(systemName: "square.and.arrow.up").frame(width: 40, height: 40)
-                    }
-                }
-                Spacer()
-                Button { showQueue = true } label: {
-                    Image(systemName: "list.bullet").frame(width: 40, height: 40)
-                }
-            }
-            .font(.system(size: 18, weight: .medium))
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 14)
-        .padding(.bottom, 6)
-        .background(
-            // fully see-through, only Mochy's hairline edge shows where the card is
-            UnevenRoundedRectangle(topLeadingRadius: 24, topTrailingRadius: 24, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.08), lineWidth: 1.15)
-                .ignoresSafeArea(edges: .bottom)
-        )
-        .buttonStyle(Pressable(scale: 0.86))
-        .padding(.horizontal, 12)
+        .padding(.horizontal, 30)
+        .padding(.top, 6)
+        .padding(.bottom, 10)
     }
+
+    /// lyrics and queue in one pill; the open one a touch brighter
+    private var pagesPill: some View {
+        HStack(spacing: 0) {
+            Button {
+                withAnimation(.spring(response: 0.45, dampingFraction: 0.85)) { showLyrics.toggle() }
+            } label: {
+                pillHalf(icon: showLyrics ? "quote.bubble.fill" : "quote.bubble", title: "Lyrics", lit: showLyrics)
+            }
+            .accessibilityLabel(showLyrics ? "Hide lyrics" : "Lyrics")
+            Rectangle()
+                .fill(Color.white.opacity(0.18))
+                .frame(width: 1, height: 14)
+            Button { showQueue = true } label: {
+                pillHalf(icon: "list.bullet", title: "Queue", lit: false)
+            }
+            .accessibilityLabel("Queue")
+        }
+        .glassBubble(Capsule(), fallback: Color.white.opacity(0.1), interactive: false)
+        .clipShape(Capsule())
+        .buttonStyle(Pressable(scale: 0.92))
+    }
+
+    private func pillHalf(icon: String, title: String, lit: Bool) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: icon).font(.system(size: 12, weight: .bold))
+            Text(title).font(.inter(12, .bold)).tracking(-0.3)
+        }
+        .padding(.horizontal, 14)
+        .frame(height: 32)
+        .background(Color.white.opacity(lit ? 0.16 : 0))
+        .contentShape(Rectangle())
+    }
+}
+
+/// The phone's volume as a thin line with a speaker each side, like Android's flagship (and the iPhone's own
+/// Control Center). iOS only lets apps move the volume through its own slider, so this is that slider, restyled.
+private struct VolumeLine: View {
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "speaker.fill")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.6))
+            SystemVolumeSlider()
+                .frame(height: 28)
+            Image(systemName: "speaker.wave.3.fill")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.6))
+        }
+        .accessibilityElement(children: .contain)
+    }
+}
+
+private struct SystemVolumeSlider: UIViewRepresentable {
+    func makeUIView(context: Context) -> MPVolumeView {
+        let view = MPVolumeView(frame: .zero)
+        view.setVolumeThumbImage(Self.thumb, for: .normal)
+        view.setVolumeThumbImage(Self.thumb, for: .highlighted)
+        if let slider = view.subviews.compactMap({ $0 as? UISlider }).first {
+            slider.minimumTrackTintColor = .white
+            slider.maximumTrackTintColor = UIColor.white.withAlphaComponent(0.22)
+        }
+        return view
+    }
+
+    func updateUIView(_ view: MPVolumeView, context: Context) {}
+
+    /// a small white dot to hold, so the line stays thin like Android's
+    private static let thumb: UIImage = {
+        let size = CGSize(width: 14, height: 14)
+        return UIGraphicsImageRenderer(size: size).image { context in
+            UIColor.white.setFill()
+            context.cgContext.fillEllipse(in: CGRect(origin: .zero, size: size))
+        }
+    }()
+}
+
+/// Where the music plays ("iPhone", "AirPods Pro", a speaker), tap it to pick another, like Android's output pill
+private struct OutputPill: View {
+    @State private var name = "iPhone"
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: icon)
+                .font(.system(size: 12, weight: .bold))
+            Text(name)
+                .font(.inter(12, .bold))
+                .tracking(-0.3)
+                .lineLimit(1)
+        }
+        .padding(.horizontal, 14)
+        .frame(height: 32)
+        .glassBubble(Capsule(), fallback: Color.white.opacity(0.1), interactive: false)
+        // iOS's own picker sits on top, see-through, so a tap anywhere on the pill opens it
+        .overlay { ClearRoutePicker() }
+        .onAppear { name = OutputPill.currentName() }
+        .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.routeChangeNotification)) { _ in
+            Task { @MainActor in name = OutputPill.currentName() }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Playing on \(name)")
+        .accessibilityAddTraits(.isButton)
+    }
+
+    private var icon: String {
+        let lower = name.lowercased()
+        if lower.contains("airpods") { return "airpods" }
+        if lower.contains("iphone") { return "iphone" }
+        if lower.contains("car") { return "car.fill" }
+        if lower.contains("tv") { return "appletv.fill" }
+        return "hifispeaker.fill"
+    }
+
+    static func currentName() -> String {
+        guard let output = AVAudioSession.sharedInstance().currentRoute.outputs.first else { return "iPhone" }
+        if output.portType == .builtInSpeaker || output.portType == .builtInReceiver { return "iPhone" }
+        return output.portName
+    }
+}
+
+/// iOS's AirPlay picker with nothing drawn, so whatever's under it shows while it still takes the tap
+private struct ClearRoutePicker: UIViewRepresentable {
+    func makeUIView(context: Context) -> AVRoutePickerView {
+        let view = AVRoutePickerView()
+        view.tintColor = .clear
+        view.activeTintColor = .clear
+        view.prioritizesVideoDevices = false
+        return view
+    }
+
+    func updateUIView(_ view: AVRoutePickerView, context: Context) {}
 }
 
 /// The progress bar and times. Its own view, because it reads the song's position (twice a second) and only it needs

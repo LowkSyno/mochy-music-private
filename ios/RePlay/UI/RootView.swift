@@ -331,12 +331,22 @@ struct MochyTabBar: View {
 
 struct MiniPlayer: View {
     private var player: Player { Player.shared }
+    /// how far it's been pulled down; far enough closes the song
+    @State private var pull: CGFloat = 0
 
     var body: some View {
         if let song = player.current {
             HStack(spacing: 12) {
                 Artwork(url: song.artworkSmall, corner: 14)
                     .frame(width: 48, height: 48)
+                    // the music video, small, when one is playing along
+                    .overlay {
+                        if VideoMode.shared.isOn && VideoMode.shared.look == .playing && !player.isPodcast {
+                            VideoSurface()
+                                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                .allowsHitTesting(false)
+                        }
+                    }
                 VStack(alignment: .leading, spacing: 1) {
                     Text(song.title)
                         .font(.inter(15, .semibold))
@@ -384,18 +394,40 @@ struct MiniPlayer: View {
             .frame(height: 64)
             .mochyGlass(Capsule())
             .contentShape(Capsule())
+            .offset(y: pull)
+            .opacity(1 - Double(min(pull / 140, 0.6)))
             .onTapGesture { player.showFullPlayer = true }
             .gesture(
-                DragGesture(minimumDistance: 24).onEnded { drag in
-                    if drag.translation.width < -60 {
-                        player.next()
-                    } else if drag.translation.width > 60 {
-                        player.previous()
-                    } else if drag.translation.height < -30 {
-                        player.showFullPlayer = true
+                DragGesture(minimumDistance: 24)
+                    .onChanged { drag in
+                        // a clearly downward pull drags the mini player down with the finger
+                        let down = drag.translation.height
+                        pull = down > 0 && abs(down) > abs(drag.translation.width) * 2 ? down : 0
                     }
-                }
+                    .onEnded { drag in
+                        let down = drag.translation.height
+                        if down > 70, abs(down) > abs(drag.translation.width) * 2 {
+                            // pulled down far enough, like Android: the song closes
+                            Haptics.thud()
+                            withAnimation(.easeIn(duration: 0.2)) { pull = 160 }
+                            Task {
+                                try? await Task.sleep(for: .milliseconds(200))
+                                player.close()
+                                pull = 0
+                            }
+                            return
+                        }
+                        withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { pull = 0 }
+                        if drag.translation.width < -60 {
+                            player.next()
+                        } else if drag.translation.width > 60 {
+                            player.previous()
+                        } else if drag.translation.height < -30 {
+                            player.showFullPlayer = true
+                        }
+                    }
             )
+            .accessibilityAction(named: "Close the song") { player.close() }
         }
     }
 }

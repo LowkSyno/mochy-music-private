@@ -211,6 +211,34 @@ final class Player {
 
     func pause() { player.pause() }
 
+    /// the mini player pulled down, like Android: the music stops and the queue goes, so nothing's left playing
+    func close() {
+        loadTask?.cancel()
+        radioTask?.cancel()
+        stallTask?.cancel()
+        endWatch?.cancel()
+        motionTask?.cancel()
+        player.pause()
+        player.replaceCurrentItem(with: nil)
+        queue = []
+        index = 0
+        position = 0
+        duration = 0
+        isLoading = false
+        radioOn = false
+        shuffled = false
+        showFullPlayer = false
+        cover = nil
+        movingCover = nil
+        movingCoverBackup = nil
+        lockMotion = nil
+        resumeAt = nil
+        updateNowPlaying()
+        Social.shared.nowPlaying(nil)
+        VideoMode.shared.follow(nil, at: 0, playing: false)
+        save()
+    }
+
     /// plays again after a pause (a listen together guest following the host)
     func resume() {
         if player.currentItem != nil { player.play() } else if current != nil { load(index) }

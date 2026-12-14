@@ -185,9 +185,9 @@ struct ArtistView: View {
                 }
                 .opacity(moving ? 0 : 1)
                 if let motion = appleArt?.motion, !reduceMotion {
-                    LoopingVideo(url: motion) {
+                    LoopingVideo(url: motion, onReady: {
                         withAnimation(.easeOut(duration: 0.6)) { motionReady = true }
-                    }
+                    })
                     .frame(width: size.width, height: size.height)
                     .opacity(motionReady ? 1 : 0)
                 }

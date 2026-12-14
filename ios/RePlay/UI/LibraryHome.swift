@@ -137,7 +137,7 @@ struct LibraryView: View {
         }
         .padding(.horizontal, 16)
         .frame(height: 48)
-        .background(Capsule().fill(fieldFocused ? LibraryLook.fieldFocused : LibraryLook.field))
+        .glassFill(Capsule(), fallback: fieldFocused ? LibraryLook.fieldFocused : LibraryLook.field, lift: fieldFocused ? 0.1 : 0.05)
         .animation(.easeOut(duration: 0.2), value: fieldFocused)
         .contentShape(Capsule())
         .onTapGesture { fieldFocused = true }
@@ -216,6 +216,7 @@ struct LibraryView: View {
             }
             .buttonStyle(Pressable(scale: 0.97))
         }
+        LibraryFriendsShelf()
     }
 
     // Android only shows this once you follow a show; here it's also the way into podcasts, so
@@ -350,14 +351,20 @@ struct LibraryTabChips: View {
                         .padding(.horizontal, 14)
                         .padding(.vertical, 5)
                         .frame(minHeight: 28)
-                        .background(Capsule().fill(tab == selected ? LibraryLook.chipSelected : LibraryLook.chip))
+                        .background(Capsule().fill(chipFill(tab == selected)))
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
             }
         }
         .padding(3)
-        .background(Capsule().fill(LibraryLook.chipTrack))
+        .glassFill(Capsule(), fallback: LibraryLook.chipTrack, lift: 0.03)
+    }
+
+    // on glass the others go see-through and the picked one turns a light frosted white
+    private func chipFill(_ picked: Bool) -> Color {
+        if LiquidGlass.isOn { return picked ? Color.white.opacity(0.16) : .clear }
+        return picked ? LibraryLook.chipSelected : LibraryLook.chip
     }
 }
 
@@ -568,7 +575,7 @@ struct LibraryManagePill: View {
                 .padding(.horizontal, 18)
                 .padding(.vertical, 6)
                 .frame(minHeight: 30)
-                .background(Capsule().fill(LibraryLook.pill))
+                .glassFill(Capsule(), fallback: LibraryLook.pill, lift: 0.08)
         }
         .buttonStyle(Pressable())
         .frame(maxWidth: .infinity)

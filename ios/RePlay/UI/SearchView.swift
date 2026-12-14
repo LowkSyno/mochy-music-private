@@ -11,6 +11,8 @@ struct SearchView: View {
     @State private var problem: String?
     @State private var searched = ""
     @State private var typingTask: Task<Void, Never>?
+    /// songs you already keep that match what's typed, found on the phone while you type
+    @State private var mine: [Song] = []
     @FocusState private var fieldFocused: Bool
 
     private var library: Library { Library.shared }
@@ -41,6 +43,23 @@ struct SearchView: View {
                                     .listRowBackground(Color.clear)
                                 }
                             }
+                            if !mine.isEmpty {
+                                Text("In your library")
+                                    .font(.inter(.title3, .bold))
+                                    .padding(.top, 6)
+                                    .listRowBackground(Color.clear)
+                                    .listRowSeparator(.hidden)
+                                    .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+                                ForEach(mine) { song in
+                                    SongRow(song: song) {
+                                        Library.shared.remember(search: query)
+                                        player.play(song, in: mine)
+                                    }
+                                    .listRowBackground(Color.clear)
+                                    .listRowSeparator(.hidden)
+                                    .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 8))
+                                }
+                            }
                             if searching && results.isEmpty {
                                 HStack { Spacer(); ProgressView(); Spacer() }
                                     .listRowBackground(Color.clear)
@@ -59,7 +78,7 @@ struct SearchView: View {
                             if !finds.albums.isEmpty {
                                 albumsRow
                             }
-                            if !results.isEmpty && (finds.top != nil || !finds.albums.isEmpty) {
+                            if !results.isEmpty && (finds.top != nil || !finds.albums.isEmpty || !mine.isEmpty) {
                                 Text("Songs")
                                     .font(.inter(.title3, .bold))
                                     .padding(.top, 6)
@@ -80,6 +99,16 @@ struct SearchView: View {
                                 Text("Nothing found for \"\(searched)\" 🥀")
                                     .foregroundStyle(Theme.muted)
                                     .listRowBackground(Color.clear)
+                                // the typed words YouTube would have finished it with, as a "did you mean"
+                                ForEach(suggestions.filter { $0.lowercased() != searched.lowercased() }.prefix(3), id: \.self) { suggestion in
+                                    Button {
+                                        query = suggestion
+                                        run(suggestion)
+                                    } label: {
+                                        Label("Try \"\(suggestion)\"", systemImage: "arrow.turn.down.right").foregroundStyle(.white)
+                                    }
+                                    .listRowBackground(Color.clear)
+                                }
                             }
                     }
                     .listStyle(.plain)
@@ -156,7 +185,7 @@ struct SearchView: View {
         .padding(.trailing, 8)
         .padding(.vertical, 6)
         .frame(minHeight: 48)
-        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color(red: 0x12 / 255, green: 0x12 / 255, blue: 0x14 / 255)))
+        .glassFill(RoundedRectangle(cornerRadius: 14, style: .continuous), fallback: Color(red: 0x12 / 255, green: 0x12 / 255, blue: 0x14 / 255), lift: 0.03)
         .contentShape(Rectangle())
         .onTapGesture {
             query = past
@@ -188,11 +217,11 @@ struct SearchView: View {
         }
         .padding(.horizontal, 16)
         .frame(height: 48)
-        .background(
-            Capsule().fill(fieldFocused
-                           ? Color(red: 0x1E / 255, green: 0x1E / 255, blue: 0x21 / 255)
-                           : Color(red: 0x14 / 255, green: 0x14 / 255, blue: 0x16 / 255))
-        )
+        .glassFill(Capsule(),
+                   fallback: fieldFocused
+                       ? Color(red: 0x1E / 255, green: 0x1E / 255, blue: 0x21 / 255)
+                       : Color(red: 0x14 / 255, green: 0x14 / 255, blue: 0x16 / 255),
+                   lift: fieldFocused ? 0.1 : 0.05)
         .animation(.easeOut(duration: 0.2), value: fieldFocused)
         .contentShape(Capsule())
         .onTapGesture { fieldFocused = true }
@@ -289,6 +318,7 @@ struct SearchView: View {
     private func typed(_ text: String) {
         typingTask?.cancel()
         let trimmed = text.trimmingCharacters(in: .whitespaces)
+        mine = Self.inLibrary(trimmed)
         guard !trimmed.isEmpty else {
             results = []
             finds = SearchFinds()
@@ -307,6 +337,27 @@ struct SearchView: View {
             guard !Task.isCancelled else { return }
             await search(text)
         }
+    }
+
+    /// Up to 4 kept songs (liked, playlists, downloads, recently played) where every typed word
+    /// shows up in the title or artist, ignoring case and accents ("beyonce" finds "Beyoncé").
+    /// Titles that start with what you typed come first.
+    @MainActor private static func inLibrary(_ text: String) -> [Song] {
+        let fold: (String) -> String = { $0.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil) }
+        let typed = fold(text)
+        let words = typed.split(whereSeparator: { $0.isWhitespace }).map(String.init)
+        guard typed.count >= 2, !words.isEmpty else { return [] }
+        var seen = Set<String>()
+        var starts: [Song] = []
+        var rest: [Song] = []
+        for song in LibraryContent.songs + Library.shared.recent where seen.insert(song.id).inserted {
+            let title = fold(song.title)
+            let hay = title + " " + fold(song.artist)
+            guard words.allSatisfy({ hay.contains($0) }) else { continue }
+            if title.hasPrefix(typed) { starts.append(song) } else { rest.append(song) }
+            if starts.count >= 4 { break }
+        }
+        return Array((starts + rest).prefix(4))
     }
 
     private func run(_ text: String) {
