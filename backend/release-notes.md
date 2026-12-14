@@ -1,6 +1,6 @@
-Albums move for real now 🎞️
+Smooth moving covers 🎞️
 
-- Moving album covers actually play: albums that have one show it right at the top of the page, and the page takes on its colours. Before, most albums stayed still because Re:Play was looking in the wrong place.
-- 8D Audio is easy to find: type "8D" in the Settings search and it takes you straight to the switch in Audio Lab. Headphones on, Balanced preset, enjoy 🎧
+- Album moving covers play smoothly now: no more stopping and starting while they load. Album pages use a lighter version of the video that still looks sharp, the full-screen player keeps the sharpest one.
+- A few more albums get their moving cover, since Re:Play now understands both ways the cover service answers.
 
-Re:Play started life as a fork of Mochy Music by realidkroo, find the original at github.com/realidkroo/mochy-music
+Built on top of Mochy Music by realidkroo, the original lives at github.com/realidkroo/mochy-music
