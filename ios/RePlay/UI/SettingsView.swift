@@ -39,6 +39,7 @@ struct SettingsView: View {
         .init(title: "fanart.tv key", group: .integrations), .init(title: "Artist logos", group: .integrations),
         .init(title: "Import from a playlist link", group: .integrations),
         .init(title: "Sign in to Spotify", group: .integrations), .init(title: "Spotify Canvas", group: .integrations),
+        .init(title: "Sign in to YouTube Music", group: .integrations),
         .init(title: "Download songs I like", group: .downloads), .init(title: "Downloaded songs", group: .downloads),
         .init(title: "Shake to report a bug", group: .help), .init(title: "Report a bug", group: .help),
         .init(title: "Version", group: .about), .init(title: "Credits", group: .about), .init(title: "Mochy Music", group: .about),

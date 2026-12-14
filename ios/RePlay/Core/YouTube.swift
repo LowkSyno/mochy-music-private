@@ -104,7 +104,7 @@ actor YouTube {
 
     // MARK: - requests
 
-    private func post(_ endpoint: String, client: Client, body: [String: Any]) async throws -> J {
+    private func post(_ endpoint: String, client: Client, body: [String: Any], signed: Bool = false) async throws -> J {
         var context: [String: Any] = [
             "clientName": client.name,
             "clientVersion": client.version,
@@ -130,12 +130,21 @@ actor YouTube {
             request.setValue("https://music.youtube.com/", forHTTPHeaderField: "Referer")
         }
         if let visitorData { request.setValue(visitorData, forHTTPHeaderField: "X-Goog-Visitor-Id") }
+        // signed in to YouTube Music: only on music.youtube.com, where the cookies belong
+        if signed, client.host == "https://music.youtube.com", let saved = YouTubeKeychain.read(),
+           let sapisid = YouTubeAuth.sapisid(in: saved.cookie) {
+            request.setValue(saved.cookie, forHTTPHeaderField: "Cookie")
+            request.setValue(YouTubeAuth.header(sapisid: sapisid, origin: "https://music.youtube.com"), forHTTPHeaderField: "Authorization")
+            request.setValue(saved.authUser ?? "0", forHTTPHeaderField: "X-Goog-AuthUser")
+            request.setValue("https://music.youtube.com", forHTTPHeaderField: "Origin")
+            request.setValue("https://music.youtube.com", forHTTPHeaderField: "X-Origin")
+        }
 
         let (data, response) = try await session.data(for: request)
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard code == 200 else { throw YouTubeError.http(code) }
         let json = J(data: data)
-        if visitorData == nil, let visitor = json["responseContext"]["visitorData"].string, !visitor.isEmpty {
+        if !signed, visitorData == nil, let visitor = json["responseContext"]["visitorData"].string, !visitor.isEmpty {
             visitorData = visitor
         }
         return json
@@ -453,6 +462,11 @@ actor YouTube {
         do {
             return try await streamOnce(for: videoId, skipping: skipping)
         } catch YouTubeError.noStream(let reason) where YouTube.isBotCheck(reason) {
+            // signed in to YouTube Music: ask again as that account, which YouTube doesn't bot-check
+            if YouTubeKeychain.read() != nil {
+                await AppLog.note("bot check hit, trying signed in")
+                if let stream = try? await streamOnce(for: videoId, skipping: skipping, signed: true) { return stream }
+            }
             // YouTube flagged our visitor id: drop it, get a fresh one, wait a moment and try once more
             await AppLog.note("bot check hit, getting a fresh visitor id")
             visitorData = nil
@@ -468,17 +482,19 @@ actor YouTube {
         return text.contains("not a bot") || text.contains("confirm you")
     }
 
-    private func streamOnce(for videoId: String, skipping: Set<String>) async throws -> Stream {
+    private func streamOnce(for videoId: String, skipping: Set<String>, signed: Bool = false) async throws -> Stream {
         var reason = "This song can't be played right now"
         var sawBotCheck = false
         for client in Client.playback where !skipping.contains(client.tag) {
+            // the sign-in cookies only belong on music.youtube.com
+            if signed && !client.musicOrigin { continue }
             if client.musicOrigin { await ensureVisitorId() }
             do {
                 let json = try await post("player", client: client, body: [
                     "videoId": videoId,
                     "contentCheckOk": true,
                     "racyCheckOk": true,
-                ])
+                ], signed: signed)
                 let status = json["playabilityStatus"]["status"].string ?? ""
                 guard status == "OK" else {
                     reason = json["playabilityStatus"]["reason"].string ?? reason
@@ -566,6 +582,13 @@ actor YouTube {
             }
         }
         throw YouTubeError.noStream(reason)
+    }
+
+    /// the signed-in account's name, for the Settings row
+    func accountName() async -> String? {
+        guard let json = try? await post("account/account_menu", client: .web, body: [:], signed: true) else { return nil }
+        let header = json["actions"][0]["openPopupAction"]["popup"]["multiPageMenuRenderer"]["header"]["activeAccountHeaderRenderer"]
+        return header["accountName"]["runs"][0]["text"].string
     }
 
     /// the visionOS clients only answer with plain links once YouTube knows this app as a visitor;

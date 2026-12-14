@@ -25,6 +25,8 @@ struct IntegrationsSection: View {
 
         SpotifyLinkCard()
 
+        YouTubeAccountCard()
+
         SettingsGroupCard(label: "fanart.tv",
                           note: Fanart.builtInKey.isEmpty
                               ? "Fan-made HD logos for artists Apple Music has no clean logo for. Get a free key at fanart.tv and paste it here to switch them on."
