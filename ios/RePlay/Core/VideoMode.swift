@@ -2,6 +2,7 @@ import AVFoundation
 import Foundation
 import Observation
 import UIKit
+import VideoToolbox
 
 /// The song and its music video as one, the way Mochy plays them on Android: once the video is ready it fills the
 /// cover's spot in the full player, without its own sound and kept in step with the song. The song itself keeps
@@ -59,6 +60,13 @@ final class VideoMode {
     /// stays where you leave it, from song to song
     private(set) var quality = Quality(rawValue: UserDefaults.standard.integer(forKey: VideoMode.qualityKey)) ?? .auto
     private(set) var look: Look = .off
+    /// the picture sizes this video comes in that this iPhone can play, biggest first; empty until they're known
+    private(set) var sizes: [Int] = []
+    /// the size playing when one was picked by hand: the pick itself, or the next one down when the video doesn't
+    /// come that big (or comes that big only in a kind of video the iPhone can't play); nil on Auto
+    private(set) var pickedTier: Int?
+    /// the size of the picture actually coming in right now, read off the video itself
+    private(set) var playingSize: Int?
 
     /// black bars baked into the video's frames, as a share of its width and height on each side, and the picture's own
     /// size: the screens showing the video zoom past the bars
@@ -88,6 +96,9 @@ final class VideoMode {
     /// the video's own HLS link, to fall back on when the size picked by hand won't play
     @ObservationIgnored private var fullStream: Stream?
     @ObservationIgnored private var playingPicked = false
+    /// every picture size in the video's HLS link, and the one picked out of it by hand
+    @ObservationIgnored private var variants: [YouTube.VideoVariant] = []
+    @ObservationIgnored private var pickedVariant: YouTube.VideoVariant?
     /// song id → the video that goes with it, so going back to a song doesn't ask again
     @ObservationIgnored private var found: [String: String] = [:]
     @ObservationIgnored private var noVideo: Set<String> = []
@@ -129,8 +140,88 @@ final class VideoMode {
         UserDefaults.standard.set(new.rawValue, forKey: VideoMode.qualityKey)
         // the video on screen switches over now and picks up where the song is
         guard songId != nil, look != .off else { return }
+        if let full = fullStream, !variants.isEmpty {
+            if new != .auto, let pick = variant(for: new.rawValue) {
+                // already the size on screen (a bigger pick that stepped down to it): nothing to reload
+                if pick != pickedVariant { play(pick) }
+            } else {
+                attach(full)
+            }
+            return
+        }
         songId = nil
         followPlayer()
+    }
+
+    /// what the quality menu offers: Auto and the sizes this video comes in, or every size until they're known
+    var qualityChoices: [Quality] {
+        let known = sizes.compactMap { Quality(rawValue: $0) }
+        return known.isEmpty ? Quality.allCases : [.auto] + known
+    }
+
+    /// the menu's tick: Auto, or the size really playing, so a 4K pick on a video that tops out at 1080p shows 1080p
+    var shownQuality: Quality {
+        guard quality != .auto else { return .auto }
+        if let pickedTier { return Quality(rawValue: pickedTier) ?? quality }
+        // nothing this iPhone can play at a fixed size: the video runs on Auto
+        return sizes.isEmpty ? quality : .auto
+    }
+
+    /// a menu line: Auto says what it's playing right now, like YouTube's "Auto (720p)"
+    func label(for choice: Quality) -> String {
+        if choice == .auto, pickedTier == nil, let playingSize {
+            return "Auto (\(Quality(rawValue: playingSize)?.label ?? "\(playingSize)p"))"
+        }
+        return choice.label
+    }
+
+    /// H.264 and HEVC play on every iPhone this runs on, AV1 only on the chips made for it, and VP9 (YouTube's own,
+    /// the only kind it has above 1080p for most videos) is tried until it fails on this iPhone; a kind that failed is
+    /// skipped for two weeks
+    private static func canPlay(_ codec: YouTube.VideoVariant.Codec) -> Bool {
+        if let failed = (UserDefaults.standard.dictionary(forKey: failedKindsKey) as? [String: Date])?[codec.rawValue],
+           Date().timeIntervalSince(failed) < 14 * 24 * 3600 {
+            return false
+        }
+        switch codec {
+        case .avc, .hevc, .vp9: return true
+        case .av1: return VTIsHardwareDecodeSupported(CMVideoCodecType(0x6176_3031))
+        case .other: return false
+        }
+    }
+
+    private static let failedKindsKey = "rp.videoKindsFailed"
+
+    private static func remember(failed codec: YouTube.VideoVariant.Codec) {
+        // H.264 and HEVC always play, so a failure there was the connection, not the kind of video
+        guard codec == .vp9 || codec == .av1 else { return }
+        var failed = UserDefaults.standard.dictionary(forKey: failedKindsKey) as? [String: Date] ?? [:]
+        failed[codec.rawValue] = Date()
+        UserDefaults.standard.set(failed, forKey: failedKindsKey)
+    }
+
+    /// the playable picture for a size picked by hand: the biggest that isn't over it, else the smallest there is; of a
+    /// size's copies, the most dependable kind, then the sharpest
+    private func variant(for wanted: Int) -> YouTube.VideoVariant? {
+        let usable = variants.filter { Self.canPlay($0.codec) }
+        guard let tier = usable.map(\.tier).filter({ $0 <= wanted }).max() ?? usable.map(\.tier).min() else { return nil }
+        let same = usable.filter { $0.tier == tier }
+        for codec in [YouTube.VideoVariant.Codec.avc, .hevc, .av1, .vp9] {
+            if let best = same.filter({ $0.codec == codec }).max(by: { $0.bandwidth < $1.bandwidth }) { return best }
+        }
+        return nil
+    }
+
+    private func refreshSizes() {
+        let tiers = Set(variants.filter { Self.canPlay($0.codec) }.map(\.tier))
+        sizes = tiers.sorted(by: >)
+    }
+
+    /// plays one picture size out of the video's HLS link
+    private func play(_ pick: YouTube.VideoVariant) {
+        guard var stream = fullStream else { return }
+        stream.url = pick.url
+        attach(stream, picked: pick)
     }
 
     func choice(for songId: String) -> Choice {
@@ -195,8 +286,9 @@ final class VideoMode {
             return
         }
         if song.id != songId {
-            // only fetch a video while one is on screen, so it costs no data with the player closed
-            guard showing > 0 else {
+            // only fetch a video while one is on screen (the full player or the mini player) and the app is open, so
+            // it costs no data while the phone is locked
+            guard showing > 0, UIApplication.shared.applicationState == .active else {
                 if player.currentItem != nil { stop() }
                 return
             }
@@ -377,6 +469,7 @@ final class VideoMode {
         task?.cancel()
         statusWatch = nil
         clearPicture()
+        forgetSizes()
         player.replaceCurrentItem(with: nil)
         songId = song.id
         let pick = picks[song.id]
@@ -406,16 +499,14 @@ final class VideoMode {
             self.look = .loading
             do {
                 let stream = try await YouTube.shared.videoStream(for: videoId)
-                var picked: URL?
-                if self.quality != .auto, stream.isHLS {
-                    picked = await YouTube.shared.videoVariant(in: stream.url, userAgent: stream.userAgent, height: self.quality.rawValue)
-                }
+                // the sizes it comes in, for the quality menu and for a size picked by hand
+                let variants = stream.isHLS ? await YouTube.shared.videoVariants(in: stream.url, userAgent: stream.userAgent) : []
                 guard !Task.isCancelled, self.songId == song.id else { return }
                 self.fullStream = stream
-                if let picked {
-                    var fixed = stream
-                    fixed.url = picked
-                    self.attach(fixed, picked: true)
+                self.variants = variants
+                self.refreshSizes()
+                if self.quality != .auto, let pick = self.variant(for: self.quality.rawValue) {
+                    self.play(pick)
                 } else {
                     self.attach(stream)
                 }
@@ -427,8 +518,12 @@ final class VideoMode {
         }
     }
 
-    private func attach(_ stream: Stream, picked: Bool = false) {
+    private func attach(_ stream: Stream, picked pick: YouTube.VideoVariant? = nil) {
+        let picked = pick != nil
         playingPicked = picked
+        pickedVariant = pick
+        pickedTier = pick?.tier
+        playingSize = nil
         let asset = AVURLAsset(url: stream.url, options: ["AVURLAssetHTTPHeaderFieldsKey": ["User-Agent": stream.userAgent]])
         let item = AVPlayerItem(asset: asset)
         item.preferredForwardBufferDuration = 8
@@ -467,6 +562,8 @@ final class VideoMode {
 
     private func pictureSized(_ size: CGSize, songId: String?) {
         guard songId == self.songId, size.width > 0, size.height > 0 else { return }
+        let tier = YouTube.tier(width: Int(size.width), height: Int(size.height))
+        if playingSize != tier { playingSize = tier }
         setCrop(Crop(insetX: crop.insetX, insetY: crop.insetY, size: size))
     }
 
@@ -480,10 +577,19 @@ final class VideoMode {
             followPlayer()
             updateLoop()
         case .failed:
-            // the size picked by hand won't play on this iPhone (4K can need a newer one): Auto takes over
-            if playingPicked, let full = fullStream {
-                AppLog.note("picked video quality wouldn't play, back to auto")
-                attach(full)
+            // the size picked by hand won't play (YouTube's VP9, or AV1 on an older chip): that kind is skipped from
+            // now on and the next size down plays, rather than dropping back to Auto's smallest picture
+            if playingPicked, let failed = pickedVariant {
+                Self.remember(failed: failed.codec)
+                variants.removeAll { $0 == failed }
+                refreshSizes()
+                if let next = variant(for: quality.rawValue) {
+                    AppLog.note("picked video size wouldn't play, stepping down")
+                    play(next)
+                } else if let full = fullStream {
+                    AppLog.note("picked video size wouldn't play, back to auto")
+                    attach(full)
+                }
                 return
             }
             look = .failed
@@ -499,12 +605,22 @@ final class VideoMode {
         statusWatch = nil
         fullStream = nil
         playingPicked = false
+        forgetSizes()
         clearPicture()
         player.pause()
         player.replaceCurrentItem(with: nil)
         songId = nil
         look = .off
         updateLoop()
+    }
+
+    private func forgetSizes() {
+        variants = []
+        pickedVariant = nil
+        playingPicked = false
+        if !sizes.isEmpty { sizes = [] }
+        if pickedTier != nil { pickedTier = nil }
+        if playingSize != nil { playingSize = nil }
     }
 
     /// forgets everything about the last video's picture: its place in the song, its bars and its speed

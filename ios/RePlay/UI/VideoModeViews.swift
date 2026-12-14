@@ -37,6 +37,18 @@ struct VideoBackdrop: View {
     }
 }
 
+/// Counts as a screen showing the music video while it's on screen, so the video keeps going (and a new song's video
+/// loads) in the mini player too, not only in the full player.
+struct VideoWatcher: View {
+    var body: some View {
+        Color.clear
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .onAppear { VideoMode.shared.appeared() }
+            .onDisappear { VideoMode.shared.disappeared() }
+    }
+}
+
 /// the music video's picture, from VideoMode's own silent player
 struct VideoSurface: UIViewRepresentable {
     /// true fills the spot and cuts off what doesn't fit (the blur behind); false shows the whole picture at its own shape

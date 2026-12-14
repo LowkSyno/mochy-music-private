@@ -688,6 +688,12 @@ struct MiniPlayer: View {
             .frame(height: 64)
             .mochyGlass(Capsule())
             .contentShape(Capsule())
+            // the music video keeps playing small here once the full player is swiped away
+            .background {
+                if VideoMode.shared.isOn && !player.isPodcast {
+                    VideoWatcher()
+                }
+            }
             .offset(y: pull)
             .opacity(1 - Double(min(pull / 140, 0.6)))
             .onTapGesture { player.showFullPlayer = true }

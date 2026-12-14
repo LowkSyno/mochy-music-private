@@ -366,10 +366,11 @@ struct PlayerView: View {
                     Label("Wrong video?", systemImage: "film.stack")
                 }
                 if VideoMode.shared.isOn {
-                    Picker(selection: Binding(get: { VideoMode.shared.quality },
+                    // the sizes this video comes in, with the one really playing ticked
+                    Picker(selection: Binding(get: { VideoMode.shared.shownQuality },
                                               set: { VideoMode.shared.setQuality($0) })) {
-                        ForEach(VideoMode.Quality.allCases) { quality in
-                            Text(quality.label).tag(quality)
+                        ForEach(VideoMode.shared.qualityChoices) { quality in
+                            Text(VideoMode.shared.label(for: quality)).tag(quality)
                         }
                     } label: {
                         Label("Video quality", systemImage: "slider.horizontal.3")
@@ -1158,6 +1159,8 @@ private struct DeckLyricTicker: View {
                                         removal: .offset(y: -PlayerDeck.cardHeight).combined(with: .opacity)))
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        // lines rolling in and out stay inside the card
+        .clipped()
         .animation(.spring(response: 0.44, dampingFraction: 0.86), value: slot)
         .task(id: song.id) {
             loaded = false
@@ -1208,15 +1211,20 @@ private struct TickerLine: View {
             let x = overflow * CGFloat(eased * eased * (3 - 2 * eased))
             let leftFade = overflow > 0 ? Double(min(x / 18, 1)) : 0
             let rightFade = overflow > 0 ? Double(min((overflow - x) / 18, 1)) : 0
-            Text(text)
-                .font(.inter(17, .bold))
-                .tracking(-0.85)
-                .foregroundStyle(Color.white.opacity(dim ? 0.55 : 1))
-                .lineLimit(1)
-                .fixedSize()
-                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { textWidth = $0 }
-                .offset(x: -x)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            // the card's own width sets the size; the line sits on top of it, so a long one can't push the card wider
+            // (and run off its edge) — it's cut at the edges and slides along instead
+            Color.clear
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .overlay(alignment: .leading) {
+                    Text(text)
+                        .font(.inter(17, .bold))
+                        .tracking(-0.85)
+                        .foregroundStyle(Color.white.opacity(dim ? 0.55 : 1))
+                        .lineLimit(1)
+                        .fixedSize()
+                        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { textWidth = $0 }
+                        .offset(x: -x)
+                }
                 .clipped()
                 .mask {
                     HStack(spacing: 0) {
