@@ -192,7 +192,7 @@ struct PlaylistView: View {
                     .listRowSeparator(.hidden)
             }
             ForEach(playlist.songs) { song in
-                SongRow(song: song) { player.play(song, in: playlist.songs) }
+                SongRow(song: song, swipe: false) { player.play(song, in: playlist.songs) }
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
                     .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 8))

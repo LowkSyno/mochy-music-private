@@ -24,6 +24,11 @@ struct SettingsView: View {
         .init(title: "Status", group: .profile), .init(title: "Show friends what I'm playing", group: .profile),
         .init(title: "Live lyrics on the Lock Screen", group: .lockScreen), .init(title: "Dynamic Island", group: .lockScreen),
         .init(title: "Moving covers", group: .lockScreen), .init(title: "Music videos in the player", group: .lockScreen),
+        .init(title: "Canvas", group: .lockScreen),
+        .init(title: "Play alongside other apps", group: .playback), .init(title: "Resume on Bluetooth", group: .playback),
+        .init(title: "Pause when muted", group: .playback), .init(title: "Remember what was playing", group: .playback),
+        .init(title: "Keep shuffle on", group: .playback), .init(title: "Gesture", group: .playback),
+        .init(title: "Swipe right", group: .playback), .init(title: "Swipe left", group: .playback),
         .init(title: "The DJ talks", group: .dj), .init(title: "DJ voice", group: .dj),
         .init(title: "Apple Intelligence", group: .dj), .init(title: "The DJ writes its own lines", group: .dj),
         .init(title: "Wake up to a song", group: .alarms), .init(title: "Alarms", group: .alarms),
@@ -38,7 +43,8 @@ struct SettingsView: View {
     /// the tiles, in the sections Android groups them into
     private static let sections: [SettingsSection] = [
         .init(label: "You & friends", tiles: [.init(spot: .group(.profile), art: .crowd, wide: true)]),
-        .init(label: "Audio stuff", tiles: [.init(spot: .group(.dj), art: .bars), .init(spot: .group(.lockScreen), art: .roundedSquare)]),
+        .init(label: "Audio stuff", tiles: [.init(spot: .group(.playback), art: .play, wide: true),
+                                            .init(spot: .group(.dj), art: .bars), .init(spot: .group(.lockScreen), art: .roundedSquare)]),
         .init(label: "Extras", tiles: [.init(spot: .group(.alarms), art: .sunrise), .init(spot: .group(.integrations), art: .links)]),
         .init(label: "App usage", tiles: [.init(spot: .group(.downloads), art: .slabs), .init(spot: .stats, art: .target)]),
         .init(label: "Help & about", tiles: [.init(spot: .group(.help), art: .hexagon), .init(spot: .group(.about), art: .triangle)]),
@@ -454,7 +460,7 @@ struct SettingsTile: View {
 
 /// the soft shapes in the tiles' corners, in muted colours, each half tucked out of sight
 enum SettingsTileArt: View {
-    case crowd, bars, roundedSquare, slabs, target, hexagon, triangle, sunrise, links
+    case crowd, bars, roundedSquare, slabs, target, hexagon, triangle, sunrise, links, play
 
     private static func rgb(_ r: Int, _ g: Int, _ b: Int) -> Color {
         Color(red: Double(r) / 255, green: Double(g) / 255, blue: Double(b) / 255)
@@ -547,6 +553,17 @@ enum SettingsTileArt: View {
             }
             .rotationEffect(.degrees(-18))
             .offset(x: 36, y: -28)
+        case .play:
+            // a teal play button on soft rings, for how songs play
+            ZStack {
+                Circle().fill(Self.rgb(0x16, 0x2E, 0x2E)).frame(width: 176)
+                Circle().fill(Self.rgb(0x1C, 0x3E, 0x3D)).frame(width: 118)
+                Image(systemName: "play.fill")
+                    .font(.system(size: 40))
+                    .foregroundStyle(Self.rgb(0x2C, 0x5C, 0x59))
+                    .offset(x: 3)
+            }
+            .offset(x: 40, y: -50)
         }
     }
 }
@@ -589,12 +606,13 @@ struct SwipeBackEnabler: UIViewControllerRepresentable {
 
 /// the groups on the Settings page, each with its own page
 enum SettingsGroup: String, CaseIterable, Identifiable, Hashable {
-    case profile, lockScreen, dj, alarms, integrations, downloads, help, about
+    case profile, playback, lockScreen, dj, alarms, integrations, downloads, help, about
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .profile: return "Profile & friends"
+        case .playback: return "Playback & gestures"
         case .lockScreen: return "Lock Screen & lyrics"
         case .dj: return "DJ"
         case .alarms: return "Wake-up songs"
@@ -609,6 +627,7 @@ enum SettingsGroup: String, CaseIterable, Identifiable, Hashable {
     var path: String {
         switch self {
         case .profile: return "settings/profile"
+        case .playback: return "settings/playback"
         case .lockScreen: return "settings/lock-screen"
         case .dj: return "settings/dj"
         case .alarms: return "settings/wake-up"
@@ -623,6 +642,7 @@ enum SettingsGroup: String, CaseIterable, Identifiable, Hashable {
     var outlineIcon: String {
         switch self {
         case .profile: return "person.2"
+        case .playback: return "play.circle"
         case .lockScreen: return "lock.iphone"
         case .dj: return "waveform"
         case .alarms: return "alarm"
@@ -636,6 +656,7 @@ enum SettingsGroup: String, CaseIterable, Identifiable, Hashable {
     var icon: String {
         switch self {
         case .profile: return "person.2.fill"
+        case .playback: return "play.circle.fill"
         case .lockScreen: return "lock.iphone"
         case .dj: return "waveform"
         case .alarms: return "alarm.fill"
@@ -737,6 +758,11 @@ struct SettingsGroupPage: View {
     @AppStorage(LiveLyrics.settingKey) private var liveLyrics = false
     @AppStorage(Downloads.autoLikesKey) private var downloadLikes = false
     @AppStorage(Player.movingCoversKey) private var movingCovers = true
+    @AppStorage(PlaybackPrefs.playAlongsideKey) private var playAlongside = false
+    @AppStorage(PlaybackPrefs.resumeOnBluetoothKey) private var resumeOnBluetooth = false
+    @AppStorage(PlaybackPrefs.pauseWhenMutedKey) private var pauseWhenMuted = false
+    @AppStorage(PlaybackPrefs.rememberQueueKey) private var rememberQueue = true
+    @AppStorage(PlaybackPrefs.keepShuffleKey) private var keepShuffle = false
     @State private var showReport = false
     @State private var pickedPhoto: PhotosPickerItem?
     @State private var nameDraft = ""
@@ -747,6 +773,7 @@ struct SettingsGroupPage: View {
         SettingsPage(title: group.title, highlight: highlight) {
             switch group {
             case .profile: profileSection
+            case .playback: playbackSection
             case .lockScreen: lockScreenSection
             case .dj: DJSettingsSection()
             case .alarms: WakeAlarmsSection()
@@ -761,6 +788,7 @@ struct SettingsGroupPage: View {
             Task { await upload(item) }
         }
         .onChange(of: liveLyrics) { _, _ in LiveLyrics.shared.settingChanged() }
+        .onChange(of: playAlongside) { _, _ in Player.shared.applySessionMode() }
         .onChange(of: downloadLikes) { _, on in
             if on { Downloads.shared.download(Library.shared.liked, quietly: true) }
         }
@@ -824,6 +852,29 @@ struct SettingsGroupPage: View {
         }
     }
 
+    /// like Android's Playback and Gesture pages
+    @ViewBuilder private var playbackSection: some View {
+        SettingsGroupCard(label: "Playing", note: playingNote) {
+            SettingsToggleRow(icon: "speaker.wave.2", title: "Play alongside other apps", isOn: $playAlongside)
+            SettingsToggleRow(icon: "headphones", title: "Resume on Bluetooth", detail: "Earbuds or the car connect, music plays", isOn: $resumeOnBluetooth)
+            SettingsToggleRow(icon: "speaker.slash", title: "Pause when muted", detail: "Volume to zero pauses, turn it up to play", isOn: $pauseWhenMuted)
+        }
+        SettingsGroupCard(label: "Queue") {
+            SettingsToggleRow(icon: "clock.arrow.circlepath", title: "Remember what was playing", detail: "Picks up your queue after a restart", isOn: $rememberQueue)
+            SettingsToggleRow(icon: "shuffle", title: "Keep shuffle on", detail: "Tapping a song doesn't turn shuffle off", isOn: $keepShuffle)
+        }
+        SettingsGroupCard(label: "Gestures & covers") {
+            SettingsLinkRow(icon: "hand.draw", title: "Gesture", detail: "Swipe a song left or right") { GestureSettingsView() }
+            SettingsLinkRow(icon: "square.stack.3d.up", title: "Canvas", detail: "Where moving covers come from") { CanvasOrderView() }
+        }
+    }
+
+    private var playingNote: String {
+        playAlongside
+            ? "Other apps' sound keeps going under Re:Play. While this is on, iOS doesn't show Re:Play's controls on the Lock Screen."
+            : "Re:Play pauses other apps when it starts, like Apple Music does."
+    }
+
     @ViewBuilder private var lockScreenSection: some View {
         SettingsGroupCard(label: "Lock Screen",
                           note: "Adds a second card under the iPhone's own music player, with the line being sung, on your Lock Screen and in the Dynamic Island. The cover fills the Lock Screen either way.") {
@@ -831,6 +882,7 @@ struct SettingsGroupPage: View {
         }
         SettingsGroupCard(label: "Player", note: movingCoversNote) {
             SettingsToggleRow(icon: "play.rectangle", title: "Moving covers", isOn: $movingCovers)
+            SettingsLinkRow(icon: "square.stack.3d.up", title: "Canvas", detail: "Where moving covers come from") { CanvasOrderView() }
             SettingsToggleRow(icon: "film", title: "Music videos in the player", isOn: Binding(
                 get: { VideoMode.shared.isOn },
                 set: { VideoMode.shared.setOn($0) }

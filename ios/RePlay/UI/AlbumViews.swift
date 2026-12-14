@@ -618,6 +618,7 @@ struct AlbumTrackRow: View {
         .contentShape(Rectangle())
         .onTapGesture(perform: onTap)
         .contextMenu { SongMenuItems(song: song) }
+        .songSwipe(song)
     }
 
     private var subtitle: String {

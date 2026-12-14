@@ -7,9 +7,10 @@ import SwiftUI
 extension View {
     /// a small glass circle or pill behind a button (the player's ♡, your picture)
     @ViewBuilder
-    func glassBubble<S: Shape>(_ shape: S, fallback: Color = Color.white.opacity(0.14)) -> some View {
+    /// `interactive: false` for a button over a scrolling page: the squishy glass can keep the tap from reaching the button there
+    func glassBubble<S: Shape>(_ shape: S, fallback: Color = Color.white.opacity(0.14), interactive: Bool = true) -> some View {
         if #available(iOS 26.0, *) {
-            glassEffect(.regular.interactive(), in: shape)
+            glassEffect(interactive ? .regular.interactive() : .regular, in: shape)
         } else {
             background(shape.fill(fallback))
         }

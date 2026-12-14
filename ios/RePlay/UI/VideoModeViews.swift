@@ -2,29 +2,25 @@ import AVFoundation
 import SwiftUI
 import UIKit
 
-/// The music video behind the whole player, edge to edge and top to bottom like on Android: sharp at the top, then
-/// blurring and darkening toward the controls so they stay easy to read. It stays see-through while Re:Play finds
-/// and loads the video, so the moving or still cover shows until the video is actually playing, and for songs with
-/// no video.
+/// The music video's glow behind the whole player, like on Android: the video itself plays sharp and at its own shape
+/// in the cover's spot (see PlayerView), and this is a big soft blur of it filling the screen around it, darker under
+/// the controls so they stay easy to read. It stays see-through while Re:Play finds and loads the video, so the moving
+/// or still cover shows until the video is actually playing, and for songs with no video.
 struct VideoBackdrop: View {
     private var mode: VideoMode { VideoMode.shared }
 
     var body: some View {
         ZStack {
+            // zoomed past the screen and blurred right through, so only its colours and movement are left
             VideoSurface()
-            // the lower part blurs in gradually, the way Android's player does
+                .scaleEffect(1.3)
             Rectangle()
-                .fill(.ultraThinMaterial)
+                .fill(.regularMaterial)
                 .environment(\.colorScheme, .dark)
-                .mask(
-                    LinearGradient(stops: [.init(color: .clear, location: 0.4), .init(color: .black, location: 0.66),
-                                           .init(color: .black, location: 1)],
-                                   startPoint: .top, endPoint: .bottom)
-                )
-            // a little shade under the clock, and more under the controls
-            LinearGradient(stops: [.init(color: .black.opacity(0.35), location: 0), .init(color: .clear, location: 0.14),
-                                   .init(color: .clear, location: 0.38), .init(color: .black.opacity(0.35), location: 0.6),
-                                   .init(color: .black.opacity(0.6), location: 1)],
+            Color.black.opacity(0.22)
+            // more shade under the controls
+            LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .clear, location: 0.5),
+                                   .init(color: .black.opacity(0.3), location: 0.72), .init(color: .black.opacity(0.55), location: 1)],
                            startPoint: .top, endPoint: .bottom)
         }
         .ignoresSafeArea()
@@ -38,20 +34,28 @@ struct VideoBackdrop: View {
 
 /// the music video's picture, from VideoMode's own silent player
 struct VideoSurface: UIViewRepresentable {
-    func makeUIView(context: Context) -> VideoSurfaceView { VideoSurfaceView() }
-    func updateUIView(_ view: VideoSurfaceView, context: Context) {}
+    /// true fills the spot and cuts off what doesn't fit (the blur behind); false shows the whole picture at its own shape
+    var fill = true
+
+    func makeUIView(context: Context) -> VideoSurfaceView { VideoSurfaceView(fill: fill) }
+    func updateUIView(_ view: VideoSurfaceView, context: Context) { view.fill = fill }
 }
 
 final class VideoSurfaceView: UIView {
     override class var layerClass: AnyClass { AVPlayerLayer.self }
     private var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
 
-    override init(frame: CGRect) {
-        super.init(frame: frame)
+    var fill = true {
+        didSet { playerLayer.videoGravity = fill ? .resizeAspectFill : .resizeAspect }
+    }
+
+    init(fill: Bool = true) {
+        super.init(frame: .zero)
         isUserInteractionEnabled = false
         backgroundColor = .clear
-        // fills the spot like the cover does, cutting off the sides of a wide video
-        playerLayer.videoGravity = .resizeAspectFill
+        self.fill = fill
+        playerLayer.videoGravity = fill ? .resizeAspectFill : .resizeAspect
+        // the same silent player as every other copy of the video, so they all move together
         playerLayer.player = VideoMode.shared.player
     }
 

@@ -37,6 +37,9 @@ final class Player {
     /// the saved copy on iOS 26, for when the stream won't play
     private(set) var movingCoverBackup: URL?
     static let movingCoversKey = "rp.movingCovers"
+    /// paused because the volume hit zero (Settings → Playback), so turning it up plays again
+    @ObservationIgnored private var pausedForMute = false
+    @ObservationIgnored private var volumeObservation: NSKeyValueObservation?
 
     var current: Song? { queue[safe: index] }
     var upNext: [Song] { index + 1 < queue.count ? Array(queue[(index + 1)...]) : [] }
@@ -102,7 +105,15 @@ final class Player {
             radioOn = true
             fetchRadio(after: song.id)
         }
-        shuffled = false
+        // Settings → Playback → Keep shuffle on: tapping a song in a list keeps shuffle going, the rest comes after it mixed up
+        if shuffled, PlaybackPrefs.keepShuffle, list != nil, index + 1 < queue.count || index > 0 {
+            var rest = queue
+            rest.remove(at: index)
+            queue = [song] + rest.shuffled()
+            index = 0
+        } else {
+            shuffled = false
+        }
         load(index)
     }
 
@@ -575,12 +586,19 @@ final class Player {
         lockMotion = nil
         let on = UserDefaults.standard.object(forKey: Self.movingCoversKey) as? Bool ?? true
         guard on, !isPodcast, !ProcessInfo.processInfo.isLowPowerModeEnabled else { return }
+        // Apple Music first unless Settings → Canvas puts another source ahead of it or switches it off
+        let appleFirst = CanvasOrder.enabled.first == .apple
+        let appleLater = !appleFirst && CanvasOrder.isOn(.apple)
         motionTask = Task { [weak self] in
-            let apple = await AppleMusicArt.shared.motion(title: song.title, album: song.album, artist: song.artist)
+            let apple = appleFirst ? await AppleMusicArt.shared.motion(title: song.title, album: song.album, artist: song.artist) : nil
             guard !Task.isCancelled, let self, self.current?.id == song.id else { return }
             guard let found = apple else {
-                // no Apple Music moving cover: Mochy's other canvas sources, in the player only
-                let other = await CanvasSources.shared.find(for: song)
+                // no Apple Music moving cover yet: Mochy's other canvas sources, in the player only
+                var other = await CanvasSources.shared.find(for: song)
+                if other == nil, appleLater,
+                   let late = await AppleMusicArt.shared.motion(title: song.title, album: song.album, artist: song.artist) {
+                    other = late.tall ?? late.square
+                }
                 guard !Task.isCancelled, self.current?.id == song.id else { return }
                 self.movingCover = other
                 return
@@ -609,10 +627,32 @@ final class Player {
 
     // MARK: - system hooks
 
+    /// Settings → Playback → Play alongside other apps: mixing lets another app's sound keep going under ours,
+    /// but iOS then leaves Re:Play off the Lock Screen's music controls
+    func applySessionMode() {
+        let session = AVAudioSession.sharedInstance()
+        if PlaybackPrefs.playAlongside {
+            try? session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+        } else {
+            try? session.setCategory(.playback, mode: .default, policy: .longFormAudio)
+        }
+        try? session.setActive(true)
+        if !PlaybackPrefs.playAlongside { updateNowPlaying() }
+    }
+
     private func configureSession() {
         let session = AVAudioSession.sharedInstance()
-        try? session.setCategory(.playback, mode: .default, policy: .longFormAudio)
+        if PlaybackPrefs.playAlongside {
+            try? session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+        } else {
+            try? session.setCategory(.playback, mode: .default, policy: .longFormAudio)
+        }
         try? session.setActive(true)
+        // Settings → Playback → Pause when muted: volume all the way down pauses, turning it back up plays again
+        volumeObservation = session.observe(\.outputVolume, options: [.new]) { [weak self] observed, _ in
+            let level = observed.outputVolume
+            Task { @MainActor in self?.volumeChanged(level) }
+        }
         let center = NotificationCenter.default
         observers.append(center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
             let info = note.userInfo
@@ -629,11 +669,35 @@ final class Player {
         observers.append(center.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { [weak self] note in
             let raw = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt
             MainActor.assumeIsolated {
-                if let raw, AVAudioSession.RouteChangeReason(rawValue: raw) == .oldDeviceUnavailable {
+                guard let raw, let reason = AVAudioSession.RouteChangeReason(rawValue: raw) else { return }
+                if reason == .oldDeviceUnavailable {
                     self?.player.pause()
+                } else if reason == .newDeviceAvailable {
+                    self?.bluetoothConnected()
                 }
             }
         })
+    }
+
+    /// Settings → Playback → Resume on Bluetooth: earbuds or a car connecting picks the music back up
+    private func bluetoothConnected() {
+        guard PlaybackPrefs.resumeOnBluetooth, !isPlaying, current != nil else { return }
+        let wireless: Set<AVAudioSession.Port> = [.bluetoothA2DP, .bluetoothLE, .bluetoothHFP, .carAudio]
+        guard AVAudioSession.sharedInstance().currentRoute.outputs.contains(where: { wireless.contains($0.portType) }) else { return }
+        resume()
+    }
+
+    private func volumeChanged(_ level: Float) {
+        guard PlaybackPrefs.pauseWhenMuted else { pausedForMute = false; return }
+        if level <= 0.001 {
+            if isPlaying {
+                pausedForMute = true
+                player.pause()
+            }
+        } else if pausedForMute {
+            pausedForMute = false
+            if !isPlaying { resume() }
+        }
     }
 
     private func observePlayer() {
@@ -834,23 +898,51 @@ final class Player {
         var queue: [Song]
         var index: Int
         var repeatMode: RepeatMode
+        /// left out by older builds
+        var shuffled: Bool?
     }
 
     private func save() {
-        let saved = Saved(queue: Array(queue.prefix(200)), index: min(index, 199), repeatMode: repeatMode)
+        // Settings → Playback → Remember what was playing, off: nothing is kept for next time
+        guard PlaybackPrefs.rememberQueue else {
+            UserDefaults.standard.removeObject(forKey: "rp.queue")
+            return
+        }
+        let saved = Saved(queue: Array(queue.prefix(200)), index: min(index, 199), repeatMode: repeatMode, shuffled: shuffled)
         if let data = try? JSONEncoder().encode(saved) {
             UserDefaults.standard.set(data, forKey: "rp.queue")
         }
     }
 
     private func restore() {
-        guard let data = UserDefaults.standard.data(forKey: "rp.queue"),
+        guard PlaybackPrefs.rememberQueue,
+              let data = UserDefaults.standard.data(forKey: "rp.queue"),
               let saved = try? JSONDecoder().decode(Saved.self, from: data),
               saved.queue.indices.contains(saved.index) else { return }
         queue = saved.queue
         index = saved.index
         repeatMode = saved.repeatMode
+        if PlaybackPrefs.keepShuffle { shuffled = saved.shuffled ?? false }
         duration = Double(saved.queue[saved.index].duration)
         if let song = current { loadCover(for: song) }
     }
+}
+
+/// the switches on Settings → Playback, like Android's Playback page
+enum PlaybackPrefs {
+    static let playAlongsideKey = "rp.playAlongside"
+    static let resumeOnBluetoothKey = "rp.resumeBluetooth"
+    static let pauseWhenMutedKey = "rp.pauseWhenMuted"
+    static let rememberQueueKey = "rp.saveState"
+    static let keepShuffleKey = "rp.keepShuffle"
+
+    private static func flag(_ key: String, _ fallback: Bool) -> Bool {
+        UserDefaults.standard.object(forKey: key) as? Bool ?? fallback
+    }
+
+    static var playAlongside: Bool { flag(playAlongsideKey, false) }
+    static var resumeOnBluetooth: Bool { flag(resumeOnBluetoothKey, false) }
+    static var pauseWhenMuted: Bool { flag(pauseWhenMutedKey, false) }
+    static var rememberQueue: Bool { flag(rememberQueueKey, true) }
+    static var keepShuffle: Bool { flag(keepShuffleKey, false) }
 }

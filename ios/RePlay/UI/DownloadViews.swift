@@ -126,7 +126,7 @@ struct DownloadsView: View {
             if !downloads.songs.isEmpty {
                 Section {
                     ForEach(downloads.songs) { song in
-                        SongRow(song: song) { player.play(song, in: downloads.songs) }
+                        SongRow(song: song, swipe: false) { player.play(song, in: downloads.songs) }
                             .listRowBackground(Color.clear)
                             .listRowSeparator(.hidden)
                             .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 8))

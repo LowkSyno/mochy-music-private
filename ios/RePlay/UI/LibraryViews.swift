@@ -3,6 +3,8 @@ import SwiftUI
 /// One song in a list: tap to play, ••• for more.
 struct SongRow: View {
     let song: Song
+    /// off in lists that slide for their own thing (delete, reorder)
+    var swipe = true
     let onTap: () -> Void
 
     private var player: Player { Player.shared }
@@ -48,6 +50,7 @@ struct SongRow: View {
         .contentShape(Rectangle())
         .onTapGesture(perform: onTap)
         .contextMenu { SongMenuItems(song: song) }
+        .songSwipe(song, enabled: swipe)
     }
 
     private var subtitle: String {
@@ -256,13 +259,6 @@ struct SongsListView: View {
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
                     .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 8))
-                    .swipeActions {
-                        if source == .liked {
-                            Button(role: .destructive) { library.toggleLike(song) } label: {
-                                Label("Unlike", systemImage: "heart.slash")
-                            }
-                        }
-                    }
             }
         }
         .listStyle(.plain)

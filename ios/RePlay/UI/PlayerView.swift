@@ -195,20 +195,33 @@ struct PlayerView: View {
         // the song's music video, once it's playing, takes the cover's place
         let showsVideo = video.isOn && !player.isPodcast && video.look == .playing
         return ZStack {
-            if let image = player.cover {
-                Image(uiImage: image).resizable().scaledToFill()
-            } else {
-                Artwork(url: song.artworkLarge, corner: 0)
+            ZStack {
+                if let image = player.cover {
+                    Image(uiImage: image).resizable().scaledToFill()
+                } else {
+                    Artwork(url: song.artworkLarge, corner: 0)
+                }
+                // Apple Music's moving cover (or another canvas), when there is one, fades in over the still
+                if let moving = player.movingCover, !reduceMotion, !showsVideo {
+                    MovingCoverLayer(url: moving, backup: player.movingCoverBackup).id(moving)
+                }
             }
-            // Apple Music's moving cover (or another canvas), when there is one, fades in over the still
-            if let moving = player.movingCover, !reduceMotion, !showsVideo {
-                MovingCoverLayer(url: moving, backup: player.movingCoverBackup).id(moving)
+            .frame(width: width, height: height)
+            // once the video plays the cover steps aside; the spot stays, for swiping songs
+            .opacity(showsVideo ? 0 : 1)
+            if video.isOn, !player.isPodcast {
+                // the video itself, sharp and whole at its own shape, in the middle of the cover's spot with its
+                // blur all round it, like Android, instead of zoomed in to fill the screen
+                VideoSurface(fill: false)
+                    .frame(width: width, height: width * 9 / 16)
+                    .frame(width: width, height: max(height - top, 1))
+                    .padding(.top, top)
+                    .opacity(showsVideo ? 1 : 0)
+                    .allowsHitTesting(false)
             }
         }
         .frame(width: width, height: height)
         .clipped()
-        // once the full screen video plays the cover steps aside; the spot stays, for swiping songs
-        .opacity(showsVideo ? 0 : 1)
         .animation(.easeInOut(duration: 0.45), value: showsVideo)
         // fades into the colour below instead of ending on a hard edge; a video keeps more of itself before the fade
         .mask(
@@ -622,12 +635,12 @@ struct QueueView: View {
             List {
                 if let current = player.current {
                     Section("Now playing") {
-                        SongRow(song: current) { player.toggle() }
+                        SongRow(song: current, swipe: false) { player.toggle() }
                     }
                 }
                 Section(player.upNext.isEmpty ? "Nothing up next" : "Up next") {
                     ForEach(player.upNext) { song in
-                        SongRow(song: song) { player.jump(to: song) }
+                        SongRow(song: song, swipe: false) { player.jump(to: song) }
                     }
                     .onDelete { offsets in
                         let doomed = offsets.compactMap { player.upNext[safe: $0] }

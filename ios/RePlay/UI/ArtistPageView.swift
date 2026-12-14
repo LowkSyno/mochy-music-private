@@ -91,9 +91,13 @@ struct ArtistView: View {
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(.white)
                     .frame(width: 36, height: 36)
-                    .glassBubble(Circle(), fallback: Color.black.opacity(0.3))
+                    .glassBubble(Circle(), fallback: Color.black.opacity(0.3), interactive: false)
+                    // a finger-sized spot to hit, bigger than the circle you see
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(Pressable())
+            .padding(.leading, -4)
             .accessibilityLabel(onClose == nil ? "Back" : "Close")
             Text(name)
                 .font(.inter(19, .bold))
@@ -799,6 +803,7 @@ struct ArtistTrackRow: View {
         .contentShape(Rectangle())
         .onTapGesture(perform: onTap)
         .contextMenu { SongMenuItems(song: song) }
+        .songSwipe(song)
     }
 }
 
