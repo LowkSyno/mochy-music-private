@@ -614,6 +614,8 @@ private struct WavySeekBar: View {
     private static let pressFeel = SpringTrack.Feel(damping: 0.72, stiffness: 520)
     /// roughly Android's 320 ms ease for the wave flattening out
     private static let waveFeel = SpringTrack.Feel(damping: 1, stiffness: 150)
+    /// room past each end of the track for the thumb (its biggest radius is 9)
+    private static let overhang: CGFloat = 10
 
     var body: some View {
         let total = max(player.duration, 1)
@@ -625,6 +627,8 @@ private struct WavySeekBar: View {
                     let shown = scrubbing ?? player.exactPosition
                     draw(in: &canvas, size: size, fraction: min(max(shown / total, 0), 1), now: now)
                 }
+                // a little wider than the track, so the round thumb stays whole at either end
+                .padding(.horizontal, -Self.overhang)
             }
             .frame(height: 28)
             .padding(.horizontal, 32)
@@ -683,13 +687,16 @@ private struct WavySeekBar: View {
     }
 
     private func draw(in canvas: inout GraphicsContext, size: CGSize, fraction: Double, now: Date) {
+        // the canvas reaches past the track on both sides; draw from the track's own start
+        canvas.translateBy(x: Self.overhang, y: 0)
+        let track = max(size.width - Self.overhang * 2, 0)
         let y = size.height / 2
         let held = CGFloat(min(max(open.value(at: now), 0), 1.2))
         let stroke = 4 + 2 * held
         let amplitude = 3.5 * CGFloat(min(max(wave.value(at: now), 0), 1))
         let wavelength: CGFloat = 22
         let thumbGap: CGFloat = 9
-        let usable = max(size.width - thumbGap, 0)
+        let usable = max(track - thumbGap, 0)
         let x = usable * CGFloat(fraction)
         // the wave runs along with the clock: one wavelength every 0.7 s
         let phase = CGFloat(now == .distantFuture ? 0 : now.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.4) / 1.4)
@@ -705,10 +712,10 @@ private struct WavySeekBar: View {
             path.addLine(to: CGPoint(x: x, y: y + sin((x / wavelength + phase * 2) * 2 * .pi) * amplitude))
             canvas.stroke(path, with: .color(accent), style: StrokeStyle(lineWidth: stroke, lineCap: .round, lineJoin: .round))
         }
-        if x < size.width {
+        if x < track {
             var rest = Path()
-            rest.move(to: CGPoint(x: min(x + thumbGap, size.width), y: y))
-            rest.addLine(to: CGPoint(x: size.width, y: y))
+            rest.move(to: CGPoint(x: min(x + thumbGap, track), y: y))
+            rest.addLine(to: CGPoint(x: track, y: y))
             canvas.stroke(rest, with: .color(Color.white.opacity(0.24)), style: StrokeStyle(lineWidth: stroke, lineCap: .round))
         }
         let radius = 7 + 2 * held
