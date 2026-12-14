@@ -1,0 +1,75 @@
+Timestamp               Ty Process[PID:TID]
+2026-12-14 05:14:07.441 Df RePlay[9223:79f6] [com.replay.music:app] browse: 2 sections, 40 tiles
+2026-12-14 05:14:07.930 Df RePlay[9223:79f6] [com.replay.music:app] Charts: 2 shelves (Video charts 4, Genres 8), artists Top artists 40
+2026-12-14 05:14:08.225 Df RePlay[9223:79f6] [com.replay.music:app] New releases: 2 shelves (Albums & singles 24, Music videos 24), artists
+2026-12-14 05:14:08.907 Df RePlay[9223:79f6] [com.replay.music:app] search: top artist yes, 0 more artists, 2 albums
+2026-12-14 05:14:09.398 Df RePlay[9223:79f6] [com.replay.music:app] artist page: 5 top songs, 6 shelves (Albums, Singles & EPs, Videos, Live performances, Featured on, Playlists by The Weeknd), 10 similar, all songs yes, radio yes
+2026-12-14 05:15:16.162 Df RePlay[12472:9c9b] [com.replay.music:app] VISIONOS_0_1 said UNPLAYABLE: Sign in to confirm you’re not a bot
+2026-12-14 05:15:16.954 Df RePlay[12472:9c9b] [com.replay.music:app] VISIONOS said LOGIN_REQUIRED: Sign in to confirm you’re not a bot
+2026-12-14 05:15:17.811 Df RePlay[12472:9c9b] [com.replay.music:app] lyrics from BetterLyrics
+2026-12-14 05:15:18.265 Df RePlay[12472:9c9b] [com.replay.music:app] Apple art: web page 200, 2472 KB, 1 scripts
+2026-12-14 05:15:18.513 Df RePlay[12472:9c9b] [com.replay.music:app] IOS said LOGIN_REQUIRED: Sign in to confirm you’re not a bot
+2026-12-14 05:15:18.649 Df RePlay[12472:9c9b] [com.replay.music:app] Apple art: script 3272 KB, 3 tokens, 2944 ms
+2026-12-14 05:15:18.649 Df RePlay[12472:9c9b] [com.replay.music:app] IOS_MUSIC said LOGIN_REQUIRED: Please sign in
+2026-12-14 05:15:18.750 Df RePlay[12472:9c9b] [com.replay.music:app] ANDROID_VR said LOGIN_REQUIRED: Sign in to confirm you’re not a bot
+2026-12-14 05:15:18.756 Df RePlay[12472:9c9b] [com.replay.music:app] gave up on J7p4bzqLvCw (1 in a row): Sign in to confirm you’re not a bot
+2026-12-14 05:15:18.756 Df RePlay[12472:9c9b] [com.replay.music:app] toast: Couldn't play Blinding Lights Sign in to confirm you’re not a bot
+2026-12-14 05:15:18.818 Df RePlay[12472:9c9b] [com.replay.music:app] video wouldn't load
+2026-12-14 05:15:18.956 Df RePlay[12472:9c9b] [com.replay.music:app] Apple art: moving cover: square no, tall no
+2026-12-14 05:15:19.257 Df RePlay[12472:9c9b] [com.replay.music:app] canvas: none
+2026-12-14 05:15:20.420 Df RePlay[12472:9c9b] [com.replay.music:app] VISIONOS_0_1 said UNPLAYABLE: Sign in to confirm you’re not a bot
+2026-12-14 05:15:20.465 Df RePlay[12472:9c9b] [com.replay.music:app] lyrics from BetterLyrics
+2026-12-14 05:15:20.493 Df RePlay[12472:9c9b] [com.replay.music:app] VISIONOS said LOGIN_REQUIRED: Sign in to confirm you’re not a bot
+2026-12-14 05:15:20.570 Df RePlay[12472:9c9b] [com.replay.music:app] Apple art: moving cover: square yes, tall yes
+2026-12-14 05:15:20.620 Df RePlay[12472:9c9b] [com.replay.music:app] IOS said LOGIN_REQUIRED: Sign in to confirm you’re not a bot
+2026-12-14 05:15:20.729 Df RePlay[12472:9c9b] [com.replay.music:app] IOS_MUSIC said LOGIN_REQUIRED: Please sign in
+2026-12-14 05:15:20.897 Df RePlay[12472:9c9b] [com.replay.music:app] ANDROID_VR said LOGIN_REQUIRED: Sign in to confirm you’re not a bot
+2026-12-14 05:15:20.898 Df RePlay[12472:9c9b] [com.replay.music:app] gave up on RmYCOm4ehKs (2 in a row): Sign in to confirm you’re not a bot
+2026-12-14 05:15:20.898 Df RePlay[12472:9c9b] [com.replay.music:app] toast: Couldn't play Save Your Tears Sign in to confirm you’re not a bot
+2026-12-14 05:15:21.156 Df RePlay[12472:9c9b] [com.replay.music:app] moving cover saved: 1 pieces, 20394 KB, 20 s, 580 ms
+2026-12-14 05:15:21.554 Df RePlay[12472:9c9b] [com.replay.music:app] moving cover saved: 1 pieces, 7971 KB, 20 s, 397 ms
+2026-12-14 05:15:21.786 Df RePlay[12472:9c9b] [com.replay.music:app] video wouldn't load
+2026-12-14 05:15:22.626 Df RePlay[12472:9c9b] [com.replay.music:app] VISIONOS_0_1 said UNPLAYABLE: Sign in to confirm you’re not a bot
+2026-12-14 05:15:22.657 Df RePlay[12472:9c9b] [com.replay.music:app] lyrics from BetterLyrics
+2026-12-14 05:15:22.829 Df RePlay[12472:9c9b] [com.replay.music:app] VISIONOS said LOGIN_REQUIRED: Sign in to confirm you’re not a bot
+2026-12-14 05:15:22.881 Df RePlay[12472:9c9b] [com.replay.music:app] Apple art: moving cover: square no, tall no
+2026-12-14 05:15:22.961 Df RePlay[12472:9c9b] [com.replay.music:app] IOS said LOGIN_REQUIRED: Sign in to confirm you’re not a bot
+2026-12-14 05:15:22.990 Df RePlay[12472:9c9b] [com.replay.music:app] canvas: none
+2026-12-14 05:15:23.081 Df RePlay[12472:9c9b] [com.replay.music:app] IOS_MUSIC said LOGIN_REQUIRED: Please sign in
+2026-12-14 05:15:23.182 Df RePlay[12472:9c9b] [com.replay.music:app] ANDROID_VR said LOGIN_REQUIRED: Sign in to confirm you’re not a bot
+2026-12-14 05:15:23.185 Df RePlay[12472:9c9b] [com.replay.music:app] gave up on XfEMj-z3TtA (3 in a row): Sign in to confirm you’re not a bot
+2026-12-14 05:15:23.185 Df RePlay[12472:9c9b] [com.replay.music:app] toast: Songs won't play right now YouTube is turning them away. Try again in a minute.
+2026-12-14 05:15:23.642 Df RePlay[12472:9c9b] [com.replay.music:app] video wouldn't load
+2026-12-14 05:15:29.746 Df RePlay[13066:a2dc] [com.replay.music:app] for you: 3 rows from 2 seeds
+2026-12-14 05:15:29.956 Df RePlay[13066:a2dc] [com.replay.music:app] Apple art: moving cover: square no, tall no
+2026-12-14 05:15:30.111 Df RePlay[13066:a2dc] [com.replay.music:app] VISIONOS_0_1 said UNPLAYABLE: Sign in to confirm you’re not a bot
+2026-12-14 05:15:30.344 Df RePlay[13066:a2dc] [com.replay.music:app] VISIONOS said LOGIN_REQUIRED: Sign in to confirm you’re not a bot
+2026-12-14 05:15:31.436 Df RePlay[13066:a2dc] [com.replay.music:app] lyrics from BetterLyrics
+2026-12-14 05:15:32.259 Df RePlay[13066:a2dc] [com.replay.music:app] IOS said LOGIN_REQUIRED: Sign in to confirm you’re not a bot
+2026-12-14 05:15:32.711 Df RePlay[13066:a2dc] [com.replay.music:app] IOS_MUSIC said LOGIN_REQUIRED: Please sign in
+2026-12-14 05:15:32.849 Df RePlay[13066:a2dc] [com.replay.music:app] canvas: none
+2026-12-14 05:15:32.890 Df RePlay[13066:a2dc] [com.replay.music:app] ANDROID_VR said LOGIN_REQUIRED: Sign in to confirm you’re not a bot
+2026-12-14 05:15:32.898 Df RePlay[13066:a2dc] [com.replay.music:app] gave up on J7p4bzqLvCw (1 in a row): Sign in to confirm you’re not a bot
+2026-12-14 05:15:32.901 Df RePlay[13066:a2dc] [com.replay.music:app] toast: Couldn't play Blinding Lights Sign in to confirm you’re not a bot
+2026-12-14 05:15:32.978 Df RePlay[13066:a2dc] [com.replay.music:app] video wouldn't load
+2026-12-14 05:15:34.574 Df RePlay[13066:a2dc] [com.replay.music:app] Apple art: moving cover: square yes, tall yes
+2026-12-14 05:15:34.628 Df RePlay[13066:a2dc] [com.replay.music:app] VISIONOS_0_1 said UNPLAYABLE: Sign in to confirm you’re not a bot
+2026-12-14 05:15:34.719 Df RePlay[13066:a2dc] [com.replay.music:app] lyrics from BetterLyrics
+2026-12-14 05:15:34.809 Df RePlay[13066:a2dc] [com.replay.music:app] VISIONOS said LOGIN_REQUIRED: Sign in to confirm you’re not a bot
+2026-12-14 05:15:34.998 Df RePlay[13066:a2dc] [com.replay.music:app] IOS said LOGIN_REQUIRED: Sign in to confirm you’re not a bot
+2026-12-14 05:15:35.142 Df RePlay[13066:a2dc] [com.replay.music:app] IOS_MUSIC said LOGIN_REQUIRED: Please sign in
+2026-12-14 05:15:35.241 Df RePlay[13066:a2dc] [com.replay.music:app] ANDROID_VR said LOGIN_REQUIRED: Sign in to confirm you’re not a bot
+2026-12-14 05:15:35.242 Df RePlay[13066:a2dc] [com.replay.music:app] gave up on RmYCOm4ehKs (2 in a row): Sign in to confirm you’re not a bot
+2026-12-14 05:15:35.243 Df RePlay[13066:a2dc] [com.replay.music:app] toast: Couldn't play Save Your Tears Sign in to confirm you’re not a bot
+2026-12-14 05:15:35.631 Df RePlay[13066:a2dc] [com.replay.music:app] video wouldn't load
+2026-12-14 05:15:36.889 Df RePlay[13066:a2dc] [com.replay.music:app] Apple art: moving cover: square no, tall no
+2026-12-14 05:15:36.914 Df RePlay[13066:a2dc] [com.replay.music:app] lyrics from BetterLyrics
+2026-12-14 05:15:36.969 Df RePlay[13066:a2dc] [com.replay.music:app] VISIONOS_0_1 said UNPLAYABLE: Sign in to confirm you’re not a bot
+2026-12-14 05:15:37.006 Df RePlay[13066:a2dc] [com.replay.music:app] canvas: none
+2026-12-14 05:15:37.043 Df RePlay[13066:a2dc] [com.replay.music:app] VISIONOS said LOGIN_REQUIRED: Sign in to confirm you’re not a bot
+2026-12-14 05:15:37.172 Df RePlay[13066:a2dc] [com.replay.music:app] IOS said LOGIN_REQUIRED: Sign in to confirm you’re not a bot
+2026-12-14 05:15:37.293 Df RePlay[13066:a2dc] [com.replay.music:app] IOS_MUSIC said LOGIN_REQUIRED: Please sign in
+2026-12-14 05:15:37.404 Df RePlay[13066:a2dc] [com.replay.music:app] ANDROID_VR said LOGIN_REQUIRED: Sign in to confirm you’re not a bot
+2026-12-14 05:15:37.405 Df RePlay[13066:a2dc] [com.replay.music:app] gave up on XfEMj-z3TtA (3 in a row): Sign in to confirm you’re not a bot
+2026-12-14 05:15:37.406 Df RePlay[13066:a2dc] [com.replay.music:app] toast: Songs won't play right now YouTube is turning them away. Try again in a minute.
+2026-12-14 05:15:37.838 Df RePlay[13066:a2dc] [com.replay.music:app] video wouldn't load
