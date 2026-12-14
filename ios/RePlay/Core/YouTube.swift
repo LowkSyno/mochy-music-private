@@ -450,7 +450,27 @@ actor YouTube {
     // MARK: - playable link
 
     func stream(for videoId: String, skipping: Set<String> = []) async throws -> Stream {
+        do {
+            return try await streamOnce(for: videoId, skipping: skipping)
+        } catch YouTubeError.noStream(let reason) where YouTube.isBotCheck(reason) {
+            // YouTube flagged our visitor id: drop it, get a fresh one, wait a moment and try once more
+            await AppLog.note("bot check hit, getting a fresh visitor id")
+            visitorData = nil
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            await ensureVisitorId()
+            return try await streamOnce(for: videoId, skipping: skipping)
+        }
+    }
+
+    /// "Sign in to confirm you're not a bot" and friends
+    static func isBotCheck(_ reason: String) -> Bool {
+        let text = reason.lowercased()
+        return text.contains("not a bot") || text.contains("confirm you")
+    }
+
+    private func streamOnce(for videoId: String, skipping: Set<String>) async throws -> Stream {
         var reason = "This song can't be played right now"
+        var sawBotCheck = false
         for client in Client.playback where !skipping.contains(client.tag) {
             if client.musicOrigin { await ensureVisitorId() }
             do {
@@ -462,6 +482,7 @@ actor YouTube {
                 let status = json["playabilityStatus"]["status"].string ?? ""
                 guard status == "OK" else {
                     reason = json["playabilityStatus"]["reason"].string ?? reason
+                    if YouTube.isBotCheck(reason) { sawBotCheck = true }
                     await AppLog.note("\(client.tag) said \(status): \(reason)")
                     continue
                 }
@@ -490,6 +511,7 @@ actor YouTube {
                 await AppLog.note("\(client.tag) failed: \(reason)")
             }
         }
+        if sawBotCheck && !YouTube.isBotCheck(reason) { reason = "Sign in to confirm you’re not a bot" }
         throw YouTubeError.noStream(reason)
     }
 
