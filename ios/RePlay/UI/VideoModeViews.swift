@@ -14,13 +14,18 @@ struct VideoBackdrop: View {
             // zoomed past the screen and blurred right through, so only its colours and movement are left
             VideoSurface()
                 .scaleEffect(1.3)
+            // a thin frost keeps the video's colours; the thick one turned bright videos (a desert, a white
+            // room) into flat light grey
             Rectangle()
-                .fill(.regularMaterial)
+                .fill(.ultraThinMaterial)
                 .environment(\.colorScheme, .dark)
-            Color.black.opacity(0.22)
-            // more shade under the controls
-            LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .clear, location: 0.5),
-                                   .init(color: .black.opacity(0.3), location: 0.72), .init(color: .black.opacity(0.55), location: 1)],
+            // always dimmed well down, so a bright video still reads as a dark, coloured glow and the
+            // white text on it stays easy to read
+            Color.black.opacity(0.45)
+            // darker at the very top (under the clock) and a lot darker under the controls
+            LinearGradient(stops: [.init(color: .black.opacity(0.3), location: 0), .init(color: .clear, location: 0.2),
+                                   .init(color: .clear, location: 0.5), .init(color: .black.opacity(0.35), location: 0.68),
+                                   .init(color: .black.opacity(0.6), location: 1)],
                            startPoint: .top, endPoint: .bottom)
         }
         .ignoresSafeArea()

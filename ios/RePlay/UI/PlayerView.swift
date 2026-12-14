@@ -222,6 +222,13 @@ struct PlayerView: View {
                 // blur all round it, like Android, instead of zoomed in to fill the screen
                 VideoSurface(fill: false)
                     .frame(width: width, height: width * 9 / 16)
+                    // top and bottom melt into the glow, so a video with its own black bars (lots of them
+                    // have) doesn't sit there as a hard box
+                    .mask(
+                        LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.14),
+                                               .init(color: .black, location: 0.86), .init(color: .clear, location: 1)],
+                                       startPoint: .top, endPoint: .bottom)
+                    )
                     .frame(width: width, height: max(height - top, 1))
                     .padding(.top, top)
                     .opacity(showsVideo ? 1 : 0)
