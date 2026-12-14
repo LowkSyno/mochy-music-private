@@ -46,23 +46,62 @@ struct VideoSurface: UIViewRepresentable {
     func updateUIView(_ view: VideoSurfaceView, context: Context) { view.fill = fill }
 }
 
+/// The picture sits in a layer of its own inside the view, sized to the video's own shape: filling the view, or with
+/// black bars baked into the video's frames, zoomed so the picture inside the bars fills it (like Android's crop).
+/// When a scene drops its bars or brings them back, the zoom glides over 0.7 seconds.
 final class VideoSurfaceView: UIView {
-    override class var layerClass: AnyClass { AVPlayerLayer.self }
-    private var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
+    private let playerLayer = AVPlayerLayer()
 
     var fill = true {
-        didSet { playerLayer.videoGravity = fill ? .resizeAspectFill : .resizeAspect }
+        didSet {
+            guard fill != oldValue else { return }
+            place(animated: false)
+        }
     }
 
     init(fill: Bool = true) {
         super.init(frame: .zero)
         isUserInteractionEnabled = false
         backgroundColor = .clear
+        clipsToBounds = true
         self.fill = fill
-        playerLayer.videoGravity = fill ? .resizeAspectFill : .resizeAspect
+        playerLayer.videoGravity = .resizeAspectFill
         // the same silent player as every other copy of the video, so they all move together
         playerLayer.player = VideoMode.shared.player
+        layer.addSublayer(playerLayer)
+        NotificationCenter.default.addObserver(self, selector: #selector(cropChanged), name: VideoMode.cropChanged, object: nil)
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        place(animated: false)
+    }
+
+    @objc private func cropChanged() {
+        place(animated: window != nil)
+    }
+
+    private func place(animated: Bool) {
+        let target: CGRect
+        if fill {
+            let crop = VideoMode.shared.crop
+            target = VideoLetterbox.frame(in: bounds.size, video: crop.size, insetX: crop.insetX, insetY: crop.insetY)
+            playerLayer.videoGravity = .resizeAspectFill
+        } else {
+            target = bounds
+            playerLayer.videoGravity = .resizeAspect
+        }
+        guard playerLayer.frame != target else { return }
+        CATransaction.begin()
+        if animated {
+            CATransaction.setAnimationDuration(0.7)
+            CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(controlPoints: 0.4, 0, 0.2, 1))
+        } else {
+            CATransaction.setDisableActions(true)
+        }
+        playerLayer.frame = target
+        CATransaction.commit()
+    }
 }

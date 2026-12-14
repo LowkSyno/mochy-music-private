@@ -45,6 +45,11 @@ enum Haptics {
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
     }
 
+    /// the little tick of something sliding past a notch, like the nav pill crossing a tab
+    @MainActor static func tick() {
+        UISelectionFeedbackGenerator().selectionChanged()
+    }
+
     @MainActor static func thud() {
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
     }

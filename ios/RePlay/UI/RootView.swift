@@ -348,49 +348,277 @@ struct TiltSheen<S: InsettableShape>: View {
     }
 }
 
-/// The floating tab bar: icons only, the tab you're on lit up with a soft pill that slides between them.
+/// The floating tab bar, like Android's: icons only, with the lit tab's pill as one shape that stretches from tab to
+/// tab (its front edge springs over faster than its back one, so it reaches for the tab and settles in). A finger on
+/// the bar lifts the pill under it; drag sideways and the pill follows your finger and picks the tab you let go on.
+/// A plain tap picks the tab under your finger.
 struct MochyTabBar: View {
     @Binding var tab: AppTab
     var friendsBadge = 0
-    @Namespace private var pill
+
+    @State private var pill = NavPill()
+    @State private var barWidth: CGFloat = 0
+    @State private var touch: Touch?
+    @State private var pressed: AppTab?
+    /// true while the pill is still moving, so the bar only redraws every frame while it has to
+    @State private var moving = false
+    @State private var settle: Task<Void, Never>?
+    @GestureState private var holding = false
+
+    private let tabs = AppTab.allCases
+
+    /// a finger on the bar: whether it has started dragging, and the tab it was last over (for the tick you feel)
+    private struct Touch {
+        var dragging = false
+        var over: Int
+    }
 
     var body: some View {
         HStack(spacing: 0) {
-            ForEach(AppTab.allCases, id: \.self) { item in
-                let lit = item == tab
-                Button {
-                    if !lit { Haptics.tap() }
-                    withAnimation(.spring(response: 0.36, dampingFraction: 0.8)) { tab = item }
-                } label: {
-                    ZStack {
-                        if lit {
-                            Capsule()
-                                .fill(Color.white.opacity(0.13))
-                                .matchedGeometryEffect(id: "pill", in: pill)
-                                .padding(.vertical, 7)
-                        }
-                        Image(lit ? item.litIcon : item.icon)
-                            .renderingMode(.template)
-                            .resizable()
-                            .scaledToFit()
-                            .frame(width: item.iconSize, height: item.iconSize)
-                            .foregroundStyle(Color.white.opacity(lit ? 1 : 0.7))
-                            .overlay(alignment: .topTrailing) {
-                                if item == .friends && friendsBadge > 0 {
-                                    Circle().fill(Color.white).frame(width: 8, height: 8).offset(x: 5, y: -3)
-                                }
-                            }
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(Pressable(scale: 0.85))
-                .accessibilityLabel(item.title)
+            ForEach(tabs, id: \.self) { item in
+                icon(item)
             }
         }
-        .padding(.horizontal, 7)
+        .padding(.horizontal, NavPill.rowPadding)
         .frame(height: 64)
+        .background {
+            TimelineView(.animation(minimumInterval: nil, paused: !moving)) { context in
+                pillShape(at: moving ? context.date : .distantFuture)
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+        .contentShape(Capsule())
+        .gesture(drag)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { barWidth = $0 }
         .mochyGlass(Capsule())
+        .onAppear { pill.snap(to: Double(index(of: tab))) }
+        .onChange(of: tab) { _, now in
+            // the tab changed from somewhere else (a link, a shortcut, Home's buttons): the pill follows it over
+            guard touch == nil else { return }
+            pill.move(to: Double(index(of: now)))
+            kick()
+        }
+        .onChange(of: holding) { _, held in
+            // the system took the touch away without the finger lifting: put the pill back where it belongs
+            if !held && touch != nil {
+                touch = nil
+                pressed = nil
+                pill.lift(to: 0)
+                pill.move(to: Double(index(of: tab)))
+                kick()
+            }
+        }
+    }
+
+    private func icon(_ item: AppTab) -> some View {
+        let lit = item == tab
+        return Image(lit ? item.litIcon : item.icon)
+            .renderingMode(.template)
+            .resizable()
+            .scaledToFit()
+            .frame(width: item.iconSize, height: item.iconSize)
+            .foregroundStyle(Color.white.opacity(lit ? 1 : 0.7))
+            .overlay(alignment: .topTrailing) {
+                if item == .friends && friendsBadge > 0 {
+                    Circle().fill(Color.white).frame(width: 8, height: 8).offset(x: 5, y: -3)
+                }
+            }
+            // squishes under a press, like Android's tabs
+            .scaleEffect(pressed == item ? 0.85 : 1)
+            .animation(.spring(response: 0.25, dampingFraction: 0.6), value: pressed == item)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(item.title)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAddTraits(lit ? .isSelected : [])
+            .accessibilityAction { pick(item) }
+    }
+
+    /// the lit tab's pill where its springs have it right now; lifted, it swells a little past its slot and brightens
+    private func pillShape(at now: Date) -> some View {
+        let slot = max(barWidth - NavPill.rowPadding * 2, 0) / CGFloat(tabs.count)
+        let start = CGFloat(pill.start.value(at: now))
+        let end = CGFloat(pill.end.value(at: now))
+        let lift = CGFloat(max(pill.lift.value(at: now), 0))
+        let grow = lift * 3
+        let left = NavPill.rowPadding + min(start, end) * slot + 2 - grow
+        let right = NavPill.rowPadding + (max(start, end) + 1) * slot - 2 + grow
+        return Capsule()
+            .fill(Color.white.opacity(0.12 * (1 + 0.7 * lift)))
+            .frame(width: max(right - left, 0), height: 48 + grow * 2)
+            .offset(x: left)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            .opacity(barWidth > 0 ? 1 : 0)
+    }
+
+    private var drag: some Gesture {
+        DragGesture(minimumDistance: 0)
+            .updating($holding) { _, state, _ in state = true }
+            .onChanged { value in
+                if touch == nil {
+                    // a finger came down: the pill rises under it and leans toward it
+                    let over = slotIndex(value.startLocation.x)
+                    touch = Touch(over: over)
+                    pressed = tabs[over]
+                    pill.lift(to: 1)
+                    pill.move(to: tabAt(value.startLocation.x))
+                    kick()
+                }
+                guard var now = touch else { return }
+                if !now.dragging && abs(value.translation.width) > 8 {
+                    // sideways: the pill takes over from the tab it started on
+                    now.dragging = true
+                    pressed = nil
+                }
+                if now.dragging {
+                    let at = tabAt(value.location.x)
+                    pill.move(to: at)
+                    kick()
+                    let over = Int(at.rounded())
+                    if over != now.over {
+                        now.over = over
+                        Haptics.tick()
+                    }
+                }
+                touch = now
+            }
+            .onEnded { value in
+                let dragged = touch?.dragging ?? false
+                touch = nil
+                pressed = nil
+                pill.lift(to: 0)
+                // a finger that slid up off the bar without going sideways changes nothing
+                let slidOff = !dragged && abs(value.translation.height) > 40
+                let target = slidOff ? index(of: tab) : Int(tabAt(value.location.x).rounded())
+                pill.move(to: Double(target))
+                kick()
+                if !slidOff { pick(tabs[target]) }
+            }
+    }
+
+    private func pick(_ item: AppTab) {
+        if item != tab { Haptics.tap() }
+        withAnimation(.spring(response: 0.36, dampingFraction: 0.8)) { tab = item }
+    }
+
+    private func index(of item: AppTab) -> Int { tabs.firstIndex(of: item) ?? 0 }
+
+    /// where a finger is, in tabs: the middle of the first tab is 0, the middle of the last is the last tab's number
+    private func tabAt(_ x: CGFloat) -> Double {
+        let slot = max(barWidth - NavPill.rowPadding * 2, 1) / CGFloat(tabs.count)
+        let at = Double((x - NavPill.rowPadding) / slot - 0.5)
+        return min(max(at, 0), Double(tabs.count - 1))
+    }
+
+    /// the tab whose slot a finger is in
+    private func slotIndex(_ x: CGFloat) -> Int { Int(tabAt(x).rounded()) }
+
+    /// keeps the bar redrawing every frame until the pill has settled, then lets it rest
+    private func kick() {
+        let until = pill.settledAt
+        moving = true
+        settle?.cancel()
+        settle = Task { @MainActor in
+            let wait = until.timeIntervalSinceNow
+            if wait > 0 { try? await Task.sleep(nanoseconds: UInt64((wait + 0.03) * 1_000_000_000)) }
+            if !Task.isCancelled { moving = false }
+        }
+    }
+}
+
+/// Where the lit tab's pill is, in tabs (0 is the first): its back and front edges, and how far a finger has lifted
+/// it. Android's NavPill.kt, with the same springs.
+private struct NavPill {
+    static let rowPadding: CGFloat = 6
+    static let lead = SpringTrack.Feel(damping: 0.82, stiffness: 700)
+    static let trail = SpringTrack.Feel(damping: 0.82, stiffness: 320)
+    /// rising under a finger overshoots a touch, like a drop being picked up; settling back is softer
+    static let rise = SpringTrack.Feel(damping: 0.55, stiffness: 420)
+    static let fall = SpringTrack.Feel(damping: 0.7, stiffness: 300)
+
+    var start = SpringTrack(0)
+    var end = SpringTrack(0)
+    var lift = SpringTrack(0)
+
+    var settledAt: Date { max(start.settledAt, end.settledAt, lift.settledAt) }
+
+    mutating func snap(to index: Double) {
+        start = SpringTrack(index)
+        end = SpringTrack(index)
+    }
+
+    /// the front edge goes faster than the back, so the pill stretches toward the tab and settles into it
+    mutating func move(to target: Double) {
+        let now = Date()
+        if start.target == target && end.target == target { return }
+        let right = target > (start.value(at: now) + end.value(at: now)) / 2
+        start.aim(at: target, feel: right ? Self.trail : Self.lead, now: now)
+        end.aim(at: target, feel: right ? Self.lead : Self.trail, now: now)
+    }
+
+    mutating func lift(to value: Double) {
+        guard lift.target != value else { return }
+        lift.aim(at: value, feel: value > 0 ? Self.rise : Self.fall, now: Date())
+    }
+}
+
+/// One number riding a damped spring (Android's damping ratio and stiffness, mass 1) that can be sent somewhere new
+/// mid-flight and keeps its speed when it is. It's worked out from the clock, so reading it changes nothing.
+/// The nav pill and the player's seek bar use it.
+struct SpringTrack {
+    struct Feel {
+        var damping: Double
+        var stiffness: Double
+    }
+
+    private(set) var target: Double
+    /// when it stops moving
+    private(set) var settledAt = Date.distantPast
+    /// how far from the target it was at `since`, and its speed then (per second)
+    private var offset: Double = 0
+    private var speed: Double = 0
+    private var since = Date.distantPast
+    private var feel = Feel(damping: 0.9, stiffness: 300)
+
+    init(_ value: Double) { target = value }
+
+    func value(at now: Date) -> Double { target + state(at: now).offset }
+
+    mutating func aim(at newTarget: Double, feel newFeel: Feel, now: Date) {
+        let (y, v) = state(at: now)
+        let current = target + y
+        target = newTarget
+        offset = current - newTarget
+        speed = v
+        since = now
+        feel = newFeel
+        let (w, z, wd) = Self.shape(newFeel)
+        // the swing's biggest size; once its decay brings that under a thousandth it's still
+        let size = abs(offset) + abs((speed + z * w * offset) / wd)
+        settledAt = size < 0.001 ? now : now.addingTimeInterval(log(size / 0.001) / (z * w))
+    }
+
+    private func state(at now: Date) -> (offset: Double, speed: Double) {
+        if now >= settledAt { return (0, 0) }
+        let t = max(now.timeIntervalSince(since), 0)
+        let (w, z, wd) = Self.shape(feel)
+        let c1 = offset
+        let c2 = (speed + z * w * offset) / wd
+        let decay = exp(-z * w * t)
+        let c = cos(wd * t)
+        let s = sin(wd * t)
+        let y = decay * (c1 * c + c2 * s)
+        let v = decay * ((-z * w * c1 + wd * c2) * c + (-z * w * c2 - wd * c1) * s)
+        return (y, v)
+    }
+
+    /// natural frequency, damping ratio (kept just under 1 so the maths stays the bouncy kind) and the frequency it swings at
+    private static func shape(_ feel: Feel) -> (Double, Double, Double) {
+        let w = max(feel.stiffness, 1).squareRoot()
+        let z = min(max(feel.damping, 0.05), 0.999)
+        return (w, z, w * (1 - z * z).squareRoot())
     }
 }
 

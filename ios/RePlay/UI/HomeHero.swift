@@ -11,8 +11,6 @@ struct HomeHero: View {
 
     @State private var page = 0
     @State private var touched = Date.distantPast
-    @State private var profileOpen = false
-    @State private var goTo: ProfileQuickDestination?
 
     private var dj: DJ { DJ.shared }
     private var library: Library { Library.shared }
@@ -63,27 +61,7 @@ struct HomeHero: View {
         }
         .tabViewStyle(.page(indexDisplayMode: .never))
         .containerRelativeFrame(.vertical) { height, _ in height * 0.6 }
-        .overlay(alignment: .top) { topBar }
         .onChange(of: page) { touched = Date() }
-        // the profile popup draws its own grow-out-of-the-picture, so the cover's slide up is switched off
-        .fullScreenCover(isPresented: $profileOpen) {
-            ProfileQuickPopup { to, replayPage in
-                var quiet = Transaction()
-                quiet.disablesAnimations = true
-                withTransaction(quiet) { profileOpen = false }
-                if replayPage { tab = .settings }
-                goTo = to
-            }
-            .presentationBackground(.clear)
-        }
-        .navigationDestination(item: $goTo) { destination in
-            switch destination {
-            case .editProfile: SettingsGroupPage(group: .profile)
-            case .customisation: SettingsGroupPage(group: .customisation)
-            case .settings: SettingsView()
-            case .stats: StatsView()
-            }
-        }
         // moves on by itself every few seconds, unless you just swiped
         .task(id: count) {
             while !Task.isCancelled {
@@ -150,19 +128,51 @@ struct HomeHero: View {
             }
         }
     }
+}
 
-    // MARK: - logo and you
+/// How far Home's hero has scrolled away: 0 at the top, 1 once it's gone. Its own little object, so only the top bar
+/// redraws while you scroll, not the whole of Home.
+@MainActor @Observable
+final class HomeScroll {
+    var progress: CGFloat = 0
+}
 
-    private var topBar: some View {
+/// Home's top bar, pinned over the page like Android's: Re:Play's mark over the hero turns into a bold "Home" once
+/// the hero is half scrolled away (and back when you return to the top), with your picture on the right opening the
+/// profile popup. A shade of the page's colour fades in behind it as the hero leaves, so the rows scrolling up under
+/// it stay out of the way. The opening's flying mark lands exactly on the mark here.
+struct HomeTopBar: View {
+    @Binding var tab: AppTab
+    let scroll: HomeScroll
+    @State private var titled = false
+    @State private var profileOpen = false
+    @State private var goTo: ProfileQuickDestination?
+
+    var body: some View {
+        let p: CGFloat = titled ? 1 : 0
         HStack {
-            Image("navLogo")
-                .renderingMode(.template)
-                .resizable()
-                .scaledToFit()
-                .frame(width: 32, height: 32)
-                .foregroundStyle(.white)
-                // hidden while the opening's mark flies in, which lands right here
-                .opacity(LaunchState.shared.markFlying ? 0 : 1)
+            ZStack(alignment: .leading) {
+                Image("navLogo")
+                    .renderingMode(.template)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 32, height: 32)
+                    .foregroundStyle(.white)
+                    .scaleEffect(1 - p * 0.25, anchor: .leading)
+                    .blur(radius: p * 6)
+                    // hidden while the opening's mark flies in, which lands right here
+                    .opacity(LaunchState.shared.markFlying ? 0 : 1 - p)
+                Text("Home")
+                    .font(.inter(32, .bold))
+                    .tracking(-1.9)
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .fixedSize()
+                    .blur(radius: (1 - p) * 6)
+                    .opacity(p)
+                    .accessibilityHidden(!titled)
+            }
+            .frame(height: 36, alignment: .leading)
             Spacer()
             Button {
                 Haptics.tap()
@@ -170,16 +180,49 @@ struct HomeHero: View {
                 quiet.disablesAnimations = true
                 withTransaction(quiet) { profileOpen = true }
             } label: {
-                profilePicture
+                ProfileBubble(size: 36)
             }
             .accessibilityLabel("Your profile")
             .buttonStyle(Pressable())
+            .scaleEffect(1 - p * 0.1, anchor: .trailing)
         }
         .padding(.horizontal, Theme.inset - 2)
         .padding(.top, Screen.topInset + 8)
+        .padding(.bottom, 16)
+        .background {
+            // the page's own colour, strong under the clock and gone by the bar's foot
+            LinearGradient(stops: [.init(color: Theme.background.opacity(0.92), location: 0),
+                                   .init(color: Theme.background.opacity(0.65), location: 0.35),
+                                   .init(color: Theme.background.opacity(0.3), location: 0.7),
+                                   .init(color: Theme.background.opacity(0), location: 1)],
+                           startPoint: .top, endPoint: .bottom)
+                .padding(.bottom, -28)
+                .opacity(scroll.progress)
+                .allowsHitTesting(false)
+        }
+        .animation(.spring(response: 0.42, dampingFraction: 0.9), value: titled)
+        .onChange(of: scroll.progress > 0.5) { _, past in titled = past }
+        .onAppear { titled = scroll.progress > 0.5 }
+        // the profile popup draws its own grow-out-of-the-picture, so the cover's slide up is switched off
+        .fullScreenCover(isPresented: $profileOpen) {
+            ProfileQuickPopup { to, replayPage in
+                var quiet = Transaction()
+                quiet.disablesAnimations = true
+                withTransaction(quiet) { profileOpen = false }
+                if replayPage { tab = .settings }
+                goTo = to
+            }
+            .presentationBackground(.clear)
+        }
+        .navigationDestination(item: $goTo) { destination in
+            switch destination {
+            case .editProfile: SettingsGroupPage(group: .profile)
+            case .customisation: SettingsGroupPage(group: .customisation)
+            case .settings: SettingsView()
+            case .stats: StatsView()
+            }
+        }
     }
-
-    private var profilePicture: some View { ProfileBubble(size: 36) }
 }
 
 /// a page's picture, filling the hero edge to edge

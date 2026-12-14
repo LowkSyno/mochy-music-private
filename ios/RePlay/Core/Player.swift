@@ -42,6 +42,14 @@ final class Player {
     @ObservationIgnored private var volumeObservation: NSKeyValueObservation?
 
     var current: Song? { queue[safe: index] }
+    /// where the song is right now, read straight off the player; `position` only moves twice a second
+    var exactPosition: Double {
+        guard !seeking else { return position }
+        let now = player.currentTime().seconds
+        return now.isFinite ? now : position
+    }
+    /// true while sound is actually coming out, not while the song waits for data
+    var isSounding: Bool { player.timeControlStatus == .playing }
     var upNext: [Song] { index + 1 < queue.count ? Array(queue[(index + 1)...]) : [] }
     var progress: Double { duration > 0 ? min(max(position / duration, 0), 1) : 0 }
 
@@ -185,6 +193,31 @@ final class Player {
         guard let i = queue.firstIndex(of: song), i != index else { return }
         queue.remove(at: i)
         if i < index { index -= 1 }
+        save()
+    }
+
+    /// true while YouTube Music radio keeps the queue going after a single song (the queue page calls it Autoplay)
+    var isRadio: Bool { radioOn }
+
+    /// plays the song at a spot in the queue; the queue page can hold the same song twice, so it goes by spot
+    func play(at spot: Int) {
+        guard queue.indices.contains(spot) else { return }
+        load(spot)
+    }
+
+    /// the queue page's Clear: takes the songs already played out of the queue
+    func clearHistory() {
+        guard index > 0, index < queue.count else { return }
+        queue.removeFirst(index)
+        index = 0
+        save()
+    }
+
+    /// takes one song out of what's up next, by its place there
+    func removeUpNext(at offset: Int) {
+        let spot = index + 1 + offset
+        guard offset >= 0, queue.indices.contains(spot) else { return }
+        queue.remove(at: spot)
         save()
     }
 

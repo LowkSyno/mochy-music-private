@@ -5,6 +5,7 @@ struct HomeView: View {
     @State private var shelves: [Shelf] = []
     @State private var loading = false
     @State private var problem: String?
+    @State private var scroll = HomeScroll()
 
     private var library: Library { Library.shared }
     private var social: Social { Social.shared }
@@ -15,6 +16,14 @@ struct HomeView: View {
         NavigationStack {
             ScrollView {
                 HomeHero(tab: $tab, shelves: shelves)
+                    // how far it has scrolled away, for the top bar (rounded, so it isn't told every pixel)
+                    .onGeometryChange(for: CGFloat.self) { proxy in
+                        let frame = proxy.frame(in: .named("homeScroll"))
+                        let gone = min(max(-frame.minY / max(frame.height, 1), 0), 1)
+                        return (gone * 50).rounded() / 50
+                    } action: { gone in
+                        scroll.progress = gone
+                    }
                     // the rows tuck a little under the hero's black, like the Android app
                     .padding(.bottom, -7)
                 VStack(alignment: .leading, spacing: 30) {
@@ -80,7 +89,13 @@ struct HomeView: View {
                 .padding(.bottom, 12)
             }
             .scrollIndicators(.hidden)
+            .coordinateSpace(name: "homeScroll")
             .ignoresSafeArea(edges: .top)
+            // the mark and your picture stay put over the page while it scrolls, the mark turning into "Home"
+            .overlay(alignment: .top) {
+                HomeTopBar(tab: $tab, scroll: scroll)
+                    .ignoresSafeArea(edges: .top)
+            }
             .barRoom(20)
             .background(Theme.background.ignoresSafeArea())
             .refreshable {

@@ -4,8 +4,16 @@ import MediaPlayer
 import SwiftUI
 import UIKit
 
-/// The full screen player: the cover over a slowly moving blur of itself, like Re:Play's immersive player.
+/// The full screen player, laid out like Android's flagship: the cover (or the music video) edge to edge at the top,
+/// fading into a blur of itself; the song with its format badge, like and menu; the wavy seek bar with the time left;
+/// three big buttons drawn from the design's own shapes; and at the bottom a deck of two faint glass cards, the line
+/// being sung in front and the next song peeking from behind. Swipe the deck up to swap the cards, tap it to open
+/// that page (lyrics or the queue) right in the player.
 struct PlayerView: View {
+    enum Page: Equatable {
+        case main, lyrics, queue
+    }
+
     /// "LISTENING TOGETHER · ABC123" while you're in a room
     private var roomLabel: String? {
         guard let session = ListenTogether.shared.session else { return nil }
@@ -17,8 +25,7 @@ struct PlayerView: View {
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var showLyrics = UserDefaults.standard.bool(forKey: "rpLyrics")
-    @State private var showQueue = false
+    @State private var page: Page = UserDefaults.standard.bool(forKey: "rpLyrics") ? .lyrics : .main
     @State private var lyricCard: LyricShareRequest?
     @State private var wallpaper: Song?
     /// "Wrong video?": the song whose video you're picking
@@ -29,6 +36,9 @@ struct PlayerView: View {
     @State private var drift = false
     /// how far the player has been pulled down to close it
     @State private var pull: CGFloat = 0
+    /// counts up to open iOS's AirPlay picker from the menu
+    @State private var pickOutput = 0
+    @State private var palette = Covers.Palette.plain
 
     private var player: Player { Player.shared }
     private var library: Library { Library.shared }
@@ -37,62 +47,67 @@ struct PlayerView: View {
         GeometryReader { geo in
             // the cover fills the top of the screen edge to edge, under the clock, like the Android app
             let top = geo.safeAreaInsets.top
-            let coverHeight = (geo.size.height + top + geo.safeAreaInsets.bottom) * 0.56
+            let bottom = geo.safeAreaInsets.bottom
+            let full = geo.size.height + top + bottom
+            let coverHeight = full * 0.56
+            let layout = FlagshipLayout(width: geo.size.width, fullHeight: full, bottomInset: bottom)
             ZStack(alignment: .top) {
                 background
                 if let song = player.current {
-                    if showLyrics {
-                        VStack(spacing: 0) {
-                            handle
-                            lyricsHeader(song)
-                            LyricsPanel(song: song, onShare: { line in
-                                lyricCard = LyricShareRequest(song: song, line: line)
-                            })
-                            bottomCard
-                        }
-                        .transition(.opacity)
-                    } else {
-                        if VideoMode.shared.isOn, !player.isPodcast {
-                            // the music video fills the whole screen behind everything, like on Android
-                            VideoBackdrop()
-                                .transition(.opacity)
-                        }
+                    if VideoMode.shared.isOn, !player.isPodcast {
+                        // the music video's blur fills the whole screen behind everything, like on Android
+                        VideoBackdrop()
+                    }
+                    if page == .main {
                         cover(song, width: geo.size.width, height: coverHeight, top: top)
                             .padding(.top, -top)
                             .transition(.opacity)
-                        VStack(spacing: 0) {
-                            // the grabber (and the room you're in) over the cover; the song sits on the cover's fade
-                            VStack(spacing: 0) {
-                                handle
-                                if let roomLabel {
-                                    Text(roomLabel)
-                                        .font(.inter(11, .bold))
-                                        .padding(.horizontal, 10)
-                                        .padding(.vertical, 5)
-                                        .glassPanel(Capsule())
-                                        .padding(.top, 4)
-                                }
-                            }
-                            .frame(height: max(60, coverHeight - top - 40), alignment: .top)
-                            titleRow
-                            scrubber
-                                .padding(.top, 20)
-                            Spacer(minLength: 8)
-                            controls
-                            Spacer(minLength: 8)
-                            bottomCard
-                        }
-                        .frame(height: geo.size.height)
                     }
+                    VStack(spacing: 0) {
+                        ZStack(alignment: .top) {
+                            switch page {
+                            case .main:
+                                mainTop
+                                    .transition(.opacity)
+                            case .lyrics:
+                                lyricsPage(song)
+                                    .transition(.opacity)
+                            case .queue:
+                                queuePage(song)
+                                    .transition(.opacity)
+                            }
+                        }
+                        .frame(maxHeight: .infinity)
+                        WavySeekBar(accent: Color(hexString: palette.accent))
+                            .padding(.top, 10)
+                        // the buttons sit halfway between the seek bar and the deck, as Android works it out
+                        Color.clear
+                            .frame(height: layout.gap)
+                        FlagshipTransport(width: geo.size.width)
+                            .frame(height: layout.transportHeight)
+                    }
+                    .padding(.bottom, max(layout.deckHeight + layout.gap - bottom, 0))
+                    .frame(width: geo.size.width, height: geo.size.height)
                 }
             }
-            .animation(.easeInOut(duration: 0.35), value: showLyrics)
+            .animation(.easeInOut(duration: 0.35), value: page)
+            // the deck sits right on the screen's bottom edge, its cards running off it
+            .overlay(alignment: .bottom) {
+                if let song = player.current {
+                    PlayerDeck(page: $page, song: song, lift: layout.deckLift, onPull: pulling, onLetGo: letGo)
+                        .frame(height: layout.deckHeight)
+                        .padding(.horizontal, 26)
+                        .offset(y: bottom)
+                }
+            }
         }
         .offset(y: pull)
         .foregroundStyle(.white)
-        .sheet(isPresented: $showQueue) {
-            QueueView()
-                .presentationDetents([.medium, .large])
+        .background {
+            HiddenRoutePicker(ask: pickOutput)
+                .frame(width: 1, height: 1)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
         }
         .sheet(item: $lyricCard) { request in
             LyricShareSheet(song: request.song, firstLine: request.line)
@@ -119,23 +134,29 @@ struct PlayerView: View {
             updatePalette()
             if player.openOnLyrics {
                 player.openOnLyrics = false
-                showLyrics = true
+                page = .lyrics
             }
         }
         .onChange(of: player.cover) { updatePalette() }
+        .onChange(of: player.current == nil) { _, gone in
+            if gone { page = .main }
+        }
     }
-
-    @State private var palette = Covers.Palette.plain
 
     private func updatePalette() {
         let fresh = player.cover.map { Covers.palette(of: $0) } ?? .plain
         withAnimation(.easeInOut(duration: 0.6)) { palette = fresh }
     }
 
+    private func open(_ target: Page) {
+        withAnimation(.spring(response: 0.45, dampingFraction: 0.86)) { page = target }
+    }
+
     /// Like Android's flagship: the cover fades into a frosted, slowly drifting copy of itself, with a soft shade
     /// under the controls so white writing always reads. The cover's own colour sits underneath while it loads.
     private var background: some View {
-        ZStack {
+        let paged = page != .main
+        return ZStack {
             Color(hexString: palette.deep)
             LinearGradient(colors: [Color(hexString: palette.tint).opacity(0.55), .clear], startPoint: .top, endPoint: .center)
             if let cover = player.cover {
@@ -145,9 +166,9 @@ struct PlayerView: View {
                         Image(uiImage: cover)
                             .resizable()
                             .scaledToFill()
-                            .blur(radius: showLyrics ? 70 : 54)
+                            .blur(radius: paged ? 70 : 54)
                             .scaleEffect(drift ? 1.5 : 1.25)
-                            .opacity(showLyrics ? 0.75 : 0.85)
+                            .opacity(paged ? 0.75 : 0.85)
                             .animation(.easeInOut(duration: 14).repeatForever(autoreverses: true), value: drift)
                     }
                     .clipped()
@@ -157,7 +178,7 @@ struct PlayerView: View {
             LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black.opacity(0.24), location: 0.46),
                                    .init(color: .black.opacity(0.24), location: 1)],
                            startPoint: .top, endPoint: .bottom)
-            Color.black.opacity(showLyrics ? 0.35 : 0.12)
+            Color.black.opacity(paged ? 0.35 : 0.12)
         }
         .ignoresSafeArea()
     }
@@ -218,8 +239,8 @@ struct PlayerView: View {
             // once the video plays the cover steps aside; the spot stays, for swiping songs
             .opacity(showsVideo ? 0 : 1)
             if video.isOn, !player.isPodcast {
-                // the video itself, filling the cover's whole spot edge to edge (the sides cut off) and fading
-                // into its own blur under the controls, like the Android player
+                // the video itself, filling the cover's whole spot edge to edge (the sides cut off, black bars
+                // baked into the video zoomed away) and fading into its own blur under the controls
                 VideoSurface(fill: true)
                     .frame(width: width, height: height)
                     .opacity(showsVideo ? 1 : 0)
@@ -252,207 +273,169 @@ struct PlayerView: View {
         .id(song.id)
     }
 
-    /// the lyrics page's top: a small cover with the song, tap it to go back to the big cover
-    private func lyricsHeader(_ song: Song) -> some View {
-        HStack(spacing: 12) {
-            Artwork(url: song.artworkSmall, corner: 10)
-                .frame(width: 50, height: 50)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(song.title).font(.inter(17, .bold)).tracking(-0.7).lineLimit(1)
-                Text(song.artist).font(.inter(14, .semibold)).tracking(-0.4).foregroundStyle(.white.opacity(0.7)).lineLimit(1)
+    // MARK: - the main look
+
+    /// the grabber (and the room you're in) over the cover; the song sits on the cover's fade, right over the seek bar
+    private var mainTop: some View {
+        VStack(spacing: 0) {
+            handle
+            if let roomLabel {
+                Text(roomLabel)
+                    .font(.inter(11, .bold))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .glassPanel(Capsule())
+                    .padding(.top, 4)
             }
-            Spacer()
+            Spacer(minLength: 0)
+            titleRow
         }
-        .padding(.horizontal, 28)
-        .padding(.top, 8)
-        .contentShape(Rectangle())
-        .onTapGesture { showLyrics = false }
-        .gesture(pullToClose)
     }
 
+    /// Android's song row: the title in bold with the stream's format in a thin outlined badge, the artist under it,
+    /// and two round buttons on the right, like and the menu
     private var titleRow: some View {
-        HStack(alignment: .center, spacing: 10) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(player.current?.title ?? "")
-                    .font(.inter(22, .bold))
-                    .tracking(-1.2)
-                    .lineLimit(1)
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 8) {
+                    Text(player.current?.title ?? "")
+                        .font(.inter(22, .bold))
+                        .tracking(-1.1)
+                        .lineLimit(1)
+                        .frame(height: 28)
+                    if !player.isPodcast {
+                        FormatBadge(text: "AAC")
+                    }
+                }
                 Text(player.current?.artist ?? "")
-                    .font(.inter(15, .semibold))
-                    .tracking(-0.45)
-                    .foregroundStyle(Color.white.opacity(0.72))
+                    .font(.inter(16, .semibold))
+                    .tracking(-0.8)
+                    .foregroundStyle(Color.white.opacity(0.7))
                     .lineLimit(1)
+                    .frame(height: 24)
                     // tap the artist to open their page
                     .onTapGesture {
                         guard let song = player.current, !player.isPodcast, !song.artist.isEmpty else { return }
                         artistLookup = ArtistLookup(name: song.artist)
                     }
             }
+            .contentShape(Rectangle())
+            // the song's story and credits, like Android's song details
+            .onTapGesture {
+                guard let song = player.current, !player.isPodcast else { return }
+                songInfo = song
+            }
             Spacer(minLength: 8)
             if let song = player.current {
-                let liked = library.isLiked(song)
-                Button { library.toggleLike(song) } label: {
-                    Image(systemName: liked ? "heart.fill" : "heart")
-                        .font(.system(size: 16, weight: .semibold))
-                        .symbolEffect(.bounce, value: liked)
-                        .frame(width: 36, height: 36)
-                        .glassBubble(Circle())
-                }
-                .buttonStyle(Pressable(scale: 0.85))
-                Menu {
-                    if !player.isPodcast {
-                        Section {
-                            Button { songInfo = song } label: {
-                                Label("About this song", systemImage: "info.circle")
-                            }
-                            Button { videoPick = song } label: {
-                                Label("Wrong video?", systemImage: "film.stack")
-                            }
-                            if VideoMode.shared.isOn {
-                                Picker(selection: Binding(get: { VideoMode.shared.quality },
-                                                          set: { VideoMode.shared.setQuality($0) })) {
-                                    ForEach(VideoMode.Quality.allCases) { quality in
-                                        Text(quality.label).tag(quality)
-                                    }
-                                } label: {
-                                    Label("Video quality", systemImage: "slider.horizontal.3")
-                                }
-                                .pickerStyle(.menu)
-                            }
-                        }
-                    }
-                    Section {
-                        Menu {
-                            if sleeping {
-                                Button("Turn off sleep timer") { player.sleep(after: nil) }
-                            }
-                            Button(player.isPodcast ? "When this episode ends" : "When this song ends") { player.sleepAtEndOfSong() }
-                            ForEach([10, 20, 30, 45, 60, 90], id: \.self) { minutes in
-                                Button("\(minutes) minutes") { player.sleep(after: minutes) }
-                            }
-                        } label: {
-                            Label(sleeping ? "Sleep timer is on" : "Sleep timer", systemImage: sleeping ? "moon.zzz.fill" : "moon.zzz")
-                        }
-                        if let url = song.shareURL {
-                            ShareLink(item: url, message: Text("\(song.title) · \(song.artist)")) {
-                                Label(player.isPodcast ? "Share episode" : "Share song", systemImage: "square.and.arrow.up")
-                            }
-                        }
-                        if !player.isPodcast {
-                            Button { lyricCard = LyricShareRequest(song: song, line: nil) } label: {
-                                Label("Lyrics card", systemImage: "quote.bubble")
-                            }
-                        }
-                        Button { wallpaper = song } label: {
-                            Label("Make wallpaper", systemImage: "photo.on.rectangle.angled")
-                        }
-                    }
-                    SongMenuItems(song: song)
-                } label: {
-                    Image(systemName: "chevron.up")
-                        .font(.system(size: 14, weight: .bold))
-                        .frame(width: 36, height: 36)
-                        .glassBubble(Circle())
+                HStack(spacing: 7) {
+                    likeButton(song)
+                    menuButton(song)
                 }
             }
         }
         .padding(.horizontal, 32)
     }
 
-    private var scrubber: some View { PlayerScrubber() }
+    private func likeButton(_ song: Song) -> some View {
+        let liked = library.isLiked(song)
+        return Button { library.toggleLike(song) } label: {
+            RoundIcon(systemName: liked ? "heart.fill" : "heart", lit: liked)
+                .symbolEffect(.bounce, value: liked)
+        }
+        .buttonStyle(Pressable(scale: 0.85))
+        .accessibilityLabel(liked ? "Unlike" : "Like")
+    }
 
-    /// Android's flagship row: shuffle, back, play, forward, repeat (talk speed and 15/30 second skips for episodes),
-    /// big and plain, no circles behind them
-    private var controls: some View {
-        HStack(spacing: 0) {
-            if player.isPodcast {
-                // talk speed: 1× → 1.25× → 1.5× → 2× → 0.8×
-                slot {
-                    Button { Podcasts.shared.nextSpeed() } label: {
-                        Text(Self.speedLabel(Podcasts.shared.speed))
-                            .font(.inter(15, .heavy).monospacedDigit())
-                            .opacity(Podcasts.shared.speed == 1 ? 0.7 : 1)
-                            .frame(width: 48, height: 48)
-                    }
+    private func menuButton(_ song: Song) -> some View {
+        Menu {
+            playerMenu(song)
+        } label: {
+            RoundIcon(systemName: "chevron.up", tint: 0.9)
+        }
+        .accessibilityLabel("More")
+    }
+
+    @ViewBuilder
+    private func playerMenu(_ song: Song) -> some View {
+        if !player.isPodcast {
+            Section {
+                Button { songInfo = song } label: {
+                    Label("About this song", systemImage: "info.circle")
                 }
-                slot {
-                    Button { player.skip(by: -15) } label: {
-                        Image(systemName: "gobackward.15").font(.system(size: 30, weight: .semibold)).frame(width: 64, height: 64)
-                    }
+                Button { videoPick = song } label: {
+                    Label("Wrong video?", systemImage: "film.stack")
                 }
-            } else {
-                slot {
-                    Button { player.toggleShuffle() } label: {
-                        Image(systemName: "shuffle")
-                            .font(.system(size: 19, weight: .semibold))
-                            .opacity(player.shuffled ? 1 : 0.5)
-                            .frame(width: 48, height: 48)
-                    }
-                    .accessibilityLabel(player.shuffled ? "Shuffle on" : "Shuffle off")
-                }
-                slot {
-                    Button { player.previous() } label: {
-                        Image(systemName: "backward.fill").font(.system(size: 36, weight: .bold)).frame(width: 64, height: 64)
-                    }
-                    .accessibilityLabel("Previous")
-                }
-            }
-            slot {
-                Button { player.toggle() } label: {
-                    ZStack {
-                        if player.isLoading {
-                            ProgressView().tint(.white).scaleEffect(1.4)
-                        } else {
-                            Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                                .font(.system(size: 50, weight: .bold))
-                                .contentTransition(.symbolEffect(.replace))
+                if VideoMode.shared.isOn {
+                    Picker(selection: Binding(get: { VideoMode.shared.quality },
+                                              set: { VideoMode.shared.setQuality($0) })) {
+                        ForEach(VideoMode.Quality.allCases) { quality in
+                            Text(quality.label).tag(quality)
                         }
+                    } label: {
+                        Label("Video quality", systemImage: "slider.horizontal.3")
                     }
-                    .frame(width: 80, height: 80)
-                }
-                .accessibilityLabel(player.isPlaying ? "Pause" : "Play")
-            }
-            if player.isPodcast {
-                slot {
-                    Button { player.skip(by: 30) } label: {
-                        Image(systemName: "goforward.30").font(.system(size: 30, weight: .semibold)).frame(width: 64, height: 64)
-                    }
-                }
-                slot {
-                    // the next episode in the list
-                    Button { player.next() } label: {
-                        Image(systemName: "forward.end.fill")
-                            .font(.system(size: 19, weight: .semibold))
-                            .opacity(player.upNext.isEmpty ? 0.3 : 0.7)
-                            .frame(width: 48, height: 48)
-                    }
-                    .disabled(player.upNext.isEmpty)
-                }
-            } else {
-                slot {
-                    Button { player.next() } label: {
-                        Image(systemName: "forward.fill").font(.system(size: 36, weight: .bold)).frame(width: 64, height: 64)
-                    }
-                    .accessibilityLabel("Next")
-                }
-                slot {
-                    Button { player.cycleRepeat() } label: {
-                        Image(systemName: player.repeatMode == .one ? "repeat.1" : "repeat")
-                            .font(.system(size: 19, weight: .semibold))
-                            .opacity(player.repeatMode == .off ? 0.5 : 1)
-                            .frame(width: 48, height: 48)
-                    }
-                    .accessibilityLabel(player.repeatMode == .off ? "Repeat off" : (player.repeatMode == .one ? "Repeat one" : "Repeat all"))
+                    .pickerStyle(.menu)
                 }
             }
         }
-        .padding(.horizontal, 22)
-        .buttonStyle(Pressable(scale: 0.84))
+        Section {
+            if player.isPodcast {
+                // talk speed: 1× → 1.25× → 1.5× → 2× → 0.8×
+                Button { Podcasts.shared.nextSpeed() } label: {
+                    Label("Speed \(Self.speedLabel(Podcasts.shared.speed))", systemImage: "gauge.with.dots.needle.33percent")
+                }
+                if !player.upNext.isEmpty {
+                    Button { player.next() } label: {
+                        Label("Next episode", systemImage: "forward.end")
+                    }
+                }
+            } else {
+                Button { player.toggleShuffle() } label: {
+                    Label(player.shuffled ? "Shuffle is on" : "Shuffle", systemImage: "shuffle")
+                }
+                Button { player.cycleRepeat() } label: {
+                    Label(repeatTitle, systemImage: player.repeatMode == .one ? "repeat.1" : "repeat")
+                }
+            }
+            Button { pickOutput += 1 } label: {
+                Label("Play on…", systemImage: "airplayaudio")
+            }
+        }
+        Section {
+            Menu {
+                if sleeping {
+                    Button("Turn off sleep timer") { player.sleep(after: nil) }
+                }
+                Button(player.isPodcast ? "When this episode ends" : "When this song ends") { player.sleepAtEndOfSong() }
+                ForEach([10, 20, 30, 45, 60, 90], id: \.self) { minutes in
+                    Button("\(minutes) minutes") { player.sleep(after: minutes) }
+                }
+            } label: {
+                Label(sleeping ? "Sleep timer is on" : "Sleep timer", systemImage: sleeping ? "moon.zzz.fill" : "moon.zzz")
+            }
+            if let url = song.shareURL {
+                ShareLink(item: url, message: Text("\(song.title) · \(song.artist)")) {
+                    Label(player.isPodcast ? "Share episode" : "Share song", systemImage: "square.and.arrow.up")
+                }
+            }
+            if !player.isPodcast {
+                Button { lyricCard = LyricShareRequest(song: song, line: nil) } label: {
+                    Label("Lyrics card", systemImage: "quote.bubble")
+                }
+            }
+            Button { wallpaper = song } label: {
+                Label("Make wallpaper", systemImage: "photo.on.rectangle.angled")
+            }
+        }
+        SongMenuItems(song: song)
     }
 
-    /// one of the row's five equal slots, its button in the middle
-    private func slot<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-        content().frame(maxWidth: .infinity)
+    private var repeatTitle: String {
+        switch player.repeatMode {
+        case .off: return "Repeat"
+        case .all: return "Repeating all"
+        case .one: return "Repeating this song"
+        }
     }
 
     private var sleeping: Bool { player.sleepAt != nil || player.sleepAtEnd }
@@ -461,197 +444,1074 @@ struct PlayerView: View {
         speed == speed.rounded() ? "\(Int(speed))×" : String(format: "%g×", speed)
     }
 
-    /// Android's flagship bar: the phone's volume as a thin line, then where the music plays on the left and the
-    /// lyrics and queue pill on the right
-    private var bottomCard: some View {
-        VStack(spacing: 16) {
-            VolumeLine()
-                .frame(height: 28)
-            HStack(spacing: 12) {
-                OutputPill()
+    // MARK: - the pages
+
+    /// a page's top: the song small, tap it to go back to the big cover; its own buttons on the right
+    private func pageHeader<Trailing: View>(_ song: Song, @ViewBuilder trailing: () -> Trailing) -> some View {
+        HStack(spacing: 12) {
+            HStack(spacing: 16) {
+                Artwork(url: song.artworkSmall, corner: 12)
+                    .frame(width: 60, height: 60)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(song.title)
+                        .font(.inter(19, .bold))
+                        .tracking(-0.95)
+                        .lineLimit(1)
+                    Text(song.artist)
+                        .font(.inter(15, .semibold))
+                        .tracking(-0.75)
+                        .foregroundStyle(Color.white.opacity(0.7))
+                        .lineLimit(1)
+                }
                 Spacer(minLength: 0)
-                pagesPill
+            }
+            .contentShape(Rectangle())
+            .onTapGesture { open(.main) }
+            .gesture(pullToClose)
+            HStack(spacing: 7) {
+                trailing()
             }
         }
-        .padding(.horizontal, 30)
-        .padding(.top, 6)
-        .padding(.bottom, 10)
-    }
-
-    /// lyrics and queue in one pill; the open one a touch brighter
-    private var pagesPill: some View {
-        HStack(spacing: 0) {
-            Button {
-                withAnimation(.spring(response: 0.45, dampingFraction: 0.85)) { showLyrics.toggle() }
-            } label: {
-                pillHalf(icon: showLyrics ? "quote.bubble.fill" : "quote.bubble", title: "Lyrics", lit: showLyrics)
-            }
-            .accessibilityLabel(showLyrics ? "Hide lyrics" : "Lyrics")
-            Rectangle()
-                .fill(Color.white.opacity(0.18))
-                .frame(width: 1, height: 14)
-            Button { showQueue = true } label: {
-                pillHalf(icon: "list.bullet", title: "Queue", lit: false)
-            }
-            .accessibilityLabel("Queue")
-        }
-        .glassBubble(Capsule(), fallback: Color.white.opacity(0.1), interactive: false)
-        .clipShape(Capsule())
-        .buttonStyle(Pressable(scale: 0.92))
-    }
-
-    private func pillHalf(icon: String, title: String, lit: Bool) -> some View {
-        HStack(spacing: 6) {
-            Image(systemName: icon).font(.system(size: 12, weight: .bold))
-            Text(title).font(.inter(12, .bold)).tracking(-0.3)
-        }
-        .padding(.horizontal, 14)
-        .frame(height: 32)
-        .background(Color.white.opacity(lit ? 0.16 : 0))
-        .contentShape(Rectangle())
-    }
-}
-
-/// The phone's volume as a thin line with a speaker each side, like Android's flagship (and the iPhone's own
-/// Control Center). iOS only lets apps move the volume through its own slider, so this is that slider, restyled.
-private struct VolumeLine: View {
-    var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "speaker.fill")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.6))
-            SystemVolumeSlider()
-                .frame(height: 28)
-            Image(systemName: "speaker.wave.3.fill")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.6))
-        }
+        .padding(.leading, 28)
+        .padding(.trailing, 26)
+        .padding(.top, 2)
+        .padding(.bottom, 8)
         .accessibilityElement(children: .contain)
     }
-}
 
-private struct SystemVolumeSlider: UIViewRepresentable {
-    func makeUIView(context: Context) -> MPVolumeView {
-        let view = MPVolumeView(frame: .zero)
-        view.setVolumeThumbImage(Self.thumb, for: .normal)
-        view.setVolumeThumbImage(Self.thumb, for: .highlighted)
-        if let slider = view.subviews.compactMap({ $0 as? UISlider }).first {
-            slider.minimumTrackTintColor = .white
-            slider.maximumTrackTintColor = UIColor.white.withAlphaComponent(0.22)
+    private func lyricsPage(_ song: Song) -> some View {
+        VStack(spacing: 0) {
+            handle
+            pageHeader(song) {
+                likeButton(song)
+                menuButton(song)
+            }
+            LyricsPanel(song: song, onShare: { line in
+                lyricCard = LyricShareRequest(song: song, line: line)
+            })
         }
-        return view
     }
 
-    func updateUIView(_ view: MPVolumeView, context: Context) {}
-
-    /// a small white dot to hold, so the line stays thin like Android's
-    private static let thumb: UIImage = {
-        let size = CGSize(width: 14, height: 14)
-        return UIGraphicsImageRenderer(size: size).image { context in
-            UIColor.white.setFill()
-            context.cgContext.fillEllipse(in: CGRect(origin: .zero, size: size))
+    private func queuePage(_ song: Song) -> some View {
+        VStack(spacing: 0) {
+            handle
+            pageHeader(song) {
+                if !player.isPodcast {
+                    Button { player.toggleShuffle() } label: {
+                        RoundIcon(systemName: "shuffle", lit: player.shuffled)
+                    }
+                    .buttonStyle(Pressable(scale: 0.85))
+                    .accessibilityLabel(player.shuffled ? "Shuffle on" : "Shuffle off")
+                    Button { player.cycleRepeat() } label: {
+                        RoundIcon(systemName: player.repeatMode == .one ? "repeat.1" : "repeat", lit: player.repeatMode != .off)
+                    }
+                    .buttonStyle(Pressable(scale: 0.85))
+                    .accessibilityLabel(repeatTitle)
+                }
+            }
+            QueuePage()
         }
-    }()
+    }
 }
 
-/// Where the music plays ("iPhone", "AirPods Pro", a speaker), tap it to pick another, like Android's output pill
-private struct OutputPill: View {
-    @State private var name = "iPhone"
+/// Where the flagship puts things, worked out from the screen the way Android does: the deck on the bottom edge,
+/// the buttons halfway between it and the seek bar, the song just over the seek bar.
+private struct FlagshipLayout {
+    /// extra height under the deck's words so they clear the home indicator (Android's gesture bar is lower)
+    let deckLift: CGFloat
+    let deckHeight: CGFloat
+    let gap: CGFloat
+    let transportHeight: CGFloat
+
+    init(width: CGFloat, fullHeight: CGFloat, bottomInset: CGFloat) {
+        deckLift = max(bottomInset - 26, 0)
+        deckHeight = PlayerDeck.cardHeight + PlayerDeck.peek + deckLift
+        // Android: (screen × 0.19 − 37 − what's below + 30 + 64) ÷ 2
+        gap = max((fullHeight * 0.19 + 57 - deckHeight) / 2, 20)
+        transportHeight = max(min(76, width * 0.27), 36)
+    }
+}
+
+/// a round button face: white at 15% (30% when it's on), the icon a little see-through, like Android's
+private struct RoundIcon: View {
+    let systemName: String
+    var lit = false
+    var tint: Double = 0.85
 
     var body: some View {
-        HStack(spacing: 6) {
-            Image(systemName: icon)
-                .font(.system(size: 12, weight: .bold))
-            Text(name)
-                .font(.inter(12, .bold))
-                .tracking(-0.3)
-                .lineLimit(1)
-        }
-        .padding(.horizontal, 14)
-        .frame(height: 32)
-        .glassBubble(Capsule(), fallback: Color.white.opacity(0.1), interactive: false)
-        // iOS's own picker sits on top, see-through, so a tap anywhere on the pill opens it
-        .overlay { ClearRoutePicker() }
-        .onAppear { name = OutputPill.currentName() }
-        .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.routeChangeNotification)) { _ in
-            Task { @MainActor in name = OutputPill.currentName() }
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Playing on \(name)")
-        .accessibilityAddTraits(.isButton)
-    }
-
-    private var icon: String {
-        let lower = name.lowercased()
-        if lower.contains("airpods") { return "airpods" }
-        if lower.contains("iphone") { return "iphone" }
-        if lower.contains("car") { return "car.fill" }
-        if lower.contains("tv") { return "appletv.fill" }
-        return "hifispeaker.fill"
-    }
-
-    static func currentName() -> String {
-        guard let output = AVAudioSession.sharedInstance().currentRoute.outputs.first else { return "iPhone" }
-        if output.portType == .builtInSpeaker || output.portType == .builtInReceiver { return "iPhone" }
-        return output.portName
+        Image(systemName: systemName)
+            .font(.system(size: 15, weight: .semibold))
+            .foregroundStyle(Color.white.opacity(lit ? 1 : tint))
+            .frame(width: 34, height: 34)
+            .background(Circle().fill(Color.white.opacity(lit ? 0.3 : 0.15)))
+            .contentShape(Circle())
     }
 }
 
-/// iOS's AirPlay picker with nothing drawn, so whatever's under it shows while it still takes the tap
-private struct ClearRoutePicker: UIViewRepresentable {
+/// the stream's format in a thin outlined box after the title, like Android's
+private struct FormatBadge: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.inter(10, .medium))
+            .foregroundStyle(Color.white.opacity(0.55))
+            .padding(.horizontal, 5.8)
+            .frame(height: 20)
+            .overlay(
+                RoundedRectangle(cornerRadius: 6.2, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.55), lineWidth: 1.25)
+            )
+            .fixedSize()
+            .accessibilityLabel("Format \(text)")
+    }
+}
+
+/// iOS's AirPlay picker kept out of sight; the menu's "Play on…" presses its button for you
+private struct HiddenRoutePicker: UIViewRepresentable {
+    let ask: Int
+
+    final class Coordinator {
+        var asked = 0
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
     func makeUIView(context: Context) -> AVRoutePickerView {
         let view = AVRoutePickerView()
-        view.tintColor = .clear
-        view.activeTintColor = .clear
         view.prioritizesVideoDevices = false
+        view.alpha = 0.02
         return view
     }
 
-    func updateUIView(_ view: AVRoutePickerView, context: Context) {}
+    func updateUIView(_ view: AVRoutePickerView, context: Context) {
+        guard ask != context.coordinator.asked else { return }
+        context.coordinator.asked = ask
+        DispatchQueue.main.async {
+            view.subviews.compactMap { $0 as? UIButton }.first?.sendActions(for: .touchUpInside)
+        }
+    }
 }
 
-/// The progress bar and times. Its own view, because it reads the song's position (twice a second) and only it needs
-/// to redraw for that, not the whole player with its cover and background.
-private struct PlayerScrubber: View {
+// MARK: - seek bar
+
+/// Android's Material 3 Expressive seek bar: the part already played ripples in the song's colour (it lies flat while
+/// paused, loading or held), a round thumb sits on the end of it, and the rest is a faint flat line. Under it the time
+/// played on the left and the time left on the right. Hold it and it gets a touch thicker; drag to scrub.
+private struct WavySeekBar: View {
+    var accent: Color
+
     @State private var scrubbing: Double?
+    /// how far the bar has opened under a finger (0 to 1), and how much it waves (0 flat, 1 full)
+    @State private var open = SpringTrack(0)
+    @State private var wave = SpringTrack(1)
+    /// keeps the frame clock running while either of those is still moving
+    @State private var moving = false
+    @State private var settle: Task<Void, Never>?
+    @State private var width: CGFloat = 1
+
     private var player: Player { Player.shared }
+    private static let pressFeel = SpringTrack.Feel(damping: 0.72, stiffness: 520)
+    /// roughly Android's 320 ms ease for the wave flattening out
+    private static let waveFeel = SpringTrack.Feel(damping: 1, stiffness: 150)
 
     var body: some View {
         let total = max(player.duration, 1)
-        let shown = scrubbing ?? player.position
-        VStack(spacing: 6) {
-            GeometryReader { geo in
-                let fraction = max(0, min(1, shown / total))
-                ZStack(alignment: .leading) {
-                    Capsule().fill(Color.white.opacity(0.22))
-                    Capsule().fill(Color.white)
-                        .frame(width: max(14, fraction * geo.size.width))
+        let waving = player.isPlaying && !player.isLoading && scrubbing == nil
+        VStack(spacing: 0) {
+            TimelineView(.animation(minimumInterval: nil, paused: !(waving || moving))) { context in
+                let now = moving || waving ? context.date : Date.distantFuture
+                Canvas { canvas, size in
+                    let shown = scrubbing ?? player.exactPosition
+                    draw(in: &canvas, size: size, fraction: min(max(shown / total, 0), 1), now: now)
                 }
-                .frame(height: scrubbing == nil ? 6 : 11)
-                .frame(maxHeight: .infinity)
-                .contentShape(Rectangle())
-                .gesture(
-                    DragGesture(minimumDistance: 0)
-                        .onChanged { drag in
-                            scrubbing = min(max(0, drag.location.x / max(geo.size.width, 1)), 1) * total
-                        }
-                        .onEnded { _ in
-                            if let target = scrubbing { player.seek(to: target) }
-                            scrubbing = nil
-                        }
-                )
             }
-            .frame(height: 22)
-            .animation(.spring(response: 0.3, dampingFraction: 0.7), value: scrubbing == nil)
-            HStack {
-                Text(Song.clock(shown))
-                Spacer()
-                Text(Song.clock(player.duration))
+            .frame(height: 28)
+            .padding(.horizontal, 32)
+            .onGeometryChange(for: CGFloat.self) { max($0.size.width - 64, 1) } action: { width = $0 }
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { drag in
+                        if scrubbing == nil {
+                            open.aim(at: 1, feel: Self.pressFeel, now: Date())
+                            kick()
+                        }
+                        let x = drag.location.x - 32
+                        scrubbing = min(max(x / width, 0), 1) * total
+                    }
+                    .onEnded { _ in
+                        if let target = scrubbing { player.seek(to: target) }
+                        scrubbing = nil
+                        open.aim(at: 0, feel: Self.pressFeel, now: Date())
+                        kick()
+                    }
+            )
+            .accessibilityElement()
+            .accessibilityLabel("Song position")
+            .accessibilityValue("\(Song.clock(player.position)) of \(Song.clock(player.duration))")
+            .accessibilityAdjustableAction { direction in
+                switch direction {
+                case .increment: player.seek(to: min(player.position + 10, max(player.duration - 1, 0)))
+                case .decrement: player.seek(to: max(player.position - 10, 0))
+                @unknown default: break
+                }
             }
-            .font(.inter(12, .medium).monospacedDigit())
-            .foregroundStyle(Color.white.opacity(0.75))
+            times
         }
-        .padding(.horizontal, 32)
+        .onAppear { wave = SpringTrack(waving ? 1 : 0) }
+        .onChange(of: waving) { _, now in
+            wave.aim(at: now ? 1 : 0, feel: Self.waveFeel, now: Date())
+            kick()
+        }
+    }
+
+    private var times: some View {
+        let shown = scrubbing ?? player.position
+        let known = player.duration > 0
+        return HStack {
+            Text(player.isLoading && !known ? "Loading" : Song.clock(shown))
+            Spacer()
+            Text(known ? "-" + Song.clock(max(player.duration - shown, 0)) : "")
+        }
+        .font(.inter(12, .semibold).monospacedDigit())
+        .tracking(-0.6)
+        .foregroundStyle(Color.white.opacity(scrubbing == nil ? 0.85 : 1))
+        .padding(.horizontal, 36)
+        .frame(height: 16)
+        .accessibilityHidden(true)
+    }
+
+    private func draw(in canvas: inout GraphicsContext, size: CGSize, fraction: Double, now: Date) {
+        let y = size.height / 2
+        let held = CGFloat(min(max(open.value(at: now), 0), 1.2))
+        let stroke = 4 + 2 * held
+        let amplitude = 3.5 * CGFloat(min(max(wave.value(at: now), 0), 1))
+        let wavelength: CGFloat = 22
+        let thumbGap: CGFloat = 9
+        let usable = max(size.width - thumbGap, 0)
+        let x = usable * CGFloat(fraction)
+        // the wave runs along with the clock: one wavelength every 0.7 s
+        let phase = CGFloat(now == .distantFuture ? 0 : now.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.4) / 1.4)
+        if x > 0.5 {
+            var path = Path()
+            path.move(to: CGPoint(x: 0, y: y))
+            var px: CGFloat = 0
+            while px < x {
+                let t = px / wavelength + phase * 2
+                path.addLine(to: CGPoint(x: px, y: y + sin(t * 2 * .pi) * amplitude))
+                px += 2
+            }
+            path.addLine(to: CGPoint(x: x, y: y + sin((x / wavelength + phase * 2) * 2 * .pi) * amplitude))
+            canvas.stroke(path, with: .color(accent), style: StrokeStyle(lineWidth: stroke, lineCap: .round, lineJoin: .round))
+        }
+        if x < size.width {
+            var rest = Path()
+            rest.move(to: CGPoint(x: min(x + thumbGap, size.width), y: y))
+            rest.addLine(to: CGPoint(x: size.width, y: y))
+            canvas.stroke(rest, with: .color(Color.white.opacity(0.24)), style: StrokeStyle(lineWidth: stroke, lineCap: .round))
+        }
+        let radius = 7 + 2 * held
+        canvas.fill(Path(ellipseIn: CGRect(x: x - radius, y: y - radius, width: radius * 2, height: radius * 2)), with: .color(accent))
+    }
+
+    /// keeps the bar drawing every frame until the press and the wave have settled
+    private func kick() {
+        let until = max(open.settledAt, wave.settledAt)
+        moving = true
+        settle?.cancel()
+        settle = Task { @MainActor in
+            let wait = until.timeIntervalSinceNow
+            if wait > 0 { try? await Task.sleep(nanoseconds: UInt64((wait + 0.03) * 1_000_000_000)) }
+            if !Task.isCancelled { moving = false }
+        }
+    }
+}
+
+// MARK: - transport
+
+/// Android's flagship buttons: back, play and forward at the design's spots (21.5%, 50% and 78.5% across), drawn from
+/// the design's own shapes with nothing round them. Play and pause squeeze small, swap and bounce back; a skip sends its
+/// front triangle running off while a new one grows in behind. Episodes get 15 and 30 second skips round play instead.
+private struct FlagshipTransport: View {
+    let width: CGFloat
+
+    @State private var showsPause = false
+    @State private var squash: CGFloat = 1
+    @State private var backCycle = 0
+    @State private var nextCycle = 0
+    @State private var backPhase: Double = 0
+    @State private var nextPhase: Double = 0
+
+    private var player: Player { Player.shared }
+
+    var body: some View {
+        // one unit of every shape is the screen's width over 1172, the design's phone width
+        let unit = min(max(width / 1172, 0.18), 0.42)
+        let touch = max(min(76, width * 0.27), 36)
+        let canGoOn = player.index + 1 < player.queue.count || player.repeatMode == .all
+        ZStack {
+            if player.isPodcast {
+                skipSeconds(-15, icon: "gobackward.15", touch: touch)
+                    .position(x: width * 0.215, y: touch / 2)
+            } else {
+                Button {
+                    step(back: true)
+                    player.previous()
+                } label: {
+                    SkipGlyph(position: backPhase, target: backCycle, unit: unit, backwards: true)
+                        .frame(width: touch, height: touch)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(TransportPress())
+                .accessibilityLabel("Previous")
+                .position(x: width * 0.215, y: touch / 2)
+            }
+            Button { player.toggle() } label: {
+                PlayGlyph(pause: showsPause, unit: unit)
+                    .scaleEffect(squash)
+                    .frame(width: touch, height: touch)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(TransportPress())
+            .accessibilityLabel(player.isPlaying ? "Pause" : "Play")
+            .position(x: width * 0.5, y: touch / 2)
+            if player.isPodcast {
+                skipSeconds(30, icon: "goforward.30", touch: touch)
+                    .position(x: width * 0.785, y: touch / 2)
+            } else {
+                Button {
+                    step(back: false)
+                    player.next()
+                } label: {
+                    SkipGlyph(position: nextPhase, target: nextCycle, unit: unit, backwards: false)
+                        .frame(width: touch, height: touch)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(TransportPress())
+                .opacity(canGoOn ? 1 : 0.36)
+                .disabled(!canGoOn)
+                .accessibilityLabel("Next")
+                .position(x: width * 0.785, y: touch / 2)
+            }
+        }
+        .frame(width: width, height: touch)
+        .onAppear { showsPause = player.isPlaying }
+        .onChange(of: player.isPlaying) { _, _ in swapGlyph() }
+    }
+
+    /// play and pause swapping: the glyph squeezes small, swaps while it's tiny, then bounces back past full size
+    private func swapGlyph() {
+        withAnimation(.easeIn(duration: 0.11)) {
+            squash = 0.5
+        } completion: {
+            showsPause = Player.shared.isPlaying
+            withAnimation(.spring(response: 0.31, dampingFraction: 0.34)) { squash = 1 }
+        }
+    }
+
+    /// one step of a skip button's cycle; quick presses run together
+    private func step(back: Bool) {
+        if back {
+            backCycle += 1
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.6)) { backPhase = Double(backCycle) }
+        } else {
+            nextCycle += 1
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.6)) { nextPhase = Double(nextCycle) }
+        }
+    }
+
+    private func skipSeconds(_ seconds: Double, icon: String, touch: CGFloat) -> some View {
+        Button { player.skip(by: seconds) } label: {
+            Image(systemName: icon)
+                .font(.system(size: 30, weight: .semibold))
+                .frame(width: touch, height: touch)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(TransportPress())
+        .accessibilityLabel(seconds < 0 ? "Back 15 seconds" : "Forward 30 seconds")
+    }
+}
+
+/// shrinks a little under the finger and springs back, like Android's flagship buttons
+private struct TransportPress: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.86 : 1)
+            .animation(.spring(response: 0.24, dampingFraction: 0.54), value: configuration.isPressed)
+    }
+}
+
+/// The flagship's shapes, in the design's own units (moved to the origin, as Android's vector files have them).
+private enum TransportShapes {
+    static let playSize = CGSize(width: 119.25, height: 131.26)
+    /// the design centres the play triangle by eye, a little right of its box's middle
+    static let playShift: CGFloat = 12.88
+    static let skipSize = CGSize(width: 96.32, height: 116.66)
+    /// how far apart a skip button's two triangles sit, and the pair's whole width
+    static let skipStep: CGFloat = 61
+    static let pairWidth: CGFloat = 157.32
+
+    static let play: Path = {
+        var p = Path()
+        p.move(to: CGPoint(x: 108.75, y: 47.4435))
+        p.addCurve(to: CGPoint(x: 108.75, y: 83.8165), control1: CGPoint(x: 122.75, y: 55.5264), control2: CGPoint(x: 122.75, y: 75.7336))
+        p.addLine(to: CGPoint(x: 31.5, y: 128.417))
+        p.addCurve(to: CGPoint(x: 0, y: 110.23), control1: CGPoint(x: 17.5, y: 136.5), control2: CGPoint(x: 0, y: 126.396))
+        p.addLine(to: CGPoint(x: 0, y: 21.0297))
+        p.addCurve(to: CGPoint(x: 31.5, y: 2.8432), control1: CGPoint(x: 0, y: 4.8639), control2: CGPoint(x: 17.5, y: -5.23975))
+        p.closeSubpath()
+        return p
+    }()
+
+    static let skip: Path = {
+        var p = Path()
+        p.move(to: CGPoint(x: 89.517, y: 45.7706))
+        p.addCurve(to: CGPoint(x: 89.517, y: 70.8894), control1: CGPoint(x: 98.582, y: 51.69), control2: CGPoint(x: 98.582, y: 64.97))
+        p.addLine(to: CGPoint(x: 23.201, y: 114.194))
+        p.addCurve(to: CGPoint(x: 0, y: 101.634), control1: CGPoint(x: 13.224, y: 120.709), control2: CGPoint(x: 0, y: 113.55))
+        p.addLine(to: CGPoint(x: 0, y: 15.0258))
+        p.addCurve(to: CGPoint(x: 23.201, y: 2.4664), control1: CGPoint(x: 0, y: 3.11), control2: CGPoint(x: 13.224, y: -4.0486))
+        p.closeSubpath()
+        return p
+    }()
+}
+
+/// play (the design's rounded triangle) or pause (two thick bars with round ends), centred on the button
+private struct PlayGlyph: View {
+    let pause: Bool
+    let unit: CGFloat
+
+    var body: some View {
+        Canvas { context, size in
+            let cx = size.width / 2
+            let cy = size.height / 2
+            let playHeight = TransportShapes.playSize.height * unit
+            if pause {
+                let barW = playHeight * 0.29
+                let barH = playHeight * 0.86
+                let gap = playHeight * 0.145
+                let left = CGRect(x: cx - gap / 2 - barW, y: cy - barH / 2, width: barW, height: barH)
+                let right = CGRect(x: cx + gap / 2, y: cy - barH / 2, width: barW, height: barH)
+                context.fill(Path(roundedRect: left, cornerRadius: barW / 2), with: .color(.white))
+                context.fill(Path(roundedRect: right, cornerRadius: barW / 2), with: .color(.white))
+            } else {
+                let w = TransportShapes.playSize.width * unit
+                var c = context
+                c.translateBy(x: cx + TransportShapes.playShift * unit - w / 2, y: cy - playHeight / 2)
+                c.scaleBy(x: unit, y: unit)
+                c.fill(TransportShapes.play, with: .color(.white))
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// A skip button's two triangles at a point in its cycle: the front one runs off and shrinks away, the back one
+/// slides into its place and a new one grows in behind. `position` springs one step on per press.
+private struct SkipGlyph: View, Animatable {
+    var position: Double
+    var target: Int
+    let unit: CGFloat
+    let backwards: Bool
+
+    var animatableData: Double {
+        get { position }
+        set { position = newValue }
+    }
+
+    var body: some View {
+        // how far into the newest step it is; a long way behind, it plays the steps it's still catching up on
+        let into = position - Double(target - 1)
+        let phase = into >= 0 ? into : position - position.rounded(.down)
+        let f = CGFloat(max(phase, 0))
+        let gone = min(f, 1)
+        return Canvas { context, size in
+            let w = TransportShapes.skipSize.width * unit
+            let h = TransportShapes.skipSize.height * unit
+            let step = TransportShapes.skipStep * unit
+            let left = size.width / 2 - TransportShapes.pairWidth * unit / 2
+            let top = size.height / 2 - h / 2
+            var base = context
+            if backwards {
+                base.translateBy(x: size.width, y: 0)
+                base.scaleBy(x: -1, y: 1)
+            }
+            func triangle(x: CGFloat, scale: CGFloat, alpha: CGFloat) {
+                guard scale > 0.001, alpha > 0.001 else { return }
+                var c = base
+                c.opacity = Double(alpha)
+                c.translateBy(x: x + w / 2, y: top + h / 2)
+                c.scaleBy(x: scale, y: scale)
+                c.translateBy(x: -w / 2, y: -h / 2)
+                c.scaleBy(x: unit, y: unit)
+                c.fill(TransportShapes.skip, with: .color(.white))
+            }
+            // the new one, growing out of nothing where the back one was
+            triangle(x: left, scale: f, alpha: min(max(f * 2.5, 0), 1))
+            // the back one sliding forward into the front's place, a touch past it on the bounce
+            triangle(x: left + step * f, scale: 1, alpha: 1)
+            // the front one running ahead as it shrinks and fades away
+            if gone < 1 {
+                triangle(x: left + step + step * 0.8 * gone, scale: 1 - gone, alpha: 1 - gone)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+// MARK: - the deck
+
+/// Android's flagship deck: two faint glass cards on the bottom edge, their bodies running off the screen, one in front
+/// and the other peeking over it. The lyric card shows the line being sung, the queue card the next song. Swipe up to
+/// swap them, tap to open the one in front; with lyrics open the queue card comes forward, and the other way round.
+private struct PlayerDeck: View {
+    static let cardHeight: CGFloat = 46
+    static let peek: CGFloat = 7
+
+    @Binding var page: PlayerView.Page
+    let song: Song
+    /// extra height under the words so they clear the home indicator
+    let lift: CGFloat
+    let onPull: (DragGesture.Value) -> Void
+    let onLetGo: (DragGesture.Value) -> Bool
+
+    /// 0: the lyric card in front, 1: the queue card in front
+    @State private var flip: CGFloat = 0
+    @State private var drag: DeckDrag = .undecided
+
+    private enum DeckDrag: Equatable {
+        case undecided, flipping(from: CGFloat), pulling, ignored
+    }
+
+    /// how far the queue card is in front: forward while lyrics are open, back while the queue is
+    private var queueFront: CGFloat {
+        switch page {
+        case .lyrics: return 1
+        case .queue: return 0
+        case .main: return flip
+        }
+    }
+
+    var body: some View {
+        let q = queueFront
+        let slot = Self.cardHeight + lift
+        ZStack(alignment: .bottom) {
+            DeckCard(front: 1 - q, height: slot, content: DeckLyricTicker(song: song).padding(.horizontal, 18))
+                .zIndex(q < 0.5 ? 1 : 0)
+            DeckCard(front: q, height: slot, content: DeckNextSong().padding(.horizontal, 14))
+                .zIndex(q >= 0.5 ? 1 : 0)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+        .contentShape(Rectangle())
+        .onTapGesture {
+            Haptics.tap()
+            open(q >= 0.5 ? .queue : .lyrics)
+        }
+        .gesture(
+            DragGesture(minimumDistance: 10, coordinateSpace: .global)
+                .onChanged { value in changed(value) }
+                .onEnded { value in ended(value) }
+        )
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(q >= 0.5 ? "Next song" : "Lyrics")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { open(q >= 0.5 ? .queue : .lyrics) }
+        .accessibilityAction(named: "Lyrics") { open(.lyrics) }
+        .accessibilityAction(named: "Queue") { open(.queue) }
+    }
+
+    private func open(_ target: PlayerView.Page) {
+        withAnimation(.spring(response: 0.45, dampingFraction: 0.86)) { page = target }
+    }
+
+    // only an upward drag swaps the cards; a downward one is left to close the player
+    private func changed(_ value: DragGesture.Value) {
+        let dx = value.translation.width
+        let dy = value.translation.height
+        if drag == .undecided {
+            if dy < 0 && abs(dy) > abs(dx) {
+                drag = page == .main ? .flipping(from: flip) : .ignored
+            } else if dy > 0 && dy > abs(dx) {
+                drag = .pulling
+            } else {
+                drag = .ignored
+            }
+        }
+        switch drag {
+        case .flipping(let from):
+            let fraction = min(max(-dy / 70, 0), 1)
+            flip = from < 0.5 ? fraction : 1 - fraction
+        case .pulling:
+            onPull(value)
+        default:
+            break
+        }
+    }
+
+    private func ended(_ value: DragGesture.Value) {
+        switch drag {
+        case .flipping(let from):
+            let travelled = -value.translation.height
+            let speed = -value.velocity.height / 70
+            let swap = travelled >= 70 * 0.35 || speed > 1.8
+            let target: CGFloat = swap ? (from < 0.5 ? 1 : 0) : (from < 0.5 ? 0 : 1)
+            if swap { Haptics.tap() }
+            withAnimation(.spring(response: 0.34, dampingFraction: 0.78)) { flip = target }
+        case .pulling:
+            _ = onLetGo(value)
+        default:
+            break
+        }
+        drag = .undecided
+    }
+}
+
+/// One card of the deck. `front` is how far it's in front (1) or behind (0): behind, it's a little smaller, drawn in
+/// from the sides and raised to peek over the front one, and only the strip that shows over it is drawn so the faint
+/// glass doesn't double up. Its words fade out as it goes behind.
+private struct DeckCard<Content: View>: View, Animatable {
+    var front: CGFloat
+    let height: CGFloat
+    let content: Content
+
+    var animatableData: CGFloat {
+        get { front }
+        set { front = newValue }
+    }
+
+    var body: some View {
+        let f = min(max(front, 0), 1)
+        let scale = 0.94 + 0.06 * f
+        let other = 1 - f
+        // each card's top sits its own height above the bottom, raised by the peek
+        let thisTop = height * scale + PlayerDeck.peek * (1 - f)
+        let otherTop = height * (0.94 + 0.06 * other) + PlayerDeck.peek * (1 - other)
+        let exposed = (thisTop - otherTop) / scale
+        // the body runs on past the screen's bottom edge, so there's no line along the bottom
+        let length = height + 160
+        let shown = exposed > 0 ? min(exposed, length) : length
+        return ZStack(alignment: .top) {
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .fill(Color.white.opacity(0.012 + 0.013 * f))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 24, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.04 + 0.04 * f), lineWidth: 1.15)
+                )
+                .padding(.horizontal, 10 * (1 - f))
+                .frame(height: length)
+                .frame(height: shown, alignment: .top)
+                .clipped()
+                .frame(height: height, alignment: .top)
+            content
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(height: PlayerDeck.cardHeight)
+                .opacity(Double(f * f * (3 - 2 * f)))
+        }
+        .frame(height: height, alignment: .top)
+        .scaleEffect(scale, anchor: .bottom)
+        .offset(y: -PlayerDeck.peek * (1 - f))
+    }
+}
+
+/// What the lyric card shows: the line being sung, dots in a long instrumental gap, the lyrics still loading, or none.
+private enum TickerSlot: Hashable {
+    case loading, empty, dots(Int), line(Int), end(Int), plain(Int)
+
+    static func at(_ now: Double, in lines: [LyricLine], loaded: Bool) -> TickerSlot {
+        guard let first = lines.first else { return loaded ? .empty : .loading }
+        // lyrics with no timing: their first line, a little dim
+        guard let firstTime = first.time else {
+            return .plain(lines.firstIndex(where: { !$0.text.trimmingCharacters(in: .whitespaces).isEmpty }) ?? 0)
+        }
+        guard let i = lines.lastIndex(where: { ($0.time ?? 0) <= now }) else {
+            return firstTime >= 4 ? .dots(-1) : .line(0)
+        }
+        if lines[i].text.trimmingCharacters(in: .whitespaces).isEmpty { return .dots(i) }
+        if i == lines.count - 1, now > (lines[i].time ?? 0) + 5 { return .end(i) }
+        return .line(i)
+    }
+}
+
+/// The deck's lyric card: the line being sung in bold white, rolling up to the next as the song moves on; a long line
+/// slides along as it's sung. Android's MiniLyricsTicker.
+private struct DeckLyricTicker: View {
+    let song: Song
+    @State private var lines: [LyricLine] = []
+    @State private var loaded = false
+
+    var body: some View {
+        let slot = TickerSlot.at(Player.shared.position + 0.35, in: lines, loaded: loaded)
+        ZStack(alignment: .leading) {
+            face(slot)
+                .id(slot)
+                .transition(.asymmetric(insertion: .offset(y: PlayerDeck.cardHeight).combined(with: .opacity),
+                                        removal: .offset(y: -PlayerDeck.cardHeight).combined(with: .opacity)))
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .animation(.spring(response: 0.44, dampingFraction: 0.86), value: slot)
+        .task(id: song.id) {
+            loaded = false
+            lines = []
+            let found = await Lyrics.shared.lines(for: song)
+            lines = found
+            loaded = true
+        }
+    }
+
+    @ViewBuilder
+    private func face(_ slot: TickerSlot) -> some View {
+        switch slot {
+        case .loading:
+            TickerDots(start: nil, end: nil)
+        case .empty:
+            Text("No lyrics for this song")
+                .font(.inter(16, .semibold))
+                .tracking(-0.8)
+                .foregroundStyle(Color.white.opacity(0.55))
+                .lineLimit(1)
+        case .dots(let i):
+            TickerDots(start: i < 0 ? 0 : lines[safe: i]?.time, end: lines[safe: i + 1]?.time)
+        case .line(let i), .end(let i), .plain(let i):
+            let line = lines[safe: i]
+            let start = line?.time ?? 0
+            let end = lines[safe: i + 1]?.time ?? start + 5
+            TickerLine(text: line?.text ?? "", start: start, end: end, dim: slot != .line(i))
+        }
+    }
+}
+
+/// one lyric line on the card; one too long for it slides along as it's sung, its cut edges fading
+private struct TickerLine: View {
+    let text: String
+    let start: Double
+    let end: Double
+    var dim = false
+
+    @State private var textWidth: CGFloat = 0
+    @State private var boxWidth: CGFloat = 0
+
+    var body: some View {
+        let overflow = max(textWidth - boxWidth, 0)
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: overflow <= 0 || !Player.shared.isPlaying)) { _ in
+            let through = (Player.shared.exactPosition - start) / max(end - start, 0.5)
+            let eased = min(max((through - 0.1) / 0.75, 0), 1)
+            let x = overflow * CGFloat(eased * eased * (3 - 2 * eased))
+            let leftFade = overflow > 0 ? min(x / 18, 1) : 0
+            let rightFade = overflow > 0 ? min((overflow - x) / 18, 1) : 0
+            Text(text)
+                .font(.inter(17, .bold))
+                .tracking(-0.85)
+                .foregroundStyle(Color.white.opacity(dim ? 0.55 : 1))
+                .lineLimit(1)
+                .fixedSize()
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { textWidth = $0 }
+                .offset(x: -x)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .clipped()
+                .mask {
+                    HStack(spacing: 0) {
+                        LinearGradient(colors: [Color.black.opacity(1 - leftFade), .black], startPoint: .leading, endPoint: .trailing)
+                            .frame(width: 18)
+                        Rectangle()
+                        LinearGradient(colors: [.black, Color.black.opacity(1 - rightFade)], startPoint: .leading, endPoint: .trailing)
+                            .frame(width: 18)
+                    }
+                }
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { boxWidth = $0 }
+        .accessibilityLabel(text)
+    }
+}
+
+/// Three dots: while the lyrics load they breathe in turn; in an instrumental gap they light up one by one as it passes,
+/// like Android's interlude dots
+private struct TickerDots: View {
+    let start: Double?
+    let end: Double?
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !Player.shared.isPlaying && start != nil)) { context in
+            let progress: Double? = {
+                guard let start, let end, end > start else { return nil }
+                return min(max((Player.shared.exactPosition - start) / (end - start), 0), 1)
+            }()
+            let t = context.date.timeIntervalSinceReferenceDate
+            HStack(spacing: 7) {
+                ForEach(0..<3, id: \.self) { k in
+                    let lit: Double = {
+                        if let progress { return min(max(progress * 3 - Double(k), 0), 1) }
+                        // loading: a soft wave running across them
+                        return (sin(t * 4 - Double(k) * 0.9) + 1) / 2
+                    }()
+                    Circle()
+                        .fill(Color.white.opacity(0.3 + 0.7 * lit))
+                        .frame(width: 8, height: 8)
+                        .scaleEffect(0.8 + 0.25 * lit)
+                }
+            }
+        }
+        .accessibilityLabel(start == nil ? "Loading lyrics" : "Instrumental")
+    }
+}
+
+/// The deck's queue card: the next song's cover, "Next Song" and its title and artist
+private struct DeckNextSong: View {
+    var body: some View {
+        let next = Player.shared.upNext.first
+        HStack(spacing: 8) {
+            Group {
+                if let next {
+                    Artwork(url: next.artworkSmall, corner: 8.4)
+                } else {
+                    RoundedRectangle(cornerRadius: 8.4, style: .continuous).fill(Color.white.opacity(0.1))
+                }
+            }
+            .frame(width: 28, height: 28)
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Next Song")
+                    .font(.inter(11, .semibold))
+                    .tracking(-0.55)
+                    .foregroundStyle(Color.white.opacity(0.5))
+                    .frame(height: 12, alignment: .leading)
+                Text(next.map { [$0.title, $0.artist].filter { !$0.isEmpty }.joined(separator: " - ") } ?? "End of queue")
+                    .font(.inter(14, .semibold))
+                    .tracking(-0.7)
+                    .foregroundStyle(Color.white.opacity(next == nil ? 0.55 : 1))
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            // its right edge fades, softening a long title where it's cut
+            .mask(
+                LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.85),
+                                       .init(color: .clear, location: 1)],
+                               startPoint: .leading, endPoint: .trailing)
+            )
+        }
+    }
+}
+
+// MARK: - the queue page
+
+/// The queue as a page of the player, like Android's: what you've played (with Clear), what's playing, and what comes
+/// next, each under its own heading. Tap a song to play it, swipe right to play it next, left to take it out, and hold
+/// and drag to move it.
+private struct QueuePage: View {
+    /// Edit shows iOS's own reorder handles, for when holding a row to drag it isn't handy
+    @State private var editing: EditMode = .inactive
+
+    private var player: Player { Player.shared }
+
+    /// a song in the queue with a name that stays the same while it moves, even when the same song is in twice
+    private struct Item: Identifiable {
+        let id: String
+        let song: Song
+        let spot: Int
+    }
+
+    private var items: [Item] {
+        var seen: [String: Int] = [:]
+        return player.queue.enumerated().map { spot, song in
+            let count = seen[song.id, default: 0]
+            seen[song.id] = count + 1
+            return Item(id: "\(song.id)#\(count)", song: song, spot: spot)
+        }
+    }
+
+    var body: some View {
+        let all = items
+        let history = Array(all.prefix(player.index))
+        let next = Array(all.dropFirst(player.index + 1))
+        let radio = player.isRadio
+        ScrollViewReader { proxy in
+            List {
+                if !history.isEmpty {
+                    heading("History") {
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.3)) { player.clearHistory() }
+                        } label: {
+                            chip("Clear")
+                        }
+                        .buttonStyle(Pressable(scale: 0.92))
+                    }
+                    ForEach(history) { item in
+                        row(item, dimmed: true)
+                    }
+                }
+                if let current = all[safe: player.index] {
+                    heading("Now playing")
+                    row(current, playing: true)
+                        .id("now")
+                }
+                if next.isEmpty {
+                    Text("Nothing else queued")
+                        .font(.inter(15, .semibold))
+                        .tracking(-0.75)
+                        .foregroundStyle(Color.white.opacity(0.55))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 28)
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                } else {
+                    heading(radio ? "Autoplay" : "Next in queue", subtitle: radio ? "Similar songs" : nil) {
+                        HStack(spacing: 8) {
+                            Menu {
+                                AddToPlaylistMenu(songs: player.queue, title: "Save queue to a playlist")
+                            } label: {
+                                chip("Save")
+                            }
+                            Button {
+                                withAnimation { editing = editing.isEditing ? .inactive : .active }
+                            } label: {
+                                chip(editing.isEditing ? "Done" : "Edit")
+                            }
+                            .buttonStyle(Pressable(scale: 0.92))
+                        }
+                    }
+                    ForEach(next) { item in
+                        row(item, movable: true)
+                            .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                                Button {
+                                    player.playNext(item.song)
+                                } label: {
+                                    Label("Play next", systemImage: "text.line.first.and.arrowtriangle.forward")
+                                }
+                                .tint(Color(white: 0.32))
+                            }
+                            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                                Button(role: .destructive) {
+                                    withAnimation { player.removeUpNext(at: item.spot - player.index - 1) }
+                                } label: {
+                                    Label("Remove", systemImage: "minus.circle")
+                                }
+                            }
+                    }
+                    .onMove { source, destination in
+                        player.moveUpNext(from: source, to: destination)
+                    }
+                }
+                Color.clear
+                    .frame(height: 24)
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+            }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .environment(\.defaultMinListRowHeight, 0)
+            .environment(\.editMode, $editing)
+            // soft edges where the list runs under the header and down into the controls
+            .mask {
+                VStack(spacing: 0) {
+                    LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
+                        .frame(height: 18)
+                    Rectangle()
+                    LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
+                        .frame(height: 36)
+                }
+            }
+            .onAppear {
+                // straight to what's playing, past what's been played
+                if player.index > 0 { proxy.scrollTo("now", anchor: .top) }
+            }
+        }
+    }
+
+    private func heading<Trailing: View>(_ title: String, subtitle: String? = nil,
+                                         @ViewBuilder trailing: () -> Trailing = { EmptyView() }) -> some View {
+        HStack(alignment: .center) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.inter(17, .bold))
+                    .tracking(-0.85)
+                if let subtitle {
+                    Text(subtitle)
+                        .font(.inter(13, .semibold))
+                        .tracking(-0.65)
+                        .foregroundStyle(Color.white.opacity(0.6))
+                }
+            }
+            Spacer(minLength: 8)
+            trailing()
+        }
+        .padding(.horizontal, 24)
+        .padding(.top, 16)
+        .padding(.bottom, 8)
+        .listRowInsets(EdgeInsets())
+        .listRowBackground(Color.clear)
+        .listRowSeparator(.hidden)
+        .moveDisabled(true)
+    }
+
+    private func chip(_ title: String) -> some View {
+        Text(title)
+            .font(.inter(13, .semibold))
+            .tracking(-0.65)
+            .foregroundStyle(Color.white.opacity(0.85))
+            .padding(.horizontal, 12)
+            .frame(height: 28)
+            .background(Capsule().fill(Color.white.opacity(0.12)))
+    }
+
+    private func row(_ item: Item, playing: Bool = false, dimmed: Bool = false, movable: Bool = false) -> some View {
+        HStack(spacing: 12) {
+            Artwork(url: item.song.artworkSmall, corner: 8)
+                .frame(width: 44, height: 44)
+                .overlay {
+                    if playing {
+                        ZStack {
+                            Color.black.opacity(0.45)
+                            EqualizerBars(color: .white, animating: player.isPlaying)
+                        }
+                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    }
+                }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(item.song.title)
+                    .font(.inter(15, .semibold))
+                    .tracking(-0.75)
+                    .lineLimit(1)
+                Text(item.song.artist)
+                    .font(.inter(13, .semibold))
+                    .tracking(-0.65)
+                    .foregroundStyle(Color.white.opacity(0.6))
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 8)
+            if movable && !editing.isEditing {
+                Image(systemName: "line.3.horizontal")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Color.white.opacity(0.5))
+                    .frame(width: 22)
+                    .accessibilityHidden(true)
+            }
+        }
+        .padding(.horizontal, 24)
+        .frame(height: 60)
+        .background {
+            if playing {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(Color.white.opacity(0.07))
+                    .padding(.horizontal, 10)
+            }
+        }
+        .opacity(dimmed ? 0.6 : 1)
+        .contentShape(Rectangle())
+        .onTapGesture {
+            if playing {
+                player.toggle()
+            } else {
+                Haptics.tap()
+                player.play(at: item.spot)
+            }
+        }
+        .listRowInsets(EdgeInsets())
+        .listRowBackground(Color.clear)
+        .listRowSeparator(.hidden)
+        .moveDisabled(!movable)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
     }
 }
 
@@ -752,50 +1612,6 @@ private struct LyricsClock: View {
         Color.clear
             .onAppear { active = line }
             .onChange(of: line) { _, fresh in active = fresh }
-    }
-}
-
-struct QueueView: View {
-    private var player: Player { Player.shared }
-
-    var body: some View {
-        NavigationStack {
-            List {
-                if let current = player.current {
-                    Section("Now playing") {
-                        SongRow(song: current, swipe: false) { player.toggle() }
-                    }
-                }
-                Section(player.upNext.isEmpty ? "Nothing up next" : "Up next") {
-                    ForEach(player.upNext) { song in
-                        SongRow(song: song, swipe: false) { player.jump(to: song) }
-                    }
-                    .onDelete { offsets in
-                        let doomed = offsets.compactMap { player.upNext[safe: $0] }
-                        for song in doomed { player.remove(song) }
-                    }
-                    .onMove { source, destination in
-                        player.moveUpNext(from: source, to: destination)
-                    }
-                }
-            }
-            .scrollContentBackground(.hidden)
-            .background(Theme.background)
-            .navigationTitle("Queue")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Menu {
-                        AddToPlaylistMenu(songs: player.queue, title: "Save queue to a playlist")
-                    } label: {
-                        Image(systemName: "text.badge.plus")
-                    }
-                    .disabled(player.queue.isEmpty)
-                }
-                ToolbarItem(placement: .topBarTrailing) { EditButton() }
-            }
-        }
-        .newPlaylistPrompt(host: "queue")
     }
 }
 

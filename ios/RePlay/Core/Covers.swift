@@ -51,6 +51,9 @@ extension Covers {
         var tint: String
         var deep: String
         var glow: String
+        /// a light, clear version of the cover's colour for the player's wavy seek bar, made the way Android's
+        /// ArtworkPalette makes its accent (the same hue, saturation kept between 25% and 85%, lightness 72%)
+        var accent: String = "#FFFFFF"
 
         static let plain = Palette(tint: "#3A2440", deep: "#140C18", glow: "#E7C6FF")
     }
@@ -80,10 +83,17 @@ extension Covers {
         var hue: CGFloat = 0, saturation: CGFloat = 0, brightness: CGFloat = 0, alpha: CGFloat = 0
         UIColor(red: r / total, green: g / total, blue: b / total, alpha: 1).getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: &alpha)
         let rich = min(saturation * 1.25, 0.85)
+        // Android's accent works in lightness rather than brightness: change over, set it, change back
+        let lightness = brightness * (1 - saturation / 2)
+        let room = min(lightness, 1 - lightness)
+        let lightSaturation = min(max(room > 0.001 ? (brightness - lightness) / room : 0, 0.25), 0.85)
+        let accentBrightness = 0.72 + lightSaturation * 0.28
+        let accentSaturation = 2 * (1 - 0.72 / accentBrightness)
         return Palette(
             tint: hex(hue, rich, min(max(brightness, 0.32), 0.52)),
             deep: hex(hue, min(rich * 1.1, 0.9), min(max(brightness * 0.4, 0.1), 0.2)),
-            glow: hex(hue, min(rich, 0.45), 0.95)
+            glow: hex(hue, min(rich, 0.45), 0.95),
+            accent: hex(hue, accentSaturation, accentBrightness)
         )
     }
 
