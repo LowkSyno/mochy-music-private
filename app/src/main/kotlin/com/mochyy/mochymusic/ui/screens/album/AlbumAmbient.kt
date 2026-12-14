@@ -162,7 +162,9 @@ object AlbumAmbientLight {
             http.newCall(okhttp3.Request.Builder().url(url).build()).execute().use { response ->
                 if (!response.isSuccessful) return@use null
                 val body = response.body.string()
-                val link = org.json.JSONObject(body).optString("videoUrl")
+                // the old android canvas read both: the video, or the animated cover when there's no video
+                val answer = org.json.JSONObject(body)
+                val link = answer.optString("videoUrl").ifBlank { answer.optString("animated") }
                 link.takeIf { it.startsWith("https://") }
             }
         } catch (e: CancellationException) {

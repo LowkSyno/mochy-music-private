@@ -598,6 +598,7 @@ private fun PlaylistCoverBackdrop(
                     isPlaying = motionPlays,
                     modifier = Modifier.lookCover().fillMaxSize(),
                     onReadyChange = onMotionReady,
+                    light = true,
                 )
             }
         }
