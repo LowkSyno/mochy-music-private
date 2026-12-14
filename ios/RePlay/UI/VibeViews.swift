@@ -9,11 +9,11 @@ struct VibeBar: View {
             HStack(spacing: 10) {
                 Image(systemName: "sparkles")
                     .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.85))
+                    .foregroundStyle(Theme.ink.opacity(0.85))
                 Text("Describe a vibe…")
                     .font(.inter(15, .medium))
                     .tracking(-0.3)
-                    .foregroundStyle(Color(red: 0x77 / 255, green: 0x77 / 255, blue: 0x7D / 255))
+                    .foregroundStyle(SettingsLook.placeholder)
                 Spacer(minLength: 6)
                 if OnDeviceAI.isReady {
                     AlbumChip(text: "Apple Intelligence", icon: "apple.intelligence")
@@ -21,7 +21,7 @@ struct VibeBar: View {
             }
             .padding(.horizontal, 16)
             .frame(height: 48)
-            .background(Capsule().fill(Color(red: 0x14 / 255, green: 0x14 / 255, blue: 0x16 / 255)))
+            .background(Capsule().fill(SettingsKit.card))
             .contentShape(Capsule())
         }
         .buttonStyle(Pressable(scale: 0.98))
@@ -29,8 +29,9 @@ struct VibeBar: View {
         .sheet(isPresented: $open) {
             VibeSheet()
                 .presentationDetents([.medium, .large])
-                .presentationBackground(Theme.background)
+                .presentationBackground(Theme.night)
                 .presentationCornerRadius(32)
+                .darkSheet()
         }
     }
 }

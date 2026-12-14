@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct SearchView: View {
     @State private var query = ""
@@ -38,7 +39,7 @@ struct SearchView: View {
                                         query = suggestion
                                         run(suggestion)
                                     } label: {
-                                        Label(suggestion, systemImage: "magnifyingglass").foregroundStyle(.white)
+                                        Label(suggestion, systemImage: "magnifyingglass").foregroundStyle(Theme.ink)
                                     }
                                     .listRowBackground(Color.clear)
                                 }
@@ -105,7 +106,7 @@ struct SearchView: View {
                                         query = suggestion
                                         run(suggestion)
                                     } label: {
-                                        Label("Try \"\(suggestion)\"", systemImage: "arrow.turn.down.right").foregroundStyle(.white)
+                                        Label("Try \"\(suggestion)\"", systemImage: "arrow.turn.down.right").foregroundStyle(Theme.ink)
                                     }
                                     .listRowBackground(Color.clear)
                                 }
@@ -118,11 +119,13 @@ struct SearchView: View {
                 }
             }
             .background(Theme.background.ignoresSafeArea())
+            // drawn light while the app is (Settings -> Customisation); what it opens stays dark
+            .lightPage()
             .toolbar(.hidden, for: .navigationBar)
             .navigationTitle("Search")
             .onChange(of: query) { _, text in typed(text) }
             .musicDestinations()
-            .navigationDestination(for: BrowseTarget.self) { BrowseShelvesView(target: $0) }
+            .navigationDestination(for: BrowseTarget.self) { BrowseShelvesView(target: $0).darkPage() }
             .task {
                 if query.isEmpty, let preset = UserDefaults.standard.string(forKey: "rpSearch") {
                     query = preset
@@ -163,11 +166,11 @@ struct SearchView: View {
         HStack(spacing: 14) {
             Image(systemName: "clock.arrow.circlepath")
                 .font(.system(size: 16, weight: .medium))
-                .foregroundStyle(Color(red: 0x9A / 255, green: 0x9A / 255, blue: 0xA0 / 255))
+                .foregroundStyle(Color.look(UIColor(red: 0x9A / 255, green: 0x9A / 255, blue: 0xA0 / 255, alpha: 1), LightUi.muted))
             Text(past)
                 .font(.inter(15, .medium))
                 .tracking(-0.3)
-                .foregroundStyle(.white)
+                .foregroundStyle(Theme.ink)
                 .lineLimit(1)
             Spacer(minLength: 8)
             Button {
@@ -185,7 +188,8 @@ struct SearchView: View {
         .padding(.trailing, 8)
         .padding(.vertical, 6)
         .frame(minHeight: 48)
-        .glassFill(RoundedRectangle(cornerRadius: 14, style: .continuous), fallback: Color(red: 0x12 / 255, green: 0x12 / 255, blue: 0x14 / 255), lift: 0.03)
+        .glassFill(RoundedRectangle(cornerRadius: 14, style: .continuous),
+                   fallback: .look(UIColor(red: 0x12 / 255, green: 0x12 / 255, blue: 0x14 / 255, alpha: 1), .white), lift: 0.03)
         .contentShape(Rectangle())
         .onTapGesture {
             query = past
@@ -196,10 +200,10 @@ struct SearchView: View {
     /// Mochy's search field: a plain dark pill, no icon, a touch lighter while you type
     private var searchField: some View {
         HStack(spacing: 10) {
-            TextField("", text: $query, prompt: Text("Search songs, artists, albums…").foregroundStyle(Color(red: 0x77 / 255, green: 0x77 / 255, blue: 0x7D / 255)))
+            TextField("", text: $query, prompt: Text("Search songs, artists, albums…").foregroundStyle(SettingsLook.placeholder))
                 .font(.inter(15, .medium))
                 .tracking(-0.3)
-                .foregroundStyle(.white)
+                .foregroundStyle(Theme.ink)
                 .submitLabel(.search)
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
@@ -219,8 +223,8 @@ struct SearchView: View {
         .frame(height: 48)
         .glassFill(Capsule(),
                    fallback: fieldFocused
-                       ? Color(red: 0x1E / 255, green: 0x1E / 255, blue: 0x21 / 255)
-                       : Color(red: 0x14 / 255, green: 0x14 / 255, blue: 0x16 / 255),
+                       ? .look(UIColor(red: 0x1E / 255, green: 0x1E / 255, blue: 0x21 / 255, alpha: 1), .white)
+                       : .look(UIColor(red: 0x14 / 255, green: 0x14 / 255, blue: 0x16 / 255, alpha: 1), .white),
                    lift: fieldFocused ? 0.1 : 0.05)
         .animation(.easeOut(duration: 0.2), value: fieldFocused)
         .contentShape(Capsule())
@@ -237,7 +241,7 @@ struct SearchView: View {
                     .frame(width: 76, height: 76)
                     .clipShape(Circle())
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(top.name).font(.inter(.title3, .bold)).foregroundStyle(.white).lineLimit(1)
+                    Text(top.name).font(.inter(.title3, .bold)).foregroundStyle(Theme.ink).lineLimit(1)
                     Text((["Artist"] + [top.subtitle].compactMap { $0 }).joined(separator: " • "))
                         .font(.inter(.subheadline))
                         .foregroundStyle(Theme.muted)

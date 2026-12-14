@@ -233,11 +233,11 @@ struct WakeAlarmsSection: View {
                         VStack(alignment: .leading, spacing: 6) {
                             Image(systemName: "alarm")
                                 .font(.system(size: 26, weight: .regular))
-                                .foregroundStyle(.white.opacity(0.7))
+                                .foregroundStyle(Theme.ink.opacity(0.7))
                             Text("No wake-up songs yet")
                                 .font(.inter(17, .semibold))
                                 .tracking(-0.4)
-                                .foregroundStyle(.white)
+                                .foregroundStyle(Theme.ink)
                             Text("Hold any song and pick Wake me up with this.")
                                 .font(.inter(13, .medium))
                                 .foregroundStyle(SettingsKit.detail)
@@ -268,7 +268,7 @@ struct WakeAlarmsSection: View {
                                     Text("Wake me up with this")
                                         .font(.inter(16, .semibold))
                                         .tracking(-0.3)
-                                        .foregroundStyle(.white)
+                                        .foregroundStyle(Theme.ink)
                                     Text(song.title)
                                         .font(.inter(13, .medium))
                                         .foregroundStyle(SettingsKit.detail)
@@ -277,7 +277,7 @@ struct WakeAlarmsSection: View {
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 Image(systemName: "plus.circle.fill")
                                     .font(.system(size: 22))
-                                    .foregroundStyle(.white.opacity(0.8))
+                                    .foregroundStyle(Theme.ink.opacity(0.8))
                             }
                             .padding(.horizontal, 20)
                             .padding(.vertical, 12)
@@ -289,8 +289,9 @@ struct WakeAlarmsSection: View {
                 .sheet(item: $picking) { song in
                     WakeAlarmSheet(song: song)
                         .presentationDetents([.large])
-                        .presentationBackground(Theme.background)
+                        .presentationBackground(Theme.night)
                         .presentationCornerRadius(32)
+                        .darkSheet()
                 }
             }
         } else {
@@ -313,7 +314,7 @@ struct WakeAlarmsSection: View {
                         .font(.inter(34, .bold))
                         .tracking(-1.6)
                         .monospacedDigit()
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Theme.ink)
                     Text("\(alarm.song.title) · \(alarm.daysText)")
                         .font(.inter(13, .medium))
                         .foregroundStyle(SettingsKit.detail)

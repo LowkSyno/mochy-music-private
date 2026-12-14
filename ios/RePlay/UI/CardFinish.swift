@@ -399,7 +399,7 @@ struct CardFinishPicker: View {
         VStack(alignment: .leading, spacing: 10) {
             Text(title)
                 .font(.inter(13, .semibold))
-                .foregroundStyle(.white.opacity(0.5))
+                .foregroundStyle(Theme.ink.opacity(0.5))
             ScrollView(.horizontal) {
                 HStack(spacing: 12) {
                     ForEach(finishes) { option in
@@ -425,13 +425,13 @@ struct CardFinishPicker: View {
                     .frame(width: 76, height: 40)
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .strokeBorder(.white.opacity(on ? 0.95 : 0.12), lineWidth: on ? 2 : 1))
+                        .strokeBorder(Theme.ink.opacity(on ? 0.95 : 0.12), lineWidth: on ? 2 : 1))
                     .scaleEffect(on ? 1.06 : 1)
                     .offset(y: on ? -4 : 0)
                     .animation(.spring(response: 0.3, dampingFraction: 0.6), value: on)
                 Text(option.label)
                     .font(.inter(12, on ? .bold : .medium))
-                    .foregroundStyle(.white.opacity(on ? 1 : 0.55))
+                    .foregroundStyle(Theme.ink.opacity(on ? 1 : 0.55))
             }
         }
         .buttonStyle(.plain)
@@ -452,7 +452,7 @@ private struct HueSlider: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title)
                 .font(.inter(13, .semibold))
-                .foregroundStyle(.white.opacity(0.5))
+                .foregroundStyle(Theme.ink.opacity(0.5))
             GeometryReader { geo in
                 let width = max(geo.size.width, 1)
                 let thumb: CGFloat = 15

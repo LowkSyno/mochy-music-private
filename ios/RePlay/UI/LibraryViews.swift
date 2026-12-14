@@ -26,7 +26,7 @@ struct SongRow: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(song.title)
                     .font(.inter(.body, .medium))
-                    .foregroundStyle(isCurrent ? Theme.accent : Color.white)
+                    .foregroundStyle(isCurrent ? Theme.accent : Theme.ink)
                     .lineLimit(1)
                 HStack(spacing: 5) {
                     DownloadBadge(id: song.id)
@@ -291,7 +291,7 @@ struct MochyPageHeader: View {
             Text(title)
                 .font(.inter(34, .bold))
                 .tracking(-1.7)
-                .foregroundStyle(.white)
+                .foregroundStyle(Theme.ink)
             Spacer()
             NavigationLink {
                 SettingsView()

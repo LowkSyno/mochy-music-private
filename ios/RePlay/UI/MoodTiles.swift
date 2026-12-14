@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// The two covers on each Browse tile: the first two from the page the tile opens.
 /// Fetched four at a time and kept while the app runs, like the Android app's mood cover cache.
@@ -63,13 +64,16 @@ struct MoodTileView: View {
     let covers: [URL]
 
     @State private var textWidth: CGFloat = 0
+    @Environment(\.colorScheme) private var scheme
 
     private static let height: CGFloat = 76
 
     var body: some View {
         let tint = RGB.moodTint(color)
-        let start = RGB.tile.mix(tint, 0.55)
-        let end = RGB.tile.mix(tint, 0.16)
+        // a white tile on a light Search, like Android's, the colour washed over it the same way
+        let base = scheme == .light ? RGB.paperTile : RGB.tile
+        let start = base.mix(tint, 0.55)
+        let end = base.mix(tint, 0.16)
         GeometryReader { geo in
             ZStack(alignment: .leading) {
                 LinearGradient(colors: [start.color, end.color], startPoint: .leading, endPoint: .trailing)
@@ -88,7 +92,7 @@ struct MoodTileView: View {
                 Text(title)
                     .font(.inter(15, .semibold))
                     .tracking(-0.5)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Theme.ink)
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
                     .background(
@@ -108,7 +112,8 @@ struct MoodTileView: View {
 
     private func cover(_ url: URL?, size: CGFloat) -> some View {
         RoundedRectangle(cornerRadius: 8, style: .continuous)
-            .fill(Color(red: 0x1C / 255, green: 0x1C / 255, blue: 0x1F / 255))
+            .fill(Color.look(UIColor(red: 0x1C / 255, green: 0x1C / 255, blue: 0x1F / 255, alpha: 1),
+                             UIColor(red: 0xED / 255, green: 0xED / 255, blue: 0xF1 / 255, alpha: 1)))
             .overlay {
                 if let url {
                     AsyncImage(url: url, transaction: Transaction(animation: .easeOut(duration: 0.25))) { phase in
@@ -148,6 +153,8 @@ struct MoodTileView: View {
 
         /// Mochy's tile grey, #121214
         static let tile = RGB(r: 0x12 / 255, g: 0x12 / 255, b: 0x14 / 255)
+        /// the light tile, white
+        static let paperTile = RGB(r: 1, g: 1, b: 1)
 
         var color: Color { Color(red: r, green: g, blue: b) }
 
@@ -177,10 +184,10 @@ struct SearchSectionTitle: View {
             Text(title)
                 .font(.inter(22, .bold))
                 .tracking(-0.9)
-                .foregroundStyle(.white)
+                .foregroundStyle(Theme.ink)
                 .lineLimit(1)
             Rectangle()
-                .fill(Color(red: 0x23 / 255, green: 0x23 / 255, blue: 0x26 / 255))
+                .fill(Color.look(UIColor(red: 0x23 / 255, green: 0x23 / 255, blue: 0x26 / 255, alpha: 1), LightUi.line))
                 .frame(height: 1)
                 .padding(.top, 12)
         }

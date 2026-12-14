@@ -13,7 +13,7 @@ struct ArtistBubble: View {
                 .clipShape(Circle())
             Text(artist.name)
                 .font(.inter(.subheadline, .semibold))
-                .foregroundStyle(.white)
+                .foregroundStyle(Theme.ink)
                 .lineLimit(1)
         }
         .frame(width: size)
@@ -23,14 +23,18 @@ struct ArtistBubble: View {
 /// Where artist and album links go; every navigation stack that can show an artist registers these.
 extension View {
     func musicDestinations() -> some View {
-        navigationDestination(for: ArtistRef.self) { ArtistView(artist: $0) }
+        // these pages stay dark, also when a light page (Search) opened them
+        navigationDestination(for: ArtistRef.self) { ArtistView(artist: $0).darkPage() }
             .navigationDestination(for: MusicList.self) { list in
                 // albums get Mochy's big album page, playlists keep the plain list
-                if list.id.hasPrefix("MPRE") {
-                    AlbumView(list: list)
-                } else {
-                    MusicListView(list: list)
+                Group {
+                    if list.id.hasPrefix("MPRE") {
+                        AlbumView(list: list)
+                    } else {
+                        MusicListView(list: list)
+                    }
                 }
+                .darkPage()
             }
     }
 }
@@ -107,7 +111,7 @@ enum ArtistPresenter {
         while let next = top.presentedViewController, !next.isBeingDismissed { top = next }
         let host = UIHostingController(rootView: view.preferredColorScheme(.dark))
         host.overrideUserInterfaceStyle = .dark
-        host.view.backgroundColor = UIColor(Theme.background)
+        host.view.backgroundColor = UIColor(Theme.night)
         if let sheet = host.sheetPresentationController {
             sheet.detents = [.large()]
             sheet.prefersGrabberVisible = true

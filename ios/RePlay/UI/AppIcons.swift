@@ -100,7 +100,7 @@ struct AppIconPreview: View {
         }
         .frame(width: size, height: size)
         .clipShape(RoundedRectangle(cornerRadius: size * 0.225, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: size * 0.225, style: .continuous).strokeBorder(.white.opacity(0.1), lineWidth: 1))
+        .overlay(RoundedRectangle(cornerRadius: size * 0.225, style: .continuous).strokeBorder(Theme.ink.opacity(0.1), lineWidth: 1))
     }
 }
 
@@ -118,7 +118,7 @@ struct AppIconPicker: View {
                 VStack(alignment: .leading, spacing: 12) {
                     Text("On your colour")
                         .font(.inter(15, .bold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Theme.ink)
                     Picker("Icon", selection: $family) {
                         ForEach(AppIconFamily.allCases) { Text($0.title).tag($0) }
                     }
@@ -141,7 +141,7 @@ struct AppIconPicker: View {
         VStack(alignment: .leading, spacing: 12) {
             Text(title)
                 .font(.inter(15, .bold))
-                .foregroundStyle(.white)
+                .foregroundStyle(Theme.ink)
             ScrollView(.horizontal) {
                 HStack(spacing: 14) {
                     ForEach(choices) { tile($0) }
@@ -159,13 +159,13 @@ struct AppIconPicker: View {
             VStack(spacing: 8) {
                 AppIconPreview(choice: choice, size: 64)
                     .overlay(RoundedRectangle(cornerRadius: 64 * 0.225 + 4, style: .continuous)
-                        .strokeBorder(.white.opacity(on ? 0.95 : 0), lineWidth: 2)
+                        .strokeBorder(Theme.ink.opacity(on ? 0.95 : 0), lineWidth: 2)
                         .padding(-4))
                     .scaleEffect(on ? 1.04 : 1)
                     .animation(.spring(response: 0.3, dampingFraction: 0.6), value: on)
                 Text(choice.label)
                     .font(.inter(12, on ? .bold : .medium))
-                    .foregroundStyle(.white.opacity(on ? 1 : 0.6))
+                    .foregroundStyle(Theme.ink.opacity(on ? 1 : 0.6))
                     .lineLimit(1)
             }
         }

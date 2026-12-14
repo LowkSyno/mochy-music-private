@@ -39,7 +39,7 @@ enum SongSwipeAction: String, CaseIterable, Identifiable {
         case .queue: Color(red: 0x34 / 255, green: 0xC7 / 255, blue: 0x59 / 255)
         case .playNext: Color(red: 0xFF / 255, green: 0x9F / 255, blue: 0x0A / 255)
         case .download: Color(red: 0x0A / 255, green: 0x84 / 255, blue: 0xFF / 255)
-        case .off: Color.white.opacity(0.12)
+        case .off: Theme.ink.opacity(0.12)
         }
     }
 
@@ -141,11 +141,12 @@ private struct SongSwipeModifier: ViewModifier {
                     .fixedSize()
             }
         }
-        .foregroundStyle(.white)
+        // white on the coloured pill; the page's ink on the empty one, so it shows on a light page too
+        .foregroundStyle(isArmed ? Color.white : Theme.ink)
         .opacity(room > 22 ? 1 : 0)
         // a dot that grows into a circle, then stretches into a pill
         .frame(width: room, height: min(max(room, 8), 44))
-        .background(Capsule().fill(isArmed ? action.color : Color.white.opacity(0.12)))
+        .background(Capsule().fill(isArmed ? action.color : Theme.ink.opacity(0.12)))
         .clipShape(Capsule())
         .animation(.easeOut(duration: 0.15), value: isArmed)
         .frame(maxWidth: .infinity, alignment: leading ? .leading : .trailing)
@@ -276,10 +277,10 @@ struct GestureSettingsView: View {
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(action == .off ? Theme.muted : action.color)
                         .frame(width: 40, height: 40)
-                        .background(Circle().fill((action == .off ? Color.white : action.color).opacity(0.2)))
+                        .background(Circle().fill((action == .off ? Theme.ink : action.color).opacity(0.2)))
                     Text(action.title)
                         .font(.inter(16, .semibold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Theme.ink)
                         .frame(maxWidth: .infinity)
                     Image(systemName: "chevron.down")
                         .font(.system(size: 14, weight: .semibold))
@@ -287,7 +288,7 @@ struct GestureSettingsView: View {
                 }
                 .padding(.horizontal, 12)
                 .frame(height: 64)
-                .background(Capsule().fill(Color.white.opacity(0.06)))
+                .background(Capsule().fill(Theme.ink.opacity(0.06)))
             }
         }
         .padding(22)
@@ -315,22 +316,22 @@ private struct SwipeSketch: View {
     private var pill: some View {
         Image(systemName: action.icon)
             .font(.system(size: 17, weight: .semibold))
-            .foregroundStyle(.white)
+            .foregroundStyle(Theme.ink)
             .frame(width: 96, height: 40)
-            .background(Capsule().fill(Color.white.opacity(0.1)))
+            .background(Capsule().fill(Theme.ink.opacity(0.1)))
     }
 
     private var row: some View {
         HStack(spacing: 12) {
-            RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.white.opacity(0.16)).frame(width: 40, height: 40)
+            RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Theme.ink.opacity(0.16)).frame(width: 40, height: 40)
             VStack(alignment: .leading, spacing: 7) {
-                Capsule().fill(Color.white.opacity(0.2)).frame(width: 120, height: 8)
-                Capsule().fill(Color.white.opacity(0.12)).frame(width: 70, height: 8)
+                Capsule().fill(Theme.ink.opacity(0.2)).frame(width: 120, height: 8)
+                Capsule().fill(Theme.ink.opacity(0.12)).frame(width: 70, height: 8)
             }
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 8)
         .frame(width: 230, height: 52)
-        .background(Capsule().fill(Color.white.opacity(0.08)))
+        .background(Capsule().fill(Theme.ink.opacity(0.08)))
     }
 }

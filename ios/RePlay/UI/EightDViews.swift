@@ -62,7 +62,7 @@ private struct EightDSlider: View {
                     Text(title)
                         .font(.inter(16, .semibold))
                         .tracking(-0.3)
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Theme.ink)
                     Spacer(minLength: 8)
                     Text(shown)
                         .font(.inter(13, .medium))
@@ -70,7 +70,7 @@ private struct EightDSlider: View {
                         .lineLimit(1)
                 }
                 Slider(value: $value, in: range)
-                    .tint(.white)
+                    .tint(Theme.ink)
                     .accessibilityLabel(title)
                     .accessibilityValue(shown)
             }

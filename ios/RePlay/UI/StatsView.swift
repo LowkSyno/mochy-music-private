@@ -243,7 +243,8 @@ struct StatsView: View {
             covers[song.id] = image
         }
         let card = WeekShareCard(minutes: library.minutes(), songs: songs, covers: covers, topArtist: topArtists.first?.name)
-        let renderer = ImageRenderer(content: card)
+        // drawn the dark way whatever the app is set to, like the card on screen
+        let renderer = ImageRenderer(content: card.environment(\.colorScheme, .dark))
         // 3× makes it 1080 × 1920, a story
         renderer.scale = 3
         shareImage = renderer.uiImage
@@ -269,7 +270,8 @@ struct WeekShareCard: View {
 
     var body: some View {
         ZStack {
-            LinearGradient(colors: [Theme.accent, Theme.accent2, Color(red: 0.08, green: 0.05, blue: 0.12)],
+            // fixed colours: this card is made into a picture, which is always drawn the dark way
+            LinearGradient(colors: [Color.white, Color(white: 0.78), Color(red: 0.08, green: 0.05, blue: 0.12)],
                            startPoint: .topLeading, endPoint: .bottom)
             VStack(alignment: .leading, spacing: 22) {
                 HStack(spacing: 6) {

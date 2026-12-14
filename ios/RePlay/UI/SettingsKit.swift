@@ -1,21 +1,25 @@
 import SwiftUI
+import UIKit
 
 /// The pieces every settings page is built from, matching Mochy's Android settings pages: a round back button, a big
 /// title that shrinks into the top bar once you scroll, a search pill that slides up into a round button beside it,
 /// and rows grouped in rounded cards with a light icon circle on the left and Mochy's own switch on the right.
 enum SettingsKit {
-    /// the card behind a group of rows, #141416
-    static let card = Color(red: 0x14 / 255, green: 0x14 / 255, blue: 0x16 / 255)
+    /// the card behind a group of rows, #141416 (white on the light, like Android's)
+    static let card = Color.look(UIColor(red: 0x14 / 255, green: 0x14 / 255, blue: 0x16 / 255, alpha: 1), .white)
     /// the search pill, #1C1C1E
-    static let field = Color(red: 0x1C / 255, green: 0x1C / 255, blue: 0x1E / 255)
+    static let field = Color.look(UIColor(red: 0x1C / 255, green: 0x1C / 255, blue: 0x1E / 255, alpha: 1), .white)
     /// the round buttons in the top bar, #2C2C2E
-    static let button = Color(red: 0x2C / 255, green: 0x2C / 255, blue: 0x2E / 255)
-    /// the circle behind a row's icon, #E5E5EA, with the icon drawn in #1C1C1E
-    static let iconCircle = Color(red: 0xE5 / 255, green: 0xE5 / 255, blue: 0xEA / 255)
-    static let iconInk = Color(red: 0x1C / 255, green: 0x1C / 255, blue: 0x1E / 255)
+    static let button = Color.look(UIColor(red: 0x2C / 255, green: 0x2C / 255, blue: 0x2E / 255, alpha: 1), .white)
+    /// the circle behind a row's icon, #E5E5EA, with the icon drawn in #1C1C1E (#EDEDF1 and near-black on the light)
+    static let iconCircle = Color.look(UIColor(red: 0xE5 / 255, green: 0xE5 / 255, blue: 0xEA / 255, alpha: 1),
+                                       UIColor(red: 0xED / 255, green: 0xED / 255, blue: 0xF1 / 255, alpha: 1))
+    static let iconInk = Color.look(UIColor(red: 0x1C / 255, green: 0x1C / 255, blue: 0x1E / 255, alpha: 1), LightUi.ink)
     /// the switch's grey, #8E8E93
     static let grey = Color(red: 0x8E / 255, green: 0x8E / 255, blue: 0x93 / 255)
-    static let detail = Color.white.opacity(0.7)
+    /// the switch's track while it's on: the grey on the dark, near-black on the light (Android's switch)
+    static let switchOn = Color.look(UIColor(red: 0x8E / 255, green: 0x8E / 255, blue: 0x93 / 255, alpha: 1), LightUi.ink)
+    static let detail = Color.look(UIColor(white: 1, alpha: 0.7), LightUi.muted)
 }
 
 // MARK: - what the page's search pill holds, handed down to every row
@@ -114,7 +118,7 @@ struct SettingsPage<Content: View>: View {
                     if shownRows == 0, !query.isEmpty {
                         Text("Nothing on this page matches \"\(query)\"")
                             .font(.inter(15, .medium))
-                            .foregroundStyle(.white.opacity(0.6))
+                            .foregroundStyle(Theme.ink.opacity(0.6))
                             .padding(.horizontal, 4)
                             .padding(.vertical, 16)
                     }
@@ -142,6 +146,7 @@ struct SettingsPage<Content: View>: View {
         .background(Theme.background.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
         .background(SwipeBackEnabler())
+        .lightPage()
     }
 
     // MARK: the header
@@ -169,9 +174,10 @@ struct SettingsPage<Content: View>: View {
         .background(alignment: .top) { fade }
     }
 
-    /// the page goes soft and dark under the bar once it's folded, instead of cutting off hard
+    /// the page goes soft and dark (or silver, on the light) under the bar once it's folded, instead of cutting off hard
     private var fade: some View {
         let height = top + button + (searchOpen ? pillHeight + 34 : 30)
+        let shade = Color.look(.black, LightUi.paper)
         return ZStack {
             Rectangle()
                 .fill(.ultraThinMaterial)
@@ -179,9 +185,9 @@ struct SettingsPage<Content: View>: View {
                                              .init(color: .black, location: 0.5),
                                              .init(color: .clear, location: 1)],
                                      startPoint: .top, endPoint: .bottom))
-            LinearGradient(stops: [.init(color: .black.opacity(0.9), location: 0),
-                                   .init(color: .black.opacity(0.5), location: 0.3),
-                                   .init(color: .black.opacity(0.18), location: 0.6),
+            LinearGradient(stops: [.init(color: shade.opacity(0.9), location: 0),
+                                   .init(color: shade.opacity(0.5), location: 0.3),
+                                   .init(color: shade.opacity(0.18), location: 0.6),
                                    .init(color: .clear, location: 1)],
                            startPoint: .top, endPoint: .bottom)
         }
@@ -195,7 +201,7 @@ struct SettingsPage<Content: View>: View {
         Button { dismiss() } label: {
             Image(systemName: "chevron.left")
                 .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(.white)
+                .foregroundStyle(Theme.ink)
                 .frame(width: button, height: button)
                 .glassBubble(Circle(), fallback: SettingsKit.button)
                 .contentShape(Circle())
@@ -211,7 +217,7 @@ struct SettingsPage<Content: View>: View {
         return Text(title)
             .font(.inter(34, .bold))
             .tracking(-1.7)
-            .foregroundStyle(.white)
+            .foregroundStyle(Theme.ink)
             .lineLimit(1)
             .frame(width: collapsed ? foldedRoom : full, height: titleHeight, alignment: .leading)
             .scaleEffect(collapsed ? shrink : 1, anchor: .topLeading)
@@ -230,7 +236,7 @@ struct SettingsPage<Content: View>: View {
                 .allowsHitTesting(!collapsed)
             Image(systemName: searchOpen ? "xmark" : "magnifyingglass")
                 .font(.system(size: searchOpen ? 15 : 16, weight: .semibold))
-                .foregroundStyle(.white)
+                .foregroundStyle(Theme.ink)
                 .opacity(collapsed ? 1 : 0)
                 .accessibilityLabel(searchOpen ? "Hide search" : "Search settings")
                 .accessibilityAddTraits(.isButton)
@@ -255,8 +261,8 @@ struct SettingsPage<Content: View>: View {
         HStack(spacing: 10) {
             TextField("", text: $query, prompt: Text("Search settings").foregroundStyle(SettingsLook.placeholder))
                 .font(.inter(16, .regular))
-                .foregroundStyle(.white)
-                .tint(.white)
+                .foregroundStyle(Theme.ink)
+                .tint(Theme.ink)
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
                 .submitLabel(.search)
@@ -265,7 +271,7 @@ struct SettingsPage<Content: View>: View {
                 Button { query = "" } label: {
                     Image(systemName: "xmark")
                         .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.7))
+                        .foregroundStyle(Theme.ink.opacity(0.7))
                         .frame(width: 36, height: 36)
                         .contentShape(Circle())
                 }
@@ -297,7 +303,7 @@ struct SettingsGroupCard<Content: View>: View {
                 Text(label)
                     .font(.inter(15, .bold))
                     .tracking(-0.3)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Theme.ink)
                     .padding(.leading, 4)
                     .padding(.bottom, 10)
                     .accessibilityAddTraits(.isHeader)
@@ -335,7 +341,7 @@ struct SettingsSearchable<Content: View>: View {
         if settingsMatch(query, words) {
             content
                 .overlay {
-                    Color.white
+                    Theme.ink
                         .opacity(lit ? 0.14 : 0)
                         .allowsHitTesting(false)
                 }
@@ -359,7 +365,7 @@ struct SettingsRowLayout<Trailing: View>: View {
     let icon: String?
     let title: String
     var detail: String? = nil
-    var tint: Color = .white
+    var tint: Color = Theme.ink
     @ViewBuilder var trailing: Trailing
 
     var body: some View {
@@ -400,7 +406,7 @@ struct SettingsRowLayout<Trailing: View>: View {
 struct SettingsRowPress: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .background(Color.white.opacity(configuration.isPressed ? 0.07 : 0))
+            .background(Theme.ink.opacity(configuration.isPressed ? 0.07 : 0))
             .animation(.easeOut(duration: 0.15), value: configuration.isPressed)
     }
 }
@@ -412,7 +418,7 @@ struct SettingsSwitch: View {
 
     var body: some View {
         ZStack {
-            Capsule().fill(SettingsKit.grey.opacity(isOn ? 1 : 0))
+            Capsule().fill(SettingsKit.switchOn.opacity(isOn ? 1 : 0))
             Capsule().strokeBorder(SettingsKit.grey.opacity(isOn ? 0 : 0.45), lineWidth: 1)
             Circle()
                 .fill(isOn ? Color.white : SettingsKit.grey)
@@ -462,8 +468,11 @@ struct SettingsLinkRow<Destination: View>: View {
 
     var body: some View {
         SettingsSearchable(words: [title, detail ?? ""]) {
-            // a link that carries its own page: value links pushed Settings again instead of the page (see SettingsView)
-            NavigationLink(destination: destination) {
+            // a link that carries its own page: value links pushed Settings again instead of the page (see SettingsView).
+            // The page stays dark unless it's drawn for both (a settings page turns itself light again)
+            NavigationLink {
+                destination().darkPage()
+            } label: {
                 SettingsRowLayout(icon: icon, title: title, detail: detail) {
                     SettingsChevron()
                 }
@@ -478,7 +487,7 @@ struct SettingsButtonRow<Trailing: View>: View {
     let icon: String?
     let title: String
     var detail: String? = nil
-    var tint: Color = .white
+    var tint: Color = Theme.ink
     let action: () -> Void
     @ViewBuilder var trailing: Trailing
 
@@ -496,7 +505,7 @@ struct SettingsButtonRow<Trailing: View>: View {
 }
 
 extension SettingsButtonRow where Trailing == EmptyView {
-    init(icon: String?, title: String, detail: String? = nil, tint: Color = .white, action: @escaping () -> Void) {
+    init(icon: String?, title: String, detail: String? = nil, tint: Color = Theme.ink, action: @escaping () -> Void) {
         self.init(icon: icon, title: title, detail: detail, tint: tint, action: action) { EmptyView() }
     }
 }
@@ -552,7 +561,7 @@ struct SettingsMenuRow<Value: Hashable>: View {
                             .lineLimit(1)
                         Image(systemName: "chevron.up.chevron.down")
                             .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(.white.opacity(0.5))
+                            .foregroundStyle(Theme.ink.opacity(0.5))
                     }
                 }
             }
@@ -596,8 +605,8 @@ struct SettingsFieldRow: View {
                         }
                     }
                     .font(.inter(16, .semibold))
-                    .foregroundStyle(.white)
-                    .tint(.white)
+                    .foregroundStyle(Theme.ink)
+                    .tint(Theme.ink)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .submitLabel(.done)
@@ -617,7 +626,7 @@ struct SettingsChevron: View {
     var body: some View {
         Image(systemName: "chevron.right")
             .font(.system(size: 14, weight: .semibold))
-            .foregroundStyle(.white.opacity(0.5))
+            .foregroundStyle(Theme.ink.opacity(0.5))
             .accessibilityHidden(true)
     }
 }

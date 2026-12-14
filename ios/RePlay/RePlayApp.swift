@@ -23,7 +23,10 @@ struct RePlayApp: App {
     var body: some Scene {
         WindowGroup {
             RootView()
-                .preferredColorScheme(.dark)
+                // Mochy's dark inside, unless a page asks for light (Look.swift); the window itself follows the page on
+                // screen, so the clock, menus and keyboard match it
+                .environment(\.colorScheme, .dark)
+                .modifier(WindowLook())
                 .font(.inter(.body))
         }
         // iOS wakes the app now and then: new podcast episodes, your taste for Blends

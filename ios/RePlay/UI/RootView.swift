@@ -104,9 +104,11 @@ struct RootView: View {
         .fullScreenCover(isPresented: $playerState.showFullPlayer) {
             PlayerView()
                 .presentationBackground(.clear)
+                .darkSheet()
         }
         .sheet(isPresented: $showReport) {
             ReportSheet()
+                .darkSheet()
         }
         .newPlaylistPrompt(host: "root")
         .onOpenURL { open($0) }

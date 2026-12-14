@@ -98,6 +98,8 @@ struct HomeView: View {
             }
             .barRoom(20)
             .background(Theme.background.ignoresSafeArea())
+            // drawn light while the app is (Settings -> Customisation), the cover at the top staying dark
+            .lightPage()
             .refreshable {
                 Task { await ForYou.shared.refresh(force: true) }
                 await load()
@@ -109,6 +111,7 @@ struct HomeView: View {
             .onAppear { Task { await ForYou.shared.refresh() } }
             .navigationDestination(for: MusicList.self) { list in
                 MusicListView(list: list)
+                    .darkPage()
             }
             .toolbar(.hidden, for: .navigationBar)
         }
@@ -169,7 +172,7 @@ struct HomeView: View {
             HStack(spacing: 14) {
                 ZStack {
                     RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.gradient)
-                    Image(systemName: "heart.fill").font(.inter(.title2)).foregroundStyle(.black.opacity(0.8))
+                    Image(systemName: "heart.fill").font(.inter(.title2)).foregroundStyle(Theme.onInk.opacity(0.8))
                 }
                 .frame(width: 58, height: 58)
                 VStack(alignment: .leading, spacing: 3) {
@@ -282,7 +285,7 @@ struct SongCard: View {
                 Text(song.artist).font(.inter(12, .medium)).tracking(-0.24).foregroundStyle(Theme.muted).lineLimit(1)
             }
             .frame(width: HomeCard.size, alignment: .leading)
-            .foregroundStyle(.white)
+            .foregroundStyle(Theme.ink)
         }
         .buttonStyle(Pressable())
         .contextMenu { SongMenuItems(song: song) }
@@ -301,7 +304,7 @@ struct ListCard: View {
             Text(list.subtitle).font(.inter(12, .medium)).tracking(-0.24).foregroundStyle(Theme.muted).lineLimit(1)
         }
         .frame(width: HomeCard.size, alignment: .leading)
-        .foregroundStyle(.white)
+        .foregroundStyle(Theme.ink)
     }
 }
 

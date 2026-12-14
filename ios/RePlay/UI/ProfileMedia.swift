@@ -208,10 +208,10 @@ struct ProfileBannerPicker: View {
                 } label: {
                     Text("Remove banner")
                         .font(.inter(15, .semibold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Theme.ink)
                         .frame(maxWidth: .infinity)
                         .frame(height: 46)
-                        .background(Capsule().fill(Color.white.opacity(0.1)))
+                        .background(Capsule().fill(Theme.ink.opacity(0.1)))
                 }
                 .buttonStyle(Pressable(scale: 0.97))
             }

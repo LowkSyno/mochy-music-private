@@ -20,7 +20,7 @@ struct LibraryFriendsShelf: View {
                     Text("With friends")
                         .font(.inter(20, .bold))
                         .tracking(-0.6)
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Theme.ink)
                     Spacer()
                     if !social.listeningNow.isEmpty {
                         Text("\(social.listeningNow.count) listening")
@@ -44,13 +44,13 @@ struct LibraryFriendsShelf: View {
                 }
                 LibraryCardGrid {
                     NavigationLink {
-                        FriendsPicksView()
+                        FriendsPicksView().darkPage()
                     } label: {
                         LibraryCategoryCard(title: "Friends' picks", count: social.friends.count,
                                             covers: social.friends.prefix(4).compactMap { $0.listening?.artworkSmall })
                     }
                     NavigationLink {
-                        LibraryBlendsView()
+                        LibraryBlendsView().darkPage()
                     } label: {
                         let blends = BlendStore.playlists
                         LibraryCategoryCard(title: "Blends", count: blends.count,
@@ -62,6 +62,7 @@ struct LibraryFriendsShelf: View {
             .padding(.top, 28)
             .sheet(item: $opened) { friend in
                 FriendSheet(friendId: friend.id)
+                    .darkSheet()
             }
         }
     }
@@ -108,7 +109,7 @@ private struct FriendNowTile: View {
                     .lineLimit(1)
                 Text(song.title)
                     .font(.inter(14, .semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Theme.ink)
                     .lineLimit(1)
                 Text(song.artist)
                     .font(.inter(12, .medium))

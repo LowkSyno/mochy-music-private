@@ -60,6 +60,8 @@ struct HomeHero: View {
             }
         }
         .tabViewStyle(.page(indexDisplayMode: .never))
+        // the cover stays dark with white writing on a light Home too, and fades out into the paper under it
+        .darkPage()
         .containerRelativeFrame(.vertical) { height, _ in height * 0.6 }
         .onChange(of: page) { touched = Date() }
         // moves on by itself every few seconds, unless you just swiped
@@ -78,7 +80,7 @@ struct HomeHero: View {
         ZStack(alignment: .bottomLeading) {
             Color(white: 0.09)
             TiltedCoverWall(covers: wallCovers)
-            HeroScrims()
+            HeroScrims(paper: AppLook.shared.isLight)
             SummonChevrons()
                 .frame(width: 96, height: 60)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
@@ -112,7 +114,7 @@ struct HomeHero: View {
         case .song(let song):
             ZStack(alignment: .bottomLeading) {
                 HeroArt(url: song.artworkLarge)
-                HeroScrims()
+                HeroScrims(paper: AppLook.shared.isLight)
                 HeroText(label: label, title: song.title, pill: "Play", pillIcon: "play.fill", arrow: false) {
                     Player.shared.play(song)
                 }
@@ -120,7 +122,7 @@ struct HomeHero: View {
         case .list(let list):
             ZStack(alignment: .bottomLeading) {
                 HeroArt(url: list.artworkURL)
-                HeroScrims()
+                HeroScrims(paper: AppLook.shared.isLight)
                 NavigationLink(value: list) {
                     HeroText(label: label, title: list.title, pill: "View", pillIcon: nil, arrow: true, action: nil)
                 }
@@ -167,7 +169,7 @@ struct HomeTopBar: View {
                 Text("Home")
                     .font(.inter(32, .bold))
                     .tracking(-1.9)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Theme.ink)
                     .lineLimit(1)
                     .fixedSize()
                     .blur(radius: (1 - p) * 6)
@@ -204,7 +206,13 @@ struct HomeTopBar: View {
         }
         .animation(.spring(response: 0.42, dampingFraction: 0.9), value: titled)
         .onChange(of: scroll.progress > 0.5) { _, past in titled = past }
-        .onAppear { titled = scroll.progress > 0.5 }
+        // the clock and battery stay white while the dark cover is under them, and go dark over a light page
+        .onChange(of: titled) { _, past in AppLook.shared.setHeroUnderBar(!past) }
+        .onAppear {
+            titled = scroll.progress > 0.5
+            AppLook.shared.setHeroUnderBar(!titled)
+        }
+        .onDisappear { AppLook.shared.setHeroUnderBar(false) }
         // the profile popup draws its own grow-out-of-the-picture, so the cover's slide up is switched off
         .fullScreenCover(isPresented: $profileOpen) {
             ProfileQuickPopup { to, replayPage in
@@ -215,14 +223,18 @@ struct HomeTopBar: View {
                 goTo = to
             }
             .presentationBackground(.clear)
+            .darkSheet()
         }
         .navigationDestination(item: $goTo) { destination in
-            switch destination {
-            case .editProfile: SettingsGroupPage(group: .profile)
-            case .customisation: SettingsGroupPage(group: .customisation)
-            case .settings: SettingsView()
-            case .stats: StatsView()
+            Group {
+                switch destination {
+                case .editProfile: SettingsGroupPage(group: .profile)
+                case .customisation: SettingsGroupPage(group: .customisation)
+                case .settings: SettingsView()
+                case .stats: StatsView()
+                }
             }
+            .darkPage()
         }
     }
 }
@@ -311,26 +323,38 @@ private struct HeroText: View {
     }
 }
 
-/// Android's hero dim: dark at the top for the logo, clear in the middle, black into the rows below
+/// Android's hero dim: dark at the top for the logo, clear in the middle, black into the rows below. Over a light
+/// Home (`paper`) it stays dark behind the words, then fades out into the silver paper instead of stopping at a black edge.
 struct HeroScrims: View {
+    var paper = false
+
     private static func black(_ g: Double) -> Color { Color.black.opacity(1 - (1 - 0.36) * (1 - g)) }
 
+    private var stops: [Gradient.Stop] {
+        let topEnd = 0.463
+        let bottomStart = 0.533
+        let bottomEnd = 0.989
+        let middle: Double = bottomStart + 0.457 * (bottomEnd - bottomStart)
+        var stops: [Gradient.Stop] = [
+            Gradient.Stop(color: Self.black(0.86), location: 0),
+            Gradient.Stop(color: Self.black(0.59), location: 0.475 * topEnd),
+            Gradient.Stop(color: Self.black(0), location: topEnd),
+            Gradient.Stop(color: Self.black(0), location: bottomStart),
+            Gradient.Stop(color: Self.black(0.59), location: middle),
+        ]
+        if paper {
+            stops.append(Gradient.Stop(color: Self.black(0.9), location: 0.88))
+            stops.append(Gradient.Stop(color: Color(uiColor: LightUi.paper), location: 1))
+        } else {
+            stops.append(Gradient.Stop(color: Self.black(1), location: bottomEnd))
+            stops.append(Gradient.Stop(color: Self.black(1), location: 1))
+        }
+        return stops
+    }
+
     var body: some View {
-        let topEnd = 0.463, bottomStart = 0.533, bottomEnd = 0.989
-        LinearGradient(
-            stops: [
-                .init(color: Self.black(0.86), location: 0),
-                .init(color: Self.black(0.59), location: 0.475 * topEnd),
-                .init(color: Self.black(0), location: topEnd),
-                .init(color: Self.black(0), location: bottomStart),
-                .init(color: Self.black(0.59), location: bottomStart + 0.457 * (bottomEnd - bottomStart)),
-                .init(color: Self.black(1), location: bottomEnd),
-                .init(color: Self.black(1), location: 1),
-            ],
-            startPoint: .top,
-            endPoint: .bottom
-        )
-        .allowsHitTesting(false)
+        LinearGradient(stops: stops, startPoint: .top, endPoint: .bottom)
+            .allowsHitTesting(false)
     }
 }
 

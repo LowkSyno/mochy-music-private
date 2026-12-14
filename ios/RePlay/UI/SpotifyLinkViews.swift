@@ -25,7 +25,7 @@ struct SpotifyLinkCard: View {
                 }
             }
         }
-        .sheet(isPresented: $signingIn) { SpotifySignInSheet() }
+        .sheet(isPresented: $signingIn) { SpotifySignInSheet().darkSheet() }
         .confirmationDialog("Sign out of Spotify?", isPresented: $confirmSignOut, titleVisibility: .visible) {
             Button("Sign out", role: .destructive) {
                 link.signOut()

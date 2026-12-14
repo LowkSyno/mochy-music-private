@@ -24,7 +24,7 @@ struct ImportedTab: View {
                 ForEach(Self.services, id: \.self) { source in
                     let songs = LibraryContent.importedSongs(from: source)
                     NavigationLink {
-                        SongsListView(title: source.name, source: .imported(source.rawValue))
+                        SongsListView(title: source.name, source: .imported(source.rawValue)).darkPage()
                     } label: {
                         ImportedServiceCard(source: source, count: songs.count, covers: songs.prefix(4).compactMap(\.artworkSmall))
                     }
@@ -39,11 +39,11 @@ struct ImportedTab: View {
 
             if Library.shared.playlists.contains(where: { $0.importedFrom != nil }) {
                 NavigationLink {
-                    ManageImportsView()
+                    ManageImportsView().darkPage()
                 } label: {
                     Text("Manage imports")
                         .font(.inter(12, .semibold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Theme.ink)
                         .padding(.horizontal, 18)
                         .padding(.vertical, 6)
                         .frame(minHeight: 30)
@@ -55,7 +55,7 @@ struct ImportedTab: View {
             }
         }
         .buttonStyle(Pressable(scale: 0.97))
-        .sheet(isPresented: $importing) { PlaylistImportSheet() }
+        .sheet(isPresented: $importing) { PlaylistImportSheet().darkSheet() }
     }
 
     private func kindGrid(albums: Bool) -> some View {
@@ -63,7 +63,7 @@ struct ImportedTab: View {
             ForEach(Self.services, id: \.self) { source in
                 let lists = LibraryContent.importedPlaylists(from: source, albums: albums)
                 NavigationLink {
-                    ImportedPlaylistsView(source: source, albums: albums)
+                    ImportedPlaylistsView(source: source, albums: albums).darkPage()
                 } label: {
                     ImportedServiceCard(source: source, count: lists.count, covers: lists.prefix(2).flatMap(\.covers))
                 }
@@ -122,7 +122,7 @@ private struct ImportHero: View {
             Text("Import your music here!")
                 .font(.inter(17, .bold))
                 .tracking(-0.4)
-                .foregroundStyle(.white)
+                .foregroundStyle(Theme.ink)
                 .padding(.horizontal, 16)
         }
         .padding(.vertical, 16)
@@ -166,7 +166,7 @@ private struct ImportedServiceCard: View {
                     SourceMark(source: source, size: 16)
                     Text(source.shortName)
                         .font(.inter(15, .bold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Theme.ink)
                         .lineLimit(1)
                 }
                 Text("\(count)")

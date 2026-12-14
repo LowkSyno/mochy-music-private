@@ -1,22 +1,27 @@
 import SwiftUI
+import UIKit
 
 // The Library tab drawn like Android Re:Play's: big title, a "Search your library" field, the
 // All / Downloaded / History pills, then the half width cards (Songs, Playlists, Albums,
 // Artists) and the wide ones (Recently played, Liked, Podcasts), each with real covers tucked
 // into its corner.
 
-/// Android's library colours, so the cards match it exactly
+/// Android's library colours, so the cards match it exactly, each with its light one (white cards, the picked pill in ink)
 enum LibraryLook {
-    static let tile = Color(red: 0x12 / 255, green: 0x12 / 255, blue: 0x14 / 255)
-    static let tileHigh = Color(red: 0x1C / 255, green: 0x1C / 255, blue: 0x1F / 255)
-    static let secondary = Color(red: 0x9A / 255, green: 0x9A / 255, blue: 0xA0 / 255)
-    static let placeholder = Color(red: 0x77 / 255, green: 0x77 / 255, blue: 0x7D / 255)
-    static let field = Color(red: 0x14 / 255, green: 0x14 / 255, blue: 0x16 / 255)
-    static let fieldFocused = Color(red: 0x1E / 255, green: 0x1E / 255, blue: 0x21 / 255)
-    static let chipTrack = Color(red: 0x16 / 255, green: 0x16 / 255, blue: 0x18 / 255)
-    static let chip = Color(red: 0x23 / 255, green: 0x23 / 255, blue: 0x26 / 255)
-    static let chipSelected = Color(red: 0x3D / 255, green: 0x3D / 255, blue: 0x41 / 255)
-    static let pill = Color(red: 0x2E / 255, green: 0x2E / 255, blue: 0x31 / 255)
+    private static func rgb(_ r: Int, _ g: Int, _ b: Int) -> UIColor {
+        UIColor(red: CGFloat(r) / 255, green: CGFloat(g) / 255, blue: CGFloat(b) / 255, alpha: 1)
+    }
+
+    static let tile = Color.look(rgb(0x12, 0x12, 0x14), .white)
+    static let tileHigh = Color.look(rgb(0x1C, 0x1C, 0x1F), rgb(0xED, 0xED, 0xF1))
+    static let secondary = Color.look(rgb(0x9A, 0x9A, 0xA0), LightUi.muted)
+    static let placeholder = Color.look(rgb(0x77, 0x77, 0x7D), rgb(0x9A, 0x9A, 0xA2))
+    static let field = Color.look(rgb(0x14, 0x14, 0x16), .white)
+    static let fieldFocused = Color.look(rgb(0x1E, 0x1E, 0x21), .white)
+    static let chipTrack = Color.look(rgb(0x16, 0x16, 0x18), .white)
+    static let chip = Color.look(rgb(0x23, 0x23, 0x26), .white)
+    static let chipSelected = Color.look(rgb(0x3D, 0x3D, 0x41), LightUi.ink)
+    static let pill = Color.look(rgb(0x2E, 0x2E, 0x31), .white)
     static let padding: CGFloat = 24
 }
 
@@ -108,6 +113,8 @@ struct LibraryView: View {
             .scrollDismissesKeyboard(.immediately)
             .barRoom(24)
             .background(Theme.background.ignoresSafeArea())
+            // drawn light while the app is (Settings -> Customisation); the pages its cards open stay dark
+            .lightPage()
             .toolbar(.hidden, for: .navigationBar)
             .navigationTitle("Library")
             .musicDestinations()
@@ -121,7 +128,7 @@ struct LibraryView: View {
             TextField("", text: $query, prompt: Text(placeholder).foregroundStyle(LibraryLook.placeholder))
                 .font(.inter(15, .medium))
                 .tracking(-0.3)
-                .foregroundStyle(.white)
+                .foregroundStyle(Theme.ink)
                 .submitLabel(.search)
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
@@ -176,37 +183,37 @@ struct LibraryView: View {
             VStack(spacing: 10) {
                 LibraryCardGrid {
                     NavigationLink {
-                        SongsListView(title: "Songs", source: .all)
+                        SongsListView(title: "Songs", source: .all).darkPage()
                     } label: {
                         LibraryCategoryCard(title: "Songs", count: songs.count, covers: songs.prefix(4).compactMap(\.artworkSmall))
                     }
                     NavigationLink {
-                        LibraryPlaylistsView()
+                        LibraryPlaylistsView().darkPage()
                     } label: {
                         LibraryCategoryCard(title: "Playlists", count: library.playlists.count,
                                             covers: library.playlists.prefix(2).flatMap(\.covers))
                     }
                     NavigationLink {
-                        LibraryAlbumsView()
+                        LibraryAlbumsView().darkPage()
                     } label: {
                         LibraryCategoryCard(title: "Albums", count: albums.count, covers: albums.prefix(4).compactMap(\.cover))
                     }
                     NavigationLink {
-                        FollowedArtistsView()
+                        FollowedArtistsView().darkPage()
                     } label: {
                         LibraryCategoryCard(title: "Artists", count: artists.count,
                                             covers: artists.prefix(4).compactMap(\.artworkURL), round: true)
                     }
                 }
                 NavigationLink {
-                    SongsListView(title: "Recently played", source: .recent)
+                    SongsListView(title: "Recently played", source: .recent).darkPage()
                 } label: {
                     LibraryWideCard(title: "Recently played", count: library.recent.count,
                                     covers: library.recent.prefix(4).compactMap(\.artworkSmall))
                 }
                 if !library.liked.isEmpty {
                     NavigationLink {
-                        SongsListView(title: "Liked", source: .liked)
+                        SongsListView(title: "Liked", source: .liked).darkPage()
                     } label: {
                         LibraryWideCard(title: "Liked", count: library.liked.count,
                                         covers: library.liked.prefix(4).compactMap(\.artworkSmall), likedArt: true)
@@ -225,7 +232,7 @@ struct LibraryView: View {
         let podcasts = Podcasts.shared
         let fresh = podcasts.newEpisodes.filter { podcasts.isNew($0) && podcasts.progress[$0.id] == nil }.count
         return NavigationLink {
-            PodcastsView()
+            PodcastsView().darkPage()
         } label: {
             LibraryWideCard(title: fresh > 0 ? "Podcasts • \(fresh) new" : "Podcasts",
                             count: podcasts.follows.isEmpty ? nil : podcasts.follows.count,
@@ -239,7 +246,7 @@ struct LibraryView: View {
     @ViewBuilder
     private var downloadedTab: some View {
         NavigationLink {
-            DownloadsView()
+            DownloadsView().darkPage()
         } label: {
             LibraryWideCard(title: downloads.savingCount > 0 ? "Saving \(downloads.savingCount)" : "Manage downloads",
                             count: downloads.songs.count,
@@ -284,7 +291,7 @@ struct LibraryView: View {
                 VStack(spacing: 10) {
                     ForEach(playlists) { playlist in
                         NavigationLink {
-                            PlaylistView(id: playlist.id)
+                            PlaylistView(id: playlist.id).darkPage()
                         } label: {
                             LibraryWideCard(title: playlist.name, count: playlist.songs.count, covers: playlist.covers)
                         }
@@ -311,7 +318,7 @@ struct LibraryView: View {
         LazyVStack(spacing: 8) {
             HStack(spacing: 12) {
                 Button { player.playAll(songs) } label: {
-                    Pill(title: "Play", icon: "play.fill", iconColor: .black, filled: true)
+                    Pill(title: "Play", icon: "play.fill", iconColor: Theme.onInk, filled: true)
                 }
                 Button { player.playAll(songs, shuffle: true) } label: {
                     Pill(title: "Shuffle", icon: "shuffle")
@@ -347,7 +354,8 @@ struct LibraryTabChips: View {
                 } label: {
                     Text(tab.rawValue)
                         .font(.inter(13, .semibold))
-                        .foregroundStyle(Color.white.opacity(tab == selected ? 1 : 0.72))
+                        // the picked one white on its dark (or, on the light, near-black) pill
+                        .foregroundStyle(tab == selected ? Color.white : Theme.ink.opacity(0.72))
                         .padding(.horizontal, 14)
                         .padding(.vertical, 5)
                         .frame(minHeight: 28)
@@ -363,7 +371,7 @@ struct LibraryTabChips: View {
 
     // on glass the others go see-through and the picked one turns a light frosted white
     private func chipFill(_ picked: Bool) -> Color {
-        if LiquidGlass.isOn { return picked ? Color.white.opacity(0.16) : .clear }
+        if LiquidGlass.isOn { return picked ? Color.look(UIColor(white: 1, alpha: 0.16), LightUi.ink) : .clear }
         return picked ? LibraryLook.chipSelected : LibraryLook.chip
     }
 }
@@ -400,7 +408,7 @@ private struct LibraryCardLabel: View {
     var body: some View {
         Text(text)
             .font(.inter(15, .bold))
-            .foregroundStyle(.white)
+            .foregroundStyle(Theme.ink)
             .lineLimit(1)
     }
 }
@@ -571,7 +579,7 @@ struct LibraryManagePill: View {
         Button(action: action) {
             Text(text)
                 .font(.inter(12, .semibold))
-                .foregroundStyle(.white)
+                .foregroundStyle(Theme.ink)
                 .padding(.horizontal, 18)
                 .padding(.vertical, 6)
                 .frame(minHeight: 30)

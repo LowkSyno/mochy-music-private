@@ -187,6 +187,7 @@ struct PodcastHomeShelf: View {
                     SectionTitle(title: "Pick up your podcasts")
                     NavigationLink {
                         PodcastsView()
+                            .darkPage()
                     } label: {
                         Text("All").font(.inter(.subheadline, .semibold)).foregroundStyle(Theme.accent)
                     }
@@ -225,7 +226,7 @@ private struct ContinueCard: View {
                 ProgressView(value: entry.fraction)
                     .tint(Theme.accent)
                     .frame(width: 150)
-                Text(entry.episode.title).font(.inter(.subheadline, .semibold)).foregroundStyle(.white).lineLimit(2)
+                Text(entry.episode.title).font(.inter(.subheadline, .semibold)).foregroundStyle(Theme.ink).lineLimit(2)
                     .frame(width: 150, alignment: .leading)
                 Text("\(EpisodeRow.minutes(entry.left)) left · \(entry.episode.showTitle)")
                     .font(.inter(.caption))

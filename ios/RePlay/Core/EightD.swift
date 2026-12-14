@@ -100,7 +100,7 @@ final class EightD {
         let dial = self.dial
         Task { [weak self, weak item] in
             guard let mix = await EightDTap.audioMix(for: asset, dial: dial) else {
-                await AppLog.note("8d: no tap for this song")
+                AppLog.note("8d: no tap for this song")
                 return
             }
             guard let self, let item, self.item === item else { return }

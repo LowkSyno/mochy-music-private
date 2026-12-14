@@ -181,7 +181,7 @@ struct LyricShareSheet: View {
         }
         let card = LyricCard(song: song, lines: chosen, cover: cover, palette: palette, look: look, width: story ? 300 : 340)
         let content: AnyView = story ? AnyView(LyricStory(card: card, cover: cover, palette: palette)) : AnyView(card)
-        let renderer = ImageRenderer(content: content)
+        let renderer = ImageRenderer(content: content.environment(\.colorScheme, .dark))
         // 3× makes a story exactly 1080 × 1920
         renderer.scale = 3
         image = renderer.uiImage

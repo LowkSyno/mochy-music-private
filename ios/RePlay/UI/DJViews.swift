@@ -11,7 +11,7 @@ struct DJCard: View {
                 Circle().fill(Theme.gradient)
                 Image(systemName: dj.isOn ? "waveform" : "headphones")
                     .font(.inter(.title2, .bold))
-                    .foregroundStyle(.black.opacity(0.8))
+                    .foregroundStyle(Theme.onInk.opacity(0.8))
                     .symbolEffect(.variableColor.iterative, isActive: dj.isOn && Player.shared.isPlaying)
             }
             .frame(width: 58, height: 58)
@@ -32,7 +32,7 @@ struct DJCard: View {
                         Image(systemName: "forward.end.fill")
                             .font(.inter(.subheadline, .bold))
                             .frame(width: 38, height: 38)
-                            .background(Circle().fill(Color.white.opacity(0.12)))
+                            .background(Circle().fill(Theme.ink.opacity(0.12)))
                     }
                     Button { dj.stop() } label: {
                         Image(systemName: "xmark")
@@ -151,7 +151,7 @@ struct DJVoicesView: View {
             if voiceId == id {
                 Image(systemName: "checkmark")
                     .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Theme.ink)
             }
         }
         .accessibilityAddTraits(voiceId == id ? .isSelected : [])

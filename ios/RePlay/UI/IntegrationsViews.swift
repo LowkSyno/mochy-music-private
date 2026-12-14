@@ -21,7 +21,7 @@ struct IntegrationsSection: View {
                 SettingsChevron()
             }
         }
-        .sheet(isPresented: $importing) { PlaylistImportSheet() }
+        .sheet(isPresented: $importing) { PlaylistImportSheet().darkSheet() }
 
         SpotifyLinkCard()
 

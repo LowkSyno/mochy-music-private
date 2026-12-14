@@ -25,6 +25,7 @@ struct SettingsView: View {
         .init(title: "Live lyrics on the Lock Screen", group: .lockScreen), .init(title: "Dynamic Island", group: .lockScreen),
         .init(title: "Moving covers", group: .lockScreen), .init(title: "Music videos in the player", group: .lockScreen),
         .init(title: "Canvas", group: .lockScreen),
+        .init(title: "Light & dark mode", group: .customisation), .init(title: "Match my phone", group: .customisation),
         .init(title: "Ambient light", group: .customisation), .init(title: "Smooth mode", group: .customisation),
         .init(title: "App icon", group: .customisation), .init(title: "Card finish", group: .customisation),
         .init(title: "Banner", group: .customisation), .init(title: "Gold card", group: .customisation),
@@ -109,6 +110,7 @@ struct SettingsView: View {
         .navigationTitle("Settings")
         .toolbar(.hidden, for: .navigationBar)
         .background(SwipeBackEnabler())
+        .lightPage()
         // every link here carries its own page: Settings is pushed from Profile and Library by a plain link, and value
         // links from a page pushed that way made iOS push Settings again instead of the group that was tapped
     }
@@ -125,14 +127,14 @@ struct SettingsView: View {
                     .resizable()
                     .scaledToFit()
                     .frame(width: 28, height: 28)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Theme.ink)
                 Spacer()
                 profileButton
             }
             Text("Settings")
                 .font(.inter(34, .bold))
                 .tracking(-1.7)
-                .foregroundStyle(.white)
+                .foregroundStyle(Theme.ink)
         }
         .padding(.top, 6)
         .padding(.bottom, 16)
@@ -142,7 +144,7 @@ struct SettingsView: View {
         Button { dismiss() } label: {
             Image(systemName: "chevron.left")
                 .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(.white)
+                .foregroundStyle(Theme.ink)
                 .frame(width: 44, height: 44)
                 .glassBubble(Circle(), fallback: SettingsLook.bubble)
         }
@@ -197,15 +199,15 @@ struct SettingsView: View {
             TextField("", text: $query, prompt: Text("Search settings").foregroundStyle(SettingsLook.placeholder))
                 .font(.inter(15, .medium))
                 .tracking(-0.3)
-                .foregroundStyle(.white)
-                .tint(.white)
+                .foregroundStyle(Theme.ink)
+                .tint(Theme.ink)
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
                 .submitLabel(.search)
                 .focused($searching)
             if !query.isEmpty {
                 Button { query = "" } label: {
-                    Image(systemName: "xmark").font(.system(size: 13, weight: .semibold)).foregroundStyle(.white.opacity(0.7))
+                    Image(systemName: "xmark").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.ink.opacity(0.7))
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Clear search")
@@ -249,13 +251,13 @@ struct SettingsView: View {
                     HStack(spacing: 14) {
                         Image(systemName: pick.icon)
                             .font(.system(size: 19, weight: .regular))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(Theme.ink)
                             .frame(width: 28)
                         VStack(alignment: .leading, spacing: 3) {
                             Text(pick.title)
                                 .font(.inter(16, .semibold))
                                 .tracking(-0.4)
-                                .foregroundStyle(.white)
+                                .foregroundStyle(Theme.ink)
                             Text(pick.group.path)
                                 .font(.inter(12, .medium))
                                 .foregroundStyle(SettingsLook.path)
@@ -269,7 +271,7 @@ struct SettingsView: View {
                 .buttonStyle(Pressable(scale: 0.98))
                 if index < list.count - 1 {
                     Rectangle()
-                        .fill(Color.white.opacity(0.08))
+                        .fill(Theme.ink.opacity(0.08))
                         .frame(height: 1)
                         .padding(.leading, 60)
                         .padding(.trailing, 18)
@@ -306,7 +308,7 @@ struct SettingsView: View {
         case .group(let group):
             NavigationLink(destination: { SettingsGroupPage(group: group) }, label: label)
         case .stats:
-            NavigationLink(destination: { StatsView() }, label: label)
+            NavigationLink(destination: { StatsView().darkPage() }, label: label)
         }
     }
 
@@ -334,7 +336,7 @@ struct SettingsView: View {
         } label: {
             Image(systemName: icon)
                 .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(gridView == grid ? .white : SettingsLook.path)
+                .foregroundStyle(gridView == grid ? Theme.ink : SettingsLook.path)
                 .frame(width: 44, height: 32)
                 .background(Capsule().fill(gridView == grid ? SettingsLook.selected : .clear))
         }
@@ -347,7 +349,7 @@ struct SettingsView: View {
         if matches.isEmpty {
             Text("Nothing matches \"\(query)\"")
                 .font(.inter(15, .medium))
-                .foregroundStyle(.white.opacity(0.6))
+                .foregroundStyle(Theme.ink.opacity(0.6))
                 .padding(.horizontal, 4)
                 .padding(.vertical, 16)
         } else {
@@ -444,11 +446,11 @@ struct SettingsTile: View {
             VStack(alignment: .leading, spacing: 8) {
                 Image(systemName: icon)
                     .font(.system(size: 22, weight: .regular))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Theme.ink)
                 Text(title)
                     .font(.inter(16, .medium))
                     .tracking(-0.3)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Theme.ink)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
             }
@@ -690,20 +692,24 @@ struct SettingEntry: Hashable {
     let group: SettingsGroup
 }
 
-/// Mochy's settings colours
+/// Mochy's settings colours, each with Android's light one beside it
 enum SettingsLook {
-    /// the bubble behind every row, #1C1C1E
-    static let bubble = Color(red: 0x1C / 255, green: 0x1C / 255, blue: 0x1E / 255)
+    private static func rgb(_ r: Int, _ g: Int, _ b: Int) -> UIColor {
+        UIColor(red: CGFloat(r) / 255, green: CGFloat(g) / 255, blue: CGFloat(b) / 255, alpha: 1)
+    }
+
+    /// the bubble behind every row, #1C1C1E (white on the light)
+    static let bubble = Color.look(rgb(0x1C, 0x1C, 0x1E), .white)
     /// the circle behind an icon, #333338
-    static let iconCircle = Color(red: 0x33 / 255, green: 0x33 / 255, blue: 0x38 / 255)
+    static let iconCircle = Color.look(rgb(0x33, 0x33, 0x38), rgb(0xED, 0xED, 0xF1))
     /// the tiles and the recommendations card, #1B1B1B
-    static let tile = Color(red: 0x1B / 255, green: 0x1B / 255, blue: 0x1B / 255)
+    static let tile = Color.look(rgb(0x1B, 0x1B, 0x1B), .white)
     /// the grey under a title and over each group, #8A8A8E
-    static let path = Color(red: 0x8A / 255, green: 0x8A / 255, blue: 0x8E / 255)
+    static let path = Color.look(rgb(0x8A, 0x8A, 0x8E), LightUi.muted)
     /// the search pill's grey writing, #77777D
-    static let placeholder = Color(red: 0x77 / 255, green: 0x77 / 255, blue: 0x7D / 255)
+    static let placeholder = Color.look(rgb(0x77, 0x77, 0x7D), rgb(0x9A, 0x9A, 0xA2))
     /// the picked side of the view switch, #3D3D41
-    static let selected = Color(red: 0x3D / 255, green: 0x3D / 255, blue: 0x41 / 255)
+    static let selected = Color.look(rgb(0x3D, 0x3D, 0x41), LightUi.soft)
 }
 
 struct SettingsIcon: View {
@@ -715,7 +721,7 @@ struct SettingsIcon: View {
             Circle().fill(SettingsLook.iconCircle)
             Image(systemName: name)
                 .font(.system(size: size * 0.45, weight: .semibold))
-                .foregroundStyle(.white)
+                .foregroundStyle(Theme.ink)
         }
         .frame(width: size, height: size)
     }
@@ -732,7 +738,7 @@ struct CategoryBubble: View {
             Text(title)
                 .font(.inter(17, .semibold))
                 .tracking(-0.5)
-                .foregroundStyle(.white)
+                .foregroundStyle(Theme.ink)
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 16)
@@ -752,8 +758,8 @@ struct SettingsResultRow: View {
         HStack(spacing: 11) {
             SettingsIcon(name: icon, size: 38)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.inter(16, .semibold)).tracking(-0.4).foregroundStyle(.white)
-                Text(path).font(.inter(12, .medium)).foregroundStyle(.white.opacity(0.55))
+                Text(title).font(.inter(16, .semibold)).tracking(-0.4).foregroundStyle(Theme.ink)
+                Text(path).font(.inter(12, .medium)).foregroundStyle(Theme.ink.opacity(0.55))
             }
             Spacer(minLength: 0)
         }
@@ -815,6 +821,7 @@ struct SettingsGroupPage: View {
         }
         .sheet(isPresented: $showReport) {
             ReportSheet()
+                .darkSheet()
         }
     }
 
@@ -828,7 +835,7 @@ struct SettingsGroupPage: View {
                             Text(me.name)
                                 .font(.inter(17, .semibold))
                                 .tracking(-0.4)
-                                .foregroundStyle(.white)
+                                .foregroundStyle(Theme.ink)
                             Text("@\(me.username) · \(me.friendCode)")
                                 .font(.inter(13, .medium))
                                 .foregroundStyle(SettingsKit.detail)
@@ -880,6 +887,7 @@ struct SettingsGroupPage: View {
 
     /// like Android's Customisation page
     @ViewBuilder private var customisationSection: some View {
+        LookCard()
         SettingsGroupCard(label: "Look", note: "Smooth mode keeps the live card finishes and moving banners still, for a smoother, cooler phone.") {
             SettingsToggleRow(icon: "light.max", title: "Ambient light", detail: "The song's colour glows behind every page", isOn: $ambientLight)
             SettingsToggleRow(icon: "tortoise", title: "Smooth mode", detail: "Fewer moving effects", isOn: $smoothMode)

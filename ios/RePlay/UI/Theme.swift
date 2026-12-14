@@ -3,25 +3,33 @@ import CoreImage.CIFilterBuiltins
 import SwiftUI
 import UIKit
 
-// Mochy's look: near-black, grey glass and white, in Inter, the font the Android app ships.
+// Mochy's look: near-black, grey glass and white, in Inter, the font the Android app ships. On a page drawn light
+// (Look.swift) each colour turns over to Android's light one: silver paper, white cards, near-black ink. Everywhere
+// else they're exactly the dark ones they always were.
 enum Theme {
-    static let background = Color(red: 0.027, green: 0.027, blue: 0.031)
-    static let surface = Color.white.opacity(0.07)
-    static let surfaceStrong = Color.white.opacity(0.12)
-    static let stroke = Color.white.opacity(0.09)
-    static let muted = Color.white.opacity(0.6)
+    static let background = Color.look(UIColor(red: 0.027, green: 0.027, blue: 0.031, alpha: 1), LightUi.paper)
+    static let surface = Color.look(UIColor(white: 1, alpha: 0.07), UIColor(white: 1, alpha: 0.92))
+    static let surfaceStrong = Color.look(UIColor(white: 1, alpha: 0.12), LightUi.soft)
+    static let stroke = Color.look(UIColor(white: 1, alpha: 0.09), UIColor(white: 0, alpha: 0.07))
+    static let muted = Color.look(UIColor(white: 1, alpha: 0.6), LightUi.muted)
     /// section titles like "Recently Played"
-    static let label = Color.white.opacity(0.69)
-    static let accent = Color.white
-    static let accent2 = Color(white: 0.78)
+    static let label = Color.look(UIColor(white: 1, alpha: 0.69), LightUi.ink.withAlphaComponent(0.72))
+    static let accent = Color.look(.white, LightUi.ink)
+    static let accent2 = Color.look(UIColor(white: 0.78, alpha: 1), UIColor(red: 0x3A / 255, green: 0x3A / 255, blue: 0x40 / 255, alpha: 1))
+    /// writing and icons on the page: white on the dark, near-black on the light
+    static let ink = Color.look(.white, LightUi.ink)
+    /// writing on something filled with ink or the gradient: black on the dark's white pills, white on the light's black ones
+    static let onInk = Color.look(.black, .white)
     /// the light pill on Home ("View →") and the ink on it
-    static let pillFill = Color.white.opacity(0.64)
-    static let pillInk = Color(red: 0.184, green: 0.184, blue: 0.184)
+    static let pillFill = Color.look(UIColor(white: 1, alpha: 0.64), LightUi.ink)
+    static let pillInk = Color.look(UIColor(red: 0.184, green: 0.184, blue: 0.184, alpha: 1), .white)
     /// how far everything sits in from the screen's edges on Home, like the Android app
     static let inset: CGFloat = 36
 
     static var gradient: LinearGradient {
-        LinearGradient(colors: [Color(white: 0.96), Color(white: 0.82)], startPoint: .topLeading, endPoint: .bottomTrailing)
+        LinearGradient(colors: [.look(UIColor(white: 0.96, alpha: 1), UIColor(red: 0x2A / 255, green: 0x2A / 255, blue: 0x2E / 255, alpha: 1)),
+                                .look(UIColor(white: 0.82, alpha: 1), LightUi.ink)],
+                       startPoint: .topLeading, endPoint: .bottomTrailing)
     }
 
     static func statusColor(_ status: String) -> Color {
@@ -41,7 +49,7 @@ struct Artwork: View {
 
     var body: some View {
         Rectangle()
-            .fill(Color.white.opacity(0.05))
+            .fill(Theme.ink.opacity(0.05))
             .overlay {
                 AsyncImage(url: url, transaction: Transaction(animation: .easeOut(duration: 0.25))) { phase in
                     switch phase {
@@ -140,7 +148,7 @@ struct EqualizerBars: View {
 struct Pill: View {
     let title: String
     var icon: String? = nil
-    var iconColor: Color = .white
+    var iconColor: Color = Theme.ink
     var filled = false
 
     var body: some View {
@@ -152,7 +160,7 @@ struct Pill: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .foregroundStyle(filled ? Color.black : Color.white)
+        .foregroundStyle(filled ? Theme.onInk : Theme.ink)
         .background {
             if filled {
                 Capsule().fill(Theme.gradient)
@@ -176,7 +184,8 @@ struct AirPlayButton: UIViewRepresentable {
     func makeUIView(context: Context) -> AVRoutePickerView {
         let view = AVRoutePickerView()
         view.tintColor = .white
-        view.activeTintColor = UIColor(Theme.accent)
+        // the player is always dark, so the lit icon is always white
+        view.activeTintColor = .white
         view.prioritizesVideoDevices = false
         return view
     }

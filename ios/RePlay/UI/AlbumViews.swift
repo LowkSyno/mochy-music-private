@@ -522,11 +522,11 @@ struct AlbumChip: View {
             }
             Text(text).font(.inter(11, .semibold))
         }
-        .foregroundStyle(.white.opacity(0.62))
+        .foregroundStyle(Theme.ink.opacity(0.62))
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.white.opacity(0.10)))
-        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(Color.white.opacity(0.10), lineWidth: 1))
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.ink.opacity(0.10)))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(Theme.ink.opacity(0.10), lineWidth: 1))
     }
 }
 
