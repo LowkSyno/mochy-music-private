@@ -35,6 +35,7 @@ enum AppTab: String, Hashable, CaseIterable {
 struct RootView: View {
     @State private var tab: AppTab = .home
     @State private var showReport = false
+    @State private var intro = LaunchIntro.shouldPlay
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("rp.shakeToReport") private var shakeToReport = true
 
@@ -86,6 +87,12 @@ struct RootView: View {
         }
         .overlay(alignment: .top) {
             ToastView()
+        }
+        // the opening: the launch screen's mark flying into Home's logo
+        .overlay {
+            if intro {
+                LaunchIntro { intro = false }
+            }
         }
         // what the DJ is saying, just above the mini player
         .overlay(alignment: .bottom) {
@@ -256,12 +263,15 @@ extension View {
     /// Mochy's floating chrome. On iOS 26 and newer it's Apple's real Liquid Glass, a touch darker so
     /// the white icons stay easy to read over bright covers; before that, dark frosted glass with a
     /// fine light edge and a soft shadow
+    /// The light on its rim moves as you tip the phone, like Android's glass bars.
     @ViewBuilder
     func mochyGlass<S: InsettableShape>(_ shape: S) -> some View {
         if #available(iOS 26.0, *) {
             glassEffect(.regular.tint(Color.black.opacity(0.2)).interactive(), in: shape)
+                .overlay { TiltSheen(shape: shape) }
         } else {
             mochyFrost(shape)
+                .overlay { TiltSheen(shape: shape) }
         }
     }
 
@@ -280,6 +290,61 @@ extension View {
             )
         )
         .shadow(color: .black.opacity(0.38), radius: 18, y: 8)
+    }
+}
+
+/// The light catching the floating glass's edge. It sits up and a little to the left, and slides round the
+/// rim as the phone tips (it settles back once you hold still), like Android's glass bars and Apple's own.
+/// The motion sensor only runs while the app is on screen, and never in Smooth mode.
+struct TiltSheen<S: InsettableShape>: View {
+    let shape: S
+
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage(SmoothMode.key) private var smooth = false
+    @State private var visible = false
+    @State private var listening = false
+
+    private var tilt: DeviceTilt { DeviceTilt.shared }
+    private var wanted: Bool { visible && scenePhase == .active && !smooth && !reduceMotion }
+
+    var body: some View {
+        // in half degree steps, so a phone jittering in the hand doesn't redraw the bar for nothing
+        let rx = (tilt.rotationX * 2).rounded() / 2
+        let ry = (tilt.rotationY * 2).rounded() / 2
+        var x = -0.45 + ry / 14 * 0.9
+        var y = -0.89 + rx / 14 * 0.7
+        let length = max((x * x + y * y).squareRoot(), 0.001)
+        x /= length
+        y /= length
+        return shape
+            .strokeBorder(
+                LinearGradient(stops: [.init(color: .white.opacity(0.5), location: 0),
+                                       .init(color: .white.opacity(0.1), location: 0.4),
+                                       .init(color: .white.opacity(0.02), location: 0.7),
+                                       .init(color: .white.opacity(0.18), location: 1)],
+                               startPoint: UnitPoint(x: 0.5 + x * 0.5, y: 0.5 + y * 0.5),
+                               endPoint: UnitPoint(x: 0.5 - x * 0.5, y: 0.5 - y * 0.5)),
+                lineWidth: 1
+            )
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .onAppear { visible = true; follow() }
+            .onDisappear { visible = false; follow() }
+            .onChange(of: scenePhase) { follow() }
+            .onChange(of: smooth) { follow() }
+            .onChange(of: reduceMotion) { follow() }
+    }
+
+    /// starts or stops the motion sensor so it only runs while this can be seen
+    private func follow() {
+        if wanted && !listening {
+            listening = true
+            tilt.start()
+        } else if !wanted && listening {
+            listening = false
+            tilt.stop()
+        }
     }
 }
 

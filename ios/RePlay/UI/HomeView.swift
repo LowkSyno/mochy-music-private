@@ -9,6 +9,7 @@ struct HomeView: View {
     private var library: Library { Library.shared }
     private var social: Social { Social.shared }
     private var player: Player { Player.shared }
+    private var forYou: ForYou { ForYou.shared }
 
     var body: some View {
         NavigationStack {
@@ -27,12 +28,31 @@ struct HomeView: View {
                     if !library.recent.isEmpty {
                         songShelf(title: "Recently Played", songs: Array(library.recent.prefix(15)), playsAsList: true)
                     }
+                    ForEach(forYou.rows(of: .mix)) { row in
+                        ForYouShelf(row: row)
+                    }
                     PodcastHomeShelf()
                     if !library.liked.isEmpty {
                         likedMix
                     }
-                    ForEach(shelves) { shelf in
+                    // "Because you played …" rows dealt out between YouTube's own, like Spotify mixes them in
+                    let because: [ForYou.Row] = forYou.rows(of: .because)
+                    ForEach(Array(shelves.enumerated()), id: \.element.id) { index, shelf in
+                        if index % 2 == 0, let row = because[safe: index / 2] {
+                            ForYouShelf(row: row)
+                        }
                         shelfView(shelf)
+                        if index == 2 {
+                            ForEach(forYou.rows(of: .forgotten)) { row in
+                                ForYouShelf(row: row)
+                            }
+                        }
+                    }
+                    // the rows there weren't enough of YouTube's to deal out between (offline, or still loading)
+                    let leftover: [ForYou.Row] = Array(because.dropFirst((shelves.count + 1) / 2))
+                        + (shelves.count >= 3 ? [] : forYou.rows(of: .forgotten))
+                    ForEach(leftover) { row in
+                        ForYouShelf(row: row)
                     }
                     if loading && shelves.isEmpty {
                         ProgressView()
@@ -63,10 +83,15 @@ struct HomeView: View {
             .ignoresSafeArea(edges: .top)
             .barRoom(20)
             .background(Theme.background.ignoresSafeArea())
-            .refreshable { await load() }
+            .refreshable {
+                Task { await ForYou.shared.refresh(force: true) }
+                await load()
+            }
             .task {
                 if shelves.isEmpty { await load() }
             }
+            // every time you come back to Home: made again if your listening has moved on
+            .onAppear { Task { await ForYou.shared.refresh() } }
             .navigationDestination(for: MusicList.self) { list in
                 MusicListView(list: list)
             }
@@ -177,6 +202,49 @@ struct HomeView: View {
                             }
                             .buttonStyle(Pressable())
                         }
+                    }
+                }
+                .padding(.horizontal, Theme.inset)
+            }
+        }
+    }
+}
+
+/// One made-for-you row. "Because you played" ones say so over the title, with the song's tiny cover,
+/// like Android's hero label; tapping a song plays the row from there.
+struct ForYouShelf: View {
+    let row: ForYou.Row
+
+    private var player: Player { Player.shared }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if let reason = row.reason, let seed = row.seed {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(reason.uppercased())
+                        .font(.inter(11, .semibold))
+                        .tracking(0.4)
+                        .foregroundStyle(Theme.muted)
+                    HStack(spacing: 8) {
+                        Artwork(url: seed.artworkSmall, corner: 5)
+                            .frame(width: 22, height: 22)
+                        Text(seed.title)
+                            .font(.inter(16, .bold))
+                            .tracking(-0.96)
+                            .foregroundStyle(Theme.label)
+                            .lineLimit(1)
+                    }
+                }
+                .padding(.horizontal, Theme.inset)
+                .padding(.bottom, 2)
+                .accessibilityElement(children: .combine)
+            } else {
+                HomeSectionHeader(title: row.title)
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(alignment: .top, spacing: HomeCard.spacing) {
+                    ForEach(row.songs) { song in
+                        SongCard(song: song) { player.play(song, in: row.songs) }
                     }
                 }
                 .padding(.horizontal, Theme.inset)

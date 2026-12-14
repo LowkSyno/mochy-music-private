@@ -39,7 +39,7 @@ struct ProfileView: View {
                     }
                     .buttonStyle(Pressable(scale: 0.96))
 
-                    SectionHeading(text: "mochy stuff")
+                    SectionHeading(text: "RePlay stuff")
                     VStack(spacing: 12) {
                         VersionCard()
                         Button { showAbout = true } label: { creditsCard }
@@ -225,7 +225,7 @@ struct ProfileView: View {
     }
 }
 
-/// "What you want to do?", "mochy stuff"
+/// "What you want to do?", "RePlay stuff"
 private struct SectionHeading: View {
     let text: String
 

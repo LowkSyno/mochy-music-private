@@ -47,7 +47,11 @@ targets:
         CFBundleDisplayName: "Re:Play"
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        UILaunchScreen: {}
+        # the opening screen: Re:Play's mark on black, which the app then flies into Home's logo
+        UILaunchScreen:
+          UIColorName: LaunchBackground
+          UIImageName: LaunchMark
+          UIImageRespectsSafeAreaInsets: false
         UIBackgroundModes: [audio, fetch]
         BGTaskSchedulerPermittedIdentifiers: [com.replay.music.refresh]
         NSSupportsLiveActivities: true

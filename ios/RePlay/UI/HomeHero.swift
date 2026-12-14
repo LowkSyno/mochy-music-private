@@ -11,6 +11,8 @@ struct HomeHero: View {
 
     @State private var page = 0
     @State private var touched = Date.distantPast
+    @State private var profileOpen = false
+    @State private var goTo: ProfileQuickDestination?
 
     private var dj: DJ { DJ.shared }
     private var library: Library { Library.shared }
@@ -63,6 +65,25 @@ struct HomeHero: View {
         .containerRelativeFrame(.vertical) { height, _ in height * 0.6 }
         .overlay(alignment: .top) { topBar }
         .onChange(of: page) { touched = Date() }
+        // the profile popup draws its own grow-out-of-the-picture, so the cover's slide up is switched off
+        .fullScreenCover(isPresented: $profileOpen) {
+            ProfileQuickPopup { to, replayPage in
+                var quiet = Transaction()
+                quiet.disablesAnimations = true
+                withTransaction(quiet) { profileOpen = false }
+                if replayPage { tab = .settings }
+                goTo = to
+            }
+            .presentationBackground(.clear)
+        }
+        .navigationDestination(item: $goTo) { destination in
+            switch destination {
+            case .editProfile: SettingsGroupPage(group: .profile)
+            case .customisation: SettingsGroupPage(group: .customisation)
+            case .settings: SettingsView()
+            case .stats: StatsView()
+            }
+        }
         // moves on by itself every few seconds, unless you just swiped
         .task(id: count) {
             while !Task.isCancelled {
@@ -140,12 +161,18 @@ struct HomeHero: View {
                 .scaledToFit()
                 .frame(width: 32, height: 32)
                 .foregroundStyle(.white)
+                // hidden while the opening's mark flies in, which lands right here
+                .opacity(LaunchState.shared.markFlying ? 0 : 1)
             Spacer()
             Button {
-                tab = .settings
+                Haptics.tap()
+                var quiet = Transaction()
+                quiet.disablesAnimations = true
+                withTransaction(quiet) { profileOpen = true }
             } label: {
                 profilePicture
             }
+            .accessibilityLabel("Your profile")
             .buttonStyle(Pressable())
         }
         .padding(.horizontal, Theme.inset - 2)

@@ -218,19 +218,10 @@ struct PlayerView: View {
             // once the video plays the cover steps aside; the spot stays, for swiping songs
             .opacity(showsVideo ? 0 : 1)
             if video.isOn, !player.isPodcast {
-                // the video itself, sharp and whole at its own shape, in the middle of the cover's spot with its
-                // blur all round it, like Android, instead of zoomed in to fill the screen
-                VideoSurface(fill: false)
-                    .frame(width: width, height: width * 9 / 16)
-                    // top and bottom melt into the glow, so a video with its own black bars (lots of them
-                    // have) doesn't sit there as a hard box
-                    .mask(
-                        LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.14),
-                                               .init(color: .black, location: 0.86), .init(color: .clear, location: 1)],
-                                       startPoint: .top, endPoint: .bottom)
-                    )
-                    .frame(width: width, height: max(height - top, 1))
-                    .padding(.top, top)
+                // the video itself, filling the cover's whole spot edge to edge (the sides cut off) and fading
+                // into its own blur under the controls, like the Android player
+                VideoSurface(fill: true)
+                    .frame(width: width, height: height)
                     .opacity(showsVideo ? 1 : 0)
                     .allowsHitTesting(false)
             }
@@ -240,7 +231,7 @@ struct PlayerView: View {
         .animation(.easeInOut(duration: 0.45), value: showsVideo)
         // fades into the colour below instead of ending on a hard edge; a video keeps more of itself before the fade
         .mask(
-            LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: showsVideo ? 0.82 : 0.62),
+            LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: showsVideo ? 0.7 : 0.62),
                                    .init(color: .clear, location: 1)],
                            startPoint: .top, endPoint: .bottom)
         )
