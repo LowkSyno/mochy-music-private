@@ -774,6 +774,7 @@ struct SettingsGroupPage: View {
     @AppStorage(LiveLyrics.settingKey) private var liveLyrics = false
     @AppStorage(Downloads.autoLikesKey) private var downloadLikes = false
     @AppStorage(Player.movingCoversKey) private var movingCovers = true
+    @AppStorage(LockLoops.onKey) private var lockLoops = true
     @AppStorage(AmbientLightView.key) private var ambientLight = true
     @AppStorage(SmoothMode.key) private var smoothMode = false
     @AppStorage(CardFinish.key) private var cardFinish = CardFinish.graphite.rawValue
@@ -900,6 +901,13 @@ struct SettingsGroupPage: View {
             SettingsToggleRow(icon: "headphones", title: "Resume on Bluetooth", detail: "Earbuds or the car connect, music plays", isOn: $resumeOnBluetooth)
             SettingsToggleRow(icon: "speaker.slash", title: "Pause when muted", detail: "Volume to zero pauses, turn it up to play", isOn: $pauseWhenMuted)
         }
+        SettingsGroupCard(label: "Sound", note: "8D audio takes the song slowly round your head. Best on headphones.") {
+            SettingsToggleRow(icon: "arrow.triangle.2.circlepath", title: "8D audio", isOn: Binding(
+                get: { EightD.shared.isOn },
+                set: { EightD.shared.setOn($0) }
+            ))
+            SettingsLinkRow(icon: "slider.horizontal.3", title: "8D settings", detail: "Speed, depth and room") { EightDSettingsView() }
+        }
         SettingsGroupCard(label: "Queue") {
             SettingsToggleRow(icon: "clock.arrow.circlepath", title: "Remember what was playing", detail: "Picks up your queue after a restart", isOn: $rememberQueue)
             SettingsToggleRow(icon: "shuffle", title: "Keep shuffle on", detail: "Tapping a song doesn't turn shuffle off", isOn: $keepShuffle)
@@ -921,6 +929,12 @@ struct SettingsGroupPage: View {
                           note: "Adds a second card under the iPhone's own music player, with the line being sung, on your Lock Screen and in the Dynamic Island. The cover fills the Lock Screen either way.") {
             SettingsToggleRow(icon: "music.note.list", title: "Live lyrics on the Lock Screen", isOn: $liveLyrics)
         }
+        if #available(iOS 26.0, *) {
+            SettingsGroupCard(label: "Moving wallpaper",
+                              note: "While a song plays, your Lock Screen moves: the album's moving cover, the song's canvas, or, when it has neither, its cover drifting slowly with soft specks of light. Made on your iPhone while Re:Play is open, the next songs ahead of time, so they're ready once it's locked. Starts from the next song; off in Low Power Mode.") {
+                SettingsToggleRow(icon: "sparkles", title: "Moving Lock Screen for every song", isOn: $lockLoops)
+            }
+        }
         SettingsGroupCard(label: "Player", note: movingCoversNote) {
             SettingsToggleRow(icon: "play.rectangle", title: "Moving covers", isOn: $movingCovers)
             SettingsLinkRow(icon: "square.stack.3d.up", title: "Canvas", detail: "Where moving covers come from") { CanvasOrderView() }
@@ -934,7 +948,7 @@ struct SettingsGroupPage: View {
     private var movingCoversNote: String {
         let base = "A song's music video plays in the full screen player in step with the song, lighter on mobile data; without one, the album's moving cover plays when Apple Music has one"
         if #available(iOS 26.0, *) {
-            return base + ". For your Lock Screen they're saved on Wi-Fi only, about 10-30 MB a song, and old ones get cleared out. Off in Low Power Mode."
+            return base + ". Apple's moving covers are saved for your Lock Screen on Wi-Fi only, about 10-30 MB a song, and old ones get cleared out. Off in Low Power Mode."
         }
         return base + ". Skipped in Low Power Mode. On iOS 26 it plays on the Lock Screen too."
     }

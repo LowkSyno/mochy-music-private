@@ -365,6 +365,11 @@ struct PlayerView: View {
                 Button { videoPick = song } label: {
                     Label("Wrong video?", systemImage: "film.stack")
                 }
+                // 8D audio: the song circles around your head
+                Toggle(isOn: Binding(get: { EightD.shared.isOn }, set: { EightD.shared.setOn($0) })) {
+                    Label(EightD.shared.isOn && !EightD.shared.reachesSong ? "8D audio (not on this song)" : "8D audio",
+                          systemImage: "arrow.triangle.2.circlepath")
+                }
                 if VideoMode.shared.isOn {
                     // the sizes this video comes in, with the one really playing ticked
                     Picker(selection: Binding(get: { VideoMode.shared.shownQuality },

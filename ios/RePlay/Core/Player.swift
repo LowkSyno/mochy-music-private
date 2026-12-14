@@ -83,6 +83,11 @@ final class Player {
     /// the iOS 26 Lock Screen's moving cover entries, made once per song (the now playing info is
     /// refreshed often, and a new cover object every time could restart the video)
     @ObservationIgnored private var lockMotion: (entries: [String: Any], songId: String)?
+    /// iOS 26: the song a moving Lock Screen wallpaper is wanted for (LockLoops), with its canvas if it has one
+    @ObservationIgnored private var lockWanted: (songId: String, canvas: URL?)?
+    /// the LockLoops wallpaper on the Lock Screen now, so the same one isn't handed over again (that restarts it)
+    @ObservationIgnored private var lockLoopKey: String?
+    @ObservationIgnored private var lockLoopTask: Task<Void, Never>?
     @ObservationIgnored private var seeking = false
     @ObservationIgnored private var listened: Double = 0
     /// seconds of the current song heard; at 30 it counts as a play (for the DJ)
@@ -265,6 +270,9 @@ final class Player {
         movingCover = nil
         movingCoverBackup = nil
         lockMotion = nil
+        lockWanted = nil
+        lockLoopKey = nil
+        lockLoopTask?.cancel()
         resumeAt = nil
         updateNowPlaying()
         Social.shared.nowPlaying(nil)
@@ -436,6 +444,8 @@ final class Player {
         item.audioTimePitchAlgorithm = .timeDomain
         // AirPods can turn the stereo into spatial audio, with head tracking (Control Center → Spatialize Stereo)
         item.allowedAudioSpatializationFormats = .monoStereoAndMultichannel
+        // 8D audio, when it's on, takes the song's sound round in a circle (only a song that comes as one file)
+        EightD.shared.songStarted(item, oneFile: !stream.isHLS)
         player.defaultRate = Float(currentSpeed)
         let songId = song.id
         statusObservation = item.observe(\.status, options: [.new]) { [weak self] observed, _ in
@@ -609,6 +619,8 @@ final class Player {
             self.cover = image
             self.coverFor = song.id
             self.updateNowPlaying()
+            // a moving Lock Screen wallpaper made from the cover was waiting for it (or for a better one)
+            self.makeLockLoop()
             // the live lyrics card takes its colours and little cover from it
             LiveLyrics.shared.cover(image, for: song.id)
         }
@@ -639,14 +651,23 @@ final class Player {
         return better
     }
 
-    /// finds the album's moving cover on Apple Music; on iOS 26 saves it for the Lock Screen too
+    /// finds the album's moving cover on Apple Music; on iOS 26 saves it for the Lock Screen too. A song without one
+    /// gets a moving Lock Screen wallpaper all the same: its canvas cut to shape, or one made from its cover (LockLoops).
     private func loadMovingCover(for song: Song) {
         motionTask?.cancel()
+        lockLoopTask?.cancel()
         movingCover = nil
         movingCoverBackup = nil
         lockMotion = nil
+        lockWanted = nil
+        lockLoopKey = nil
         let on = UserDefaults.standard.object(forKey: Self.movingCoversKey) as? Bool ?? true
-        guard on, !isPodcast, !ProcessInfo.processInfo.isLowPowerModeEnabled else { return }
+        guard !isPodcast, !ProcessInfo.processInfo.isLowPowerModeEnabled else { return }
+        guard on else {
+            // no moving covers in the player, but the Lock Screen can still have one made from the cover
+            wantLockLoop(for: song, canvas: nil)
+            return
+        }
         // Apple Music first unless Settings → Canvas puts another source ahead of it or switches it off
         let appleFirst = CanvasOrder.enabled.first == .apple
         let appleLater = !appleFirst && CanvasOrder.isOn(.apple)
@@ -654,7 +675,7 @@ final class Player {
             let apple = appleFirst ? await AppleMusicArt.shared.motion(title: song.title, album: song.album, artist: song.artist) : nil
             guard !Task.isCancelled, let self, self.current?.id == song.id else { return }
             guard let found = apple else {
-                // no Apple Music moving cover yet: Mochy's other canvas sources, in the player only
+                // no Apple Music moving cover yet: Mochy's other canvas sources
                 var other = await CanvasSources.shared.find(for: song)
                 if other == nil, appleLater,
                    let late = await AppleMusicArt.shared.motion(title: song.title, album: song.album, artist: song.artist) {
@@ -662,6 +683,8 @@ final class Player {
                 }
                 guard !Task.isCancelled, self.current?.id == song.id else { return }
                 self.movingCover = other
+                // the Lock Screen gets it too, cut to its shape, or one made from the cover when there's none
+                self.wantLockLoop(for: song, canvas: other)
                 return
             }
             let stream = found.tall ?? found.square
@@ -682,8 +705,56 @@ final class Player {
                 Player.addMovingCover(to: &entries, square: square, tall: tall, preview: preview ?? self.cover, id: song.id)
                 self.lockMotion = (entries, song.id)
                 self.updateNowPlaying()
+            } else {
+                // Apple's couldn't be saved (that's on Wi-Fi only): one made from the cover instead
+                self.wantLockLoop(for: song, canvas: nil)
             }
         }
+    }
+
+    /// iOS 26: asks for a moving Lock Screen wallpaper from LockLoops, the canvas cut to shape or one made from the cover
+    private func wantLockLoop(for song: Song, canvas: URL?) {
+        guard LockLoops.isOn, current?.id == song.id else { return }
+        lockWanted = (song.id, canvas)
+        makeLockLoop()
+    }
+
+    /// Shows the wanted wallpaper: one made before straight away, then (with the app open and the cover in) the right one
+    /// made if it isn't yet, and the next songs' made ahead. A locked phone can't make any (iOS keeps the video encoder
+    /// from apps in the background), so the ones made ahead are what it gets.
+    private func makeLockLoop() {
+        guard #available(iOS 26.0, *), let wanted = lockWanted, let song = current, song.id == wanted.songId else { return }
+        let open = UIApplication.shared.applicationState == .active
+        let still = coverFor == song.id ? cover : nil
+        lockLoopTask?.cancel()
+        lockLoopTask = Task { [weak self] in
+            if let made = await LockLoops.shared.ready(for: song, canvas: wanted.canvas) {
+                guard !Task.isCancelled else { return }
+                self?.showLockLoop(made, for: song)
+            }
+            guard open, let still else { return }
+            // a moment first, so skipping through songs doesn't make one for each
+            try? await Task.sleep(nanoseconds: 1_200_000_000)
+            guard !Task.isCancelled else { return }
+            if let made = await LockLoops.shared.loop(for: song, cover: still, canvas: wanted.canvas) {
+                guard !Task.isCancelled else { return }
+                self?.showLockLoop(made, for: song)
+            }
+            guard !Task.isCancelled, let next = self?.upNext.prefix(3) else { return }
+            await LockLoops.shared.prepare(Array(next))
+        }
+    }
+
+    private func showLockLoop(_ made: LockLoops.Loop, for song: Song) {
+        guard #available(iOS 26.0, *), current?.id == song.id, lockWanted?.songId == song.id else { return }
+        // the same one again stays as it is, so the video on the Lock Screen doesn't start over
+        if lockLoopKey == made.key, lockMotion?.songId == song.id { return }
+        lockLoopKey = made.key
+        var entries: [String: Any] = [:]
+        let still = UIImage(contentsOfFile: made.still.path) ?? cover
+        Player.addMovingCover(to: &entries, square: made.square, tall: made.tall, preview: still, id: "\(song.id)-\(made.key)")
+        lockMotion = (entries, song.id)
+        updateNowPlaying()
     }
 
     // MARK: - system hooks
@@ -794,6 +865,12 @@ final class Player {
             MainActor.assumeIsolated {
                 guard let self, let ended, ended === self.player.currentItem else { return }
                 self.finished()
+            }
+        })
+        // back in the app: the Lock Screen wallpaper the locked phone couldn't make gets made now
+        observers.append(NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.makeLockLoop()
             }
         })
     }
