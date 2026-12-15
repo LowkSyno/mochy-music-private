@@ -304,7 +304,7 @@ struct PlayerView: View {
                         .lineLimit(1)
                         .frame(height: 28)
                     if !player.isPodcast {
-                        FormatBadge(text: "AAC")
+                        FormatBadge(text: player.quality)
                     }
                 }
                 Text(player.current?.artist ?? "")

@@ -666,10 +666,11 @@ final class Social {
         let row: [String: Any] = [
             "user_id": mine.id,
             "status": shown,
-            "song_id": Social.orNull(song?.id),
+            // your own files (Library → My files) only exist on this phone: friends see the name, not a link to play it
+            "song_id": Social.orNull(MyFiles.isFile(song?.id) ? nil : song?.id),
             "song_title": Social.orNull(song?.title),
             "song_artist": Social.orNull(song?.artist),
-            "song_artwork": Social.orNull(song?.artworkSmall?.absoluteString),
+            "song_artwork": Social.orNull(MyFiles.isFile(song?.id) ? nil : song?.artworkSmall?.absoluteString),
             "jam_code": Social.orNull(room),
             "updated_at": ISO8601DateFormatter().string(from: Date()),
         ]

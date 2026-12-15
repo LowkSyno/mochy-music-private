@@ -162,6 +162,9 @@ final class Player {
         Podcasts.shared.isEpisode(current?.id) ? Podcasts.shared.speed : 1
     }
 
+    /// the sound of the song playing now, for the player's badge: the real bitrate, never a made-up "lossless"
+    private(set) var quality = "AAC"
+
     var isPodcast: Bool { Podcasts.shared.isEpisode(current?.id) }
 
     func skip(by seconds: Double) {
@@ -408,6 +411,17 @@ final class Player {
     }
 
     private func start(_ song: Song) async {
+        // your own file from Library → My files: plays from the phone at its own quality
+        if MyFiles.isFile(song.id) {
+            guard let file = MyFiles.shared.url(for: song.id) else {
+                failed(song, because: "That file isn't on this iPhone any more")
+                return
+            }
+            triedClients.insert("file")
+            attach(Stream(url: file, userAgent: "", client: "file", quality: MyFiles.shared.format(of: song.id)), for: song)
+            prefetchNext()
+            return
+        }
         // a downloaded song plays from the phone: no internet needed
         if let file = Downloads.shared.localAudio(for: song.id), !triedClients.contains("offline") {
             triedClients.insert("offline")
@@ -437,6 +451,7 @@ final class Player {
 
     private func attach(_ stream: Stream, for song: Song) {
         realLength = stream.length
+        quality = stream.quality ?? "AAC"
         let asset = AVURLAsset(url: stream.url, options: ["AVURLAssetHTTPHeaderFieldsKey": ["User-Agent": stream.userAgent]])
         let item = AVPlayerItem(asset: asset)
         item.preferredForwardBufferDuration = 30
@@ -526,7 +541,8 @@ final class Player {
     }
 
     private func prefetchNext() {
-        guard let next = queue[safe: index + 1], streams[next.id] == nil, Downloads.shared.localAudio(for: next.id) == nil else { return }
+        guard let next = queue[safe: index + 1], !MyFiles.isFile(next.id), streams[next.id] == nil,
+              Downloads.shared.localAudio(for: next.id) == nil else { return }
         Task { [weak self] in
             guard let stream = try? await YouTube.shared.stream(for: next.id) else { return }
             self?.streams[next.id] = (stream, Date())
@@ -534,7 +550,7 @@ final class Player {
     }
 
     private func fetchRadio(after videoId: String) {
-        guard radioTask == nil else { return }
+        guard radioTask == nil, !MyFiles.isFile(videoId) else { return }
         radioTask = Task { [weak self] in
             let more = (try? await YouTube.shared.radio(after: videoId)) ?? []
             guard let self else { return }

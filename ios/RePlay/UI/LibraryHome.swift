@@ -220,6 +220,12 @@ struct LibraryView: View {
                     }
                 }
                 podcastsCard
+                NavigationLink {
+                    MyFilesView().darkPage()
+                } label: {
+                    LibraryWideCard(title: "My files", count: MyFiles.shared.songs.isEmpty ? nil : MyFiles.shared.songs.count,
+                                    covers: MyFiles.shared.songs.prefix(4).compactMap(\.artworkSmall))
+                }
             }
             .buttonStyle(Pressable(scale: 0.97))
         }

@@ -458,7 +458,16 @@ actor YouTube {
 
     // MARK: - playable link
 
+    /// Settings → Playback → Best quality: the highest bitrate YouTube offers, and your YouTube Music sign-in first when
+    /// you have one (Premium accounts get 256k instead of 128k)
+    static let bestQualityKey = "rp.bestQuality"
+    static var bestQuality: Bool { UserDefaults.standard.object(forKey: bestQualityKey) as? Bool ?? true }
+
     func stream(for videoId: String, skipping: Set<String> = []) async throws -> Stream {
+        if YouTube.bestQuality, YouTubeKeychain.read() != nil,
+           let stream = try? await streamOnce(for: videoId, skipping: skipping, signed: true) {
+            return stream
+        }
         do {
             return try await streamOnce(for: videoId, skipping: skipping)
         } catch YouTubeError.noStream(let reason) where YouTube.isBotCheck(reason) {
@@ -505,21 +514,24 @@ actor YouTube {
                 let formats = json["streamingData"]["adaptiveFormats"].array
                 // AAC in mp4 is what iPhones play natively; 140 is the usual 128k one
                 let audio = formats.filter { ($0["mimeType"].string ?? "").hasPrefix("audio/mp4") && $0["url"].string != nil }
-                let best = audio.first { $0["itag"].int == 140 }
-                    ?? audio.max { ($0["bitrate"].int ?? 0) < ($1["bitrate"].int ?? 0) }
+                let highest = audio.max { ($0["bitrate"].int ?? 0) < ($1["bitrate"].int ?? 0) }
+                let best = YouTube.bestQuality ? highest : (audio.first { $0["itag"].int == 140 } ?? highest)
                 let hls = json["streamingData"]["hlsManifestUrl"].string.flatMap { URL(string: $0) }
                 let length = YouTube.realLength(of: best, in: json)
                 // the iPhone client's direct links can be refused without extra tokens; its HLS ones play fine
                 if client.name == "IOS", let hls {
                     let audioOnly = await audioPlaylist(in: hls, userAgent: client.userAgent)
-                    return Stream(url: audioOnly ?? hls, userAgent: client.userAgent, client: client.tag, isHLS: true, length: length)
+                    return Stream(url: audioOnly ?? hls, userAgent: client.userAgent, client: client.tag, isHLS: true, length: length,
+                                  quality: "AAC")
                 }
                 if let link = best?["url"].string, let url = URL(string: YouTube.withPlaybackNonce(link)) {
-                    return Stream(url: url, userAgent: client.userAgent, client: client.tag, length: length)
+                    return Stream(url: url, userAgent: client.userAgent, client: client.tag, length: length,
+                                  quality: YouTube.qualityLabel(of: best))
                 }
                 if let hls {
                     let audioOnly = await audioPlaylist(in: hls, userAgent: client.userAgent)
-                    return Stream(url: audioOnly ?? hls, userAgent: client.userAgent, client: client.tag, isHLS: true, length: length)
+                    return Stream(url: audioOnly ?? hls, userAgent: client.userAgent, client: client.tag, isHLS: true, length: length,
+                                  quality: "AAC")
                 }
                 await AppLog.note("\(client.tag) gave no playable audio")
             } catch {
@@ -529,6 +541,12 @@ actor YouTube {
         }
         if sawBotCheck && !YouTube.isBotCheck(reason) { reason = "Sign in to confirm you’re not a bot" }
         throw YouTubeError.noStream(reason)
+    }
+
+    /// the real bitrate YouTube reports for the file, e.g. "AAC 129k"; just "AAC" when it doesn't say
+    static func qualityLabel(of format: J?) -> String {
+        guard let bits = format?["averageBitrate"].int ?? format?["bitrate"].int, bits > 0 else { return "AAC" }
+        return "AAC \(Int((Double(bits) / 1000).rounded()))k"
     }
 
     /// How long a song's audio really is, from the numbers YouTube sends with it: the audio file's own length, else

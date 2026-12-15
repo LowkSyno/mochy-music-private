@@ -13,7 +13,7 @@ struct Song: Codable, Hashable, Identifiable {
 
     /// a sharper cover than the tiny one YouTube lists
     var artworkLarge: URL? {
-        Song.sized(artwork, 720) ?? URL(string: "https://i.ytimg.com/vi/\(id)/hqdefault.jpg")
+        Song.sized(artwork, 720) ?? (MyFiles.isFile(id) ? nil : URL(string: "https://i.ytimg.com/vi/\(id)/hqdefault.jpg"))
     }
 
     /// the sharpest covers to try for the lock screen, best first: a big square cover, or a video still to crop square
@@ -28,7 +28,7 @@ struct Song: Codable, Hashable, Identifiable {
     }
 
     var artworkSmall: URL? {
-        Song.sized(artwork, 226) ?? URL(string: "https://i.ytimg.com/vi/\(id)/mqdefault.jpg")
+        Song.sized(artwork, 226) ?? (MyFiles.isFile(id) ? nil : URL(string: "https://i.ytimg.com/vi/\(id)/mqdefault.jpg"))
     }
 
     var durationText: String { duration > 0 ? Song.clock(Double(duration)) : "" }
@@ -134,6 +134,8 @@ struct Stream {
     var isHLS = false
     /// how long the audio really is in seconds, by YouTube's own count; the phone's guess from the file can run long
     var length: Double? = nil
+    /// what the player's badge says about the sound: "AAC 129k", "AAC", "FLAC Lossless", …
+    var quality: String? = nil
 }
 
 extension Array {
