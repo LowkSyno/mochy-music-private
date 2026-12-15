@@ -408,58 +408,143 @@ struct PlayerView: View {
 
     @ViewBuilder
     private func playerMenu(_ song: Song) -> some View {
-        if !player.isPodcast {
-            Section {
-                Button { songInfo = song } label: {
-                    Label("About this song", systemImage: "info.circle")
+        if player.isPodcast {
+            podcastMenu(song)
+        } else {
+            songMenu(song)
+        }
+    }
+
+    /// The song's menu, kept short: the things used most as two rows of icons on top, then a few rows, and the rest
+    /// tucked into Video and More so it doesn't scroll off the screen.
+    @ViewBuilder
+    private func songMenu(_ song: Song) -> some View {
+        let library = Library.shared
+        ControlGroup {
+            Button { player.toggleShuffle() } label: {
+                Label(player.shuffled ? "Shuffle on" : "Shuffle", systemImage: "shuffle")
+            }
+            Button { player.cycleRepeat() } label: {
+                Label(shortRepeatTitle, systemImage: player.repeatMode == .one ? "repeat.1" : "repeat")
+            }
+            Button { pickOutput += 1 } label: {
+                Label("Play on", systemImage: "airplayaudio")
+            }
+        }
+        ControlGroup {
+            Button { library.toggleLike(song) } label: {
+                Label(library.isLiked(song) ? "Liked" : "Like", systemImage: library.isLiked(song) ? "heart.fill" : "heart")
+            }
+            if let url = song.shareURL {
+                ShareLink(item: url, message: Text("\(song.title) · \(song.artist)")) {
+                    Label("Share", systemImage: "square.and.arrow.up")
                 }
-                Button { karaoke = true } label: {
-                    Label("Karaoke", systemImage: "music.mic")
-                }
-                if VideoMode.shared.isOn {
-                    Button { landscape = true } label: {
-                        Label("Full screen video", systemImage: "rectangle.landscape.rotate")
-                    }
-                }
-                Button { videoPick = song } label: {
-                    Label("Wrong video?", systemImage: "film.stack")
-                }
-                // 8D audio: the song circles around your head
-                Toggle(isOn: Binding(get: { EightD.shared.isOn }, set: { EightD.shared.setOn($0) })) {
-                    Label(EightD.shared.isOn && !EightD.shared.reachesSong ? "8D audio (not on this song)" : "8D audio",
-                          systemImage: "arrow.triangle.2.circlepath")
-                }
-                if VideoMode.shared.isOn {
-                    // the sizes this video comes in, with the one really playing ticked
-                    Picker(selection: Binding(get: { VideoMode.shared.shownQuality },
-                                              set: { VideoMode.shared.setQuality($0) })) {
-                        ForEach(VideoMode.shared.qualityChoices) { quality in
-                            Text(VideoMode.shared.label(for: quality)).tag(quality)
-                        }
-                    } label: {
-                        Label("Video quality", systemImage: "slider.horizontal.3")
-                    }
-                    .pickerStyle(.menu)
-                }
+            }
+            Button { songInfo = song } label: {
+                Label("About", systemImage: "info.circle")
             }
         }
         Section {
-            if player.isPodcast {
-                // talk speed: 1× → 1.25× → 1.5× → 2× → 0.8×
-                Button { Podcasts.shared.nextSpeed() } label: {
-                    Label("Speed \(Self.speedLabel(Podcasts.shared.speed))", systemImage: "gauge.with.dots.needle.33percent")
+            AddToPlaylistMenu(songs: [song])
+            DownloadMenuItem(song: song)
+            if !song.artist.isEmpty {
+                Button { ArtistPresenter.show(named: song.artist) } label: {
+                    Label("Go to artist", systemImage: "music.mic")
                 }
-                if !player.upNext.isEmpty {
-                    Button { player.next() } label: {
-                        Label("Next episode", systemImage: "forward.end")
+            }
+            sleepMenu
+        }
+        Section {
+            Button { karaoke = true } label: {
+                Label("Karaoke", systemImage: "music.mic")
+            }
+            // 8D audio: the song circles around your head
+            Toggle(isOn: Binding(get: { EightD.shared.isOn }, set: { EightD.shared.setOn($0) })) {
+                Label(EightD.shared.isOn && !EightD.shared.reachesSong ? "8D audio (not on this song)" : "8D audio",
+                      systemImage: "arrow.triangle.2.circlepath")
+            }
+            videoMenu(song)
+        }
+        Menu {
+            Button { player.playNext(song) } label: {
+                Label("Play next", systemImage: "text.line.first.and.arrowtriangle.forward")
+            }
+            Button { player.addToQueue(song) } label: {
+                Label("Add to queue", systemImage: "text.append")
+            }
+            Button { player.play(song) } label: {
+                Label("Start radio", systemImage: "dot.radiowaves.left.and.right")
+            }
+            Button { lyricCard = LyricShareRequest(song: song, line: nil) } label: {
+                Label("Lyrics card", systemImage: "quote.bubble")
+            }
+            Button { wallpaper = song } label: {
+                Label("Make wallpaper", systemImage: "photo.on.rectangle.angled")
+            }
+            if WakeAlarms.supported {
+                Button { WakeAlarmPresenter.show(song) } label: {
+                    Label("Wake me up with this", systemImage: "alarm")
+                }
+            }
+        } label: {
+            Label("More", systemImage: "ellipsis.circle")
+        }
+    }
+
+    /// the video bits in one place: full screen, the right video, and its quality
+    @ViewBuilder
+    private func videoMenu(_ song: Song) -> some View {
+        Menu {
+            if VideoMode.shared.isOn {
+                Button { landscape = true } label: {
+                    Label("Full screen video", systemImage: "rectangle.landscape.rotate")
+                }
+            }
+            Button { videoPick = song } label: {
+                Label("Wrong video?", systemImage: "film.stack")
+            }
+            if VideoMode.shared.isOn {
+                // the sizes this video comes in, with the one really playing ticked
+                Picker(selection: Binding(get: { VideoMode.shared.shownQuality },
+                                          set: { VideoMode.shared.setQuality($0) })) {
+                    ForEach(VideoMode.shared.qualityChoices) { quality in
+                        Text(VideoMode.shared.label(for: quality)).tag(quality)
                     }
+                } label: {
+                    Label("Video quality", systemImage: "slider.horizontal.3")
                 }
-            } else {
-                Button { player.toggleShuffle() } label: {
-                    Label(player.shuffled ? "Shuffle is on" : "Shuffle", systemImage: "shuffle")
-                }
-                Button { player.cycleRepeat() } label: {
-                    Label(repeatTitle, systemImage: player.repeatMode == .one ? "repeat.1" : "repeat")
+                .pickerStyle(.menu)
+            }
+        } label: {
+            Label("Video", systemImage: "play.rectangle")
+        }
+    }
+
+    private var sleepMenu: some View {
+        Menu {
+            if sleeping {
+                Button("Turn off sleep timer") { player.sleep(after: nil) }
+            }
+            Button(player.isPodcast ? "When this episode ends" : "When this song ends") { player.sleepAtEndOfSong() }
+            ForEach([10, 20, 30, 45, 60, 90], id: \.self) { minutes in
+                Button("\(minutes) minutes") { player.sleep(after: minutes) }
+            }
+        } label: {
+            Label(sleeping ? "Sleep timer is on" : "Sleep timer", systemImage: sleeping ? "moon.zzz.fill" : "moon.zzz")
+        }
+    }
+
+    /// a podcast episode's menu, as before
+    @ViewBuilder
+    private func podcastMenu(_ song: Song) -> some View {
+        Section {
+            // talk speed: 1× → 1.25× → 1.5× → 2× → 0.8×
+            Button { Podcasts.shared.nextSpeed() } label: {
+                Label("Speed \(Self.speedLabel(Podcasts.shared.speed))", systemImage: "gauge.with.dots.needle.33percent")
+            }
+            if !player.upNext.isEmpty {
+                Button { player.next() } label: {
+                    Label("Next episode", systemImage: "forward.end")
                 }
             }
             Button { pickOutput += 1 } label: {
@@ -467,25 +552,10 @@ struct PlayerView: View {
             }
         }
         Section {
-            Menu {
-                if sleeping {
-                    Button("Turn off sleep timer") { player.sleep(after: nil) }
-                }
-                Button(player.isPodcast ? "When this episode ends" : "When this song ends") { player.sleepAtEndOfSong() }
-                ForEach([10, 20, 30, 45, 60, 90], id: \.self) { minutes in
-                    Button("\(minutes) minutes") { player.sleep(after: minutes) }
-                }
-            } label: {
-                Label(sleeping ? "Sleep timer is on" : "Sleep timer", systemImage: sleeping ? "moon.zzz.fill" : "moon.zzz")
-            }
+            sleepMenu
             if let url = song.shareURL {
                 ShareLink(item: url, message: Text("\(song.title) · \(song.artist)")) {
-                    Label(player.isPodcast ? "Share episode" : "Share song", systemImage: "square.and.arrow.up")
-                }
-            }
-            if !player.isPodcast {
-                Button { lyricCard = LyricShareRequest(song: song, line: nil) } label: {
-                    Label("Lyrics card", systemImage: "quote.bubble")
+                    Label("Share episode", systemImage: "square.and.arrow.up")
                 }
             }
             Button { wallpaper = song } label: {
@@ -493,6 +563,14 @@ struct PlayerView: View {
             }
         }
         SongMenuItems(song: song)
+    }
+
+    private var shortRepeatTitle: String {
+        switch player.repeatMode {
+        case .off: return "Repeat"
+        case .all: return "All"
+        case .one: return "One"
+        }
     }
 
     private var repeatTitle: String {

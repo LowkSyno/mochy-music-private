@@ -664,8 +664,6 @@ final class Player {
             AppTheme.shared.coverChanged(image)
             self.coverFor = song.id
             self.updateNowPlaying()
-            // a moving Lock Screen wallpaper made from the cover was waiting for it (or for a better one)
-            self.makeLockLoop()
             // the live lyrics card takes its colours and little cover from it
             LiveLyrics.shared.cover(image, for: song.id)
         }
@@ -709,8 +707,7 @@ final class Player {
         let on = UserDefaults.standard.object(forKey: Self.movingCoversKey) as? Bool ?? true
         guard !isPodcast, !ProcessInfo.processInfo.isLowPowerModeEnabled else { return }
         guard on else {
-            // no moving covers in the player, but the Lock Screen can still have one made from the cover
-            wantLockLoop(for: song, canvas: nil)
+            // moving covers are off: the Lock Screen keeps the still cover too
             return
         }
         // Apple Music first unless Settings → Canvas puts another source ahead of it or switches it off
@@ -728,7 +725,7 @@ final class Player {
                 }
                 guard !Task.isCancelled, self.current?.id == song.id else { return }
                 self.movingCover = other
-                // the Lock Screen gets it too, cut to its shape, or one made from the cover when there's none
+                // the Lock Screen gets it too, cut to its shape; with none it keeps the still cover
                 self.wantLockLoop(for: song, canvas: other)
                 return
             }
@@ -750,42 +747,42 @@ final class Player {
                 Player.addMovingCover(to: &entries, square: square, tall: tall, preview: preview ?? self.cover, id: song.id)
                 self.lockMotion = (entries, song.id)
                 self.updateNowPlaying()
-            } else {
-                // Apple's couldn't be saved (that's on Wi-Fi only): one made from the cover instead
-                self.wantLockLoop(for: song, canvas: nil)
             }
+            // nothing to show from here (Apple's is already on, or couldn't be saved), but the next songs get ready
+            self.wantLockLoop(for: song, canvas: nil)
         }
     }
 
-    /// iOS 26: asks for a moving Lock Screen wallpaper from LockLoops, the canvas cut to shape or one made from the cover
+    /// iOS 26: asks LockLoops for the song's canvas cut to the Lock Screen's shape (nil: no canvas, the still cover stays)
     private func wantLockLoop(for song: Song, canvas: URL?) {
         guard LockLoops.isOn, current?.id == song.id else { return }
         lockWanted = (song.id, canvas)
         makeLockLoop()
     }
 
-    /// Shows the wanted wallpaper: one made before straight away, then (with the app open and the cover in) the right one
-    /// made if it isn't yet, and the next songs' made ahead. A locked phone can't make any (iOS keeps the video encoder
-    /// from apps in the background), so the ones made ahead are what it gets.
+    /// Shows the song's canvas on the Lock Screen: one cut before straight away, else (with the app open) cut now, then
+    /// the next songs' canvases got ready ahead. A locked phone can't cut any (iOS keeps the video encoder from apps in
+    /// the background), so the ones made ahead are what it gets.
     private func makeLockLoop() {
         guard #available(iOS 26.0, *), let wanted = lockWanted, let song = current, song.id == wanted.songId else { return }
         let open = UIApplication.shared.applicationState == .active
-        let still = coverFor == song.id ? cover : nil
         lockLoopTask?.cancel()
         lockLoopTask = Task { [weak self] in
-            if let made = await LockLoops.shared.ready(for: song, canvas: wanted.canvas) {
-                guard !Task.isCancelled else { return }
-                self?.showLockLoop(made, for: song)
+            if let canvas = wanted.canvas {
+                if let made = await LockLoops.shared.ready(for: song, canvas: canvas) {
+                    guard !Task.isCancelled else { return }
+                    self?.showLockLoop(made, for: song)
+                } else if open {
+                    // a moment first, so skipping through songs doesn't cut one for each
+                    try? await Task.sleep(nanoseconds: 1_200_000_000)
+                    guard !Task.isCancelled else { return }
+                    if let made = await LockLoops.shared.loop(for: song, canvas: canvas) {
+                        guard !Task.isCancelled else { return }
+                        self?.showLockLoop(made, for: song)
+                    }
+                }
             }
-            guard open, let still else { return }
-            // a moment first, so skipping through songs doesn't make one for each
-            try? await Task.sleep(nanoseconds: 1_200_000_000)
-            guard !Task.isCancelled else { return }
-            if let made = await LockLoops.shared.loop(for: song, cover: still, canvas: wanted.canvas) {
-                guard !Task.isCancelled else { return }
-                self?.showLockLoop(made, for: song)
-            }
-            guard !Task.isCancelled, let next = self?.upNext.prefix(3) else { return }
+            guard open, !Task.isCancelled, let next = self?.upNext.prefix(3) else { return }
             await LockLoops.shared.prepare(Array(next))
         }
     }

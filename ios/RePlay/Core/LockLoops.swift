@@ -6,9 +6,9 @@ import VideoToolbox
 
 /// iOS 26 plays a moving wallpaper on the Lock Screen while a song plays, when the app hands it a short video saved on
 /// the phone: a tall 3:4 one that fills the top of the Lock Screen and a square one for the smaller spots. Apple Music's
-/// own moving covers are saved by MovingCoverFiles; this makes one for every other song: the song's canvas (Tidal,
-/// Spotify or an album loop) cut to those two shapes, or, for a song with none, its cover slowly drifting and breathing
-/// with a few soft specks of light floating up through it. The Lock Screen loops it until the song ends.
+/// own moving covers are saved by MovingCoverFiles; this cuts every other song's real canvas (Tidal, Spotify or the
+/// album's loop) to those two shapes. A song with no canvas keeps its still cover. The Lock Screen loops it until the
+/// song ends.
 ///
 /// They're made on the phone, a few seconds each, once per cover or canvas; the newest ones are kept. iOS doesn't let an
 /// app in the background use the video encoder, so they're only made while Re:Play is open, with the next songs in the
@@ -53,51 +53,49 @@ actor LockLoops {
     }
 
     /// one made before for this song, without making anything: what a locked phone can use
-    func ready(for song: Song, canvas: URL?) -> Loop? {
-        if let canvas, let made = existing(Self.canvasKey(canvas)) { return made }
-        if let made = existing(Self.coverKey(song)) { return made }
-        if let key = bySong[song.id] { return existing(key) }
+    func ready(for song: Song, canvas: URL) -> Loop? {
+        if let made = existing(Self.canvasKey(canvas)) { return made }
+        if let key = bySong[song.id], key.hasPrefix("v") { return existing(key) }
         return nil
     }
 
-    /// the song's wallpaper: its canvas cut to shape, else one made from its cover. Only while the app is open.
-    func loop(for song: Song, cover: UIImage, canvas: URL?) async -> Loop? {
-        if let canvas {
-            let key = Self.canvasKey(canvas)
-            if !badCanvases.contains(key) {
-                let folder = self.folder
-                let session = self.session
-                let made = await once(key, { target in
-                    guard let fetched = await LoopMaker.fetch(canvas, into: folder, session: session) else { return false }
-                    let done = await LoopMaker.cut(fetched.file, into: target)
-                    if fetched.temporary { try? FileManager.default.removeItem(at: fetched.file) }
-                    return done
-                })
-                if let made {
-                    bySong[song.id] = key
-                    return made
-                }
-                badCanvases.insert(key)
-            }
+    /// the song's own canvas cut to the Lock Screen's shapes. Only while the app is open. A song with no canvas gets
+    /// no moving wallpaper at all (its still cover stays), never a made-up zoom of the cover.
+    func loop(for song: Song, canvas: URL) async -> Loop? {
+        let key = Self.canvasKey(canvas)
+        guard !badCanvases.contains(key) else { return nil }
+        let folder = self.folder
+        let session = self.session
+        let made = await once(key, { target in
+            guard let fetched = await LoopMaker.fetch(canvas, into: folder, session: session) else { return false }
+            let done = await LoopMaker.cut(fetched.file, into: target)
+            if fetched.temporary { try? FileManager.default.removeItem(at: fetched.file) }
+            return done
+        })
+        if made != nil {
+            bySong[song.id] = key
+        } else {
+            badCanvases.insert(key)
         }
-        guard let image = cover.cgImage else { return nil }
-        let key = Self.coverKey(song)
-        let made = await once(key, { target in await LoopMaker.drift(image, into: target) })
-        if made != nil { bySong[song.id] = key }
         return made
     }
 
-    /// makes the next songs' wallpapers from their covers ahead of time, for when the phone is locked
+    /// gets the next songs' real canvases ready ahead of time, for when the phone is locked: Apple Music's moving cover
+    /// saved, or another source's canvas cut to shape
     func prepare(_ songs: [Song]) async {
+        let appleFirst = CanvasOrder.enabled.first == .apple
         for song in songs {
             guard !Task.isCancelled else { return }
-            let key = Self.coverKey(song)
-            guard existing(key) == nil, working[key] == nil else { continue }
-            guard let cover = await Covers.lockScreenCover(for: song), let image = cover.cgImage else { continue }
-            guard !Task.isCancelled else { return }
-            if await once(key, { target in await LoopMaker.drift(image, into: target) }) != nil {
-                bySong[song.id] = key
+            if appleFirst,
+               let apple = await AppleMusicArt.shared.motion(title: song.title, album: song.album, artist: song.artist) {
+                // saved now, so the Lock Screen has it straight away even when it's locked
+                if let link = apple.tall { _ = await MovingCoverFiles.shared.file(for: link) }
+                if let link = apple.square { _ = await MovingCoverFiles.shared.file(for: link) }
+                continue
             }
+            guard !Task.isCancelled, let canvas = await CanvasSources.shared.find(for: song) else { continue }
+            guard !Task.isCancelled, existing(Self.canvasKey(canvas)) == nil else { continue }
+            _ = await loop(for: song, canvas: canvas)
         }
     }
 
