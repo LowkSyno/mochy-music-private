@@ -30,6 +30,8 @@ struct PlayerView: View {
     @State private var wallpaper: Song?
     /// "Wrong video?": the song whose video you're picking
     @State private var videoPick: Song?
+    /// the music video full screen and sideways, lyrics in the corner
+    @State private var landscape = false
     /// "About this song": the song whose story and credits are open
     @State private var songInfo: Song?
     @State private var artistLookup: ArtistLookup?
@@ -117,6 +119,16 @@ struct PlayerView: View {
         }
         .sheet(item: $videoPick) { song in
             VideoPickerSheet(song: song)
+        }
+        .fullScreenCover(isPresented: $landscape) {
+            LandscapeVideoView()
+        }
+        // turn the phone sideways while the music video plays and it goes full screen, like on Android
+        .onAppear { UIDevice.current.beginGeneratingDeviceOrientationNotifications() }
+        .onReceive(NotificationCenter.default.publisher(for: UIDevice.orientationDidChangeNotification)) { _ in
+            guard !landscape, VideoMode.shared.look == .playing,
+                  LandscapeVideoView.angle(for: UIDevice.current.orientation) != nil else { return }
+            landscape = true
         }
         .sheet(item: $songInfo) { song in
             SongInfoSheet(song: song)
@@ -361,6 +373,11 @@ struct PlayerView: View {
             Section {
                 Button { songInfo = song } label: {
                     Label("About this song", systemImage: "info.circle")
+                }
+                if VideoMode.shared.isOn {
+                    Button { landscape = true } label: {
+                        Label("Full screen video", systemImage: "rectangle.landscape.rotate")
+                    }
                 }
                 Button { videoPick = song } label: {
                     Label("Wrong video?", systemImage: "film.stack")

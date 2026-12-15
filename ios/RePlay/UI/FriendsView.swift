@@ -124,7 +124,7 @@ struct FriendsView: View {
                     .background(FriendsLook.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
                     .padding(.horizontal, 12)
                 }
-                WeekBoardView(entries: social.board)
+                WeekBoardView(entries: social.board, avatars: social.avatars)
             }
             .padding(.bottom, 10)
         }
@@ -668,8 +668,17 @@ struct CreateProfileView: View {
     }
 }
 
+/// This week's leaderboard: a podium for the top three (first in the middle, a step higher, with a crown), everyone
+/// else in a list under it, and your own place pinned at the bottom with how far you are from the next spot up.
 struct WeekBoardView: View {
     let entries: [BoardEntry]
+    var avatars: [String: Data] = [:]
+
+    @State private var shown = false
+
+    private var podium: [BoardEntry] { Array(entries.prefix(3)) }
+    private var rest: [BoardEntry] { Array(entries.dropFirst(3)) }
+    private var me: BoardEntry? { entries.first(where: \.isMe) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -677,37 +686,182 @@ struct WeekBoardView: View {
             if entries.isEmpty {
                 FriendsNotice(title: "Nobody's on the board yet", text: "Play some music and you'll be the first one this week 👀")
             } else {
-                VStack(spacing: 0) {
-                ForEach(entries) { entry in
-                    HStack(spacing: 12) {
-                        Text(entry.rank == 1 ? "👑" : "#\(entry.rank)")
-                            .font(.inter(.headline).monospacedDigit())
-                            .frame(width: 36)
-                        Text(entry.name + (entry.isMe ? " (you)" : ""))
-                            .font(.body.weight(entry.isMe ? .bold : .medium))
-                            .lineLimit(1)
-                        if entry.owner {
-                            Image(systemName: "checkmark.seal.fill").font(.inter(.caption)).foregroundStyle(Theme.accent)
+                VStack(spacing: 14) {
+                    podiumView
+                    if !rest.isEmpty {
+                        VStack(spacing: 0) {
+                            ForEach(rest) { entry in
+                                BoardRow(entry: entry, avatar: avatars[entry.userId], shown: shown)
+                            }
                         }
-                        Spacer()
-                        if let last = entry.lastRank, last != entry.rank {
-                            Image(systemName: last > entry.rank ? "arrow.up" : "arrow.down")
-                                .font(.inter(.caption, .bold))
-                                .foregroundStyle(last > entry.rank ? Color.green : Color.orange)
-                        }
-                        Text("\(entry.minutes) min")
-                            .font(.inter(.subheadline).monospacedDigit())
-                            .foregroundStyle(Theme.muted)
+                        .background(FriendsLook.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
                     }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 12)
-                    .background(entry.isMe ? Color.white.opacity(0.06) : Color.clear)
+                    if let me, me.rank > 1 {
+                        chaseCard(me)
+                    }
                 }
-                }
-                .background(FriendsLook.surface)
-                .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
                 .padding(.horizontal, 12)
             }
+        }
+        .onAppear {
+            guard !shown else { return }
+            withAnimation(.spring(response: 0.9, dampingFraction: 0.85).delay(0.1)) { shown = true }
+        }
+    }
+
+    /// second, first, third, side by side on steps of different heights
+    private var podiumView: some View {
+        let order = [1, 0, 2].compactMap { podium[safe: $0] }
+        return HStack(alignment: .bottom, spacing: 8) {
+            ForEach(order) { entry in
+                PodiumColumn(entry: entry, avatar: avatars[entry.userId], shown: shown)
+                    .frame(maxWidth: .infinity)
+            }
+        }
+        .padding(.horizontal, 6)
+        .padding(.top, 18)
+    }
+
+    /// your spot, and the minutes between you and the person one place up
+    private func chaseCard(_ me: BoardEntry) -> some View {
+        let ahead = entries.first { $0.rank == me.rank - 1 }
+        let gap = max((ahead?.minutes ?? me.minutes) - me.minutes, 0)
+        return HStack(spacing: 12) {
+            Text("#\(me.rank)")
+                .font(.inter(20, .bold).monospacedDigit())
+                .foregroundStyle(.white)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("You're #\(me.rank) this week")
+                    .font(.inter(15, .semibold))
+                    .foregroundStyle(.white)
+                Text(gap == 0 ? "Tied with \(ahead?.name ?? "the next spot") 👀" : "\(gap) min behind \(ahead?.name ?? "the next spot")")
+                    .font(.inter(13))
+                    .foregroundStyle(FriendsLook.muted)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 0)
+            Image(systemName: "flame.fill")
+                .foregroundStyle(FriendsLook.muted)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
+        .background(FriendsLook.surfaceHi, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+}
+
+/// one place on the podium: avatar, name, minutes and a numbered step under them
+private struct PodiumColumn: View {
+    let entry: BoardEntry
+    let avatar: Data?
+    let shown: Bool
+
+    private var first: Bool { entry.rank == 1 }
+    private var step: CGFloat { entry.rank == 1 ? 104 : entry.rank == 2 ? 78 : 60 }
+    private var fill: Double { entry.rank == 1 ? 0.2 : entry.rank == 2 ? 0.13 : 0.09 }
+
+    var body: some View {
+        VStack(spacing: 8) {
+            ZStack(alignment: .top) {
+                Avatar(name: entry.name, data: avatar, size: first ? 76 : 58)
+                    .overlay(Circle().strokeBorder(Color.white.opacity(first ? 0.9 : 0.35), lineWidth: first ? 2.5 : 1.5))
+                    .padding(.top, first ? 22 : 0)
+                if first {
+                    Text("👑").font(.system(size: 28)).offset(y: -4)
+                }
+            }
+            VStack(spacing: 2) {
+                HStack(spacing: 4) {
+                    Text(entry.isMe ? "You" : entry.name)
+                        .font(.inter(first ? 15 : 14, .semibold))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                    if entry.owner {
+                        Image(systemName: "checkmark.seal.fill").font(.system(size: 11)).foregroundStyle(.white)
+                    }
+                }
+                Text("\(shown ? entry.minutes : 0) min")
+                    .font(.inter(13, .medium).monospacedDigit())
+                    .foregroundStyle(FriendsLook.muted)
+                    .contentTransition(.numericText(value: Double(shown ? entry.minutes : 0)))
+                BoardMove(entry: entry)
+            }
+            ZStack(alignment: .top) {
+                UnevenRoundedRectangle(topLeadingRadius: 16, bottomLeadingRadius: 6, bottomTrailingRadius: 6,
+                                       topTrailingRadius: 16, style: .continuous)
+                    .fill(LinearGradient(colors: [Color.white.opacity(fill + 0.06), Color.white.opacity(fill * 0.4)],
+                                         startPoint: .top, endPoint: .bottom))
+                Text("\(entry.rank)")
+                    .font(.inter(first ? 34 : 26, .heavy))
+                    .foregroundStyle(Color.white.opacity(first ? 0.95 : 0.7))
+                    .padding(.top, 10)
+            }
+            .frame(height: shown ? step : 0, alignment: .top)
+            .clipped()
+        }
+    }
+}
+
+/// a place from fourth down: rank, avatar, name, how they moved since last week, minutes
+private struct BoardRow: View {
+    let entry: BoardEntry
+    let avatar: Data?
+    let shown: Bool
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Text("\(entry.rank)")
+                .font(.inter(15, .bold).monospacedDigit())
+                .foregroundStyle(FriendsLook.muted)
+                .frame(width: 24)
+            Avatar(name: entry.name, data: avatar, size: 36)
+            HStack(spacing: 4) {
+                Text(entry.isMe ? "You" : entry.name)
+                    .font(.inter(15, entry.isMe ? .bold : .medium))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                if entry.owner {
+                    Image(systemName: "checkmark.seal.fill").font(.system(size: 11)).foregroundStyle(.white)
+                }
+            }
+            Spacer(minLength: 6)
+            BoardMove(entry: entry)
+            Text("\(shown ? entry.minutes : 0) min")
+                .font(.inter(14, .medium).monospacedDigit())
+                .foregroundStyle(FriendsLook.muted)
+                .contentTransition(.numericText(value: Double(shown ? entry.minutes : 0)))
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
+        .background(entry.isMe ? Color.white.opacity(0.07) : Color.clear)
+    }
+}
+
+/// "▲2" when someone climbed since last week, "▼1" when they dropped, "NEW" when they weren't on it
+private struct BoardMove: View {
+    let entry: BoardEntry
+
+    var body: some View {
+        Group {
+            if let last = entry.lastRank {
+                if last > entry.rank {
+                    Label("\(last - entry.rank)", systemImage: "arrowtriangle.up.fill").foregroundStyle(Color.green)
+                } else if last < entry.rank {
+                    Label("\(entry.rank - last)", systemImage: "arrowtriangle.down.fill").foregroundStyle(Color.orange)
+                }
+            } else {
+                Text("NEW").foregroundStyle(FriendsLook.faint)
+            }
+        }
+        .labelStyle(BoardMoveStyle())
+        .font(.inter(10, .bold))
+    }
+}
+
+private struct BoardMoveStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 2) {
+            configuration.icon.font(.system(size: 7))
+            configuration.title
         }
     }
 }
