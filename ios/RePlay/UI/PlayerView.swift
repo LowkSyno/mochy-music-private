@@ -34,6 +34,7 @@ struct PlayerView: View {
     @State private var landscape = false
     /// "Wrong lyrics?": the song whose lyrics you're picking
     @State private var lyricsPick: Song?
+    @State private var karaoke = false
     /// "About this song": the song whose story and credits are open
     @State private var songInfo: Song?
     @State private var artistLookup: ArtistLookup?
@@ -124,6 +125,9 @@ struct PlayerView: View {
         }
         .sheet(item: $lyricsPick) { song in
             LyricsPickerSheet(song: song).darkSheet()
+        }
+        .fullScreenCover(isPresented: $karaoke) {
+            KaraokeView()
         }
         .fullScreenCover(isPresented: $landscape) {
             LandscapeVideoView()
@@ -368,6 +372,9 @@ struct PlayerView: View {
         let prefs = LyricsPrefs.shared
         let offset = prefs.offset(song.id)
         return Menu {
+            Button { karaoke = true } label: {
+                Label("Karaoke", systemImage: "music.mic")
+            }
             Button { lyricsPick = song } label: {
                 Label("Wrong lyrics? Pick others", systemImage: "text.badge.checkmark")
             }
@@ -405,6 +412,9 @@ struct PlayerView: View {
             Section {
                 Button { songInfo = song } label: {
                     Label("About this song", systemImage: "info.circle")
+                }
+                Button { karaoke = true } label: {
+                    Label("Karaoke", systemImage: "music.mic")
                 }
                 if VideoMode.shared.isOn {
                     Button { landscape = true } label: {

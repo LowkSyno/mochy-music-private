@@ -30,6 +30,8 @@ final class EightD {
     private(set) var room = UserDefaults.standard.object(forKey: EightD.roomKey) as? Double ?? 0.4
     /// false while the song playing comes as a stream iOS keeps closed, so 8D can't reach it
     private(set) var reachesSong = true
+    /// karaoke: how far the singer's voice is turned down, 0-1; 0 is off. Only while the karaoke screen is open.
+    private(set) var karaoke: Double = 0
 
     /// the numbers the audio thread reads
     let dial = EightDDial()
@@ -49,6 +51,13 @@ final class EightD {
         pushDial()
         // switched on mid-song: the tap goes on now (switched off, it stays and lets the sound through untouched)
         if on { tapCurrent() }
+    }
+
+    /// karaoke mode turns the vocals down by this much (0 puts them back)
+    func setKaraoke(_ level: Double) {
+        karaoke = min(max(level, 0), 1)
+        pushDial()
+        if karaoke > 0 { tapCurrent() }
     }
 
     func setSpeed(_ value: Double) {
@@ -82,7 +91,7 @@ final class EightD {
         itemCanTap = oneFile
         tapped = nil
         reachesSong = oneFile
-        if isOn { tapCurrent() }
+        if isOn || karaoke > 0 { tapCurrent() }
     }
 
     private func pushDial() {
@@ -90,6 +99,7 @@ final class EightD {
         dial.speed = Float(speed)
         dial.depth = Float(depth)
         dial.room = Float(room)
+        dial.vocalCut = Float(karaoke)
     }
 
     /// puts the tap on the playing song's sound, once
@@ -116,6 +126,8 @@ final class EightDDial: @unchecked Sendable {
     var speed: Float = 0.15
     var depth: Float = 0.85
     var room: Float = 0.4
+    /// karaoke: 0 leaves the voice alone, 1 takes out as much of it as it can
+    var vocalCut: Float = 0
 }
 
 /// the audio tap that runs a song's sound through an EightDSound
@@ -190,6 +202,10 @@ final class EightDSound {
     private var shadeLeft: Float = 0
     private var shadeRight: Float = 0
     private var room: EightDRoom?
+    /// karaoke: how much of the voice cut is heard (eases in and out), and the filters that keep the bass and the top
+    private var cutMix: Float = 0
+    private var lowState: Float = 0
+    private var highState: Float = 0
 
     init(dial: EightDDial) {
         self.dial = dial
@@ -213,6 +229,9 @@ final class EightDSound {
         shadeRight = 0
         room = EightDRoom(rate: rate)
         mix = 0
+        cutMix = 0
+        lowState = 0
+        highState = 0
     }
 
     func unprepare() {
@@ -220,6 +239,7 @@ final class EightDSound {
     }
 
     func process(_ list: UnsafeMutablePointer<AudioBufferList>, frames: Int) {
+        karaoke(list, frames: frames)
         let target = dial.on
         guard usable, frames > 0, target > 0 || mix > 0, let ring, let room else { return }
         let buffers = UnsafeMutableAudioBufferListPointer(list)
@@ -293,6 +313,54 @@ final class EightDSound {
             }
             angle += step * Float(run)
             if angle >= turn { angle -= turn }
+        }
+    }
+
+    /// Karaoke: a voice is nearly always mixed dead centre, the same in both ears, while most instruments are spread
+    /// left and right. So the centre is taken down, except its bass (kick drum, bass guitar) and its very top (cymbals),
+    /// which are kept so the song doesn't go thin. Songs with a lot in the centre keep some voice; that's the trade-off.
+    private func karaoke(_ list: UnsafeMutablePointer<AudioBufferList>, frames: Int) {
+        let target = min(max(dial.vocalCut, 0), 1)
+        guard usable, frames > 0, target > 0 || cutMix > 0 else { return }
+        let buffers = UnsafeMutableAudioBufferListPointer(list)
+        let left: UnsafeMutablePointer<Float>
+        let right: UnsafeMutablePointer<Float>
+        let stride: Int
+        if buffers.count >= 2, let l = buffers[0].mData, let r = buffers[1].mData {
+            left = l.assumingMemoryBound(to: Float.self)
+            right = r.assumingMemoryBound(to: Float.self)
+            stride = 1
+        } else if buffers.count == 1, buffers[0].mNumberChannels == 2, let both = buffers[0].mData {
+            left = both.assumingMemoryBound(to: Float.self)
+            right = left + 1
+            stride = 2
+        } else {
+            return
+        }
+        // the centre below about 160 Hz and above about 7 kHz stays
+        let lowKeep = exp(-2 * Float.pi * 160 / rate)
+        let highKeep = exp(-2 * Float.pi * 7_000 / rate)
+        let fade = 1 / (0.08 * rate)
+        for i in 0..<frames {
+            let at = i * stride
+            let l = left[at], r = right[at]
+            let middle = 0.5 * (l + r)
+            let sides = 0.5 * (l - r)
+            lowState = middle + (lowState - middle) * lowKeep
+            highState = middle + (highState - middle) * highKeep
+            let bass = lowState
+            let top = middle - highState
+            let voice = middle - bass - top
+            if cutMix < target {
+                cutMix = min(cutMix + fade, target)
+            } else if cutMix > target {
+                cutMix = max(cutMix - fade, target)
+            }
+            let kept = bass + top + voice * (1 - cutMix)
+            // the sides come up a touch to make up for the loudness taken out of the middle
+            let lift = 1 + 0.25 * cutMix
+            left[at] = kept + sides * lift
+            right[at] = kept - sides * lift
         }
     }
 
