@@ -32,6 +32,8 @@ struct PlayerView: View {
     @State private var videoPick: Song?
     /// the music video full screen and sideways, lyrics in the corner
     @State private var landscape = false
+    /// "Wrong lyrics?": the song whose lyrics you're picking
+    @State private var lyricsPick: Song?
     /// "About this song": the song whose story and credits are open
     @State private var songInfo: Song?
     @State private var artistLookup: ArtistLookup?
@@ -119,6 +121,9 @@ struct PlayerView: View {
         }
         .sheet(item: $videoPick) { song in
             VideoPickerSheet(song: song)
+        }
+        .sheet(item: $lyricsPick) { song in
+            LyricsPickerSheet(song: song).darkSheet()
         }
         .fullScreenCover(isPresented: $landscape) {
             LandscapeVideoView()
@@ -358,6 +363,33 @@ struct PlayerView: View {
         .accessibilityLabel(liked ? "Unlike" : "Like")
     }
 
+    /// lyrics out of time or the wrong ones: nudge them, or pick another source's
+    private func lyricsMenu(_ song: Song) -> some View {
+        let prefs = LyricsPrefs.shared
+        let offset = prefs.offset(song.id)
+        return Menu {
+            Button { lyricsPick = song } label: {
+                Label("Wrong lyrics? Pick others", systemImage: "text.badge.checkmark")
+            }
+            Section(offset == 0 ? "Timing" : String(format: "Timing %+.1fs", offset)) {
+                Button { prefs.nudge(song.id, by: 0.5) } label: {
+                    Label("Lyrics are late", systemImage: "backward")
+                }
+                Button { prefs.nudge(song.id, by: -0.5) } label: {
+                    Label("Lyrics are early", systemImage: "forward")
+                }
+                if offset != 0 {
+                    Button { prefs.reset(song.id) } label: {
+                        Label("Reset timing", systemImage: "arrow.uturn.backward")
+                    }
+                }
+            }
+        } label: {
+            RoundIcon(systemName: "quote.bubble", lit: offset != 0 || Lyrics.picked(for: song.id) != nil)
+        }
+        .accessibilityLabel("Lyrics options")
+    }
+
     private func menuButton(_ song: Song) -> some View {
         Menu {
             playerMenu(song)
@@ -506,7 +538,7 @@ struct PlayerView: View {
         VStack(spacing: 0) {
             handle
             pageHeader(song) {
-                likeButton(song)
+                lyricsMenu(song)
                 menuButton(song)
             }
             LyricsPanel(song: song, onShare: { line in
@@ -1629,8 +1661,8 @@ struct LyricsPanel: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(LyricsClock(lines: lines, active: $active))
-        .task(id: song.id) {
+        .background(LyricsClock(lines: lines, offset: LyricsPrefs.shared.offset(song.id), active: $active))
+        .task(id: "\(song.id)#\(LyricsPrefs.shared.version)") {
             loading = true
             active = nil
             lines = await Lyrics.shared.lines(for: song)
@@ -1643,10 +1675,12 @@ struct LyricsPanel: View {
 /// so only this empty view redraws on every tick.
 private struct LyricsClock: View {
     let lines: [LyricLine]
+    /// the song's own timing fix from the lyrics menu
+    var offset: Double = 0
     @Binding var active: Int?
 
     var body: some View {
-        let now: Double? = lines.first?.time == nil ? nil : Player.shared.position + 0.35
+        let now: Double? = lines.first?.time == nil ? nil : Player.shared.position + 0.35 + offset
         let line = now.flatMap { now in lines.last(where: { ($0.time ?? 0) <= now })?.id }
         Color.clear
             .onAppear { active = line }

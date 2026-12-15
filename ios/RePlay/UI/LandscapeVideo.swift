@@ -31,13 +31,13 @@ struct LandscapeVideoView: View {
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
         .environment(\.colorScheme, .dark)
-        .task(id: player.current?.id) {
+        .task(id: "\(player.current?.id ?? "")#\(LyricsPrefs.shared.version)") {
             active = nil
             lines = []
             guard let song = player.current else { return }
             lines = await Lyrics.shared.lines(for: song)
         }
-        .background(LandscapeLyricsClock(lines: lines, active: $active))
+        .background(LandscapeLyricsClock(lines: lines, offset: LyricsPrefs.shared.offset(player.current?.id ?? ""), active: $active))
         .onReceive(NotificationCenter.default.publisher(for: UIDevice.orientationDidChangeNotification)) { _ in
             let orientation = UIDevice.current.orientation
             if let turned = Self.angle(for: orientation) {
@@ -164,10 +164,11 @@ struct LandscapeVideoView: View {
 /// tells the view which line is being sung, only when it changes
 private struct LandscapeLyricsClock: View {
     let lines: [LyricLine]
+    var offset: Double = 0
     @Binding var active: Int?
 
     var body: some View {
-        let now: Double? = lines.first?.time == nil ? nil : Player.shared.position + 0.35
+        let now: Double? = lines.first?.time == nil ? nil : Player.shared.position + 0.35 + offset
         let line = now.flatMap { now in lines.last(where: { ($0.time ?? 0) <= now })?.id }
         Color.clear
             .onAppear { active = line }

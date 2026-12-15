@@ -84,11 +84,40 @@ enum LyricSources {
 
     /// The best lyrics for a song. Like Android, a result is graded rather than taken on faith: timed beats plain,
     /// and lyrics in the song's own script beat a translation; the order above only breaks ties.
-    static func best(for song: Song) async -> [LyricLine] {
+    static func query(for song: Song) -> LyricsQuery {
         let artist = Lyrics.cleanArtist(song.artist)
         let album = song.album.flatMap { $0.isEmpty ? nil : $0 }
-        let query = LyricsQuery(videoId: song.id, title: Lyrics.clean(song.title, artist: artist), artist: artist,
-                                fullArtist: song.artist, album: album, seconds: song.duration)
+        return LyricsQuery(videoId: song.id, title: Lyrics.clean(song.title, artist: artist), artist: artist,
+                           fullArtist: song.artist, album: album, seconds: song.duration)
+    }
+
+    /// every source asked at once, each one's answer kept: timed ones that fit the song first
+    static func all(for song: Song) async -> [FoundLyrics] {
+        let query = LyricSources.query(for: song)
+        let sources = main + chinese + [.youTubeMusic]
+        let found = await withTaskGroup(of: (Int, FoundLyrics?).self) { group in
+            for (index, source) in sources.enumerated() {
+                group.addTask { (index, await source.fetch(query)) }
+            }
+            var out: [(Int, FoundLyrics)] = []
+            for await (index, hit) in group { if let hit { out.append((index, hit)) } }
+            return out
+        }
+        func rank(_ item: FoundLyrics) -> Int {
+            (item.synced ? 2 : 0) + (sameVersion(item, seconds: query.seconds) ? 1 : 0)
+        }
+        return found.sorted { a, b in rank(a.1) != rank(b.1) ? rank(a.1) > rank(b.1) : a.0 < b.0 }.map(\.1)
+    }
+
+    /// Timed lyrics that run well past the end of the song are for another version of it (an extended mix, a live
+    /// take, a different song with the same name), so they'd drift out of time: like Android, they don't count as a match.
+    static func sameVersion(_ found: FoundLyrics, seconds: Int) -> Bool {
+        guard found.synced, seconds > 30, let last = found.lines.last(where: { $0.time != nil })?.time else { return true }
+        return last <= Double(seconds) + 12
+    }
+
+    static func best(for song: Song) async -> [LyricLine] {
+        let query = LyricSources.query(for: song)
         let chineseSong = letters(song.title + " " + song.artist).han > 0
 
         var seen: [FoundLyrics] = []
@@ -101,6 +130,7 @@ enum LyricSources {
             if let hit = second.hit { return await use(hit) }
         }
         // nothing timed in the song's own script: timed in another one, then plain words, then YouTube Music's own
+        if let timed = seen.first(where: { $0.synced && sameVersion($0, seconds: query.seconds) }) { return await use(timed) }
         if let timed = seen.first(where: { $0.synced }) { return await use(timed) }
         if let plain = seen.first(where: { fits($0.lines, title: query.title, artist: query.fullArtist) }) { return await use(plain) }
         if let youTube = await LyricSource.youTubeMusic.fetch(query) { return await use(youTube) }
@@ -142,6 +172,7 @@ enum LyricSources {
                 let goodIndex = results.firstIndex { found in
                     guard let found else { return false }
                     return found.synced && fits(found.lines, title: query.title, artist: query.fullArtist)
+                        && sameVersion(found, seconds: query.seconds)
                 }
                 if let goodIndex, let hit = results[goodIndex], !patient || (0..<goodIndex).allSatisfy({ done.contains($0) }) {
                     group.cancelAll()

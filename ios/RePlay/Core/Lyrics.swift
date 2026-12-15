@@ -19,16 +19,42 @@ actor Lyrics {
     /// the player, the Live Activity and a lyrics card can all ask for the same song at once: one search serves them
     private var working: [String: Task<[LyricLine], Never>] = [:]
 
+    /// lyrics you picked by hand for a song (player menu → Wrong lyrics?): song id → source
+    static let choiceKey = "rp.lyricsChoice"
+
     func lines(for song: Song) async -> [LyricLine] {
         if let hit = cache[song.id] { return hit }
         if let task = working[song.id] { return await task.value }
-        let task = Task.detached(priority: .userInitiated) { await LyricSources.best(for: song) }
+        let picked = (UserDefaults.standard.dictionary(forKey: Self.choiceKey)?[song.id] as? String).flatMap(LyricSource.init(rawValue:))
+        let task = Task.detached(priority: .userInitiated) { () -> [LyricLine] in
+            // the source you picked for this song is asked first
+            if let picked, let found = await picked.fetch(LyricSources.query(for: song)) { return found.lines }
+            return await LyricSources.best(for: song)
+        }
         working[song.id] = task
         let found = await task.value
         working[song.id] = nil
         // nothing found stays unsaved, so a song tried offline gets another go later
         if !found.isEmpty { cache[song.id] = found }
         return found
+    }
+
+    /// every source's answer for a song, for picking another one by hand
+    func candidates(for song: Song) async -> [FoundLyrics] {
+        await LyricSources.all(for: song)
+    }
+
+    /// use these lyrics for this song from now on
+    func choose(_ found: FoundLyrics, for song: Song) {
+        cache[song.id] = found.lines
+        var picks = UserDefaults.standard.dictionary(forKey: Self.choiceKey) ?? [:]
+        picks[song.id] = found.source.rawValue
+        UserDefaults.standard.set(picks, forKey: Self.choiceKey)
+    }
+
+    /// the source picked by hand for a song, if any
+    nonisolated static func picked(for id: String) -> String? {
+        UserDefaults.standard.dictionary(forKey: choiceKey)?[id] as? String
     }
 
     /// an LRCLIB answer: its timed lyrics, else its plain ones
