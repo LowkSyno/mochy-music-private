@@ -183,7 +183,7 @@ enum LinkReader {
            let list = await spotifyAPI(kind: kind, id: id, token: token), !list.tracks.isEmpty {
             return list
         }
-        AppLog.note("spotify import: no pass worked, using the 100-song embed page")
+        await AppLog.note("spotify import: no pass worked, using the 100-song embed page")
         return try await spotifyEmbed(kind: kind, id: id)
     }
 
