@@ -891,6 +891,7 @@ struct SettingsGroupPage: View {
     /// like Android's Customisation page
     @ViewBuilder private var customisationSection: some View {
         LookCard()
+        ThemePickerCard()
         SettingsGroupCard(label: "Look", note: "Smooth mode keeps the live card finishes and moving banners still, for a smoother, cooler phone.") {
             SettingsToggleRow(icon: "light.max", title: "Ambient light", detail: "The song's colour glows behind every page", isOn: $ambientLight)
             SettingsToggleRow(icon: "tortoise", title: "Smooth mode", detail: "Fewer moving effects", isOn: $smoothMode)

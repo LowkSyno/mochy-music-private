@@ -112,7 +112,7 @@ extension View {
 
 extension Theme {
     /// Mochy's dark page colour on its own, for a sheet that stays dark wherever it opens
-    static let night = Color(red: 0.027, green: 0.027, blue: 0.031)
+    static var night: Color { Color(uiColor: AppTheme.shared.palette.night) }
 }
 
 /// The window's own light or dark (the clock and battery, menus, alerts and the keyboard). Everything drawn inside keeps

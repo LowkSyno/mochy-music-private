@@ -661,6 +661,7 @@ final class Player {
             guard let image = await Covers.lockScreenCover(for: song) else { return }
             guard let self, self.current?.id == song.id else { return }
             self.cover = image
+            AppTheme.shared.coverChanged(image)
             self.coverFor = song.id
             self.updateNowPlaying()
             // a moving Lock Screen wallpaper made from the cover was waiting for it (or for a better one)

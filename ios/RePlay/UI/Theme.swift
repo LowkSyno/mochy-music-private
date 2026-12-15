@@ -7,14 +7,21 @@ import UIKit
 // (Look.swift) each colour turns over to Android's light one: silver paper, white cards, near-black ink. Everywhere
 // else they're exactly the dark ones they always were.
 enum Theme {
-    static let background = Color.look(UIColor(red: 0.027, green: 0.027, blue: 0.031, alpha: 1), LightUi.paper)
+    /// the page, from the app theme (Settings → Customisation → Theme); reading it here keeps pages in step when it changes
+    static var background: Color {
+        let palette = AppTheme.shared.palette
+        return Color.look(palette.night, palette.paper)
+    }
     static let surface = Color.look(UIColor(white: 1, alpha: 0.07), UIColor(white: 1, alpha: 0.92))
     static let surfaceStrong = Color.look(UIColor(white: 1, alpha: 0.12), LightUi.soft)
     static let stroke = Color.look(UIColor(white: 1, alpha: 0.09), UIColor(white: 0, alpha: 0.07))
     static let muted = Color.look(UIColor(white: 1, alpha: 0.6), LightUi.muted)
     /// section titles like "Recently Played"
     static let label = Color.look(UIColor(white: 1, alpha: 0.69), LightUi.ink.withAlphaComponent(0.72))
-    static let accent = Color.look(.white, LightUi.ink)
+    static var accent: Color {
+        let palette = AppTheme.shared.palette
+        return Color.look(palette.glow, palette.ink)
+    }
     static let accent2 = Color.look(UIColor(white: 0.78, alpha: 1), UIColor(red: 0x3A / 255, green: 0x3A / 255, blue: 0x40 / 255, alpha: 1))
     /// writing and icons on the page: white on the dark, near-black on the light
     static let ink = Color.look(.white, LightUi.ink)
