@@ -169,10 +169,21 @@ enum LinkReader {
         let kind = g[1].lowercased(), id = g[2]
         // the embed page only ever lists the first 100 songs, so the whole list comes from Spotify's web API with the
         // guest pass its web player uses before anyone signs in, the way Android's Spotify module does it
+        // Spotify locked the old guest-pass address in 2025, so the pass now comes from a hidden copy of its web player:
+        // signed in when you've linked Spotify in Settings, else the same guest pass the web player starts with
+        if let token = await SpotifyLink.shared.accessToken(),
+           let list = await spotifyAPI(kind: kind, id: id, token: token), !list.tracks.isEmpty {
+            return list
+        }
+        if let pass = await SpotifyTokenCatcher().run(cookie: nil),
+           let list = await spotifyAPI(kind: kind, id: id, token: pass.token), !list.tracks.isEmpty {
+            return list
+        }
         if let token = await spotifyGuestPass(),
            let list = await spotifyAPI(kind: kind, id: id, token: token), !list.tracks.isEmpty {
             return list
         }
+        AppLog.note("spotify import: no pass worked, using the 100-song embed page")
         return try await spotifyEmbed(kind: kind, id: id)
     }
 

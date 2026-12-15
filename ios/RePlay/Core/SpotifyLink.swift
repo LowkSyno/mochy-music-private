@@ -300,10 +300,13 @@ final class SpotifyTokenCatcher: NSObject, WKScriptMessageHandler {
     private var caught: SpotifyWeb.Session?
     private var anonymousAt: Date?
 
-    func run(cookie: String) async -> SpotifyWeb.Session? {
-        guard let jar = SpotifyWeb.cookie(cookie) else { return nil }
+    /// with no cookie it opens the web player signed out and hands back its guest pass, which can still read public playlists
+    func run(cookie: String?) async -> SpotifyWeb.Session? {
         let store = WKWebsiteDataStore.nonPersistent()
-        await store.httpCookieStore.setCookie(jar)
+        if let cookie {
+            guard let jar = SpotifyWeb.cookie(cookie) else { return nil }
+            await store.httpCookieStore.setCookie(jar)
+        }
         let web = WKWebView(frame: CGRect(x: 0, y: 0, width: 390, height: 844),
                             configuration: SpotifyWeb.configuration(store: store, handler: self))
         web.customUserAgent = SpotifyWeb.userAgent
@@ -312,7 +315,7 @@ final class SpotifyTokenCatcher: NSObject, WKScriptMessageHandler {
 
         let deadline = Date().addingTimeInterval(25)
         while Date() < deadline {
-            if let caught, !caught.anonymous { break }
+            if let caught, !caught.anonymous || cookie == nil { break }
             // only an anonymous pass so far: give the signed-in one a few seconds, then call it
             if let anonymousAt, Date().timeIntervalSince(anonymousAt) > 8 { break }
             try? await Task.sleep(for: .milliseconds(250))
