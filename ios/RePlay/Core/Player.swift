@@ -55,6 +55,13 @@ final class Player {
 
     @ObservationIgnored private let player = AVPlayer()
     @ObservationIgnored private var timeObserver: Any?
+    /// crossfade (Settings → Playback): the ending song's own player, and the moment the fade starts
+    @ObservationIgnored private let crossfade = Crossfade()
+    @ObservationIgnored private var fadeBoundary: Any?
+    @ObservationIgnored private var currentStream: Stream?
+    /// the next song is fading in, so the volume is on its way up
+    @ObservationIgnored private var fadingIn = false
+    @ObservationIgnored private var crossing = false
     @ObservationIgnored private var itemObservation: NSKeyValueObservation?
     @ObservationIgnored private var statusObservation: NSKeyValueObservation?
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
@@ -246,14 +253,20 @@ final class Player {
         if player.timeControlStatus == .paused {
             player.play()
         } else {
+            crossfade.cancel()
             player.pause()
         }
     }
 
-    func pause() { player.pause() }
+    func pause() {
+        crossfade.cancel()
+        player.pause()
+    }
 
     /// the mini player pulled down, like Android: the music stops and the queue goes, so nothing's left playing
     func close() {
+        crossfade.cancel()
+        clearFadeBoundary()
         loadTask?.cancel()
         radioTask?.cancel()
         stallTask?.cancel()
@@ -320,6 +333,9 @@ final class Player {
     }
 
     func seek(to seconds: Double) {
+        // moved somewhere else in the song: the fade is set up again for the new spot
+        crossfade.cancel()
+        clearFadeBoundary()
         seeking = true
         position = seconds
         player.seek(to: CMTime(seconds: seconds, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
@@ -376,6 +392,17 @@ final class Player {
 
     private func load(_ i: Int) {
         guard var song = queue[safe: i] else { return }
+        clearFadeBoundary()
+        currentStream = nil
+        if !crossing {
+            // skipped by hand: the ending song stops and the volume comes straight back up
+            crossfade.cancel()
+            if fadingIn {
+                fadingIn = false
+                volumeTask?.cancel()
+                player.volume = 1
+            }
+        }
         index = i
         song = withAlbumCover(song)
         position = 0
@@ -451,6 +478,7 @@ final class Player {
 
     private func attach(_ stream: Stream, for song: Song) {
         realLength = stream.length
+        currentStream = stream
         quality = stream.quality ?? "AAC"
         let asset = AVURLAsset(url: stream.url, options: ["AVURLAssetHTTPHeaderFieldsKey": ["User-Agent": stream.userAgent]])
         let item = AVPlayerItem(asset: asset)
@@ -910,6 +938,7 @@ final class Player {
             return
         }
         if player.timeControlStatus == .playing {
+            prepareCrossfade()
             // moves the live lyrics card on to the next line when it's time
             if let song = current {
                 LiveLyrics.shared.update(song: song, position: position, duration: duration, isPlaying: isPlaying)
@@ -927,6 +956,65 @@ final class Player {
                 Library.shared.addListening(seconds: listened)
                 listened = 0
             }
+        }
+    }
+
+    // MARK: - crossfade
+
+    /// where the song really ends: the cut-off point, else its trusted length
+    private var songEnd: Double? {
+        let end = cutAt ?? duration
+        return end > 30 ? end : nil
+    }
+
+    /// a few seconds before the fade: the ending song waits on the second player, and the fade is booked for the
+    /// exact moment it should start
+    private func prepareCrossfade() {
+        let fade = Crossfade.seconds
+        guard fade > 0, !isPodcast, repeatMode != .one, !sleepAtEnd, !seeking, fadeBoundary == nil,
+              let song = current, let stream = currentStream, let end = songEnd,
+              index + 1 < queue.count || (repeatMode == .all && queue.count > 1) else { return }
+        let start = end - fade
+        guard position >= start - 10, position < start - 0.5 else { return }
+        crossfade.arm(songId: song.id, stream: stream, at: start)
+        let id = song.id
+        fadeBoundary = player.addBoundaryTimeObserver(forTimes: [NSValue(time: CMTime(seconds: start, preferredTimescale: 600))],
+                                                      queue: .main) { [weak self] in
+            MainActor.assumeIsolated {
+                self?.crossfadeNow(from: id)
+            }
+        }
+    }
+
+    private func clearFadeBoundary() {
+        if let fadeBoundary { player.removeTimeObserver(fadeBoundary) }
+        fadeBoundary = nil
+    }
+
+    /// the fade starts: the ending song carries on fading out on its own player, the next one loads and fades in
+    private func crossfadeNow(from id: String) {
+        clearFadeBoundary()
+        let fade = Crossfade.seconds
+        guard current?.id == id, isPlaying, !seeking, fade > 0, crossfade.start(over: fade) else {
+            crossfade.cancel()
+            return
+        }
+        AppLog.note("crossfade \(Int(fade))s")
+        player.volume = 0
+        crossing = true
+        if index + 1 < queue.count { load(index + 1) } else { load(0) }
+        crossing = false
+        fadingIn = true
+        volumeTask?.cancel()
+        volumeTask = Task { [weak self] in
+            let steps = max(Int(fade * 20), 1)
+            for step in 1...steps {
+                try? await Task.sleep(nanoseconds: 50_000_000)
+                guard !Task.isCancelled, let self else { return }
+                let t = Double(step) / Double(steps)
+                self.player.volume = Float(sin(t * .pi / 2))
+            }
+            self?.fadingIn = false
         }
     }
 

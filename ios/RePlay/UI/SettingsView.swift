@@ -39,7 +39,7 @@ struct SettingsView: View {
         .init(title: "fanart.tv key", group: .integrations), .init(title: "Artist logos", group: .integrations),
         .init(title: "Import from a playlist link", group: .integrations),
         .init(title: "Sign in to Spotify", group: .integrations), .init(title: "Spotify Canvas", group: .integrations),
-        .init(title: "Sign in to YouTube Music", group: .integrations), .init(title: "Best quality", group: .playback),
+        .init(title: "Sign in to YouTube Music", group: .integrations), .init(title: "Best quality", group: .playback), .init(title: "Crossfade", group: .playback),
         .init(title: "Download songs I like", group: .downloads), .init(title: "Downloaded songs", group: .downloads),
         .init(title: "Shake to report a bug", group: .help), .init(title: "Report a bug", group: .help),
         .init(title: "Version", group: .about), .init(title: "Credits", group: .about), .init(title: "Mochy Music", group: .about),
@@ -791,6 +791,7 @@ struct SettingsGroupPage: View {
     @AppStorage(PlaybackPrefs.rememberQueueKey) private var rememberQueue = true
     @AppStorage(PlaybackPrefs.keepShuffleKey) private var keepShuffle = false
     @AppStorage(YouTube.bestQualityKey) private var bestQuality = true
+    @AppStorage(Crossfade.secondsKey) private var crossfadeSeconds = 0.0
     @State private var showReport = false
     @State private var pickedPhoto: PhotosPickerItem?
     @State private var nameDraft = ""
@@ -913,6 +914,8 @@ struct SettingsGroupPage: View {
         }
         SettingsGroupCard(label: "Sound", note: "Best quality picks the highest bitrate YouTube has. Signed in to YouTube Music with Premium, that's 256k instead of 128k. The badge next to the song's name shows what you really get. 8D audio takes the song slowly round your head. Best on headphones.") {
             SettingsToggleRow(icon: "waveform", title: "Best quality", detail: "Highest bitrate YouTube offers", isOn: $bestQuality)
+            SettingsMenuRow(icon: "wave.3.right", title: "Crossfade", selection: $crossfadeSeconds,
+                            options: [0.0, 2, 4, 6, 8, 10, 12].map { SettingsOption(label: $0 == 0 ? "Off" : "\(Int($0)) sec", value: $0) })
             SettingsToggleRow(icon: "arrow.triangle.2.circlepath", title: "8D audio", isOn: Binding(
                 get: { EightD.shared.isOn },
                 set: { EightD.shared.setOn($0) }
