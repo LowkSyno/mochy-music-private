@@ -5859,6 +5859,10 @@ class MusicService :
                 }
                 updateWidgetUI(player.isPlaying)
             }
+            WidgetActions.SHUFFLE -> {
+                player.shuffleModeEnabled = !player.shuffleModeEnabled
+                updateWidgetUI(player.isPlaying)
+            }
         }
 
         return super.onStartCommand(intent, flags, startId)
@@ -5897,6 +5901,7 @@ class MusicService :
                     nextLyric = nextLyric,
                     progressOnly = progressOnly,
                     repeatMode = player.repeatMode,
+                    shuffleEnabled = player.shuffleModeEnabled,
                 )
                 // a lyric widget was just placed, so draw once more now that its lines get looked up
                 if (!lyricsShown && widgetManager.hasLyricWidgets) updateWidgetUI(isPlaying)
