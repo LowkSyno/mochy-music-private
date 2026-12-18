@@ -1,0 +1,7 @@
+status: success
+commit: 07249101f89d3a0f7c6c3cb7f88fab2bdac8f822
+when: 2026-12-18 20:19 UTC
+---- errors ----
+---- warnings ----
+ios/RePlay/Core/AppProxy.swift:78:13: warning: variable 'proxy' was never mutated; consider changing to 'let' constant
+ios/RePlay/UI/LinkImportView.swift:314:42: warning: no 'async' operations occur within 'await' expression
