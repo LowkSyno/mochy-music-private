@@ -308,9 +308,10 @@ actor YouTube {
 
     /// A public or unlisted YouTube / YouTube Music playlist by its id (the part after list=), with its name, owner and
     /// cover. Follows YouTube's "more" pages up to 2,000 songs; `more` says there were still songs left after that.
-    func publicPlaylist(_ id: String) async throws -> (name: String, by: String?, cover: String?, songs: [Song], more: Bool) {
+    /// `signed`: read as the signed-in YouTube Music account, for its private playlists and Liked Music
+    func publicPlaylist(_ id: String, signed: Bool = false) async throws -> (name: String, by: String?, cover: String?, songs: [Song], more: Bool) {
         let browseId = id.hasPrefix("VL") ? id : "VL\(id)"
-        var json = try await post("browse", client: .web, body: ["browseId": browseId])
+        var json = try await post("browse", client: .web, body: ["browseId": browseId], signed: signed)
         var header = json.first("musicResponsiveHeaderRenderer")
         if !header.exists { header = json.first("musicDetailHeaderRenderer") }
         let name = header["title"].runsText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -322,7 +323,7 @@ actor YouTube {
         var token = YouTube.nextPage(in: shelf.exists ? shelf : json)
         var pages = 0
         while let next = token, pages < 40, songs.count < 2000 {
-            json = try await post("browse", client: .web, body: ["continuation": next])
+            json = try await post("browse", client: .web, body: ["continuation": next], signed: signed)
             let more = YouTube.songs(in: json)
             if more.isEmpty {
                 token = nil
@@ -334,6 +335,24 @@ actor YouTube {
         }
         let owner: String? = by.isEmpty ? nil : by
         return (name, owner, cover, YouTube.unique(songs), token != nil)
+    }
+
+    /// the signed-in account's playlists (Library → Playlists on YouTube Music), Liked Music first
+    func libraryPlaylists() async throws -> [MusicList] {
+        let json = try await post("browse", client: .web, body: ["browseId": "FEmusic_liked_playlists"], signed: true)
+        var lists: [MusicList] = []
+        for item in json.findAll("musicTwoRowItemRenderer") {
+            guard case .list(let list)? = YouTube.twoRow(item), list.id.hasPrefix("VL"),
+                  !lists.contains(where: { $0.id == list.id }) else { continue }
+            lists.append(list)
+        }
+        // Liked Music is always there, even when the page leaves it out
+        if let liked = lists.firstIndex(where: { $0.id == "VLLM" }) {
+            lists.insert(lists.remove(at: liked), at: 0)
+        } else {
+            lists.insert(MusicList(id: "VLLM", title: "Liked Music", subtitle: "Your likes", artwork: nil), at: 0)
+        }
+        return lists
     }
 
     /// one song or video by its id, the way YouTube Music lists it in its queue

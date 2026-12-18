@@ -57,6 +57,7 @@ targets:
         NSSupportsLiveActivities: true
         NSPhotoLibraryAddUsageDescription: "Re:Play saves the lyrics cards you make to your photos."
         NSAlarmKitUsageDescription: "Re:Play rings your alarms with the songs you pick, even on silent."
+        NSAppleMusicUsageDescription: "Re:Play reads your Apple Music playlists so you can bring them over."
         UIApplicationShortcutItems:
           - UIApplicationShortcutItemType: com.replay.music.shuffle
             UIApplicationShortcutItemTitle: Shuffle likes

@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// Android's import sheet, 1:1: "Select provider" first, then "Paste a link". Signing in to the services comes later on
-/// iPhone, so for now their rows say so and every import goes through a link. Opened from Library → Playlists and from
-/// Settings → Integrations.
+/// Android's import sheet, 1:1: "Select provider" first, then either your account's lists (Spotify and YouTube Music
+/// once signed in, Apple Music from the library on this iPhone) or "Paste a link". Opened from Library → Playlists and
+/// from Settings → Integrations.
 struct PlaylistImportSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var step: ImportStep = .providers
@@ -10,6 +10,12 @@ struct PlaylistImportSheet: View {
     @State private var job = PlaylistImport()
     @State private var soon: String?
     @State private var showMissing = false
+    @State private var lists: [AccountList] = []
+    @State private var listsError: String?
+    @State private var loadingLists = false
+    /// the sign-in sheet showing, and the service it's for (still known once it closes)
+    @State private var signIn: ImportProvider?
+    @State private var signingInto: ImportProvider?
     @FocusState private var typing: Bool
 
     var body: some View {
@@ -18,6 +24,9 @@ struct PlaylistImportSheet: View {
             if step == .providers {
                 providers
                     .transition(.move(edge: .leading).combined(with: .opacity))
+            } else if case .account(let provider) = step {
+                accountPage(provider)
+                    .transition(.move(edge: .trailing).combined(with: .opacity))
             } else {
                 paste
                     .transition(.move(edge: .trailing).combined(with: .opacity))
@@ -30,6 +39,62 @@ struct PlaylistImportSheet: View {
         .presentationBackground(ImportLook.page)
         .interactiveDismissDisabled(job.busy)
         .preferredColorScheme(.dark)
+        .sheet(item: $signIn, onDismiss: {
+            // signed in: straight on to that account's lists
+            if let provider = signingInto, connected(provider) { openAccount(provider) }
+            signingInto = nil
+        }) { provider in
+            if provider == .spotify {
+                SpotifySignInSheet()
+            } else {
+                YouTubeSignInSheet()
+            }
+        }
+    }
+
+    private func connected(_ provider: ImportProvider) -> Bool {
+        switch provider {
+        case .spotify: return SpotifyLink.shared.signedIn
+        case .youtubeMusic: return YouTubeAccount.shared.signedIn
+        case .appleMusic: return true
+        case .tidal: return false
+        }
+    }
+
+    private func pick(_ provider: ImportProvider) {
+        Haptics.tap()
+        soon = nil
+        switch provider {
+        case .tidal:
+            withAnimation(.easeOut(duration: 0.2)) {
+                soon = "Tidal doesn't let other apps read your library yet. Paste a Spotify, Apple Music or YouTube link instead."
+            }
+        case .spotify, .youtubeMusic:
+            if connected(provider) {
+                openAccount(provider)
+            } else {
+                signingInto = provider
+                signIn = provider
+            }
+        case .appleMusic:
+            openAccount(provider)
+        }
+    }
+
+    private func openAccount(_ provider: ImportProvider) {
+        job.reset()
+        lists = []
+        listsError = nil
+        step = .account(provider)
+    }
+
+    /// what the row's little label says
+    private func badge(for provider: ImportProvider) -> String? {
+        switch provider {
+        case .tidal: return "Soon"
+        case .appleMusic: return nil
+        case .spotify, .youtubeMusic: return connected(provider) ? nil : "Sign in"
+        }
     }
 
     // MARK: - step 1: Select provider
@@ -39,10 +104,7 @@ struct PlaylistImportSheet: View {
             VStack(spacing: 10) {
                 ForEach(ImportProvider.allCases) { provider in
                     Button {
-                        Haptics.tap()
-                        withAnimation(.easeOut(duration: 0.2)) {
-                            soon = "Signing in to \(provider.name) is coming soon on iPhone. Paste a playlist link for now."
-                        }
+                        pick(provider)
                     } label: {
                         ImportCard {
                             HStack(spacing: 14) {
@@ -57,17 +119,22 @@ struct PlaylistImportSheet: View {
                                         .lineLimit(2)
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                                Text("Soon")
-                                    .font(.inter(11, .bold))
-                                    .foregroundStyle(ImportLook.muted)
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 5)
-                                    .background(Capsule().fill(ImportLook.buttonSecondary))
+                                if let label = badge(for: provider) {
+                                    Text(label)
+                                        .font(.inter(11, .bold))
+                                        .foregroundStyle(ImportLook.muted)
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 5)
+                                        .background(Capsule().fill(ImportLook.buttonSecondary))
+                                } else {
+                                    Image(systemName: "chevron.right")
+                                        .font(.system(size: 13, weight: .bold))
+                                        .foregroundStyle(ImportLook.muted)
+                                }
                             }
                         }
                     }
                     .buttonStyle(Pressable(scale: 0.97))
-                    .accessibilityHint("Coming soon on iPhone")
                 }
 
                 ImportOr()
@@ -105,6 +172,148 @@ struct PlaylistImportSheet: View {
             }
         } footer: {
             ImportButton(title: "hell nah, go back", style: .secondary) { dismiss() }
+        }
+    }
+
+    // MARK: - step 2a: your account's lists
+
+    private func accountPage(_ provider: ImportProvider) -> some View {
+        ImportPage(icon: "person.crop.circle", title: "Your \(provider.name)",
+                   subtitle: job.stage == .idle ? "Pick one to bring over. It becomes a playlist here." : nil) {
+            VStack(alignment: .leading, spacing: 16) {
+                if job.stage == .idle {
+                    accountLists(provider)
+                } else {
+                    status
+                }
+            }
+        } footer: {
+            accountFooter
+        }
+        .task(id: provider) { await loadLists(provider) }
+    }
+
+    @ViewBuilder
+    private func accountLists(_ provider: ImportProvider) -> some View {
+        if loadingLists {
+            HStack(spacing: 12) {
+                ProgressView().controlSize(.small).tint(.white)
+                Text("Opening your library…")
+                    .font(.inter(15, .semibold))
+                    .foregroundStyle(ImportLook.subtitle)
+            }
+        } else if let listsError {
+            Text(listsError)
+                .font(.inter(15, .semibold))
+                .foregroundStyle(ImportLook.error)
+        } else if lists.isEmpty {
+            Text("Nothing here to bring over yet.")
+                .font(.inter(15, .semibold))
+                .foregroundStyle(ImportLook.muted)
+        } else {
+            VStack(spacing: 10) {
+                ForEach(lists) { list in
+                    Button {
+                        Haptics.tap()
+                        job.load(Self.reader(provider, list))
+                    } label: {
+                        ImportCard {
+                            HStack(spacing: 14) {
+                                if let cover = list.cover {
+                                    Artwork(url: cover, corner: 10)
+                                        .frame(width: 48, height: 48)
+                                } else {
+                                    ImportBadge(icon: list.liked ? "heart.fill" : "music.note.list", size: 48)
+                                }
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(list.name)
+                                        .font(.inter(16, .bold))
+                                        .foregroundStyle(.white)
+                                        .lineLimit(1)
+                                    if !list.detail.isEmpty {
+                                        Text(list.detail)
+                                            .font(.inter(12))
+                                            .foregroundStyle(ImportLook.muted)
+                                            .lineLimit(1)
+                                    }
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 13, weight: .bold))
+                                    .foregroundStyle(ImportLook.muted)
+                            }
+                        }
+                    }
+                    .buttonStyle(Pressable(scale: 0.97))
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var accountFooter: some View {
+        switch job.stage {
+        case .ready:
+            ImportButton(title: importTitle) { job.bringOver() }
+        case .matching:
+            ImportButton(title: "Bringing it over…", enabled: false) {}
+        case .finished(let playlistId, _, _):
+            if let playlistId {
+                ImportButton(title: "Play it") {
+                    if let playlist = Library.shared.playlist(playlistId) {
+                        Player.shared.playAll(playlist.songs)
+                    }
+                    dismiss()
+                }
+            }
+        default:
+            EmptyView()
+        }
+        ImportButton(title: accountBackTitle, style: .secondary) { accountBack() }
+    }
+
+    private var accountBackTitle: String {
+        switch job.stage {
+        case .idle: return "hell nah, go back"
+        case .reading, .matching: return "Stop"
+        case .finished: return "Bring over another"
+        default: return "Pick another"
+        }
+    }
+
+    private func accountBack() {
+        if job.busy {
+            job.cancel()
+        } else if job.stage != .idle {
+            job.reset()
+        } else {
+            step = .providers
+        }
+    }
+
+    private func loadLists(_ provider: ImportProvider) async {
+        loadingLists = true
+        listsError = nil
+        do {
+            switch provider {
+            case .spotify: lists = try await LinkReader.spotifyLists()
+            case .youtubeMusic: lists = try await LinkReader.youTubeLists()
+            case .appleMusic: lists = try await LinkReader.appleLists()
+            case .tidal: lists = []
+            }
+        } catch {
+            listsError = error.localizedDescription
+        }
+        loadingLists = false
+    }
+
+    private static func reader(_ provider: ImportProvider, _ list: AccountList) -> () async throws -> ImportedList {
+        {
+            switch provider {
+            case .spotify: return try await LinkReader.spotifyRead(list)
+            case .youtubeMusic: return try await LinkReader.youTubeRead(list)
+            case .appleMusic: return try await LinkReader.appleRead(list)
+            case .tidal: throw AccountImportError.nothing
+            }
         }
     }
 
@@ -333,8 +542,9 @@ struct PlaylistImportSheet: View {
     }
 }
 
-private enum ImportStep {
+private enum ImportStep: Equatable {
     case providers, link
+    case account(ImportProvider)
 }
 
 // MARK: - the pieces, in Android's onboarding look

@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import MediaPlayer
 
 /// Bring a playlist over from another app by pasting its link: Spotify, Apple Music, YouTube Music, YouTube or Deezer.
 /// Re:Play reads the song list from the service's public page (no login, no key), finds each song on YouTube Music
@@ -594,13 +595,18 @@ final class PlaylistImport {
     }
 
     func read(_ pasted: String) {
+        load { try await LinkReader.read(pasted) }
+    }
+
+    /// reads a list some other way (a signed-in account's playlist), then waits for "Import N songs" like a link does
+    func load(_ reader: @escaping () async throws -> ImportedList) {
         job?.cancel()
         list = nil
         missing = []
         stage = .reading
         job = Task { [weak self] in
             do {
-                let found = try await LinkReader.read(pasted)
+                let found = try await reader()
                 guard let self, !Task.isCancelled else { return }
                 self.list = found
                 self.stage = .ready
@@ -687,5 +693,154 @@ final class PlaylistImport {
             }
         }
         return results
+    }
+}
+
+// MARK: - from a signed-in account (Select provider)
+
+/// One list in a signed-in account: its liked songs or one of its playlists.
+struct AccountList: Identifiable, Hashable, Sendable {
+    let id: String
+    let name: String
+    let detail: String
+    let cover: URL?
+    var liked = false
+}
+
+enum AccountImportError: LocalizedError {
+    case signedOut(String), denied, nothing
+    var errorDescription: String? {
+        switch self {
+        case .signedOut(let service): return "\(service) signed you out. Sign in again from Select provider."
+        case .denied: return "Re:Play isn't allowed to see your Apple Music library. Turn it on in Settings → Apps → Re:Play → Media & Apple Music."
+        case .nothing: return "Couldn't read that one. Try again in a moment."
+        }
+    }
+}
+
+extension LinkReader {
+    // MARK: Spotify (the signed-in pass from Settings → Integrations)
+
+    static func spotifyLists() async throws -> [AccountList] {
+        guard let token = await SpotifyLink.shared.accessToken() else { throw AccountImportError.signedOut("Spotify") }
+        let liked = await spotifyJSON("\(spotifyAPIBase)/me/tracks?limit=1", token: token)
+        if liked.code == 401 { throw AccountImportError.signedOut("Spotify") }
+        var lists = [AccountList(id: "liked", name: "Liked Songs",
+                                 detail: liked.json["total"].int.map { "\($0) songs" } ?? "Your likes",
+                                 cover: nil, liked: true)]
+        var next: String? = "\(spotifyAPIBase)/me/playlists?limit=50"
+        var pages = 0
+        while let page = next, pages < 6 {
+            pages += 1
+            let answer = await spotifyJSON(page, token: token)
+            guard answer.code == 200 else { break }
+            for row in answer.json["items"].array {
+                guard let id = row["id"].string, let name = row["name"].string else { continue }
+                let count = row["tracks"]["total"].int ?? row["items"]["total"].int
+                let owner = row["owner"]["display_name"].string
+                let detail = [count.map { "\($0) songs" }, owner].compactMap { $0 }.joined(separator: " · ")
+                lists.append(AccountList(id: id, name: name, detail: detail, cover: largestImage(row["images"])))
+            }
+            next = answer.json["next"].string.flatMap { $0.hasPrefix(spotifyAPIBase) ? $0 : nil }
+        }
+        return lists
+    }
+
+    static func spotifyRead(_ list: AccountList) async throws -> ImportedList {
+        guard let token = await SpotifyLink.shared.accessToken() else { throw AccountImportError.signedOut("Spotify") }
+        guard list.liked else {
+            guard let read = await spotifyAPI(kind: "playlist", id: list.id, token: token) else {
+                throw LinkImportError.privateOrGone(.spotify)
+            }
+            return read
+        }
+        var tracks: [ImportTrack] = []
+        var next: String? = "\(spotifyAPIBase)/me/tracks?limit=50"
+        var pages = 0
+        while let page = next, pages < 40, tracks.count < most {
+            pages += 1
+            let answer = await spotifyJSON(page, token: token)
+            if answer.code == 401 { throw AccountImportError.signedOut("Spotify") }
+            guard answer.code == 200 else { break }
+            tracks += answer.json["items"].array.compactMap { spotifyTrack($0["track"]) }
+            next = answer.json["next"].string.flatMap { $0.hasPrefix(spotifyAPIBase) ? $0 : nil }
+        }
+        guard !tracks.isEmpty else { throw LinkImportError.empty }
+        return ImportedList(source: .spotify, name: "Liked Songs", by: nil, cover: nil, tracks: tracks, single: false,
+                            note: tracks.count >= most ? "Brought over your newest \(most) liked songs." : nil)
+    }
+
+    // MARK: YouTube Music (signed in from Settings → Integrations)
+
+    static func youTubeLists() async throws -> [AccountList] {
+        let found: [MusicList]
+        do {
+            found = try await YouTube.shared.libraryPlaylists()
+        } catch {
+            throw AccountImportError.signedOut("YouTube Music")
+        }
+        return found.map { list in
+            AccountList(id: list.id, name: list.title, detail: list.subtitle, cover: list.artworkURL, liked: list.id == "VLLM")
+        }
+    }
+
+    static func youTubeRead(_ list: AccountList) async throws -> ImportedList {
+        let found: (name: String, by: String?, cover: String?, songs: [Song], more: Bool)
+        do {
+            found = try await YouTube.shared.publicPlaylist(list.id, signed: true)
+        } catch {
+            throw AccountImportError.nothing
+        }
+        guard !found.songs.isEmpty else { throw LinkImportError.empty }
+        return ImportedList(source: .youtube, name: found.name.isEmpty ? list.name : found.name, by: found.by,
+                            cover: found.cover.flatMap { URL(string: $0) } ?? list.cover,
+                            tracks: found.songs.map { track($0) }, single: false,
+                            note: found.more ? "YouTube only showed the first \(found.songs.count) songs of this playlist." : nil)
+    }
+
+    // MARK: Apple Music (the library on this iPhone)
+
+    @MainActor
+    static func appleLists() async throws -> [AccountList] {
+        let status = await withCheckedContinuation { (done: CheckedContinuation<MPMediaLibraryAuthorizationStatus, Never>) in
+            MPMediaLibrary.requestAuthorization { done.resume(returning: $0) }
+        }
+        guard status == .authorized else { throw AccountImportError.denied }
+        var lists: [AccountList] = []
+        let songs = MPMediaQuery.songs().items?.count ?? 0
+        if songs > 0 {
+            lists.append(AccountList(id: "library", name: "Your whole library", detail: "\(songs) songs", cover: nil, liked: true))
+        }
+        for case let playlist as MPMediaPlaylist in MPMediaQuery.playlists().collections ?? [] {
+            let name = playlist.name ?? "Playlist"
+            guard playlist.count > 0 else { continue }
+            lists.append(AccountList(id: String(playlist.persistentID), name: name, detail: "\(playlist.count) songs", cover: nil))
+        }
+        // Favorite Songs first after the library, it's the closest thing to likes
+        if let favorite = lists.firstIndex(where: { $0.name == "Favorite Songs" || $0.name == "Favourite Songs" }) {
+            let moved = lists.remove(at: favorite)
+            lists.insert(moved, at: min(1, lists.count))
+        }
+        return lists
+    }
+
+    @MainActor
+    static func appleRead(_ list: AccountList) throws -> ImportedList {
+        let items: [MPMediaItem]
+        if list.id == "library" {
+            items = MPMediaQuery.songs().items ?? []
+        } else {
+            let query = MPMediaQuery.playlists()
+            query.addFilterPredicate(MPMediaPropertyPredicate(value: NSNumber(value: UInt64(list.id) ?? 0),
+                                                              forProperty: MPMediaPlaylistPropertyPersistentID))
+            items = query.collections?.first?.items ?? []
+        }
+        let tracks = items.prefix(most).compactMap { item -> ImportTrack? in
+            guard let title = item.title, !title.isEmpty else { return nil }
+            return ImportTrack(title: title, artists: item.artist.map { [$0] } ?? [], seconds: Int(item.playbackDuration))
+        }
+        guard !tracks.isEmpty else { throw LinkImportError.empty }
+        return ImportedList(source: .appleMusic, name: list.name, by: nil, cover: nil, tracks: Array(tracks), single: false,
+                            note: items.count > most ? "Brought over the first \(most) songs." : nil)
     }
 }
