@@ -87,14 +87,33 @@ actor YouTube {
     private static let songsFilter = "EgWKAQIIAWoKEAkQBRAKEAMQBA=="
     private static let typeWords: Set<String> = ["Song", "Video", "Episode", "Podcast", "Single", "EP", "Album", "Playlist", "Artist", "Profile"]
 
-    private let session: URLSession
+    private var connection: URLSession
+    private var connectionStamp: String
     private var visitorData: String?
 
     init() {
-        let config = URLSessionConfiguration.default
+        connection = YouTube.makeSession()
+        connectionStamp = AppProxy.stamp
+    }
+
+    /// through Settings → Proxy when it's on; rebuilt when the proxy changes, no restart needed
+    private static func makeSession() -> URLSession {
+        let config = AppProxy.configuration()
         config.timeoutIntervalForRequest = 15
         config.httpAdditionalHeaders = ["Accept-Language": "en-US,en;q=0.9"]
-        session = URLSession(configuration: config)
+        return URLSession(configuration: config)
+    }
+
+    private var session: URLSession {
+        let stamp = AppProxy.stamp
+        if stamp != connectionStamp {
+            connection.finishTasksAndInvalidate()
+            connection = YouTube.makeSession()
+            connectionStamp = stamp
+            // the visitor id belongs to the old address
+            visitorData = nil
+        }
+        return connection
     }
 
     private var region: String {
@@ -538,7 +557,8 @@ actor YouTube {
                 let hls = json["streamingData"]["hlsManifestUrl"].string.flatMap { URL(string: $0) }
                 let length = YouTube.realLength(of: best, in: json)
                 // the iPhone client's direct links can be refused without extra tokens; its HLS ones play fine
-                if client.name == "IOS", let hls {
+                // with a proxy on, a one-file song is wanted: only those can be sent through it
+                if client.name == "IOS", let hls, !AppProxy.isOn {
                     let audioOnly = await audioPlaylist(in: hls, userAgent: client.userAgent)
                     return Stream(url: audioOnly ?? hls, userAgent: client.userAgent, client: client.tag, isHLS: true, length: length,
                                   quality: "AAC")

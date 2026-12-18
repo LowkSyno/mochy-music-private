@@ -39,7 +39,7 @@ struct SettingsView: View {
         .init(title: "fanart.tv key", group: .integrations), .init(title: "Artist logos", group: .integrations),
         .init(title: "Import from a playlist link", group: .integrations),
         .init(title: "Sign in to Spotify", group: .integrations), .init(title: "Spotify Canvas", group: .integrations),
-        .init(title: "Sign in to YouTube Music", group: .integrations), .init(title: "Best quality", group: .playback), .init(title: "Crossfade", group: .playback),
+        .init(title: "Sign in to YouTube Music", group: .integrations), .init(title: "Best quality", group: .playback), .init(title: "Crossfade", group: .playback), .init(title: "Proxy", group: .playback),
         .init(title: "Download songs I like", group: .downloads), .init(title: "Downloaded songs", group: .downloads),
         .init(title: "Shake to report a bug", group: .help), .init(title: "Report a bug", group: .help),
         .init(title: "Version", group: .about), .init(title: "Credits", group: .about), .init(title: "Mochy Music", group: .about),
@@ -912,6 +912,7 @@ struct SettingsGroupPage: View {
             SettingsToggleRow(icon: "speaker.wave.2", title: "Play alongside other apps", isOn: $playAlongside)
             SettingsToggleRow(icon: "headphones", title: "Resume on Bluetooth", detail: "Earbuds or the car connect, music plays", isOn: $resumeOnBluetooth)
             SettingsToggleRow(icon: "speaker.slash", title: "Pause when muted", detail: "Volume to zero pauses, turn it up to play", isOn: $pauseWhenMuted)
+            SettingsLinkRow(icon: "network", title: "Proxy", detail: "For countries YouTube Music isn't in") { ProxySettingsView() }
         }
         SettingsGroupCard(label: "Sound", note: "Best quality picks the highest bitrate YouTube has. Signed in to YouTube Music with Premium, that's 256k instead of 128k. The badge next to the song's name shows what you really get. 8D audio takes the song slowly round your head. Best on headphones.") {
             SettingsToggleRow(icon: "waveform", title: "Best quality", detail: "Highest bitrate YouTube offers", isOn: $bestQuality)

@@ -1,0 +1,121 @@
+import SwiftUI
+
+/// Settings → Playing → Proxy, like Android's: send YouTube through another server, for countries YouTube Music isn't
+/// in and networks that block it. You bring your own proxy (HTTP or SOCKS5, with a login if it needs one).
+struct ProxySettingsView: View {
+    @AppStorage(AppProxy.onKey) private var on = false
+    @AppStorage(AppProxy.addressKey) private var address = ""
+    @AppStorage(AppProxy.kindKey) private var kindName = AppProxy.Kind.http.rawValue
+    @AppStorage(AppProxy.userKey) private var user = ""
+    @State private var password = ProxyKeychain.read() ?? ""
+    @State private var checking = false
+    @State private var result: String?
+    @State private var worked = false
+
+    private var kind: Binding<AppProxy.Kind> {
+        Binding(get: { AppProxy.Kind(rawValue: kindName) ?? .http }, set: { kindName = $0.rawValue })
+    }
+
+    private var valid: Bool { AppProxy.parse(address) != nil }
+
+    var body: some View {
+        SettingsPage(title: "Proxy", searchable: false) {
+            SettingsGroupCard(note: "Sends YouTube through another server, for when YouTube Music isn't in your country or your network blocks it. You need your own proxy: a paid one or your own server. Search, pages and the songs all go through it, so a slow proxy means slower songs. Music videos skip it.") {
+                SettingsToggleRow(icon: "network", title: "Use a proxy",
+                                  detail: valid ? nil : "Add the address first",
+                                  isOn: Binding(get: { on && valid }, set: { on = $0 && valid; AppProxy.changed() }))
+            }
+            SettingsGroupCard(label: "Server") {
+                field("Address", text: $address, prompt: "1.2.3.4:8080", keyboard: .URL)
+                SettingsMenuRow(icon: "point.3.connected.trianglepath.dotted", title: "Type", selection: kind,
+                                options: AppProxy.Kind.allCases.map { SettingsOption(label: $0.label, value: $0) })
+            }
+            SettingsGroupCard(label: "Login", note: "Only if your proxy asks for one. The password stays in this iPhone's Keychain.") {
+                field("Username", text: $user, prompt: "Optional", keyboard: .default)
+                secureField
+            }
+            SettingsGroupCard(note: result) {
+                SettingsButtonRow(icon: "checkmark.shield", title: checking ? "Checking…" : "Check the proxy", action: check) {
+                    if checking {
+                        ProgressView().controlSize(.small)
+                    } else if result != nil {
+                        Image(systemName: worked ? "checkmark.circle.fill" : "xmark.circle.fill")
+                            .foregroundStyle(worked ? Color.green : Color.red)
+                    }
+                }
+                .disabled(!valid || checking)
+            }
+        }
+        .onChange(of: address) { _, _ in saved() }
+        .onChange(of: kindName) { _, _ in saved() }
+        .onChange(of: user) { _, _ in saved() }
+        .onChange(of: password) { _, new in
+            ProxyKeychain.save(new)
+            saved()
+        }
+    }
+
+    /// any change: the app reconnects on its next request, and the last check no longer counts
+    private func saved() {
+        if !valid { on = false }
+        AppProxy.changed()
+        result = nil
+    }
+
+    private func check() {
+        guard let config = AppProxy.saved() else { return }
+        checking = true
+        result = nil
+        Task {
+            let outcome = await AppProxy.check(config)
+            checking = false
+            switch outcome {
+            case .success(let ms):
+                worked = true
+                result = "It works. Google answered through it in \(ms) ms."
+            case .failure(let error):
+                worked = false
+                result = "That didn't work: \(error.localizedDescription)"
+            }
+        }
+    }
+
+    private func field(_ title: String, text: Binding<String>, prompt: String, keyboard: UIKeyboardType) -> some View {
+        SettingsSearchable(words: [title]) { fieldRow(title, text: text, prompt: prompt, keyboard: keyboard) }
+    }
+
+    private func fieldRow(_ title: String, text: Binding<String>, prompt: String, keyboard: UIKeyboardType) -> some View {
+        HStack(spacing: 12) {
+            Text(title)
+                .font(.inter(16, .semibold))
+                .foregroundStyle(Theme.ink)
+            TextField("", text: text, prompt: Text(prompt).foregroundColor(Theme.muted))
+                .font(.inter(16))
+                .multilineTextAlignment(.trailing)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .keyboardType(keyboard)
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 14)
+    }
+
+    private var secureField: some View {
+        SettingsSearchable(words: ["Password"]) { secureRow }
+    }
+
+    private var secureRow: some View {
+        HStack(spacing: 12) {
+            Text("Password")
+                .font(.inter(16, .semibold))
+                .foregroundStyle(Theme.ink)
+            SecureField("", text: $password, prompt: Text("Optional").foregroundColor(Theme.muted))
+                .font(.inter(16))
+                .multilineTextAlignment(.trailing)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 14)
+    }
+}

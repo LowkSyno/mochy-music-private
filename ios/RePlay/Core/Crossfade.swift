@@ -22,7 +22,7 @@ final class Crossfade {
         guard armedFor != songId else { return }
         cancel()
         armedFor = songId
-        let asset = AVURLAsset(url: stream.url, options: ["AVURLAssetHTTPHeaderFieldsKey": ["User-Agent": stream.userAgent]])
+        let asset = AppProxy.asset(for: stream)
         let item = AVPlayerItem(asset: asset)
         item.preferredForwardBufferDuration = 20
         let player = AVPlayer(playerItem: item)

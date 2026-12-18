@@ -480,7 +480,7 @@ final class Player {
         realLength = stream.length
         currentStream = stream
         quality = stream.quality ?? "AAC"
-        let asset = AVURLAsset(url: stream.url, options: ["AVURLAssetHTTPHeaderFieldsKey": ["User-Agent": stream.userAgent]])
+        let asset = AppProxy.asset(for: stream)
         let item = AVPlayerItem(asset: asset)
         item.preferredForwardBufferDuration = 30
         // sped-up talk keeps its normal pitch

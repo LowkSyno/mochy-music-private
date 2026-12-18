@@ -524,7 +524,7 @@ final class VideoMode {
         pickedVariant = pick
         pickedTier = pick?.tier
         playingSize = nil
-        let asset = AVURLAsset(url: stream.url, options: ["AVURLAssetHTTPHeaderFieldsKey": ["User-Agent": stream.userAgent]])
+        let asset = AppProxy.asset(for: stream)
         let item = AVPlayerItem(asset: asset)
         item.preferredForwardBufferDuration = 8
         // a size picked by hand is the only one in its link; on Auto, 1080p at most, lighter in Low Power Mode

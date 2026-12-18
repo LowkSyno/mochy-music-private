@@ -234,6 +234,9 @@ final class Downloads {
         FileManager.default.createFile(atPath: temp.path, contents: nil)
         let handle = try FileHandle(forWritingTo: temp)
         defer { try? handle.close() }
+        // the same way the link was asked for: through Settings → Proxy when it's on
+        let session = AppProxy.isOn ? URLSession(configuration: AppProxy.configuration(base: .ephemeral)) : URLSession.shared
+        defer { if session !== URLSession.shared { session.finishTasksAndInvalidate() } }
 
         let piece: Int64 = 2 * 1024 * 1024
         var offset: Int64 = 0
@@ -244,7 +247,7 @@ final class Downloads {
             request.setValue(link.userAgent, forHTTPHeaderField: "User-Agent")
             let last = total.map { min(offset + piece, $0) - 1 } ?? offset + piece - 1
             request.setValue("bytes=\(offset)-\(last)", forHTTPHeaderField: "Range")
-            let (data, response) = try await URLSession.shared.data(for: request)
+            let (data, response) = try await session.data(for: request)
             let code = (response as? HTTPURLResponse)?.statusCode ?? 0
             guard code == 200 || code == 206 else { throw DownloadError.refused(code) }
             if total == nil, let range = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Range"),
