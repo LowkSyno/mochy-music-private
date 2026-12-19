@@ -5,5 +5,8 @@ Flagship Friends, Guess the Song 2.0 and nine new themes ✨
 - Nine flagship themes in Settings → Customise: Aurora, Sunset Boulevard, Midnight Gold, Ocean Depth, Sakura, Neon Tokyo, Emerald, Titanium and Crimson. They recolour the whole app and add a soft glow behind every page (off, soft or rich). Pick "Mochy" to get the original black back.
 - Tapping your profile picture, then Social, now opens Re:Play's Friends.
 - The Discord banner on the profile page is gone.
+- Animated nav bar: tap a tab and its icon pops, fills with its own colour and lights up in a dotted glow.
+- Friend profiles got the flagship treatment: their card floats in over a glow, their song spins on a record, and a ring fills up to how alike your music is.
+- Themes now reach the home banner and the Profile, Stats, Audio Lab and Settings pages, with no more black band.
 
 Built on top of Mochy Music by realidkroo, the original lives at github.com/realidkroo/mochy-music
