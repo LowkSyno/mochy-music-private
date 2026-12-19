@@ -86,6 +86,8 @@ internal class SongSelection(private val view: View, private val send: (MotionEv
     val targets = mutableSetOf<Target>()
     // the library tab in the nav bar: drop songs on it and they're saved to your library
     var libraryNode: LayoutCoordinates? = null
+    // the big drop spot that rises while songs are carried, so the library can be reached even with the nav bar tucked away
+    var dockNode: LayoutCoordinates? = null
     var overLibrary by mutableStateOf(false)
         private set
     var toLibrary by mutableStateOf(false)
@@ -194,9 +196,10 @@ internal class SongSelection(private val view: View, private val send: (MotionEv
             val node = target.node
             node != null && node.isAttached && node.boundsInWindow().contains(finger)
         }?.playlist
-        overLibrary = hovering == null && libraryNode?.let { node ->
-            node.isAttached && node.boundsInWindow().inflate(libraryReach).contains(finger)
-        } == true
+        overLibrary = hovering == null && (
+            libraryNode?.let { node -> node.isAttached && node.boundsInWindow().inflate(libraryReach).contains(finger) } == true ||
+                dockNode?.let { node -> node.isAttached && node.boundsInWindow().contains(finger) } == true
+            )
         if (changed == primary && (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_POINTER_UP)) {
             if (count > 0) {
                 destination = hovering
@@ -324,6 +327,41 @@ internal fun Modifier.libraryDrop(): Modifier {
         }
 }
 
+/** the drop spot: a pill that rises from the bottom while songs are carried, lighting up green when they're over it */
+@Composable
+private fun LibraryDock(selection: SongSelection, modifier: Modifier) {
+    val over = selection.overLibrary
+    val rise = remember { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(Unit) { rise.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.62f, stiffness = 420f)) }
+    val scale by androidx.compose.animation.core.animateFloatAsState(if (over) 1.08f else 1f, label = "dockScale")
+    DisposableEffect(selection) { onDispose { selection.dockNode = null } }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier
+            .navigationBarsPadding()
+            .padding(bottom = 150.dp)
+            .graphicsLayer {
+                translationY = (1f - rise.value) * 120.dp.toPx()
+                alpha = rise.value.coerceIn(0f, 1f)
+                scaleX = scale
+                scaleY = scale
+            }
+            .onGloballyPositioned { selection.dockNode = it }
+            .clip(RoundedCornerShape(50))
+            .background(if (over) Color(0xff256c49) else Color(0xEE202024))
+            .padding(horizontal = 22.dp, vertical = 16.dp),
+    ) {
+        androidx.compose.material3.Icon(
+            androidx.compose.ui.res.painterResource(if (over) R.drawable.library_add_check else R.drawable.library_add),
+            contentDescription = null,
+            tint = Color.White,
+            modifier = Modifier.size(22.dp),
+        )
+        Spacer(Modifier.width(10.dp))
+        Text(if (over) "Let go to save" else "Drop here to save to Library", color = Color.White, style = MaterialTheme.typography.titleSmall)
+    }
+}
+
 @Composable
 internal fun SongSelectionOverlay(selection: SongSelection) {
     val count = selection.count
@@ -391,7 +429,11 @@ internal fun SongSelectionOverlay(selection: SongSelection) {
             saveToLibrary()
         }
     }
+    // lifting a song brings the nav bar back, it may have tucked away while scrolling
+    val chrome = LocalChromeScrollCollapse.current
+    LaunchedEffect(dragging) { if (dragging) chrome?.expand() }
     Box(Modifier.fillMaxSize()) {
+        if (dragging) LibraryDock(selection, Modifier.align(Alignment.BottomCenter))
         if (dragging) {
             Box(Modifier.graphicsLayer {
                 val point = selection.finger
