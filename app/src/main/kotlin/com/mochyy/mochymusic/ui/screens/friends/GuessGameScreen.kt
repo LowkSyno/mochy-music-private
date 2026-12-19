@@ -122,6 +122,21 @@ import com.mochyy.mochymusic.social.GuessPhase
 import com.mochyy.mochymusic.social.GuessPlayer
 import com.mochyy.mochymusic.social.GuessSession
 import com.mochyy.mochymusic.social.GuessSnapshot
+import com.mochyy.mochymusic.social.GuessReactions
+import com.mochyy.mochymusic.social.GuessReveal
+import com.mochyy.mochymusic.social.GuessRound
+import com.mochyy.mochymusic.social.GuessSong
+import com.mochyy.mochymusic.backend.CatalogBackend
+import com.mochyy.mochymusic.module.catalog.WatchEndpoint
+import com.mochyy.mochymusic.playback.queues.YouTubeQueue
+import com.mochyy.mochymusic.ui.player.share.song.LoopingVideo
+import com.mochyy.mochymusic.ui.player.share.song.clippedItem
+import com.mochyy.mochymusic.utils.VideoStreams
+import com.mochyy.mochymusic.utils.toVideoStreams
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.mochyy.mochymusic.ui.component.HomeContentInset
 import com.mochyy.mochymusic.ui.component.TopToaster
 import com.mochyy.mochymusic.ui.component.pressBounce
@@ -337,10 +352,16 @@ fun GuessGameScreen(navController: NavController) {
                     now.snapshot.phase == GuessPhase.Countdown -> CountdownPage(now)
                     now.snapshot.phase == GuessPhase.Playing -> PlayingPage(now)
                     now.snapshot.phase == GuessPhase.Reveal -> RevealPage(now)
-                    else -> PodiumPage(now, onAgain = { GuessGame.again() }, onLeave = { GuessGame.leave(); navController.popBackStack() })
+                    else -> PodiumPage(now, onAgain = { GuessGame.again() }, onLeave = { GuessGame.leave(); navController.popBackStack() }, onPlay = { song ->
+                        // plays the whole song for real; the game's own clips are already done by now
+                        playerConnection?.playQueue(YouTubeQueue(WatchEndpoint(videoId = song.id)))
+                        pausedMusic = false
+                        TopToaster.show("Playing ${song.title}", iconRes = R.drawable.music_note)
+                    })
                 }
             }
         }
+        session?.takeIf { it.code != null }?.let { ReactionLayer(it.myId) }
     }
 }
 
@@ -881,6 +902,10 @@ private fun RoundLabel(s: GuessSnapshot) {
             Text("ROUND ${s.round} OF ${s.rounds}", style = GMono.copy(color = Color.White.copy(alpha = 0.8f)), modifier = Modifier.weight(1f))
             Text("${look.emoji} ${s.category.uppercase()}", style = GMono, maxLines = 1)
         }
+        if (s.double && s.phase != GuessPhase.Reveal) {
+            Spacer(Modifier.height(8.dp))
+            DoubleBanner(Modifier.align(Alignment.CenterHorizontally))
+        }
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth().height(4.dp)) {
             repeat(s.rounds.coerceAtLeast(1)) { i ->
@@ -939,8 +964,8 @@ private fun CountdownPage(s: GuessSession) {
             }
         }
         Text(
-            "Get ready",
-            style = GSmall.copy(fontSize = 16.sp, color = Color.White.copy(alpha = 0.7f)),
+            if (s.snapshot.double) "Last one counts twice 🔥" else "Get ready",
+            style = GSmall.copy(fontSize = 16.sp, color = if (s.snapshot.double) FriendsFx.Gold else Color.White.copy(alpha = 0.7f)),
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth().padding(bottom = 80.dp),
         )
@@ -985,6 +1010,7 @@ private fun PlayingPage(s: GuessSession) {
             TypeAnswer(s)
         } else {
             var mine by remember(snap.round) { mutableStateOf<String?>(null) }
+            val cut = snap.cuts[s.myId].orEmpty()
             Column(
                 Modifier.padding(horizontal = HomeContentInset - 12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -1000,12 +1026,12 @@ private fun PlayingPage(s: GuessSession) {
                                 colors = OptionColors[i % 4],
                                 state = when {
                                     mine == o.id -> OptionLook.Picked
-                                    iAnswered -> OptionLook.Dimmed
+                                    iAnswered || o.id in cut -> OptionLook.Dimmed
                                     else -> OptionLook.Open
                                 },
                                 modifier = Modifier.weight(1f),
                             ) {
-                                if (!iAnswered) {
+                                if (!iAnswered && o.id !in cut) {
                                     mine = o.id
                                     GuessGame.pick(o.id)
                                 }
@@ -1014,8 +1040,14 @@ private fun PlayingPage(s: GuessSession) {
                         if (pair.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
+                val me = snap.players.firstOrNull { it.id == s.myId }
+                if (!iAnswered && me != null) {
+                    Box(Modifier.fillMaxWidth().padding(top = 2.dp), contentAlignment = Alignment.Center) {
+                        FiftyButton(used = me.fiftyUsed) { GuessGame.fifty() }
+                    }
+                }
                 Text(
-                    if (iAnswered) "Locked in. Waiting for the others…" else "Faster right picks score more",
+                    if (iAnswered) "Locked in. Waiting for the others…" else if (cut.isNotEmpty()) "Two gone. Right answers count 60% now" else "Faster right picks score more",
                     style = GSmall.copy(color = Color.White.copy(alpha = 0.65f)),
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
@@ -1236,59 +1268,78 @@ private fun RevealPage(s: GuessSession) {
     val reveal = snap.reveal ?: return
     val left = rememberLeft(s)
     val haptics = LocalHapticFeedback.current
+    val look = lookFor(snap.category)
     val iWon = reveal.winnerId == s.myId
     LaunchedEffect(reveal.song.id) {
         haptics.performHapticFeedback(if (iWon) HapticFeedbackType.Confirm else HapticFeedbackType.LongPress)
     }
-    val pop = remember { Animatable(0.6f) }
-    LaunchedEffect(reveal.song.id) { pop.animateTo(1f, spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessLow)) }
-    // the points float up off the cover and fade
+    // the points float up off the card and fade
     val rise = remember { Animatable(0f) }
     LaunchedEffect(reveal.song.id) {
-        delay(250)
-        rise.animateTo(1f, tween(1400, easing = FastOutSlowInEasing))
+        delay(350)
+        rise.animateTo(1f, tween(1500, easing = FastOutSlowInEasing))
     }
+    // the title and the rest slide up one after another
+    val enter = remember { Animatable(0f) }
+    LaunchedEffect(reveal.song.id) { enter.animateTo(1f, tween(900, easing = FastOutSlowInEasing)) }
+    fun Modifier.step(i: Int) = graphicsLayer {
+        val v = ((enter.value - i * 0.12f) / 0.6f).coerceIn(0f, 1f)
+        alpha = v
+        translationY = (1f - v) * 24.dp.toPx()
+    }
+    // how everyone moved on the board this round: the winner's points come off to find where they stood before
+    val before = snap.players.map { if (it.id == reveal.winnerId) it.copy(score = it.score - reveal.points) else it }
+        .sortedByDescending { it.score }.map { it.id }
+    val after = snap.players.sortedByDescending { it.score }.map { it.id }
+    val climbed = after.mapIndexedNotNull { i, id -> before.indexOf(id).takeIf { it > i }?.let { id to it - i } }.toMap()
+    val solo = snap.players.size < 2
     Box(Modifier.fillMaxSize()) {
         Column(
             Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Bottom).asPaddingValues()),
+                .padding(LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Bottom).asPaddingValues())
+                .padding(bottom = if (solo) 0.dp else 64.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             RoundLabel(snap)
-            Spacer(Modifier.height(10.dp))
-            Box(contentAlignment = Alignment.Center) {
-                AsyncImage(
-                    model = reveal.song.artwork,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .size(230.dp)
-                        .scale(pop.value)
-                        .clip(RoundedCornerShape(30.dp))
-                        .background(GSurfaceHi)
-                        .border(1.dp, Color.White.copy(alpha = 0.15f), RoundedCornerShape(30.dp)),
-                )
+            Spacer(Modifier.height(6.dp))
+            Box(Modifier.padding(horizontal = HomeContentInset - 12.dp), contentAlignment = Alignment.Center) {
+                RevealMedia(reveal, snap.clipStartMs, snap.clipMs, look.colors)
                 if (reveal.winnerId != null && reveal.points > 0) {
                     Text(
                         "+${reveal.points.pts()}",
-                        style = GHero.copy(fontSize = 44.sp, brush = Brush.verticalGradient(listOf(Color.White, FriendsFx.Gold))),
+                        style = GHero.copy(fontSize = 52.sp, brush = Brush.verticalGradient(listOf(Color.White, FriendsFx.Gold))),
                         modifier = Modifier.graphicsLayer {
                             val r = rise.value
-                            translationY = -r * 150.dp.toPx()
-                            alpha = if (r < 0.7f) 1f else (1f - r) / 0.3f
-                            val grow = 0.6f + 0.6f * (r.coerceAtMost(0.3f) / 0.3f)
+                            translationY = -r * 120.dp.toPx()
+                            alpha = if (r < 0.65f) 1f else (1f - r) / 0.35f
+                            val grow = 0.5f + 0.7f * (r.coerceAtMost(0.25f) / 0.25f)
                             scaleX = grow
                             scaleY = grow
                         },
                     )
                 }
             }
-            Spacer(Modifier.height(22.dp))
-            Text(reveal.song.title, style = GTitle.copy(fontSize = 26.sp), textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = HomeContentInset))
-            Text(reveal.song.artist, style = GSmall.copy(fontSize = 16.sp, color = Color.White.copy(alpha = 0.7f)), textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = HomeContentInset))
             Spacer(Modifier.height(18.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = HomeContentInset).step(0),
+            ) {
+                AsyncImage(
+                    model = reveal.song.artwork?.resize(120, 120),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.size(52.dp).clip(RoundedCornerShape(12.dp)).background(GSurfaceHi),
+                )
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("IT WAS", style = GMono.copy(color = look.colors.first().copy(alpha = 0.9f), fontSize = 10.sp, fontWeight = FontWeight.Bold))
+                    Text(reveal.song.title, style = GTitle.copy(fontSize = 24.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(reveal.song.artist, style = GSmall.copy(fontSize = 15.sp, color = Color.White.copy(alpha = 0.7f)), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            Spacer(Modifier.height(16.dp))
             val (line, tint) = when {
                 iWon -> "You got it!" to GRight
                 reveal.winnerName != null -> "${reveal.winnerName} got it" to Color.White
@@ -1297,59 +1348,83 @@ private fun RevealPage(s: GuessSession) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
+                    .step(1)
                     .clip(CircleShape)
                     .background(if (iWon) GRight.copy(alpha = 0.2f) else Color.White.copy(alpha = 0.08f))
                     .border(1.dp, if (iWon) GRight.copy(alpha = 0.5f) else Color.White.copy(alpha = 0.08f), CircleShape)
-                    .padding(horizontal = 18.dp, vertical = 10.dp),
+                    .padding(start = if (reveal.winnerId != null) 6.dp else 18.dp, end = 18.dp, top = 6.dp, bottom = 6.dp),
             ) {
                 if (reveal.winnerId != null) {
-                    Icon(painterResource(R.drawable.star), contentDescription = null, tint = tint, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(8.dp))
+                    Avatar(reveal.winnerName.orEmpty(), null, 28.dp, userId = reveal.winnerId)
+                    Spacer(Modifier.width(10.dp))
                 }
                 Text(line, style = GBody.copy(color = tint, fontWeight = FontWeight.SemiBold))
                 reveal.winnerMs?.let {
                     Text("  ·  ${"%.1f".format(it / 1000f)}s", style = GBody.copy(color = tint.copy(alpha = 0.7f)))
                 }
             }
-            if (reveal.streak >= 2) {
+            val badges = buildList {
+                if (reveal.streak >= 2) add("🔥 ${reveal.streak} IN A ROW" to listOf(Color(0xFFFF7A1A), FriendsFx.Gold))
+                if (reveal.double && reveal.winnerId != null) add("×2 DOUBLE" to listOf(Color(0xFFFFB020), Color(0xFFFF4D8D)))
+                if (reveal.fifty) add("✂️ WITH A 50/50" to listOf(Color(0xFF6A5CFF), Color(0xFF3AC8FF)))
+            }
+            if (badges.isNotEmpty()) {
                 Spacer(Modifier.height(10.dp))
-                Text(
-                    "🔥 ${reveal.streak} in a row · streak bonus",
-                    style = GBody.copy(color = FriendsFx.Gold, fontWeight = FontWeight.Bold),
-                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.step(2)) {
+                    badges.forEach { (t, c) -> RevealBadge(t, c) }
+                }
             }
             // in picking mode you see how your own pick went
-            if (!snap.typed && !iWon) {
-                val wrong = s.myId in snap.answered
-                if (wrong) Text("Your pick wasn't it", style = GSmall.copy(color = GWrong), modifier = Modifier.padding(top = 10.dp))
+            if (!snap.typed && !iWon && s.myId in snap.answered) {
+                Text("Your pick wasn't it", style = GSmall.copy(color = GWrong), modifier = Modifier.padding(top = 10.dp).step(2))
             }
-            Spacer(Modifier.height(22.dp))
-            if (snap.players.size > 1) {
-                Glass { Leaderboard(snap.players, s.myId, limit = 5) }
+            Spacer(Modifier.height(18.dp))
+            if (!snap.typed && !solo) {
+                Box(Modifier.padding(horizontal = HomeContentInset - 12.dp).step(3)) { PickBreakdown(snap, reveal, s.myId) }
+                Spacer(Modifier.height(12.dp))
+            }
+            if (!solo) {
+                Box(Modifier.padding(horizontal = HomeContentInset - 12.dp).step(4)) {
+                    Glass { Leaderboard(snap.players, s.myId, limit = 5, climbed = climbed) }
+                }
                 Spacer(Modifier.height(14.dp))
             }
             val last = snap.round >= snap.rounds
-            Text(
-                "${if (last) "Final scores" else "Next round"} in ${ceil(left / 1000.0).toInt().coerceAtLeast(0)}",
-                style = GMono.copy(color = Color.White.copy(alpha = 0.6f)),
-            )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    "${if (last) "Final scores" else "Next round"} in ${ceil(left / 1000.0).toInt().coerceAtLeast(0)}",
+                    style = GMono.copy(color = Color.White.copy(alpha = 0.6f)),
+                )
+                if (s.hosting) Pill(if (last) "Scores" else "Next", onClick = { GuessGame.skipReveal() })
+            }
             Spacer(Modifier.height(20.dp))
         }
-        if (iWon) ConfettiBurst(reveal.song.id, colors = listOf(GRight, FriendsFx.Gold, Color.White) + lookFor(snap.category).colors)
+        if (!solo) {
+            ReactionBar(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Bottom).asPaddingValues())
+                    .padding(bottom = 10.dp),
+            )
+        }
+        if (iWon) ConfettiBurst(reveal.song.id, colors = listOf(GRight, FriendsFx.Gold, Color.White) + look.colors)
     }
 }
 
 @Composable
-private fun Leaderboard(players: List<GuessPlayer>, myId: String, limit: Int = Int.MAX_VALUE, skip: Int = 0) {
+private fun Leaderboard(players: List<GuessPlayer>, myId: String, limit: Int = Int.MAX_VALUE, skip: Int = 0, climbed: Map<String, Int> = emptyMap()) {
     players.sortedByDescending { it.score }.drop(skip).take(limit).forEachIndexed { i, p ->
         if (i > 0) Spacer(Modifier.height(10.dp))
+        // the score counts up to its new value instead of jumping
+        val shown by androidx.compose.animation.core.animateIntAsState(p.score, tween(900, easing = FastOutSlowInEasing), label = "boardScore")
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("${i + 1 + skip}", style = GMono.copy(color = Color.White.copy(alpha = 0.5f)), modifier = Modifier.width(24.dp))
             Avatar(p.name, null, 32.dp, userId = p.id)
             Spacer(Modifier.width(12.dp))
             Text(if (p.id == myId) "You" else p.name, style = GBody, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            climbed[p.id]?.let { Text("▲$it  ", style = GSmall.copy(color = GRight, fontWeight = FontWeight.Bold)) }
             if (p.streak >= 2) Text("🔥${p.streak}  ", style = GSmall.copy(color = FriendsFx.Gold))
-            Text(p.score.pts(), style = GBody.copy(fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace))
+            Text(shown.pts(), style = GBody.copy(fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace))
         }
     }
 }
@@ -1357,7 +1432,7 @@ private fun Leaderboard(players: List<GuessPlayer>, myId: String, limit: Int = I
 // ---- the end ------------------------------------------------------------------------------------------------------
 
 @Composable
-private fun PodiumPage(s: GuessSession, onAgain: () -> Unit, onLeave: () -> Unit) {
+private fun PodiumPage(s: GuessSession, onAgain: () -> Unit, onLeave: () -> Unit, onPlay: (GuessSong) -> Unit) {
     val snap = s.snapshot
     val ranked = snap.players.sortedByDescending { it.score }
     val haptics = LocalHapticFeedback.current
@@ -1411,6 +1486,14 @@ private fun PodiumPage(s: GuessSession, onAgain: () -> Unit, onLeave: () -> Unit
                         StatChip("Best streak", "🔥 ${me.bestStreak}", Modifier.weight(1f))
                         StatChip("Fastest", me.fastestMs?.let { "%.1fs".format(it / 1000f) } ?: "–", Modifier.weight(1f))
                     }
+                }
+                if (snap.history.isNotEmpty()) {
+                    Spacer(Modifier.height(22.dp))
+                    Setlist(snap.history, s.myId, onPlay)
+                }
+                if (ranked.size > 1) {
+                    Spacer(Modifier.height(16.dp))
+                    ReactionBar()
                 }
                 Spacer(Modifier.height(20.dp))
             }
@@ -1568,6 +1651,358 @@ internal fun GamesSection(onOpen: () -> Unit) {
             if (stats.bestScore > 0) {
                 Spacer(Modifier.width(10.dp))
                 Text("Best ${stats.bestScore.pts()}  ·  🔥 ${stats.bestStreak}", style = GSmall.copy(color = Color.White, fontWeight = FontWeight.SemiBold))
+            }
+        }
+    }
+}
+
+// ---- 2.0: the music video, reactions, 50/50, double points and the setlist -----------------------------------------
+
+// light enough that the video starts fast on mobile data, sharp enough for a card
+private const val RevealVideoLines = 480
+
+/**
+ * the answer's big card: the cover pops in first, then the song's music video fades in over it once this phone has
+ * loaded its own copy. muted, the clip's audio keeps playing under it; no video found and it simply stays the cover
+ */
+@Composable
+private fun RevealMedia(reveal: GuessReveal, clipStartMs: Long, clipMs: Long, colors: List<Color>, modifier: Modifier = Modifier) {
+    val videoId = reveal.videoId
+    var streams by remember(videoId) { mutableStateOf<VideoStreams?>(null) }
+    LaunchedEffect(videoId) {
+        if (videoId == null) return@LaunchedEffect
+        streams = withContext(Dispatchers.IO) {
+            runCatching { CatalogBackend.resolveVideoStreams(videoId).getOrNull()?.toVideoStreams() }.getOrNull()
+        }
+    }
+    val track = streams?.trackFor(RevealVideoLines)
+    // the picture takes a beat to decode, so it fades in a little after the link is ready instead of flashing black
+    val videoIn = remember(videoId) { Animatable(0f) }
+    LaunchedEffect(track?.url) {
+        if (track == null) return@LaunchedEffect
+        delay(700)
+        videoIn.animateTo(1f, tween(650, easing = FastOutSlowInEasing))
+    }
+    val pop = remember { Animatable(0.82f) }
+    LaunchedEffect(reveal.song.id) { pop.animateTo(1f, spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessLow)) }
+    // the cover drifts slowly while it's the only thing on the card
+    val drift = rememberInfiniteTransition(label = "coverDrift")
+    val zoom by drift.animateFloat(1.0f, 1.08f, infiniteRepeatable(tween(6000, easing = LinearEasing), RepeatMode.Reverse), label = "coverZoom")
+    val shape = RoundedCornerShape(28.dp)
+    Box(
+        modifier
+            .graphicsLayer {
+                scaleX = pop.value
+                scaleY = pop.value
+            }
+            .fillMaxWidth()
+            .aspectRatio(16f / 10f)
+            .clip(shape)
+            .background(Brush.linearGradient(colors.map { it.copy(alpha = 0.55f) }))
+            .border(1.dp, Color.White.copy(alpha = 0.16f), shape),
+    ) {
+        AsyncImage(
+            model = reveal.song.artwork?.resize(300, 300),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize().blur(28.dp).alpha(0.7f),
+        )
+        AsyncImage(
+            model = reveal.song.artwork,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .align(Alignment.Center)
+                .fillMaxHeight(0.78f)
+                .aspectRatio(1f)
+                .graphicsLayer {
+                    scaleX = zoom
+                    scaleY = zoom
+                    alpha = 1f - videoIn.value
+                }
+                .clip(RoundedCornerShape(20.dp)),
+        )
+        if (track != null) {
+            val s = streams!!
+            // about where the song is now: the clip's start, plus however long it ran before the answer
+            val start = clipStartMs + (reveal.winnerMs ?: clipMs) + 800L
+            val mime = track.mimeType.substringBefore(';').ifBlank { MimeTypes.VIDEO_MP4 }
+            val item = remember(track.url) {
+                val from = if (s.durationMs > 0 && start + 20_000L > s.durationMs) (s.durationMs - 20_000L).coerceAtLeast(0L) else start
+                clippedItem(MediaItem.Builder().setUri(track.url).setMimeType(mime), from, 20_000L)
+            }
+            LoopingVideo(
+                item,
+                s.headers,
+                playing = true,
+                restartKey = 0,
+                modifier = Modifier.fillMaxSize().graphicsLayer { alpha = videoIn.value },
+            )
+        }
+        // a soft shade at the bottom so the chip and the edges read on any picture
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Brush.verticalGradient(0.55f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.55f))),
+        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(12.dp)
+                .clip(CircleShape)
+                .background(Color.Black.copy(alpha = 0.45f))
+                .padding(horizontal = 10.dp, vertical = 5.dp),
+        ) {
+            if (videoIn.value > 0.5f) {
+                Box(Modifier.size(7.dp).clip(CircleShape).background(GWrong))
+                Spacer(Modifier.width(6.dp))
+                Text("MUSIC VIDEO", style = GMono.copy(color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold))
+            } else {
+                EqualizerBars(playing = true, modifier = Modifier.size(12.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(if (videoId != null) "LOADING VIDEO" else "NOW PLAYING", style = GMono.copy(color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold))
+            }
+        }
+    }
+}
+
+/** small badges under the answer: the double round, a 50/50 win */
+@Composable
+private fun RevealBadge(text: String, colors: List<Color>) {
+    Text(
+        text,
+        style = GMono.copy(color = Color.White, fontWeight = FontWeight.Bold, fontSize = 11.sp),
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(Brush.horizontalGradient(colors))
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+    )
+}
+
+/** the four options again, each with the faces of whoever picked it, the right one lit green */
+@Composable
+private fun PickBreakdown(snap: GuessSnapshot, reveal: GuessReveal, myId: String) {
+    if (snap.options.isEmpty()) return
+    val byId = snap.players.associateBy { it.id }
+    Glass {
+        Text("WHO PICKED WHAT", style = GMono.copy(color = Color.White.copy(alpha = 0.6f)))
+        Spacer(Modifier.height(10.dp))
+        snap.options.forEachIndexed { i, o ->
+            if (i > 0) Spacer(Modifier.height(8.dp))
+            val right = o.id == reveal.song.id
+            val pickers = reveal.picks.filterValues { it == o.id }.keys.mapNotNull { byId[it] } +
+                listOfNotNull(byId[reveal.winnerId ?: ""]?.takeIf { right && it.id !in reveal.picks })
+            val share by animateFloatAsState(
+                if (snap.players.isEmpty()) 0f else pickers.size / snap.players.size.toFloat(),
+                tween(700, delayMillis = 150 + i * 90, easing = FastOutSlowInEasing),
+                label = "pickShare",
+            )
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(44.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(if (right) GRight.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.05f))
+                    .border(1.dp, if (right) GRight.copy(alpha = 0.6f) else Color.Transparent, RoundedCornerShape(14.dp)),
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxHeight()
+                        .fillMaxWidth(share.coerceIn(0f, 1f))
+                        .background(if (right) GRight.copy(alpha = 0.28f) else OptionColors[i % 4].first().copy(alpha = 0.22f)),
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
+                ) {
+                    Text(OptionLetters[i % 4], style = GMono.copy(color = if (right) GRight else Color.White.copy(alpha = 0.6f), fontWeight = FontWeight.Bold), modifier = Modifier.width(18.dp))
+                    Text(o.title, style = GBody.copy(fontSize = 14.sp, fontWeight = if (right) FontWeight.Bold else FontWeight.Normal), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    Row(horizontalArrangement = Arrangement.spacedBy((-8).dp)) {
+                        pickers.take(4).forEach { p -> Avatar(p.name, null, 24.dp, ring = if (p.id == myId) Color.White else Color.Black, userId = p.id) }
+                    }
+                    if (pickers.size > 4) Text(" +${pickers.size - 4}", style = GSmall.copy(fontSize = 11.sp))
+                    if (right) {
+                        Spacer(Modifier.width(8.dp))
+                        Icon(painterResource(R.drawable.check), contentDescription = null, tint = GRight, modifier = Modifier.size(16.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** the emojis anyone in the game can throw; they fly up on every phone */
+@Composable
+private fun ReactionBar(modifier: Modifier = Modifier) {
+    val haptics = LocalHapticFeedback.current
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier
+            .clip(CircleShape)
+            .background(Color.Black.copy(alpha = 0.45f))
+            .border(1.dp, Color.White.copy(alpha = 0.12f), CircleShape)
+            .padding(horizontal = 6.dp, vertical = 4.dp),
+    ) {
+        GuessReactions.forEach { e ->
+            val interaction = remember { MutableInteractionSource() }
+            Box(
+                Modifier
+                    .pressBounce(interaction, pressedScale = 0.8f)
+                    .size(42.dp)
+                    .clip(CircleShape)
+                    .clickable(interactionSource = interaction, indication = null) {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        GuessGame.react(e)
+                    },
+                contentAlignment = Alignment.Center,
+            ) { Text(e, fontSize = 22.sp) }
+        }
+    }
+}
+
+private class FlyingReaction(val id: Long, val emoji: String, val name: String, val x: Float, val sway: Float)
+
+/** every thrown emoji floats up from the bottom with a little sway and the thrower's name, then fades */
+@Composable
+private fun ReactionLayer(myId: String) {
+    val flying = remember { androidx.compose.runtime.mutableStateListOf<FlyingReaction>() }
+    var next by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(Unit) {
+        GuessGame.reactions.collect { r ->
+            next++
+            if (flying.size >= 24) flying.removeAt(0)
+            flying += FlyingReaction(
+                next, r.emoji,
+                if (r.userId == myId) "You" else r.name.substringBefore(' '),
+                x = 0.12f + kotlin.random.Random.nextFloat() * 0.76f,
+                sway = (kotlin.random.Random.nextFloat() - 0.5f) * 2f,
+            )
+        }
+    }
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+        val w = constraints.maxWidth.toFloat()
+        val h = constraints.maxHeight.toFloat()
+        flying.forEach { f ->
+            androidx.compose.runtime.key(f.id) {
+                val t = remember { Animatable(0f) }
+                LaunchedEffect(Unit) {
+                    t.animateTo(1f, tween(2300, easing = LinearEasing))
+                    flying.remove(f)
+                }
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.graphicsLayer {
+                        val v = t.value
+                        translationX = f.x * w - 24.dp.toPx() + kotlin.math.sin(v * 7f) * 18.dp.toPx() * f.sway
+                        translationY = h * (0.86f - 0.62f * FastOutSlowInEasing.transform(v))
+                        val grow = if (v < 0.12f) 0.4f + 5f * v else 1f
+                        scaleX = grow
+                        scaleY = grow
+                        alpha = if (v < 0.7f) 1f else (1f - v) / 0.3f
+                    },
+                ) {
+                    Text(f.emoji, fontSize = 38.sp)
+                    Text(
+                        f.name,
+                        style = GMono.copy(color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                        maxLines = 1,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.5f))
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** the gold strip the last round of a longer game wears */
+@Composable
+private fun DoubleBanner(modifier: Modifier = Modifier) {
+    val shine = rememberInfiniteTransition(label = "doubleShine")
+    val x by shine.animateFloat(-1f, 2f, infiniteRepeatable(tween(1800, easing = LinearEasing)), label = "doubleShineX")
+    Box(
+        modifier
+            .clip(CircleShape)
+            .background(Brush.horizontalGradient(listOf(Color(0xFFFFB020), FriendsFx.Gold, Color(0xFFFF7A1A))))
+            .drawWithCache {
+                val band = size.width * 0.35f
+                onDrawWithContent {
+                    drawContent()
+                    val at = x * size.width
+                    drawRect(Brush.horizontalGradient(listOf(Color.Transparent, Color.White.copy(alpha = 0.45f), Color.Transparent), startX = at - band, endX = at))
+                }
+            }
+            .padding(horizontal = 14.dp, vertical = 6.dp),
+    ) {
+        Text("×2  FINAL ROUND · DOUBLE POINTS", style = GMono.copy(color = Color.Black, fontWeight = FontWeight.Black, fontSize = 11.sp))
+    }
+}
+
+/** your one 50/50: two wrong picks vanish, a right answer then counts 60% */
+@Composable
+private fun FiftyButton(used: Boolean, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .pressBounce(interaction, pressedScale = 0.92f)
+            .alpha(if (used) 0.35f else 1f)
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.1f))
+            .border(1.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+            .clickable(interactionSource = interaction, indication = null, enabled = !used, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+    ) {
+        Text("✂️", fontSize = 14.sp)
+        Spacer(Modifier.width(6.dp))
+        Text(if (used) "50/50 used" else "50/50 · once a game", style = GSmall.copy(color = Color.White, fontWeight = FontWeight.SemiBold))
+    }
+}
+
+/** every song of the game, who got it and how fast; tap one to play the whole song */
+@Composable
+private fun Setlist(history: List<GuessRound>, myId: String, onPlay: (GuessSong) -> Unit) {
+    if (history.isEmpty()) return
+    Column(Modifier.fillMaxWidth().padding(horizontal = HomeContentInset - 12.dp)) {
+        Text("THE SETLIST", style = GMono.copy(color = Color.White.copy(alpha = 0.7f)), modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
+        Glass {
+            history.forEachIndexed { i, r ->
+                if (i > 0) Spacer(Modifier.height(10.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { onPlay(r.song) },
+                ) {
+                    Text("${i + 1}", style = GMono.copy(color = Color.White.copy(alpha = 0.45f)), modifier = Modifier.width(22.dp))
+                    AsyncImage(
+                        model = r.song.artwork?.resize(120, 120),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)).background(GSurfaceHi),
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(r.song.title, style = GBody.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(r.song.artist, style = GSmall.copy(fontSize = 12.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    if (r.winnerId != null) {
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(if (r.winnerId == myId) "You" else r.winnerName?.substringBefore(' ').orEmpty(), style = GSmall.copy(color = if (r.winnerId == myId) GRight else Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold), maxLines = 1)
+                            r.winnerMs?.let { Text("%.1fs".format(it / 1000f), style = GMono.copy(fontSize = 11.sp)) }
+                        }
+                    } else {
+                        Text("nobody", style = GSmall.copy(color = GFaint, fontSize = 12.sp))
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Icon(painterResource(R.drawable.play), contentDescription = null, tint = Color.White.copy(alpha = 0.6f), modifier = Modifier.size(18.dp))
+                }
             }
         }
     }

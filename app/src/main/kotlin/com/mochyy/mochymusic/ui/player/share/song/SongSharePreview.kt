@@ -227,7 +227,7 @@ internal fun ShareMusicVideo.trackFor(maxShortSide: Int): VideoTrack? {
 
 // a clip that loops on the canvas thread, cropped to fill, so loading and releasing it never stall the sheet
 @Composable
-private fun LoopingVideo(item: MediaItem, headers: Map<String, String>, playing: Boolean, restartKey: Int, modifier: Modifier) {
+internal fun LoopingVideo(item: MediaItem, headers: Map<String, String>, playing: Boolean, restartKey: Int, modifier: Modifier) {
     val context = LocalContext.current
     val factory = remember(headers) {
         val http = OkHttpDataSource.Factory(com.mochyy.mochymusic.utils.AppProxy.sharedClient)

@@ -20,6 +20,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import com.mochyy.mochymusic.ui.player.findOfficialMusicVideoId
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -59,6 +63,8 @@ data class GuessPlayer(
     val wins: Int = 0,
     /** their quickest right answer this game */
     val fastestMs: Long? = null,
+    /** the one 50/50 each player gets per game is spent */
+    val fiftyUsed: Boolean = false,
 )
 
 /** the answer, shown to everyone once a round is over */
@@ -73,7 +79,22 @@ data class GuessReveal(
     val points: Int = 0,
     /** the winner's run of wins, counting this one */
     val streak: Int = 0,
+    /** the song's official music video, found by the host while the clip played; each phone loads its own picture of it */
+    val videoId: String? = null,
+    /** in picking mode, who picked what (player id to option id), only sent once the round is over */
+    val picks: Map<String, String> = emptyMap(),
+    /** this round counted twice */
+    val double: Boolean = false,
+    /** the winner used their 50/50 to get it */
+    val fifty: Boolean = false,
 )
+
+/** a quick emoji anyone can throw at the screen; it goes straight to every phone, the host doesn't keep it */
+@Serializable
+data class GuessReaction(val userId: String, val name: String = "", val emoji: String)
+
+/** the emojis on the reaction bar */
+val GuessReactions = listOf("🔥", "😭", "💀", "🤯", "👏", "🫡")
 
 object GuessPhase {
     const val Lobby = "lobby"
@@ -112,6 +133,22 @@ data class GuessSnapshot(
     val hints: List<String> = emptyList(),
     /** changes with every new game, so each phone counts a finished game once in its own stats */
     val gameId: Long = 0,
+    /** this round's points count twice: the last round of a longer game */
+    val double: Boolean = false,
+    /** the two wrong options each player's 50/50 took away this round */
+    val cuts: Map<String, List<String>> = emptyMap(),
+    /** every round played so far, for the setlist at the end */
+    val history: List<GuessRound> = emptyList(),
+)
+
+/** one finished round, kept small for the setlist on the final page */
+@Serializable
+data class GuessRound(
+    val song: GuessSong,
+    val winnerId: String? = null,
+    val winnerName: String? = null,
+    val winnerMs: Long? = null,
+    val points: Int = 0,
 )
 
 @Serializable
@@ -124,6 +161,8 @@ data class GuessAnswer(
     val round: Int,
     val optionId: String? = null,
     val text: String? = null,
+    /** asks the host for a 50/50 instead of answering */
+    val fifty: Boolean = false,
 )
 
 /** the game you're in, for the screen */
@@ -164,6 +203,10 @@ internal const val ClipMs = 20_000L
 val GuessClipLengths = listOf(10_000L, 20_000L, 30_000L)
 private const val CountdownMs = 3_000L
 private const val RevealMs = 5_500L
+// a reveal with the music video stays up a bit longer so there's time to actually watch it
+private const val VideoRevealMs = 9_000L
+// games this long end on a double points round
+private const val DoubleFromRounds = 5
 private const val RepeatMs = 2_500L
 private const val HelloEveryMs = 8_000L
 // a player quiet for longer than this has left, so the round doesn't wait on their pick
@@ -180,6 +223,11 @@ object GuessGame {
     private val _session = MutableStateFlow<GuessSession?>(null)
     val session: StateFlow<GuessSession?> = _session
 
+    private val _reactions = MutableSharedFlow<GuessReaction>(extraBufferCapacity = 16)
+    /** emojis thrown by anyone in the game, yours included */
+    val reactions: SharedFlow<GuessReaction> = _reactions
+    private var lastReactAt = 0L
+
     // ---- host-only state ----
     private var snap = GuessSnapshot()
     private var pool: List<GuessSong> = emptyList()
@@ -187,7 +235,11 @@ object GuessGame {
     private var clipStartedAt = 0L
     private var phaseEndsAt = 0L
     private var roundOver: CompletableDeferred<Unit>? = null
+    private var revealSkip: CompletableDeferred<Unit>? = null
     private val lastSeen = HashMap<String, Long>()
+    // who picked what this round; only goes out with the reveal so nobody can copy
+    private val picks = HashMap<String, String>()
+    private val fiftyThisRound = HashSet<String>()
 
     private fun myName(): String =
         (Social.state.value as? SocialState.Ready)?.me?.let { it.displayName.ifBlank { it.username } }?.ifBlank { null } ?: "You"
@@ -225,6 +277,7 @@ object GuessGame {
                 checkAllAnswered()
             }.launchIn(scope)
             ch.broadcastFlow<GuessAnswer>(event = "answer").onEach { handleAnswer(it) }.launchIn(scope)
+            ch.broadcastFlow<GuessReaction>(event = "react").onEach { _reactions.tryEmit(it) }.launchIn(scope)
             ch.subscribe(blockUntilSubscribed = true)
             channel = ch
             publish(code)
@@ -248,6 +301,7 @@ object GuessGame {
         return runCatching {
             val ch = client.channel("guess-$code") { broadcast { receiveOwnBroadcasts = false } }
             ch.broadcastFlow<GuessSnapshot>(event = "state").onEach { s -> follow(code, s) }.launchIn(scope)
+            ch.broadcastFlow<GuessReaction>(event = "react").onEach { _reactions.tryEmit(it) }.launchIn(scope)
             ch.broadcastFlow<GuessHello>(event = "end").onEach {
                 _session.value = _session.value?.copy(ended = true)
             }.launchIn(scope)
@@ -282,8 +336,8 @@ object GuessGame {
         game = scope.launch {
             snap = snap.copy(
                 phase = GuessPhase.Countdown, category = label, typed = typed, round = 0, rounds = rounds,
-                players = snap.players.map { it.copy(score = 0, streak = 0, bestStreak = 0, wins = 0, fastestMs = null) },
-                reveal = null, songId = null, options = emptyList(), hints = emptyList(),
+                players = snap.players.map { it.copy(score = 0, streak = 0, bestStreak = 0, wins = 0, fastestMs = null, fiftyUsed = false) },
+                reveal = null, songId = null, options = emptyList(), hints = emptyList(), history = emptyList(), cuts = emptyMap(), double = false,
                 clipMs = clipMs.coerceIn(5_000L, 30_000L), gameId = System.currentTimeMillis(),
             )
             setPhaseLeft(CountdownMs)
@@ -303,7 +357,7 @@ object GuessGame {
                 playRound(r, total)
             }
             current = null
-            snap = snap.copy(phase = GuessPhase.Done, songId = null, options = emptyList(), answered = emptyList(), misses = emptyMap())
+            snap = snap.copy(phase = GuessPhase.Done, songId = null, options = emptyList(), answered = emptyList(), misses = emptyMap(), cuts = emptyMap(), double = false)
             setPhaseLeft(0)
             send()
         }
@@ -313,7 +367,7 @@ object GuessGame {
     fun again() {
         if (_session.value?.hosting != true) return
         game?.cancel()
-        snap = snap.copy(phase = GuessPhase.Lobby, round = 0, songId = null, options = emptyList(), reveal = null, answered = emptyList(), misses = emptyMap(), hints = emptyList())
+        snap = snap.copy(phase = GuessPhase.Lobby, round = 0, songId = null, options = emptyList(), reveal = null, answered = emptyList(), misses = emptyMap(), hints = emptyList(), cuts = emptyMap(), double = false)
         setPhaseLeft(0)
         send()
     }
@@ -323,6 +377,32 @@ object GuessGame {
         val s = _session.value ?: return
         if (s.snapshot.phase != GuessPhase.Playing || s.snapshot.typed || s.myId in s.snapshot.answered) return
         answer(GuessAnswer(s.myId, myName(), s.snapshot.round, optionId = optionId))
+    }
+
+    /** spends your one 50/50 of the game: two wrong picks go away, and a right answer is worth a bit less */
+    fun fifty() {
+        val s = _session.value ?: return
+        val snap = s.snapshot
+        if (snap.phase != GuessPhase.Playing || snap.typed || s.myId in snap.answered || s.myId in snap.cuts) return
+        if (snap.players.firstOrNull { it.id == s.myId }?.fiftyUsed == true) return
+        answer(GuessAnswer(s.myId, myName(), snap.round, fifty = true))
+    }
+
+    /** the host moves on from the answer early */
+    fun skipReveal() {
+        if (_session.value?.hosting == true && snap.phase == GuessPhase.Reveal) revealSkip?.complete(Unit)
+    }
+
+    /** throws an emoji on everyone's screen; a quick tapper can't flood the game */
+    fun react(emoji: String) {
+        val s = _session.value ?: return
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastReactAt < 350L) return
+        lastReactAt = now
+        val r = GuessReaction(s.myId, myName(), emoji)
+        _reactions.tryEmit(r)
+        val ch = channel ?: return
+        scope.launch { runCatching { ch.broadcast(event = "react", message = r) } }
     }
 
     /** you type a name (typing mode); wrong names cost nothing but time */
@@ -339,7 +419,7 @@ object GuessGame {
             return
         }
         // a guest's pick shows straight away, before the host's answer comes back
-        if (!a.optionId.isNullOrEmpty()) {
+        if (!a.optionId.isNullOrEmpty() && !a.fifty) {
             _session.value = s.copy(snapshot = s.snapshot.copy(answered = s.snapshot.answered + a.userId))
         }
         val ch = channel ?: return
@@ -357,6 +437,7 @@ object GuessGame {
         loops.clear()
         lastSeen.clear()
         roundOver = null
+        revealSkip = null
         current = null
         _session.value = null
         if (ch != null) scope.launch {
@@ -373,11 +454,18 @@ object GuessGame {
         current = song
         val others = pool.filter { it.id != song.id && !sameTitle(it.title, song.title) }.shuffled().take(3)
         val options = (others + song).shuffled().map { GuessOption(it.id, it.title, it.artist) }
+        picks.clear()
+        fiftyThisRound.clear()
         snap = snap.copy(
             phase = GuessPhase.Countdown, round = r + 1, rounds = total, songId = song.id,
             clipStartMs = clipStart(song.durationSec), options = if (snap.typed) emptyList() else options,
-            reveal = null, answered = emptyList(), misses = emptyMap(), hints = emptyList(),
+            reveal = null, answered = emptyList(), misses = emptyMap(), hints = emptyList(), cuts = emptyMap(),
+            double = total >= DoubleFromRounds && r == total - 1,
         )
+        // the music video for the reveal is looked up while the round runs, so it's ready the moment the answer shows
+        val video = scope.async(Dispatchers.IO) {
+            runCatching { withTimeoutOrNull(12_000L) { findOfficialMusicVideoId(song.title, song.artist.substringBefore(',').trim()) } }.getOrNull()
+        }
         setPhaseLeft(CountdownMs)
         send()
         delay(CountdownMs)
@@ -405,13 +493,25 @@ object GuessGame {
         roundOver = null
 
         if (snap.reveal == null) snap = snap.copy(reveal = GuessReveal(song))
+        // a second more for the video lookup if it's nearly there; a reveal never waits long on it
+        val videoId = withTimeoutOrNull(1_200L) { video.await() }.also { if (it == null) video.cancel() }
         // whoever didn't take this round loses their run
         val winner = snap.reveal?.winnerId
-        snap = snap.copy(players = snap.players.map { if (it.id != winner) it.copy(streak = 0) else it })
+        val reveal = snap.reveal!!.copy(videoId = videoId, picks = HashMap(picks), double = snap.double)
+        snap = snap.copy(
+            players = snap.players.map { if (it.id != winner) it.copy(streak = 0) else it },
+            reveal = reveal,
+            history = snap.history + GuessRound(song, reveal.winnerId, reveal.winnerName, reveal.winnerMs, reveal.points),
+            cuts = emptyMap(),
+        )
         snap = snap.copy(phase = GuessPhase.Reveal)
-        setPhaseLeft(RevealMs)
+        val stay = if (videoId != null) VideoRevealMs else RevealMs
+        setPhaseLeft(stay)
         send()
-        delay(RevealMs)
+        val skip = CompletableDeferred<Unit>()
+        revealSkip = skip
+        withTimeoutOrNull(stay) { skip.await() }
+        revealSkip = null
     }
 
     private fun handleAnswer(a: GuessAnswer) {
@@ -421,18 +521,34 @@ object GuessGame {
         if (snap.players.none { it.id == a.userId }) {
             snap = snap.copy(players = snap.players + GuessPlayer(a.userId, a.name.ifBlank { "Friend" }))
         }
+        if (a.fifty) {
+            val p = snap.players.firstOrNull { it.id == a.userId } ?: return
+            if (snap.typed || p.fiftyUsed || a.userId in snap.answered || a.userId in snap.cuts) return
+            val gone = snap.options.filter { it.id != song.id }.shuffled().take(2).map { it.id }
+            fiftyThisRound += a.userId
+            snap = snap.copy(
+                players = snap.players.map { if (it.id == a.userId) it.copy(fiftyUsed = true) else it },
+                cuts = snap.cuts + (a.userId to gone),
+            )
+            send()
+            return
+        }
         val right = if (snap.typed) {
             isRightGuess(a.text.orEmpty(), song.title)
         } else {
             if (a.userId in snap.answered) return
             snap = snap.copy(answered = snap.answered + a.userId)
+            a.optionId?.let { picks[a.userId] = it }
             a.optionId == song.id
         }
         if (right) {
             val name = snap.players.firstOrNull { it.id == a.userId }?.name ?: a.name
             val took = SystemClock.elapsedRealtime() - clipStartedAt
             val streak = (snap.players.firstOrNull { it.id == a.userId }?.streak ?: 0) + 1
-            val points = roundPoints(took, snap.clipMs, streak)
+            val usedFifty = a.userId in fiftyThisRound
+            val base = roundPoints(took, snap.clipMs, streak)
+            // a 50/50 answer is worth 60%, the double round twice
+            val points = ((if (usedFifty) base * 6 / 10 else base) * (if (snap.double) 2 else 1) / 10) * 10
             snap = snap.copy(
                 players = snap.players.map {
                     if (it.id != a.userId) it else it.copy(
@@ -443,7 +559,7 @@ object GuessGame {
                         fastestMs = minOf(it.fastestMs ?: Long.MAX_VALUE, took),
                     )
                 },
-                reveal = GuessReveal(song, a.userId, name, took, points, streak),
+                reveal = GuessReveal(song, a.userId, name, took, points, streak, fifty = usedFifty),
             )
             send()
             roundOver?.complete(Unit)
