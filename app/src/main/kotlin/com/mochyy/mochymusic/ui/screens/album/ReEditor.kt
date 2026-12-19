@@ -102,14 +102,18 @@ import com.mochyy.mochymusic.ui.component.TopToaster
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.mochyy.mochymusic.ui.component.detail.coverFxOverlay
+import com.mochyy.mochymusic.ui.component.detail.coverDrift
+import androidx.compose.ui.draw.clipToBounds
+import kotlinx.coroutines.flow.collectLatest
 import java.io.File
 
 /** an album track the theme song can be picked from */
 data class ReTrack(val id: String, val title: String)
 
-private enum class ReTab(val label: String) { ARTWORK("Artwork"), TITLE("Title"), COLORS("Colors"), FONTS("Fonts"), SOUND("Sound") }
+private enum class ReTab(val label: String) { STYLES("Styles"), ARTWORK("Artwork"), TITLE("Title"), COLORS("Colors"), EFFECTS("Effects"), FONTS("Fonts"), SOUND("Sound") }
 
-private enum class ReSheet { BLEND, SIZE, TITLE_FONT, BODY_FONT, LYRICS_FONT, MANAGE_FONTS, THEME_SONG, PRIMARY, SECONDARY, TERTIARY, LYRICS, BACKGROUND }
+private enum class ReSheet { BLEND, SIZE, TITLE_FONT, BODY_FONT, LYRICS_FONT, MANAGE_FONTS, THEME_SONG, PRIMARY, SECONDARY, TERTIARY, LYRICS, BACKGROUND, VIGNETTE, GRAIN, TINT }
 
 private val EditorInk = Color.White
 private val EditorMuted = Color.White.copy(alpha = 0.55f)
@@ -138,7 +142,34 @@ fun ReEditor(
     var draft by remember { mutableStateOf(saved ?: AlbumLook()) }
     // files copied in while editing; whatever isn't kept by Done is deleted again
     val fresh = remember { mutableStateListOf<String>() }
-    var tab by remember { mutableStateOf(ReTab.ARTWORK) }
+    var tab by remember { mutableStateOf(ReTab.STYLES) }
+    // undo and redo: a change that sits still for a moment becomes one step, so a slider drag is one step, not fifty
+    val past = remember { mutableStateListOf<AlbumLook>() }
+    val ahead = remember { mutableStateListOf<AlbumLook>() }
+    var settled by remember { mutableStateOf(draft) }
+    LaunchedEffect(Unit) {
+        androidx.compose.runtime.snapshotFlow { draft }.collectLatest { now ->
+            kotlinx.coroutines.delay(350)
+            if (now != settled) {
+                past += settled
+                if (past.size > 60) past.removeAt(0)
+                ahead.clear()
+                settled = now
+            }
+        }
+    }
+    fun undo() {
+        val back = past.removeLastOrNull() ?: return
+        ahead += draft
+        settled = back
+        draft = back
+    }
+    fun redo() {
+        val next = ahead.removeLastOrNull() ?: return
+        past += draft
+        settled = next
+        draft = next
+    }
     var sheet by remember { mutableStateOf<ReSheet?>(null) }
     var busy by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { ReFonts.load(context) }
@@ -216,7 +247,9 @@ fun ReEditor(
             ) {
                 TopPill("Cancel", filled = false, onClick = cancel)
                 Spacer(Modifier.weight(1f))
-                Text("RE:EDITOR", color = EditorMuted, fontSize = 11.sp, fontFamily = FontFamily.Monospace, letterSpacing = 2.sp)
+                HistoryButton(enabled = past.isNotEmpty(), mirrored = false, label = "Undo") { undo() }
+                Text("RE:EDITOR", color = EditorMuted, fontSize = 11.sp, fontFamily = FontFamily.Monospace, letterSpacing = 2.sp, modifier = Modifier.padding(horizontal = 10.dp))
+                HistoryButton(enabled = ahead.isNotEmpty(), mirrored = true, label = "Redo") { redo() }
                 Spacer(Modifier.weight(1f))
                 TopPill("Done", filled = draft != (saved ?: AlbumLook()), onClick = done)
             }
@@ -244,6 +277,36 @@ fun ReEditor(
                         .padding(horizontal = 20.dp, vertical = 10.dp),
                 ) {
                     when (t) {
+                        ReTab.STYLES -> {
+                            Tool("Magic", picked = false, preview = { Text("✦", color = Color.White, fontSize = 22.sp) }) {
+                                draft = magicColors(draft, swatches, ambient)
+                            }
+                            ReStyles.forEach { style ->
+                                Tool(style.name, picked = style.applyTo(draft) == draft, preview = { StyleDot(style) }) {
+                                    draft = style.applyTo(draft)
+                                }
+                            }
+                            Divider()
+                            Tool("Copy look", picked = false, preview = { ToolIcon(R.drawable.content_copy) }) {
+                                ReClipboard.copy(draft)
+                                TopToaster.show("Look copied, open another album's ReEditor to paste it", iconRes = R.drawable.content_copy)
+                            }
+                            if (ReClipboard.look != null) {
+                                Tool("Paste look", picked = false, preview = { ToolIcon(R.drawable.add) }) {
+                                    ReClipboard.pasteOnto(draft)?.let { draft = it }
+                                }
+                            }
+                        }
+                        ReTab.EFFECTS -> {
+                            Tool("Vignette", picked = draft.vignette > 0.01f, preview = { VignetteDot() }) { sheet = ReSheet.VIGNETTE }
+                            Tool("Grain", picked = draft.grain > 0.01f, preview = { GrainDot() }) { sheet = ReSheet.GRAIN }
+                            ColorTool("Tint", draft.tint) { sheet = ReSheet.TINT }
+                            Tool("Drift", picked = draft.drift, preview = { ToolIcon(R.drawable.replay) }) { draft = draft.copy(drift = !draft.drift) }
+                            Divider()
+                            Tool("Clear", picked = false, preview = { ToolIcon(R.drawable.close) }) {
+                                draft = draft.copy(vignette = 0f, grain = 0f, tint = null, tintAmount = 0.5f, drift = false)
+                            }
+                        }
                         ReTab.ARTWORK -> {
                             Tool("Original", picked = draft.artFile == null, preview = { CoverDot(coverUrl) }) { draft = draft.copy(artFile = null) }
                             Tool("From Files", picked = draft.artFile != null, preview = {
@@ -369,6 +432,13 @@ fun ReEditor(
                         ReSheet.TERTIARY -> ColorSheet("Tertiary", "The Play button and the page's buttons", draft.tertiary, swatches) { draft = draft.copy(tertiary = it) }
                         ReSheet.LYRICS -> ColorSheet("Lyrics", "The lyrics while a song from this album plays", draft.lyrics, swatches) { draft = draft.copy(lyrics = it) }
                         ReSheet.BACKGROUND -> ColorSheet("Background", "The page behind everything", draft.background, swatches) { draft = draft.copy(background = it) }
+                        ReSheet.VIGNETTE -> SliderSheet("Vignette", "Darker corners round the artwork", draft.vignette, 0f..1f, "${(draft.vignette * 100).toInt()}%") { draft = draft.copy(vignette = it) }
+                        ReSheet.GRAIN -> SliderSheet("Grain", "Film grain over the artwork", draft.grain, 0f..1f, "${(draft.grain * 100).toInt()}%") { draft = draft.copy(grain = it) }
+                        ReSheet.TINT -> {
+                            ColorSheet("Tint", "Colours the artwork, grey turns it black and white", draft.tint, swatches) { draft = draft.copy(tint = it) }
+                            Spacer(Modifier.height(18.dp))
+                            SliderSheet("Strength", null, draft.tintAmount, 0f..1f, "${(draft.tintAmount * 100).toInt()}%") { draft = draft.copy(tintAmount = it) }
+                        }
                     }
                 }
             }
@@ -377,6 +447,8 @@ fun ReEditor(
 }
 
 private fun changed(tab: ReTab, l: AlbumLook): Boolean = when (tab) {
+    ReTab.STYLES -> ReStyles.any { it.applyTo(l) == l }
+    ReTab.EFFECTS -> l.vignette > 0.01f || l.grain > 0.01f || l.tint != null || l.drift
     ReTab.ARTWORK -> l.artFile != null || !l.motion || l.blend != 0.5f
     ReTab.TITLE -> l.mode != TitleMode.DEFAULT || l.size != 1f
     ReTab.COLORS -> l.primary != null || l.secondary != null || l.tertiary != null || l.lyrics != null || l.background != null
@@ -464,10 +536,14 @@ private fun PagePreview(look: AlbumLook, title: String, artist: String, year: In
                     )
                 },
         ) {
-            if (look.artFile != null) {
-                ReMediaView(look.artFile, look.artKind, Modifier.fillMaxSize(), sound = false)
-            } else {
-                AsyncImage(model = coverUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            Box(Modifier.fillMaxSize().coverFxOverlay(look.coverFx)) {
+                Box(Modifier.fillMaxSize().clipToBounds().coverDrift(look.drift)) {
+                    if (look.artFile != null) {
+                        ReMediaView(look.artFile, look.artKind, Modifier.fillMaxSize(), sound = false)
+                    } else {
+                        AsyncImage(model = coverUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                    }
+                }
             }
         }
         Column(
@@ -886,4 +962,63 @@ private fun toHsv(c: Color): FloatArray {
     val out = FloatArray(3)
     android.graphics.Color.colorToHSV(c.toArgb(), out)
     return out
+}
+
+
+// ---- the new tools' bits ----------------------------------------------------------------------------------------
+
+@Composable
+private fun HistoryButton(enabled: Boolean, mirrored: Boolean, label: String, onClick: () -> Unit) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(36.dp)
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = if (enabled) 0.1f else 0.04f))
+            .clickable(enabled = enabled, onClick = onClick),
+    ) {
+        Icon(
+            painterResource(R.drawable.undo),
+            contentDescription = label,
+            tint = Color.White.copy(alpha = if (enabled) 1f else 0.3f),
+            modifier = Modifier.size(18.dp).graphicsLayer { if (mirrored) scaleX = -1f },
+        )
+    }
+}
+
+/** a style's preview: its page colour with its accent sweeping across */
+@Composable
+private fun StyleDot(style: ReStyle) {
+    val (page, accent) = style.dot
+    Box(
+        Modifier
+            .size(38.dp)
+            .clip(CircleShape)
+            .background(Brush.linearGradient(listOf(Color(page), Color(page), Color(accent))))
+            .border(1.dp, Color.White.copy(alpha = 0.3f), CircleShape),
+    )
+}
+
+@Composable
+private fun VignetteDot() {
+    Box(
+        Modifier
+            .size(38.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(Brush.radialGradient(0f to Color(0xFFBBBBBB), 0.5f to Color(0xFF888888), 1f to Color.Black)),
+    )
+}
+
+@Composable
+private fun GrainDot() {
+    Box(
+        Modifier
+            .size(38.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color(0xFF6A6A6A))
+            .drawWithContent {
+                drawContent()
+                drawRect(com.mochyy.mochymusic.ui.component.FrostGrainBrush, alpha = 0.8f)
+            },
+    )
 }

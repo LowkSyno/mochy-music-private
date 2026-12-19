@@ -54,7 +54,7 @@ private const val FrostGrainAlpha = 0.035f
 private const val FrostGrainTileSize = 64
 
 /** A small tile of grain, half lighter and half darker pixels, repeated over the glass. Made once. */
-private val FrostGrainBrush: ShaderBrush by lazy {
+internal val FrostGrainBrush: ShaderBrush by lazy {
     val random = java.util.Random(0x6A55)
     val pixels = IntArray(FrostGrainTileSize * FrostGrainTileSize) {
         val alpha = random.nextInt(256) shl 24

@@ -320,6 +320,7 @@ fun AlbumScreen(
         motionUrl = lookMotion,
         onMotionReady = { motionShowing = it && lookArt == null },
         coverBlend = look?.blend?.takeIf { look?.dressed == true || it != 0.5f },
+        coverFx = look?.coverFx,
         lazyListState = lazyListState,
         onBackClick = { navController.navigateUp() },
         onBackLongClick = { navController.backToMain() },

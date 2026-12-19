@@ -96,7 +96,26 @@ data class AlbumLook(
     val themeOverMusic: Boolean = false,
     /** a moving logo or artwork plays its own sound too */
     val clipSound: Boolean = false,
+
+    // ---- effects on the artwork ----
+    val vignette: Float = 0f,
+    val grain: Float = 0f,
+    /** a colour laid over the artwork's colours, ARGB */
+    val tint: Int? = null,
+    val tintAmount: Float = 0.5f,
+    /** a slow zoom and pan over the artwork */
+    val drift: Boolean = false,
 ) {
+    /** the artwork effects for the page, null when there are none */
+    val coverFx: com.mochyy.mochymusic.ui.component.detail.CoverFx?
+        get() = com.mochyy.mochymusic.ui.component.detail.CoverFx(
+            vignette = vignette,
+            grain = grain,
+            tint = tint?.let { androidx.compose.ui.graphics.Color(it) },
+            tintAmount = tintAmount,
+            drift = drift,
+        ).takeUnless { it.none }
+
     val titleFont: TitleFont get() = TitleFont.entries.firstOrNull { it.name == font } ?: TitleFont.DISPLAY
 
     /** anything the page needs to change colour or font for */

@@ -80,6 +80,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
@@ -318,6 +319,7 @@ fun PlaylistDetailScaffold(
     onMotionReady: ((Boolean) -> Unit)? = null,
     /** how far the cover band melts into the page colour (the ReEditor's blend), 0 short to 1 long; null keeps the usual fade */
     coverBlend: Float? = null,
+    coverFx: CoverFx? = null,
     content: LazyListScope.() -> Unit,
 ) {
     // a bar that replaces the top bar sits over the list and there's no cover band to push the first rows down, so the list starts below the bar's measured height and from the top when it opens
@@ -490,6 +492,7 @@ fun PlaylistDetailScaffold(
                     coverUrl = coverUrl,
                     cover = cover,
                     coverBlend = coverBlend,
+                    coverFx = coverFx,
                     coverHeight = coverHeight,
                     scrollProgress = { maxOf(scrollProgress.value, searchSoftness.value) },
                     background = background,
@@ -565,6 +568,7 @@ private fun PlaylistCoverBackdrop(
     motionUrl: String? = null,
     onMotionReady: ((Boolean) -> Unit)? = null,
     coverBlend: Float? = null,
+    coverFx: CoverFx? = null,
 ) {
     val context = LocalContext.current
     // the moving cover rests once the band has mostly scrolled away
@@ -600,6 +604,8 @@ private fun PlaylistCoverBackdrop(
             .fillMaxWidth()
             .height(coverHeight),
     ) {
+        Box(Modifier.fillMaxSize().coverFxOverlay(coverFx)) {
+        Box(Modifier.fillMaxSize().clipToBounds().coverDrift(coverFx?.drift == true)) {
         if (cover != null) {
             cover(Modifier.fillMaxSize())
         } else {
@@ -642,6 +648,8 @@ private fun PlaylistCoverBackdrop(
                     light = true,
                 )
             }
+        }
+        }
         }
         Box(
             modifier = Modifier
