@@ -1537,22 +1537,14 @@ private fun FriendSheet(friendId: String, onBlend: () -> Unit, onDismiss: () -> 
     }
 
     RisingSheet(onDismiss) {
-        Box {
-            // while they listen, the cover of their song glows out from behind their card
-            val glow = p?.songArtwork?.takeIf { p.songTitle != null }
-            if (glow != null && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-                AsyncImage(
-                    model = glow,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .matchParentSize()
-                        .padding(18.dp)
-                        .graphicsLayer { alpha = 0.7f }
-                        .blur(56.dp, androidx.compose.ui.draw.BlurredEdgeTreatment.Unbounded),
-                )
-            }
-            // their card in the finish they picked; plain graphite until their app has sent one
+        val listening = p?.songTitle != null
+        val heroColors = if (listening) FriendsFx.Live.take(3) else when (status) {
+            "online" -> FriendsFx.Blend
+            "idle" -> FriendsFx.Guess
+            else -> FriendsFx.Room
+        }
+        // their card floats in over a glow, in the finish they picked; plain graphite until their app has sent one
+        ProfileHero(heroColors, p?.songArtwork?.takeIf { listening }, key = friendId) {
             ProfileIdCard(
                 username = name,
                 photo = pictures[friend.profile.id],
@@ -1565,30 +1557,32 @@ private fun FriendSheet(friendId: String, onBlend: () -> Unit, onDismiss: () -> 
                         com.mochyy.mochymusic.ui.screens.profile.CardFinish.GRAPHITE,
                         com.mochyy.mochymusic.ui.screens.profile.CustomFinish.Default,
                     ),
-                modifier = Modifier.padding(horizontal = 2.dp),
             )
         }
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 4.dp, top = 12.dp)) {
-            StatusDot(status, 12.dp, Surface)
-            Spacer(Modifier.width(6.dp))
-            Text(
-                when {
-                    p?.songTitle != null -> "Listening now"
-                    status == "online" -> "Online"
-                    status == "idle" -> "Idle"
-                    status == "dnd" -> "Do not disturb"
-                    else -> friend.lastSeen() ?: "Offline"
-                },
-                style = Small.copy(color = if (status == "offline") Faint else statusColor(status)),
-                modifier = Modifier.weight(1f),
-            )
+        Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.fillMaxWidth()) {
+            Box(Modifier.weight(1f)) {
+                ProfileName(
+                    name = name,
+                    handle = friend.profile.username,
+                    statusText = when {
+                        listening -> "Listening"
+                        status == "online" -> "Online"
+                        status == "idle" -> "Idle"
+                        status == "dnd" -> "Do not disturb"
+                        else -> friend.lastSeen() ?: "Offline"
+                    },
+                    statusColor = if (status == "offline") Faint else statusColor(status),
+                    colors = heroColors,
+                )
+            }
             // pings from just this friend on or off
             val isMuted = friendId in muted
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
+            Box(
+                Modifier
+                    .padding(end = 4.dp, bottom = 2.dp)
+                    .size(42.dp)
                     .clip(CircleShape)
-                    .background(if (isMuted) Color.Transparent else SurfaceHi)
+                    .background(if (isMuted) SurfaceHi else Color.White.copy(alpha = 0.14f))
                     .clickable {
                         haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
                         scope.launch { com.mochyy.mochymusic.social.Pings.setMuted(context, friendId, !isMuted) }
@@ -1596,64 +1590,39 @@ private fun FriendSheet(friendId: String, onBlend: () -> Unit, onDismiss: () -> 
                             if (isMuted) "You'll get a ping when $first starts listening" else "Muted pings from $first",
                             iconRes = R.drawable.notification,
                         )
-                    }
-                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                    },
+                contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     painterResource(R.drawable.notification),
-                    contentDescription = null,
+                    contentDescription = if (isMuted) "Pings muted" else "Pings on",
                     tint = if (isMuted) Faint else Color.White,
-                    modifier = Modifier.size(15.dp),
+                    modifier = Modifier.size(19.dp),
                 )
-                Spacer(Modifier.width(5.dp))
-                Text(if (isMuted) "Muted" else "Pings on", style = Small.copy(color = if (isMuted) Faint else Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold))
             }
         }
 
-        if (p?.songTitle != null) {
-            Spacer(Modifier.height(12.dp))
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(SurfaceHi),
-            ) {
-                // the song's own colours wash over the card
-                if (p.songArtwork != null && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-                    AsyncImage(
-                        model = p.songArtwork,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.matchParentSize().graphicsLayer { alpha = 0.35f }.blur(40.dp),
-                    )
-                }
-                Column(Modifier.padding(14.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        EqualizerBars(statusColor("online"))
-                        Spacer(Modifier.width(8.dp))
-                        Text("LIVE", style = Mono.copy(color = statusColor("online"), fontWeight = FontWeight.Bold))
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    RoomNowPlaying(p.songTitle, p.songArtist, p.songArtwork, "$name is playing")
-                    Spacer(Modifier.height(12.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Pill("Play along", primary = true, icon = R.drawable.play, modifier = Modifier.weight(1f)) {
-                            playAlong(playerConnection, friend)
-                            onDismiss()
-                        }
-                        val jam = p.jamCode
-                        if (jam != null) {
-                            Pill("Join room", icon = R.drawable.group) {
-                                scope.launch { ListenTogether.join(context, jam)?.let { TopToaster.show(it) } }
-                                onDismiss()
-                            }
-                        }
-                    }
-                }
-            }
+        if (listening) {
+            Spacer(Modifier.height(14.dp))
+            val jam = p?.jamCode
+            ProfileLiveCard(
+                title = p?.songTitle.orEmpty(),
+                artist = p?.songArtist,
+                artwork = p?.songArtwork,
+                canJoin = jam != null,
+                onPlayAlong = {
+                    playAlong(playerConnection, friend)
+                    onDismiss()
+                },
+                onJoin = {
+                    if (jam != null) scope.launch { ListenTogether.join(context, jam)?.let { TopToaster.show(it) } }
+                    onDismiss()
+                },
+            )
         }
 
-        FriendStats(match = match, week = week, since = friend.since, modifier = Modifier.padding(top = 12.dp))
+        Spacer(Modifier.height(12.dp))
+        ProfileMatch(match = match, week = week, sinceText = friendsSince(friend.since), sharedCount = shared.size, key = friendId)
 
         Spacer(Modifier.height(12.dp))
         BlendTile(name, onBlend)
