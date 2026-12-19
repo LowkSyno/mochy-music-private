@@ -1,11 +1,8 @@
-Act 2, part 4: animated logos, moving backgrounds and drag to Library fixed 🎬
+Act 2, part 5: the logo follows you, YouTube search fixed, and artwork that melts in 💫
 
-- Find an animated logo: ReEditor → Title → Find on YouTube. Search short clips (or paste a YouTube link), tap one to preview it, then Use this. Only the picture is saved, so it works offline, and No black turns on so a black background melts into the page.
-- Trim: pick the part of a video logo that loops, with two handles.
-- Your logo follows you: scroll down an album and the logo or title font shrinks into a little pill in the top bar.
-- Logo tools: Blend in (No black / No white), Cut out for still logos, and Artist logo (needs a fanart.tv key in Settings → Integrations).
-- Moving backgrounds: ReEditor → Artwork now has Song loop (use a song's moving background, the one the player shows) and YouTube (a visualizer or music video, no sound).
-- Full page: the artwork stays behind the whole album page and the songs scroll over it.
-- Drag to Library fixed: hold a song's cover until it lifts, and a "Drop here" spot rises from the bottom. Let go on it (or on the Library tab) to save.
+- Your album logo follows the scroll: it slides up with the page, shrinks as it goes and docks in the top bar beside the back button. Scroll back and it grows back into place. Moving logos keep playing the whole way.
+- Find on YouTube works now: it searches all of YouTube instead of only YouTube Music, so logo animations, intros and Shorts actually show up. Pasting a YouTube link works too, and a clip that can't play tells you instead of staying blank.
+- Song loop shows which songs have a moving background (Moving / No loop) before you pick one, and the editor preview keeps playing while a sheet is open.
+- Artwork melts into the page more: a longer, softer fade, and a video, song loop or YouTube artwork now colours the page from the video itself as it plays.
 
-Built on top of Mochy Music by realidkroo: github.com/realidkroo/mochy-music
+Started life as a fork of Mochy Music by realidkroo: github.com/realidkroo/mochy-music
