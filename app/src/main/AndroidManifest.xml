@@ -24,6 +24,9 @@
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- tap to share: the phone acts as an nfc sticker holding a song link, only while the tap screen is open -->
+    <uses-permission android:name="android.permission.NFC" />
+    <uses-feature android:name="android.hardware.nfc.hce" android:required="false" />
     <!-- lets the player ask a usb dac to run at the song's own rate, or bit-perfect, on android 14+ -->
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
 
@@ -1135,6 +1138,19 @@
                 <data android:scheme="mochy-modules" android:host="signed-in" />
             </intent-filter>
         </activity>
+
+        <!-- tap to share: answers another phone's nfc read with the song link while the tap screen is open -->
+        <service
+            android:name=".share.tap.TapShareService"
+            android:exported="true"
+            android:permission="android.permission.BIND_NFC_SERVICE">
+            <intent-filter>
+                <action android:name="android.nfc.cardemulation.action.HOST_APDU_SERVICE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.nfc.cardemulation.host_apdu_service"
+                android:resource="@xml/tap_share_apdu" />
+        </service>
 
         <service
             android:name=".playback.MusicService"

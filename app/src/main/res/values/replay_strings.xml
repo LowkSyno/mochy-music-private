@@ -5,4 +5,6 @@
     <string name="customise_hero_motion">Moving hero</string>
     <string name="customise_ambient_light">Ambient light</string>
     <string name="customise_flagship_themes">Flagship themes</string>
+    <string name="tap_share_service">Re:Play tap to share</string>
+    <string name="tap_share">Tap to share</string>
 </resources>

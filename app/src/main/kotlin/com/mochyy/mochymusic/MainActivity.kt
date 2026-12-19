@@ -1598,6 +1598,7 @@ class MainActivity : ComponentActivity() {
 
                     // "share song" from any menu opens here, over the app and the player
                     com.mochyy.mochymusic.ui.player.share.song.SongShareHost()
+                    com.mochyy.mochymusic.ui.player.share.tap.TapShareHost()
 
                     HomeUpdatePrompt(navController = navController)
 
@@ -1868,6 +1869,10 @@ class MainActivity : ComponentActivity() {
             return
         }
         if (importSharedAudio(intent)) return
+        // a song that came over by tapping phones: the link plays like any other, with the tapped-in animation on top
+        if (intent.action == android.nfc.NfcAdapter.ACTION_NDEF_DISCOVERED && intent.data?.host?.endsWith("youtube.com") == true) {
+            com.mochyy.mochymusic.ui.player.share.tap.TapShareUi.received()
+        }
         val uri = intent.data ?: intent.extras?.getString(Intent.EXTRA_TEXT)?.toUri() ?: return
         intent.data = null
         intent.removeExtra(Intent.EXTRA_TEXT)

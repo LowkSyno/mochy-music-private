@@ -306,6 +306,7 @@ fun PlayerActionMenu(
                             }
                         },
                     )
+                    TapShareRow(currentMetadata, onDismiss)
                     val albumId = currentMetadata?.album?.id
                     if (!albumId.isNullOrBlank() && onOpenRoute != null) {
                         Spacer(modifier = Modifier.height(8.dp))
@@ -493,6 +494,7 @@ fun PlayerActionMenu(
                         modifier = Modifier.weight(1f),
                     )
                 }
+                TapShareRow(currentMetadata, onDismiss)
 
                 if (onFullVideo != null) {
                     Spacer(modifier = Modifier.height(SectionGap))
@@ -895,4 +897,21 @@ private fun DeviceVolumeRow() {
             )
         }
     }
+}
+
+// hold phones together to send the song over nfc; only on phones that can act as an nfc sticker, and only for online songs
+@Composable
+private fun TapShareRow(metadata: com.mochyy.mochymusic.models.MediaMetadata?, onDismiss: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val can = remember(context) { com.mochyy.mochymusic.ui.player.share.tap.TapShareUi.available(context) }
+    if (!can || metadata == null || metadata.localUri != null) return
+    Spacer(modifier = Modifier.height(8.dp))
+    MenuRow(
+        icon = R.drawable.share,
+        title = androidx.compose.ui.res.stringResource(R.string.tap_share),
+        onClick = {
+            onDismiss()
+            com.mochyy.mochymusic.ui.player.share.tap.TapShareUi.open(metadata)
+        },
+    )
 }
