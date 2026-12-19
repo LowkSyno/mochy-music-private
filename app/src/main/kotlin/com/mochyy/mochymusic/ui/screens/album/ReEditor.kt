@@ -1,0 +1,886 @@
+// ReEditor.kt
+// Re:Play's album page editor: a live phone-sized preview of the page with tools under it, in five tabs (artwork,
+// title, colours, fonts, sound). nothing is saved until Done; Cancel throws away the files picked along the way
+
+package com.mochyy.mochymusic.ui.screens.album
+
+import android.content.Context
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import coil3.compose.AsyncImage
+import coil3.imageLoader
+import coil3.request.ImageRequest
+import coil3.request.allowHardware
+import coil3.toBitmap
+import androidx.palette.graphics.Palette
+import com.mochyy.mochymusic.R
+import com.mochyy.mochymusic.ui.component.TopToaster
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+
+/** an album track the theme song can be picked from */
+data class ReTrack(val id: String, val title: String)
+
+private enum class ReTab(val label: String) { ARTWORK("Artwork"), TITLE("Title"), COLORS("Colors"), FONTS("Fonts"), SOUND("Sound") }
+
+private enum class ReSheet { BLEND, SIZE, TITLE_FONT, BODY_FONT, MANAGE_FONTS, THEME_SONG, PRIMARY, SECONDARY, TERTIARY, LYRICS, BACKGROUND }
+
+private val EditorInk = Color.White
+private val EditorMuted = Color.White.copy(alpha = 0.55f)
+private val EditorChip = Color.White.copy(alpha = 0.1f)
+
+/**
+ * the full-screen editor. [coverUrl] and [ambient] are the album's own picture and light, shown until something
+ * replaces them; [tracks] are the songs a theme song can be picked from
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ReEditor(
+    albumId: String,
+    title: String,
+    artist: String,
+    year: Int?,
+    coverUrl: String?,
+    ambient: AlbumAmbient?,
+    tracks: List<ReTrack>,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val looks by AlbumLooks.all.collectAsState()
+    val saved = looks[albumId]
+    var draft by remember { mutableStateOf(saved ?: AlbumLook()) }
+    // files copied in while editing; whatever isn't kept by Done is deleted again
+    val fresh = remember { mutableStateListOf<String>() }
+    var tab by remember { mutableStateOf(ReTab.ARTWORK) }
+    var sheet by remember { mutableStateOf<ReSheet?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { ReFonts.load(context) }
+
+    // a file picked while editing is only kept if the saved look uses it
+    fun dropFresh(keep: AlbumLook?) {
+        fresh.filter { it != keep?.artFile && it != keep?.imageFile }.forEach { File(it).delete() }
+        fresh.clear()
+    }
+    val cancel = {
+        dropFresh(null)
+        onDismiss()
+    }
+    val done = {
+        val final = draft.takeIf { it != AlbumLook() }
+        dropFresh(final)
+        // replace lets go of the old look's files that the new one no longer uses
+        AlbumLooks.replace(context, albumId, final)
+        onDismiss()
+    }
+
+    // what the page wears where nothing's picked: the album's own light
+    val swatches by produceSwatches(context, draft.artFile?.takeIf { draft.artKind == MediaKind.IMAGE } ?: coverUrl)
+
+    // picking a file from the phone: artwork or logo, whatever kind it is
+    var pickingFor by remember { mutableStateOf<String?>(null) }
+    val mediaPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        val target = pickingFor
+        pickingFor = null
+        if (uri == null || target == null) return@rememberLauncherForActivityResult
+        busy = true
+        scope.launch {
+            val kind = AlbumLooks.kindOf(context, uri)
+            val path = AlbumLooks.keepMedia(context, albumId, uri, kind)
+            busy = false
+            if (path == null) {
+                TopToaster.show("Couldn't use that file (videos up to 60 MB)", iconRes = R.drawable.image)
+                return@launch
+            }
+            fresh += path
+            draft = if (target == "art") {
+                draft.copy(artFile = path, artKind = kind)
+            } else {
+                draft.copy(mode = TitleMode.IMAGE, imageFile = path, logoKind = kind)
+            }
+        }
+    }
+    fun pick(target: String) {
+        pickingFor = target
+        mediaPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+    }
+    val fontPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val name = ReFonts.add(context, uri)
+            TopToaster.show(if (name != null) "Added $name" else "That file isn't a font this phone can read", iconRes = R.drawable.check)
+        }
+    }
+
+    Dialog(
+        onDismissRequest = cancel,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .background(Color.Black)
+                .windowInsetsPadding(WindowInsets.statusBars)
+                .windowInsetsPadding(WindowInsets.navigationBars),
+        ) {
+            // cancel, the name, done
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            ) {
+                TopPill("Cancel", filled = false, onClick = cancel)
+                Spacer(Modifier.weight(1f))
+                Text("RE:EDITOR", color = EditorMuted, fontSize = 11.sp, fontFamily = FontFamily.Monospace, letterSpacing = 2.sp)
+                Spacer(Modifier.weight(1f))
+                TopPill("Done", filled = draft != (saved ?: AlbumLook()), onClick = done)
+            }
+
+            // the page as it'll look
+            Box(Modifier.weight(1f).fillMaxWidth().padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
+                PagePreview(draft, title, artist, year, coverUrl, ambient, Modifier.fillMaxHeight().aspectRatio(0.47f))
+                if (busy) {
+                    Text(
+                        "Copying…",
+                        color = Color.White,
+                        fontSize = 13.sp,
+                        modifier = Modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.7f)).padding(horizontal = 14.dp, vertical = 8.dp),
+                    )
+                }
+            }
+
+            // the tab's tools
+            AnimatedContent(tab, transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) }, label = "reTools") { t ->
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 20.dp, vertical = 10.dp),
+                ) {
+                    when (t) {
+                        ReTab.ARTWORK -> {
+                            Tool("Original", picked = draft.artFile == null, preview = { CoverDot(coverUrl) }) { draft = draft.copy(artFile = null) }
+                            Tool("From Files", picked = draft.artFile != null, preview = {
+                                draft.artFile?.let { ReMediaView(it, draft.artKind, Modifier.fillMaxSize(), playing = false) } ?: ToolIcon(R.drawable.folder)
+                            }) { pick("art") }
+                            Tool("Moving", picked = draft.motion && draft.artFile == null, preview = { ToolIcon(R.drawable.replay) }) { draft = draft.copy(motion = !draft.motion) }
+                            Divider()
+                            Tool("Blend", picked = sheet == ReSheet.BLEND, preview = { ToolIcon(R.drawable.gradient) }) { sheet = ReSheet.BLEND }
+                        }
+                        ReTab.TITLE -> {
+                            Tool("Text", picked = draft.mode == TitleMode.DEFAULT, preview = { Aa(null) }) { draft = draft.copy(mode = TitleMode.DEFAULT) }
+                            Tool("Font", picked = draft.mode == TitleMode.FONT, preview = { Aa(ReFonts.family(draft.font) ?: draft.titleFont.family) }) {
+                                draft = draft.copy(mode = TitleMode.FONT)
+                                sheet = ReSheet.TITLE_FONT
+                            }
+                            Tool("Logo", picked = draft.mode == TitleMode.IMAGE, preview = {
+                                draft.imageFile?.let { ReMediaView(it, draft.logoKind, Modifier.fillMaxSize().padding(6.dp), fill = false, playing = false) } ?: ToolIcon(R.drawable.image)
+                            }) {
+                                if (draft.imageFile != null && draft.mode != TitleMode.IMAGE) draft = draft.copy(mode = TitleMode.IMAGE) else pick("logo")
+                            }
+                            Divider()
+                            Tool("Size", picked = sheet == ReSheet.SIZE, preview = { ToolIcon(R.drawable.tune) }) { sheet = ReSheet.SIZE }
+                        }
+                        ReTab.COLORS -> {
+                            ColorTool("Primary", draft.primary) { sheet = ReSheet.PRIMARY }
+                            ColorTool("Secondary", draft.secondary) { sheet = ReSheet.SECONDARY }
+                            ColorTool("Tertiary", draft.tertiary) { sheet = ReSheet.TERTIARY }
+                            ColorTool("Lyrics", draft.lyrics) { sheet = ReSheet.LYRICS }
+                            ColorTool("Background", draft.background) { sheet = ReSheet.BACKGROUND }
+                            Divider()
+                            Tool("Magic", picked = false, preview = { Text("✦", color = Color.White, fontSize = 22.sp) }) {
+                                draft = magicColors(draft, swatches, ambient)
+                            }
+                        }
+                        ReTab.FONTS -> {
+                            Tool("Title", picked = draft.mode == TitleMode.FONT, preview = { Aa(ReFonts.family(draft.font) ?: draft.titleFont.family) }) { sheet = ReSheet.TITLE_FONT }
+                            Tool("Body", picked = draft.bodyFont != null, preview = { Aa(ReFonts.family(draft.bodyFont)) }) { sheet = ReSheet.BODY_FONT }
+                            Divider()
+                            Tool("Add font", picked = false, preview = { ToolIcon(R.drawable.add) }) {
+                                if (ReFonts.supported) fontPicker.launch(arrayOf("font/ttf", "font/otf", "application/x-font-ttf", "application/x-font-otf", "application/octet-stream", "font/*"))
+                                else TopToaster.show("Your own fonts need Android 8 or newer", iconRes = R.drawable.close)
+                            }
+                            Tool("Manage", picked = false, preview = { ToolIcon(R.drawable.folder) }) { sheet = ReSheet.MANAGE_FONTS }
+                        }
+                        ReTab.SOUND -> {
+                            Tool("Theme song", picked = draft.themeSongId != null, preview = { ToolIcon(R.drawable.music_note) }) { sheet = ReSheet.THEME_SONG }
+                            Tool("Over music", picked = draft.themeOverMusic, preview = { ToolIcon(R.drawable.playlist_play) }) { draft = draft.copy(themeOverMusic = !draft.themeOverMusic) }
+                            Tool("Clip sound", picked = draft.clipSound, preview = { ToolIcon(if (draft.clipSound) R.drawable.volume_up else R.drawable.volume_off) }) { draft = draft.copy(clipSound = !draft.clipSound) }
+                        }
+                    }
+                }
+            }
+
+            // the tabs, with a dot under any that changed something
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                Row(
+                    Modifier
+                        .weight(1f)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.08f))
+                        .horizontalScroll(rememberScrollState())
+                        .padding(4.dp),
+                ) {
+                    ReTab.entries.forEach { t ->
+                        val on = t == tab
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(if (on) Color.White.copy(alpha = 0.16f) else Color.Transparent)
+                                .clickable { tab = t }
+                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                        ) {
+                            Text(t.label.uppercase(), color = if (on) Color.White else EditorMuted, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp)
+                            Box(Modifier.padding(top = 3.dp).size(4.dp).clip(CircleShape).background(if (changed(t, draft)) Color.White else Color.Transparent))
+                        }
+                    }
+                }
+                Spacer(Modifier.width(10.dp))
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.08f))
+                        .clickable {
+                            draft = AlbumLook()
+                            TopToaster.show("Back to the album's own look", iconRes = R.drawable.undo)
+                        },
+                ) { Icon(painterResource(R.drawable.undo), contentDescription = "Reset", tint = Color.White, modifier = Modifier.size(20.dp)) }
+            }
+        }
+
+        // the bigger tools open in a sheet over the editor
+        sheet?.let { open ->
+            ModalBottomSheet(
+                onDismissRequest = { sheet = null },
+                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                containerColor = Color(0xFF161616),
+                contentColor = Color.White,
+            ) {
+                Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp)) {
+                    when (open) {
+                        ReSheet.BLEND -> SliderSheet("Blend", "How far the artwork melts into the page", draft.blend, 0f..1f, "${(draft.blend * 100).toInt()}%") { draft = draft.copy(blend = it) }
+                        ReSheet.SIZE -> SliderSheet("Title size", null, draft.size, 0.5f..2f, "${(draft.size * 100).toInt()}%") { draft = draft.copy(size = it) }
+                        ReSheet.TITLE_FONT -> FontSheet("Title font", draft.font, allowApp = false) { draft = draft.copy(mode = TitleMode.FONT, font = it ?: TitleFont.DISPLAY.name) }
+                        ReSheet.BODY_FONT -> FontSheet("Body font", draft.bodyFont, allowApp = true) { draft = draft.copy(bodyFont = it) }
+                        ReSheet.MANAGE_FONTS -> ManageFonts(context, onAdd = {
+                            if (ReFonts.supported) fontPicker.launch(arrayOf("font/ttf", "font/otf", "application/x-font-ttf", "application/x-font-otf", "application/octet-stream", "font/*"))
+                        }) { gone ->
+                            if (draft.font == gone) draft = draft.copy(font = TitleFont.DISPLAY.name)
+                            if (draft.bodyFont == gone) draft = draft.copy(bodyFont = null)
+                        }
+                        ReSheet.THEME_SONG -> ThemeSongSheet(tracks, draft.themeSongId) { t ->
+                            draft = draft.copy(themeSongId = t?.id, themeSongTitle = t?.title)
+                            sheet = null
+                        }
+                        ReSheet.PRIMARY -> ColorSheet("Primary", "The title and the song names", draft.primary, swatches) { draft = draft.copy(primary = it) }
+                        ReSheet.SECONDARY -> ColorSheet("Secondary", "Artists, tags and the smaller text", draft.secondary, swatches) { draft = draft.copy(secondary = it) }
+                        ReSheet.TERTIARY -> ColorSheet("Tertiary", "The Play button and the page's buttons", draft.tertiary, swatches) { draft = draft.copy(tertiary = it) }
+                        ReSheet.LYRICS -> ColorSheet("Lyrics", "The lyrics while a song from this album plays", draft.lyrics, swatches) { draft = draft.copy(lyrics = it) }
+                        ReSheet.BACKGROUND -> ColorSheet("Background", "The page behind everything", draft.background, swatches) { draft = draft.copy(background = it) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun changed(tab: ReTab, l: AlbumLook): Boolean = when (tab) {
+    ReTab.ARTWORK -> l.artFile != null || !l.motion || l.blend != 0.5f
+    ReTab.TITLE -> l.mode != TitleMode.DEFAULT || l.size != 1f
+    ReTab.COLORS -> l.primary != null || l.secondary != null || l.tertiary != null || l.lyrics != null || l.background != null
+    ReTab.FONTS -> l.bodyFont != null || (l.mode == TitleMode.FONT && l.font != TitleFont.DISPLAY.name)
+    ReTab.SOUND -> l.themeSongId != null || l.clipSound || l.themeOverMusic
+}
+
+/** colours picked for you from the artwork: its strongest colour as the page, readable inks over it, a bright accent */
+private fun magicColors(look: AlbumLook, swatches: List<Color>, ambient: AlbumAmbient?): AlbumLook {
+    val page = swatches.firstOrNull() ?: ambient?.page ?: Color(0xFF202020)
+    val light = page.luminance() > 0.45f
+    val ink = if (light) Color(0xFF101010) else Color.White
+    val accent = swatches.drop(1).maxByOrNull { colorDistance(it, page) } ?: ambient?.accent ?: ink
+    return look.copy(
+        background = page.toArgb(),
+        primary = ink.toArgb(),
+        secondary = ink.copy(alpha = 0.7f).toArgb(),
+        tertiary = accent.toArgb(),
+        lyrics = (if (colorDistance(accent, page) > 0.35f) accent else ink).toArgb(),
+    )
+}
+
+private fun colorDistance(a: Color, b: Color): Float {
+    val dr = a.red - b.red
+    val dg = a.green - b.green
+    val db = a.blue - b.blue
+    return kotlin.math.sqrt(dr * dr + dg * dg + db * db)
+}
+
+// the artwork's main colours, most common first, for the colour sheets and the magic button
+@Composable
+private fun produceSwatches(context: Context, source: String?) = androidx.compose.runtime.produceState(emptyList<Color>(), source) {
+    if (source == null) return@produceState
+    value = withContext(Dispatchers.IO) {
+        runCatching {
+            val request = ImageRequest.Builder(context)
+                .data(if (source.startsWith("/")) File(source) else source)
+                .size(128, 128)
+                .allowHardware(false)
+                .build()
+            val bitmap = context.imageLoader.execute(request).image?.toBitmap() ?: return@runCatching emptyList()
+            Palette.from(bitmap).maximumColorCount(16).generate().swatches
+                .sortedByDescending { it.population }
+                .map { Color(it.rgb) }
+                .take(8)
+        }.getOrDefault(emptyList())
+    }
+}
+
+// ---- the preview ------------------------------------------------------------------------------------------------
+
+@Composable
+private fun PagePreview(look: AlbumLook, title: String, artist: String, year: Int?, coverUrl: String?, ambient: AlbumAmbient?, modifier: Modifier) {
+    val page = look.background?.let { Color(it) } ?: ambient?.page ?: Color(0xFF1C1C1C)
+    val ink = look.primary?.let { Color(it) } ?: Color.White
+    val muted = look.secondary?.let { Color(it) } ?: ink.copy(alpha = 0.62f)
+    val accent = look.tertiary?.let { Color(it) } ?: ambient?.accent ?: Color.White
+    val body = ReFonts.family(look.bodyFont)
+    val shape = RoundedCornerShape(34.dp)
+    BoxWithConstraints(
+        modifier
+            .clip(shape)
+            .background(page)
+            .border(1.dp, Color.White.copy(alpha = 0.14f), shape),
+    ) {
+        val h = maxHeight
+        // the artwork band, melting into the page as the blend says
+        val fadeFrom = 0.74f - 0.44f * look.blend
+        val fadeMid = 0.93f - 0.23f * look.blend
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(h * 0.66f)
+                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                .drawWithContent {
+                    drawContent()
+                    drawRect(
+                        Brush.verticalGradient(
+                            0f to Color.White,
+                            fadeFrom to Color.White,
+                            fadeMid to Color.White.copy(alpha = 0.22f),
+                            1f to Color.Transparent,
+                        ),
+                        blendMode = BlendMode.DstIn,
+                    )
+                },
+        ) {
+            if (look.artFile != null) {
+                ReMediaView(look.artFile, look.artKind, Modifier.fillMaxSize(), sound = false)
+            } else {
+                AsyncImage(model = coverUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            }
+        }
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(top = h * 0.5f)
+                .padding(horizontal = 14.dp),
+        ) {
+            // the title, the way the page will draw it, shrunk to the preview
+            Box(Modifier.heightIn(min = 30.dp), contentAlignment = Alignment.CenterStart) {
+                when {
+                    look.mode == TitleMode.IMAGE && look.imageFile != null -> ReMediaView(
+                        look.imageFile, look.logoKind,
+                        Modifier.fillMaxWidth(0.85f).height(46.dp * look.size),
+                        fill = false, sound = false, alignment = Alignment.CenterStart,
+                    )
+                    else -> Text(
+                        title,
+                        color = ink,
+                        fontFamily = if (look.mode == TitleMode.FONT) ReFonts.family(look.font) ?: look.titleFont.family else body,
+                        fontWeight = if (look.mode == TitleMode.FONT) ReFonts.weight(look.font) else FontWeight.Bold,
+                        fontSize = (19f * look.size).sp,
+                        lineHeight = (21f * look.size).sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                listOfNotNull("Album", year?.toString()).forEach {
+                    Text(
+                        it, color = muted, fontSize = 8.sp, fontFamily = body,
+                        modifier = Modifier.clip(CircleShape).border(0.7.dp, muted.copy(alpha = 0.5f), CircleShape).padding(horizontal = 6.dp, vertical = 1.dp),
+                    )
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(11.dp).clip(CircleShape).background(muted.copy(alpha = 0.5f)))
+                Spacer(Modifier.width(5.dp))
+                Text(artist, color = ink.copy(alpha = 0.9f), fontSize = 9.sp, fontFamily = body, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                MiniCircle(muted) { Text("☆", color = ink, fontSize = 10.sp) }
+                Spacer(Modifier.width(5.dp))
+                MiniCircle(muted) { Text("+", color = ink, fontSize = 11.sp) }
+                Spacer(Modifier.weight(1f))
+                Icon(painterResource(R.drawable.shuffle), contentDescription = null, tint = ink, modifier = Modifier.size(12.dp))
+                Spacer(Modifier.width(10.dp))
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.size(30.dp).clip(CircleShape).background(accent),
+                ) {
+                    Icon(painterResource(R.drawable.play), contentDescription = null, tint = if (accent.luminance() > 0.5f) Color.Black else Color.White, modifier = Modifier.size(13.dp))
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            repeat(2) { i ->
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 3.dp)) {
+                    Text("${i + 1}", color = muted, fontSize = 8.sp, fontFamily = body, modifier = Modifier.width(12.dp))
+                    Column {
+                        Box(Modifier.width(if (i == 0) 90.dp else 70.dp).height(5.dp).clip(CircleShape).background(ink.copy(alpha = 0.8f)))
+                        Spacer(Modifier.height(3.dp))
+                        Box(Modifier.width(50.dp).height(4.dp).clip(CircleShape).background(muted.copy(alpha = 0.6f)))
+                    }
+                }
+            }
+        }
+        // the floating bar and mini player, wearing the page's colours
+        Column(Modifier.align(Alignment.BottomCenter).padding(horizontal = 10.dp, vertical = 10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                MiniCircle(ink.copy(alpha = 0.3f), size = 26) { Text("‹", color = ink, fontSize = 13.sp) }
+                Spacer(Modifier.weight(1f))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.clip(CircleShape).background(lerpColor(page, Color.Black, 0.35f).copy(alpha = 0.85f)).padding(horizontal = 12.dp, vertical = 6.dp),
+                ) {
+                    listOf(R.drawable.home, R.drawable.library_music, R.drawable.search_outline).forEach {
+                        Icon(painterResource(it), contentDescription = null, tint = ink.copy(alpha = 0.8f), modifier = Modifier.size(12.dp))
+                    }
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(lerpColor(page, Color.Black, 0.35f).copy(alpha = 0.9f))
+                    .padding(6.dp),
+            ) {
+                Box(Modifier.size(22.dp).clip(RoundedCornerShape(5.dp))) {
+                    if (look.artFile != null && look.artKind == MediaKind.IMAGE) ReMediaView(look.artFile, look.artKind, Modifier.fillMaxSize())
+                    else AsyncImage(model = coverUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                }
+                Spacer(Modifier.width(7.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(look.themeSongTitle ?: title, color = ink, fontSize = 9.sp, fontWeight = FontWeight.Bold, fontFamily = body, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(artist, color = muted, fontSize = 8.sp, fontFamily = body, maxLines = 1)
+                }
+                Icon(painterResource(R.drawable.pause), contentDescription = null, tint = ink, modifier = Modifier.size(12.dp))
+                Spacer(Modifier.width(8.dp))
+                Icon(painterResource(R.drawable.skip_next), contentDescription = null, tint = ink, modifier = Modifier.size(12.dp))
+                Spacer(Modifier.width(4.dp))
+            }
+        }
+    }
+}
+
+private fun lerpColor(a: Color, b: Color, t: Float) = androidx.compose.ui.graphics.lerp(a, b, t)
+
+@Composable
+private fun MiniCircle(ring: Color, size: Int = 20, content: @Composable () -> Unit) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier.size(size.dp).clip(CircleShape).border(0.8.dp, ring, CircleShape),
+    ) { content() }
+}
+
+// ---- the tool row ------------------------------------------------------------------------------------------------
+
+@Composable
+private fun Tool(label: String, picked: Boolean, preview: @Composable () -> Unit, onClick: () -> Unit) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(66.dp)) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(60.dp)
+                .clip(RoundedCornerShape(20.dp))
+                .background(EditorChip)
+                .border(if (picked) 2.5.dp else 0.dp, if (picked) Color.White else Color.Transparent, RoundedCornerShape(20.dp))
+                .clickable(onClick = onClick),
+        ) { preview() }
+        Spacer(Modifier.height(6.dp))
+        Text(label, color = if (picked) EditorInk else EditorMuted, fontSize = 11.sp, maxLines = 1, fontWeight = if (picked) FontWeight.SemiBold else FontWeight.Normal)
+    }
+}
+
+@Composable
+private fun ColorTool(label: String, argb: Int?, onClick: () -> Unit) {
+    Tool(label, picked = argb != null, preview = {
+        if (argb == null) {
+            Text("A", color = EditorMuted, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        } else {
+            Box(Modifier.size(34.dp).clip(CircleShape).background(Color(argb)).border(1.dp, Color.White.copy(alpha = 0.3f), CircleShape))
+        }
+    }, onClick = onClick)
+}
+
+@Composable
+private fun Divider() {
+    Box(Modifier.padding(top = 14.dp).width(1.dp).height(32.dp).background(Color.White.copy(alpha = 0.15f)))
+}
+
+@Composable
+private fun ToolIcon(res: Int) {
+    Icon(painterResource(res), contentDescription = null, tint = Color.White, modifier = Modifier.size(24.dp))
+}
+
+@Composable
+private fun Aa(family: FontFamily?) {
+    Text("Aa", color = Color.White, fontSize = 22.sp, fontFamily = family)
+}
+
+@Composable
+private fun CoverDot(url: String?) {
+    AsyncImage(model = url, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+}
+
+@Composable
+private fun TopPill(text: String, filled: Boolean, onClick: () -> Unit) {
+    Text(
+        text,
+        color = if (filled) Color.Black else Color.White,
+        fontSize = 15.sp,
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(if (filled) Color.White else Color.White.copy(alpha = 0.12f))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 18.dp, vertical = 9.dp),
+    )
+}
+
+// ---- the sheets ------------------------------------------------------------------------------------------------
+
+@Composable
+private fun SheetTitle(title: String, sub: String?) {
+    Text(title, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+    if (sub != null) Text(sub, fontSize = 13.sp, color = EditorMuted)
+    Spacer(Modifier.height(14.dp))
+}
+
+@Composable
+private fun SliderSheet(title: String, sub: String?, value: Float, range: ClosedFloatingPointRange<Float>, shown: String, onChange: (Float) -> Unit) {
+    SheetTitle(title, sub)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Slider(
+            value = value,
+            onValueChange = onChange,
+            valueRange = range,
+            modifier = Modifier.weight(1f),
+            colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Color.White, inactiveTrackColor = Color.White.copy(alpha = 0.18f)),
+        )
+        Text(shown, color = EditorMuted, fontSize = 13.sp, modifier = Modifier.padding(start = 12.dp).width(44.dp))
+    }
+}
+
+@Composable
+private fun FontSheet(title: String, current: String?, allowApp: Boolean, onPick: (String?) -> Unit) {
+    val added by ReFonts.all.collectAsState()
+    SheetTitle(title, if (added.isEmpty()) "Add your own .ttf or .otf from Fonts › Add font" else null)
+    val keys = buildList {
+        if (allowApp) add(null)
+        TitleFont.entries.forEach { add(it.name) }
+        added.forEach { add(it.key) }
+    }
+    LazyColumn(Modifier.heightIn(max = 420.dp)) {
+        items(keys) { key ->
+            val on = key == current
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(if (on) Color.White.copy(alpha = 0.12f) else Color.Transparent)
+                    .clickable { onPick(key) }
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+            ) {
+                Text(ReFonts.label(key), fontFamily = ReFonts.family(key), fontWeight = ReFonts.weight(key), fontSize = 20.sp, modifier = Modifier.weight(1f), maxLines = 1)
+                if (on) Icon(painterResource(R.drawable.check), contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun ManageFonts(context: Context, onAdd: () -> Unit, onGone: (String) -> Unit) {
+    val added by ReFonts.all.collectAsState()
+    SheetTitle("Your fonts", "Fonts you add work on every album you dress up")
+    added.forEach { f ->
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color.White.copy(alpha = 0.06f)).padding(horizontal = 16.dp, vertical = 12.dp),
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(f.name, fontFamily = ReFonts.family(f.key), fontSize = 20.sp, maxLines = 1)
+                Text("Installed font", fontSize = 12.sp, color = EditorMuted)
+            }
+            Text(
+                "Delete",
+                color = Color(0xFFFF6B6B),
+                fontSize = 14.sp,
+                modifier = Modifier.clip(CircleShape).clickable {
+                    ReFonts.delete(context, f)
+                    onGone(f.key)
+                }.padding(horizontal = 10.dp, vertical = 6.dp),
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+    }
+    Text(
+        "Add from Files…",
+        fontSize = 16.sp,
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color.White.copy(alpha = 0.06f)).clickable(onClick = onAdd).padding(16.dp),
+    )
+}
+
+@Composable
+private fun ThemeSongSheet(tracks: List<ReTrack>, current: String?, onPick: (ReTrack?) -> Unit) {
+    SheetTitle("Theme song", "Starts when you open the page. Turn on Over music to start it even while something else plays")
+    LazyColumn(Modifier.heightIn(max = 440.dp)) {
+        item {
+            SongPick("None", current == null) { onPick(null) }
+        }
+        items(tracks) { t -> SongPick(t.title, t.id == current) { onPick(t) } }
+    }
+}
+
+@Composable
+private fun SongPick(title: String, on: Boolean, onClick: () -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (on) Color.White.copy(alpha = 0.12f) else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+    ) {
+        Text(title, fontSize = 15.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (on) Icon(painterResource(R.drawable.check), contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+    }
+}
+
+private val PresetColors = listOf(
+    0xFFFFFFFF, 0xFF0D0D0D, 0xFFE8D2B0, 0xFFFF2A2A, 0xFFFFE135, 0xFF1F5BFF,
+    0xFFFF5C8A, 0xFF9B8CFF, 0xFF2EE59D, 0xFFFF8A1A, 0xFF3AC8FF, 0xFF6B4A2B,
+).map { Color(it) }
+
+/** a colour: Auto, the artwork's own, presets, or any colour from the picker */
+@Composable
+private fun ColorSheet(title: String, sub: String, current: Int?, swatches: List<Color>, onPick: (Int?) -> Unit) {
+    SheetTitle(title, sub)
+    var hsv by remember { mutableStateOf(current?.let { toHsv(Color(it)) } ?: floatArrayOf(0f, 0f, 1f)) }
+    fun set(c: Color?) {
+        if (c != null) hsv = toHsv(c)
+        onPick(c?.toArgb())
+    }
+    if (swatches.isNotEmpty()) {
+        Text("FROM THE ARTWORK", fontSize = 11.sp, color = EditorMuted, letterSpacing = 1.sp)
+        Spacer(Modifier.height(8.dp))
+        SwatchRow(swatches, current) { set(it) }
+        Spacer(Modifier.height(14.dp))
+    }
+    Text("PRESETS", fontSize = 11.sp, color = EditorMuted, letterSpacing = 1.sp)
+    Spacer(Modifier.height(8.dp))
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        item {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.size(38.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.08f))
+                    .border(if (current == null) 2.5.dp else 1.dp, if (current == null) Color.White else Color.White.copy(alpha = 0.2f), CircleShape)
+                    .clickable { set(null) },
+            ) { Text("Auto", fontSize = 9.sp, color = Color.White) }
+        }
+        items(PresetColors) { c -> Swatch(c, current == c.toArgb()) { set(c) } }
+    }
+    Spacer(Modifier.height(16.dp))
+    Text("ANY COLOUR", fontSize = 11.sp, color = EditorMuted, letterSpacing = 1.sp)
+    Spacer(Modifier.height(8.dp))
+    // saturation left to right, brightness top to bottom, the hue on the bar under it
+    val hue = hsv[0]
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(150.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(Brush.horizontalGradient(listOf(Color.White, Color.hsv(hue, 1f, 1f))))
+            .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black)))
+            .pointerInput(hue) {
+                fun at(o: Offset) {
+                    val s = (o.x / size.width).coerceIn(0f, 1f)
+                    val v = 1f - (o.y / size.height).coerceIn(0f, 1f)
+                    hsv = floatArrayOf(hue, s, v)
+                    onPick(Color.hsv(hue, s, v).toArgb())
+                }
+                detectTapGestures { at(it) }
+            }
+            .pointerInput(hue) {
+                detectDragGestures { change, _ ->
+                    val s = (change.position.x / size.width).coerceIn(0f, 1f)
+                    val v = 1f - (change.position.y / size.height).coerceIn(0f, 1f)
+                    hsv = floatArrayOf(hue, s, v)
+                    onPick(Color.hsv(hue, s, v).toArgb())
+                }
+            },
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            drawCircle(Color.White, radius = 9.dp.toPx(), center = Offset(hsv[1] * size.width, (1f - hsv[2]) * size.height), style = Stroke(2.5.dp.toPx()))
+        }
+    }
+    Spacer(Modifier.height(10.dp))
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(26.dp)
+            .clip(CircleShape)
+            .background(Brush.horizontalGradient((0..6).map { Color.hsv(it * 60f % 360f, 1f, 1f) }))
+            .pointerInput(Unit) {
+                fun at(x: Float) {
+                    val h = (x / size.width).coerceIn(0f, 0.999f) * 360f
+                    hsv = floatArrayOf(h, hsv[1].coerceAtLeast(0.05f), hsv[2].coerceAtLeast(0.05f))
+                    onPick(Color.hsv(hsv[0], hsv[1], hsv[2]).toArgb())
+                }
+                detectTapGestures { at(it.x) }
+            }
+            .pointerInput("drag") {
+                detectDragGestures { change, _ ->
+                    val h = (change.position.x / size.width).coerceIn(0f, 0.999f) * 360f
+                    hsv = floatArrayOf(h, hsv[1].coerceAtLeast(0.05f), hsv[2].coerceAtLeast(0.05f))
+                    onPick(Color.hsv(hsv[0], hsv[1], hsv[2]).toArgb())
+                }
+            },
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            drawCircle(Color.White, radius = 10.dp.toPx(), center = Offset(hue / 360f * size.width, size.height / 2), style = Stroke(3.dp.toPx()))
+        }
+    }
+}
+
+@Composable
+private fun SwatchRow(colors: List<Color>, current: Int?, onPick: (Color) -> Unit) {
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        items(colors) { c -> Swatch(c, current == c.toArgb()) { onPick(c) } }
+    }
+}
+
+@Composable
+private fun Swatch(c: Color, on: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .size(38.dp)
+            .clip(CircleShape)
+            .background(c)
+            .border(if (on) 2.5.dp else 1.dp, if (on) Color.White else Color.White.copy(alpha = 0.2f), CircleShape)
+            .clickable(onClick = onClick),
+    )
+}
+
+private fun toHsv(c: Color): FloatArray {
+    val out = FloatArray(3)
+    android.graphics.Color.colorToHSV(c.toArgb(), out)
+    return out
+}

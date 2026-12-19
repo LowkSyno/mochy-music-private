@@ -178,6 +178,15 @@ internal val PillFill = Color.White.copy(alpha = 0.64f)
 
 /** a page lit by its cover (the album page's ambient light): Play wears this colour with white words, and the round buttons go see-through so the page's colour shows; null keeps the light pills */
 internal val LocalDetailPlayTint = androidx.compose.runtime.compositionLocalOf<Color?> { null }
+
+/** a page dressed in the ReEditor: its title ink, its smaller text, and the font for its text; null keeps the app's own */
+val LocalDetailInk = androidx.compose.runtime.compositionLocalOf<Color?> { null }
+val LocalDetailMuted = androidx.compose.runtime.compositionLocalOf<Color?> { null }
+val LocalDetailFont = androidx.compose.runtime.compositionLocalOf<androidx.compose.ui.text.font.FontFamily?> { null }
+
+/** the page's text style in the page's own font, when it has one */
+@Composable
+internal fun TextStyle.detailFont(): TextStyle = LocalDetailFont.current?.let { copy(fontFamily = it) } ?: this
 internal val TrackShape by squarable { RoundedCornerShape(9.dp) }
 // matches the 47dp pill's 17dp corner around the 37dp mini cover (5dp vertical inset)
 internal val PillCoverShape by squarable { RoundedCornerShape(12.dp) }
@@ -307,6 +316,8 @@ fun PlaylistDetailScaffold(
     motionUrl: String? = null,
     /** told when the moving cover shows and when it's gone, so the page can take the colours of its frame */
     onMotionReady: ((Boolean) -> Unit)? = null,
+    /** how far the cover band melts into the page colour (the ReEditor's blend), 0 short to 1 long; null keeps the usual fade */
+    coverBlend: Float? = null,
     content: LazyListScope.() -> Unit,
 ) {
     // a bar that replaces the top bar sits over the list and there's no cover band to push the first rows down, so the list starts below the bar's measured height and from the top when it opens
@@ -478,6 +489,7 @@ fun PlaylistDetailScaffold(
                 PlaylistCoverBackdrop(
                     coverUrl = coverUrl,
                     cover = cover,
+                    coverBlend = coverBlend,
                     coverHeight = coverHeight,
                     scrollProgress = { maxOf(scrollProgress.value, searchSoftness.value) },
                     background = background,
@@ -552,6 +564,7 @@ private fun PlaylistCoverBackdrop(
     background: State<Color>,
     motionUrl: String? = null,
     onMotionReady: ((Boolean) -> Unit)? = null,
+    coverBlend: Float? = null,
 ) {
     val context = LocalContext.current
     // the moving cover rests once the band has mostly scrolled away
@@ -639,9 +652,12 @@ private fun PlaylistCoverBackdrop(
                         1f to Color.Transparent,
                         endY = size.height * 0.24f,
                     )
+                    // a longer blend starts the fade higher up and eases it in over more of the picture
+                    val fadeFrom = coverBlend?.let { 0.74f - 0.44f * it.coerceIn(0f, 1f) } ?: 0.56f
+                    val fadeMid = coverBlend?.let { 0.93f - 0.23f * it.coerceIn(0f, 1f) } ?: 0.84f
                     val bottomMask = Brush.verticalGradient(
-                        0.56f to Color.Transparent,
-                        0.84f to Color.White.copy(alpha = 0.78f),
+                        fadeFrom to Color.Transparent,
+                        fadeMid to Color.White.copy(alpha = 0.78f),
                         1f to Color.White,
                     )
                     onDrawBehind {
@@ -1102,8 +1118,8 @@ fun PlaylistHeader(
     val useTerminal = !sideBySide && LookTheme.detailLayout == ThemeDetailLayout.Terminal
     val useMinimal = compact || LookTheme.detailLayout == ThemeDetailLayout.Compact || (!sideBySide && !useTerminal && playlistStyle == PlaylistStyle.MINIMAL)
     val useClassic = !sideBySide && !compact && !useTerminal && !useMinimal && playlistStyle == PlaylistStyle.CLASSIC
-    val titleInk = LookTheme.ink ?: Color.White
-    val statsInk = LookTheme.muted ?: Color.White.copy(alpha = 0.62f)
+    val titleInk = LocalDetailInk.current ?: LookTheme.ink ?: Color.White
+    val statsInk = LocalDetailMuted.current ?: LookTheme.muted ?: Color.White.copy(alpha = 0.62f)
 
     val body: @Composable () -> Unit = {
         Column(
@@ -1312,8 +1328,8 @@ internal fun PlaylistDescription(text: String, modifier: Modifier = Modifier) {
     var overflows by remember(text) { mutableStateOf(false) }
     Text(
         text = text,
-        style = PlaylistStatsStyle.copy(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium),
-        color = Color.White.copy(alpha = 0.74f),
+        style = PlaylistStatsStyle.copy(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium).detailFont(),
+        color = LocalDetailMuted.current ?: Color.White.copy(alpha = 0.74f),
         maxLines = if (expanded) Int.MAX_VALUE else 2,
         overflow = TextOverflow.Ellipsis,
         onTextLayout = { if (!expanded) overflows = it.hasVisualOverflow },
@@ -1506,8 +1522,8 @@ private fun CreatorRow(creators: List<CreatorUi>, onClick: ((CreatorUi) -> Unit)
                 2 -> "${creators[0].name} & ${creators[1].name}"
                 else -> "${creators[0].name}, ${creators[1].name} & ${creators.size - 2} more"
             },
-            style = PlaylistCreatorStyle,
-            color = Color.White.copy(alpha = 0.88f),
+            style = PlaylistCreatorStyle.detailFont(),
+            color = LocalDetailInk.current?.copy(alpha = 0.9f) ?: Color.White.copy(alpha = 0.88f),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -1706,13 +1722,13 @@ fun PlaylistTrackRow(
             com.mochyy.mochymusic.ui.component.TitleWithMarks(
                 text = title,
                 songId = songId,
-                style = TrackTitleStyle,
-                color = Color.White.copy(alpha = if (isActive) 1f else 0.94f),
+                style = TrackTitleStyle.detailFont(),
+                color = (LocalDetailInk.current ?: Color.White).copy(alpha = if (isActive) 1f else 0.94f),
             )
             Text(
                 text = subtitle,
-                style = TrackSubtitleStyle,
-                color = Color.White.copy(alpha = 0.55f),
+                style = TrackSubtitleStyle.detailFont(),
+                color = LocalDetailMuted.current ?: Color.White.copy(alpha = 0.55f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -1998,7 +2014,7 @@ private fun HeaderChipRow(chips: List<HeaderChip>, ink: Color) {
                     )
                     Spacer(Modifier.width(4.dp))
                 }
-                Text(text = chip.text, style = PlaylistStatsStyle, color = ink, maxLines = 1)
+                Text(text = chip.text, style = PlaylistStatsStyle.detailFont(), color = ink, maxLines = 1)
             }
         }
     }

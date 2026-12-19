@@ -258,17 +258,68 @@ fun AlbumScreen(
         com.mochyy.mochymusic.ui.screens.album.SongRatings.load(pageContext)
     }
     val albumLooks by com.mochyy.mochymusic.ui.screens.album.AlbumLooks.all.collectAsState()
+    val reFonts by com.mochyy.mochymusic.ui.screens.album.ReFonts.all.collectAsState()
+    LaunchedEffect(Unit) { com.mochyy.mochymusic.ui.screens.album.ReFonts.load(pageContext) }
+    // the page's look from the ReEditor: its own artwork, colours, fonts and sound
+    val look = album?.album?.id?.let { albumLooks[it] }
+    val lookArt = look?.artFile
+    var lookAmbient by remember(lookArt) { mutableStateOf<com.mochyy.mochymusic.ui.screens.album.AlbumAmbient?>(null) }
+    LaunchedEffect(lookArt) {
+        if (lookArt != null && look?.artKind != com.mochyy.mochymusic.ui.screens.album.MediaKind.VIDEO) {
+            lookAmbient = com.mochyy.mochymusic.ui.screens.album.AlbumAmbientLight.extract(pageContext, "file://$lookArt")
+        }
+    }
+    val pageAmbient = lookAmbient ?: shownAmbient
+    val pageColor = look?.background?.let { Color(it) } ?: pageAmbient?.page
+    val pageAccent = look?.tertiary?.let { Color(it) } ?: pageAmbient?.accent
+    val pageInk = look?.primary?.let { Color(it) }
+    val pageMuted = look?.secondary?.let { Color(it) }
+    val pageFont = remember(look?.bodyFont, reFonts) { com.mochyy.mochymusic.ui.screens.album.ReFonts.family(look?.bodyFont) }
+    // a picture or gif of your own fills the band; a video of your own plays where the moving cover would
+    val lookCover: (@Composable (Modifier) -> Unit)? = if (lookArt != null && look?.artKind != com.mochyy.mochymusic.ui.screens.album.MediaKind.VIDEO) {
+        { mod -> look?.let { com.mochyy.mochymusic.ui.screens.album.ReArtwork(it, mod) } }
+    } else null
+    val lookMotion = when {
+        lookArt != null && look?.artKind == com.mochyy.mochymusic.ui.screens.album.MediaKind.VIDEO -> android.net.Uri.fromFile(java.io.File(lookArt)).toString()
+        lookArt != null || look?.motion == false -> null
+        else -> motion?.preferredAnimationUrl
+    }
+    // the theme song starts once per visit, over silence, or over anything when the look says so
+    var themeStarted by rememberSaveable(album?.album?.id) { mutableStateOf(false) }
+    LaunchedEffect(album?.album?.id, look?.themeSongId, album?.songs?.size) {
+        val current = album ?: return@LaunchedEffect
+        val theme = look?.themeSongId ?: return@LaunchedEffect
+        if (themeStarted) return@LaunchedEffect
+        val index = current.songs.indexOfFirst { it.id == theme }
+        if (index < 0) return@LaunchedEffect
+        themeStarted = true
+        val player = playerConnection.player
+        if (mediaMetadataState.value?.id == theme) return@LaunchedEffect
+        if (player.isPlaying && look?.themeOverMusic != true) return@LaunchedEffect
+        play(startIndex = index)
+    }
+    // a video artwork with its sound on plays the sound beside the picture, which the moving cover keeps muted
+    if (lookArt != null && look?.artKind == com.mochyy.mochymusic.ui.screens.album.MediaKind.VIDEO && look?.clipSound == true) {
+        com.mochyy.mochymusic.ui.screens.album.ReClipSound(lookArt)
+    }
     val songRatings by com.mochyy.mochymusic.ui.screens.album.SongRatings.all.collectAsState()
     var customizing by remember { mutableStateOf(false) }
     var lyricsOpen by remember { mutableStateOf(false) }
 
     Box(Modifier.fillMaxSize()) {
+    androidx.compose.runtime.CompositionLocalProvider(
+        com.mochyy.mochymusic.ui.component.detail.LocalDetailInk provides pageInk,
+        com.mochyy.mochymusic.ui.component.detail.LocalDetailMuted provides pageMuted,
+        com.mochyy.mochymusic.ui.component.detail.LocalDetailFont provides pageFont,
+    ) {
     PlaylistDetailScaffold(
         sharedElementKey = "album-${viewModel.albumId}",
         coverUrl = album?.album?.thumbnailUrl,
-        coverThemeColor = shownAmbient?.page,
-        motionUrl = motion?.preferredAnimationUrl,
-        onMotionReady = { motionShowing = it },
+        cover = lookCover,
+        coverThemeColor = pageColor,
+        motionUrl = lookMotion,
+        onMotionReady = { motionShowing = it && lookArt == null },
+        coverBlend = look?.blend?.takeIf { look?.dressed == true || it != 0.5f },
         lazyListState = lazyListState,
         onBackClick = { navController.navigateUp() },
         onBackLongClick = { navController.backToMain() },
@@ -331,7 +382,7 @@ fun AlbumScreen(
             val isThisAlbum = mediaMetadataState.value?.album?.id == album.album.id
             val isPlaying = isPlayingState.value
             androidx.compose.runtime.CompositionLocalProvider(
-                com.mochyy.mochymusic.ui.component.detail.LocalDetailPlayTint provides shownAmbient?.accent,
+                com.mochyy.mochymusic.ui.component.detail.LocalDetailPlayTint provides pageAccent,
             ) {
             PlaylistHeader(
                 onSearchClick = { isSearching = true },
@@ -361,7 +412,7 @@ fun AlbumScreen(
                 isSaved = album.album.bookmarkedAt != null,
                 onSaveClick = { database.query { update(album.album.toggleLike()) } },
                 onCreatorClick = { creator -> creator.artistId?.let { navController.navigate("artist/$it") } },
-                titleArt = com.mochyy.mochymusic.ui.screens.album.albumTitleArt(album.album.title, albumLooks[album.album.id]),
+                titleArt = com.mochyy.mochymusic.ui.screens.album.albumTitleArt(album.album.title, look),
                 chips = albumChips(
                     year = album.album.year,
                     songCountText = pluralStringResource(R.plurals.n_song, filteredSongs.size, filteredSongs.size),
@@ -528,13 +579,19 @@ fun AlbumScreen(
             Spacer(Modifier.height(50.dp))
         }
     }
+    }
     AlbumLyricsPanel(open = lyricsOpen, onClose = { lyricsOpen = false })
     }
     androidx.activity.compose.BackHandler(enabled = lyricsOpen) { lyricsOpen = false }
     if (customizing && album != null) {
-        com.mochyy.mochymusic.ui.screens.album.AlbumCustomizeSheet(
+        com.mochyy.mochymusic.ui.screens.album.ReEditor(
             albumId = album.album.id,
             title = album.album.title,
+            artist = album.artists.joinToString { it.name },
+            year = album.album.year,
+            coverUrl = album.album.thumbnailUrl,
+            ambient = shownAmbient,
+            tracks = album.songs.map { com.mochyy.mochymusic.ui.screens.album.ReTrack(it.id, it.song.title) },
             onDismiss = { customizing = false },
         )
     }

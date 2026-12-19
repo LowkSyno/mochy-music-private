@@ -81,40 +81,43 @@ import java.io.File
 // the album page's extras: the title as a logo or in a chosen font, the panel that sets it, and live lyrics sliding in from the side
 
 /** what goes in the title's place, or null to keep the plain title */
-fun albumTitleArt(title: String, look: AlbumLook?): (@Composable () -> Unit)? {
+fun albumTitleArt(title: String, look: AlbumLook?, playing: Boolean = true): (@Composable () -> Unit)? {
     if (look == null) return null
     return when (look.mode) {
+        // the plain title takes its colour from the page's own ink instead
         TitleMode.DEFAULT -> null
         TitleMode.FONT -> { { FontTitle(title, look) } }
-        TitleMode.IMAGE -> look.imageFile?.let { path -> { PictureTitle(path, look.size) } }
+        TitleMode.IMAGE -> look.imageFile?.let { path -> { PictureTitle(path, look, playing) } }
     }
 }
 
 @Composable
-private fun FontTitle(title: String, look: AlbumLook) {
-    val font = look.titleFont
+internal fun FontTitle(title: String, look: AlbumLook, plain: Boolean = false) {
+    val family = ReFonts.family(look.font) ?: if (plain) null else look.titleFont.family
     Text(
         text = title,
-        fontFamily = font.family,
-        fontWeight = font.weight,
+        fontFamily = family,
+        fontWeight = if (plain) FontWeight.Bold else ReFonts.weight(look.font),
         fontSize = (34f * look.size).sp,
         lineHeight = (36f * look.size).sp,
-        color = Color.White,
+        color = look.primary?.let { Color(it) } ?: Color.White,
         maxLines = 3,
         overflow = TextOverflow.Ellipsis,
     )
 }
 
 @Composable
-private fun PictureTitle(path: String, size: Float) {
-    AsyncImage(
-        model = File(path),
-        contentDescription = null,
-        contentScale = ContentScale.Fit,
+internal fun PictureTitle(path: String, look: AlbumLook, playing: Boolean = true) {
+    ReMediaView(
+        path = path,
+        kind = look.logoKind,
+        fill = false,
+        playing = playing,
+        sound = look.clipSound && look.logoKind == MediaKind.VIDEO,
         alignment = Alignment.CenterStart,
         modifier = Modifier
             .fillMaxWidth()
-            .height(84.dp * size),
+            .height(84.dp * look.size),
     )
 }
 

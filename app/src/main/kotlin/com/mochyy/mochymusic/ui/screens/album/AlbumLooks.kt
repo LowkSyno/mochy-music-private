@@ -62,20 +62,56 @@ enum class TitleFont(val label: String) {
 @Serializable
 data class AlbumLook(
     val mode: TitleMode = TitleMode.DEFAULT,
+    /** a built-in [TitleFont] name, or "file:<name>" for a font someone added from their files */
     val font: String = TitleFont.DISPLAY.name,
     /** the picked picture, copied into the app's own folder */
     val imageFile: String? = null,
     /** how big the title is, 1 being its normal size */
     val size: Float = 1f,
+
+    // ---- the ReEditor ----
+    /** what the title picture is: a still, a moving gif, or a short video (a cut-in) */
+    val logoKind: MediaKind = MediaKind.IMAGE,
+    /** the page's own artwork from the phone, in place of the album's cover */
+    val artFile: String? = null,
+    val artKind: MediaKind = MediaKind.IMAGE,
+    /** the album's moving cover, when it has one and no artwork of your own is set */
+    val motion: Boolean = true,
+    /** how far the artwork melts into the page colour: 0 a short fade at the bottom, 1 a long soft one */
+    val blend: Float = 0.5f,
+    /** colours as ARGB, null following the artwork: the title, the smaller text, the buttons, the lyrics and the page */
+    val primary: Int? = null,
+    val secondary: Int? = null,
+    val tertiary: Int? = null,
+    val lyrics: Int? = null,
+    val background: Int? = null,
+    /** the font for the rest of the page's text, same keys as [font]; null keeps the app's */
+    val bodyFont: String? = null,
+    /** a song that starts when the page opens */
+    val themeSongId: String? = null,
+    val themeSongTitle: String? = null,
+    /** start the theme song even over something already playing; off, it only starts when nothing is */
+    val themeOverMusic: Boolean = false,
+    /** a moving logo or artwork plays its own sound too */
+    val clipSound: Boolean = false,
 ) {
     val titleFont: TitleFont get() = TitleFont.entries.firstOrNull { it.name == font } ?: TitleFont.DISPLAY
+
+    /** anything the page needs to change colour or font for */
+    val dressed: Boolean get() = artFile != null || primary != null || secondary != null || tertiary != null || background != null || bodyFont != null
 }
+
+/** what kind of file a picked artwork or logo is */
+@Serializable
+enum class MediaKind { IMAGE, GIF, VIDEO }
 
 object AlbumLooks {
     private const val FileName = "album_looks.json"
     private const val PicturesFolder = "album_titles"
     /** a picked picture is shrunk to at most this wide, plenty for a title and light on storage */
     private const val MaxPictureWidth = 1200
+    /** a moving artwork or cut-in is a short clip; anything past this is turned away instead of filling the phone */
+    private const val MaxClipBytes = 60L * 1024 * 1024
 
     private val json = Json { ignoreUnknownKeys = true }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -124,6 +160,74 @@ object AlbumLooks {
             out.outputStream().use { scaled.compress(Bitmap.CompressFormat.PNG, 100, it) }
             out.absolutePath
         }.getOrNull()
+    }
+
+    /**
+     * copies a picked artwork or logo into the app's folder: a still is shrunk like a title picture, a gif or a video is
+     * kept as it is (videos up to [MaxClipBytes]); null when it couldn't be read or is too big
+     */
+    suspend fun keepMedia(context: Context, albumId: String, uri: Uri, kind: MediaKind, maxWidth: Int = 1600): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            val app = context.applicationContext
+            val folder = File(app.filesDir, PicturesFolder).apply { mkdirs() }
+            val safeId = albumId.replace(Regex("[^A-Za-z0-9_-]"), "_")
+            val stamp = System.currentTimeMillis()
+            when (kind) {
+                MediaKind.IMAGE -> {
+                    val bitmap = decode(app, uri) ?: return@runCatching null
+                    val scaled = if (bitmap.width > maxWidth) {
+                        Bitmap.createScaledBitmap(bitmap, maxWidth, bitmap.height * maxWidth / bitmap.width, true)
+                    } else bitmap
+                    val out = File(folder, "${safeId}_$stamp.png")
+                    out.outputStream().use { scaled.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                    out.absolutePath
+                }
+                MediaKind.GIF, MediaKind.VIDEO -> {
+                    val size = app.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: -1L
+                    if (size > MaxClipBytes) return@runCatching null
+                    val out = File(folder, "${safeId}_$stamp.${if (kind == MediaKind.GIF) "gif" else "mp4"}")
+                    app.contentResolver.openInputStream(uri)?.use { input ->
+                        out.outputStream().use { output ->
+                            // stops early on a file that turns out bigger than it said
+                            val buffer = ByteArray(64 * 1024)
+                            var total = 0L
+                            while (true) {
+                                val n = input.read(buffer)
+                                if (n < 0) break
+                                total += n
+                                if (total > MaxClipBytes) {
+                                    output.close()
+                                    out.delete()
+                                    return@runCatching null
+                                }
+                                output.write(buffer, 0, n)
+                            }
+                        }
+                    } ?: return@runCatching null
+                    out.absolutePath
+                }
+            }
+        }.getOrNull()
+    }
+
+    /** what kind of file the phone says [uri] is */
+    fun kindOf(context: Context, uri: Uri): MediaKind {
+        val type = context.contentResolver.getType(uri).orEmpty()
+        return when {
+            type.startsWith("video/") -> MediaKind.VIDEO
+            // a webp may move or not; the gif path draws a still one just fine
+            type == "image/gif" || type == "image/webp" -> MediaKind.GIF
+            else -> MediaKind.IMAGE
+        }
+    }
+
+    /** a saved look, swapping the old artwork and logo files for new ones; files no longer used are deleted */
+    fun replace(context: Context, albumId: String, look: AlbumLook?) {
+        val old = _all.value[albumId]
+        val keep = setOfNotNull(look?.imageFile, look?.artFile)
+        listOfNotNull(old?.imageFile, old?.artFile).filter { it !in keep }.forEach { File(it).delete() }
+        _all.update { if (look == null) it - albumId else it + (albumId to look) }
+        save(context.applicationContext)
     }
 
     private fun decode(context: Context, uri: Uri): Bitmap? =
