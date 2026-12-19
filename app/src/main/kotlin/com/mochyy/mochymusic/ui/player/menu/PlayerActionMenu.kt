@@ -178,45 +178,37 @@ fun PlayerActionMenu(
                     .padding(top = 16.dp, bottom = 24.dp)
             ) {
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    AsyncImage(
-                        model = ImageRequest.Builder(context)
-                            .data(trackInfo.thumbnailUrl?.resize(240, 240))
-                            .build(),
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(52.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(Color.White.copy(alpha = 0.08f)),
-                    )
-                    Spacer(modifier = Modifier.width(14.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = trackInfo.title,
-                            color = Color.White,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = trackInfo.artist.ifBlank { stringResource(R.string.ps_menu_unknown) }.let { artist ->
-                                if (trackInfo.album.isNotBlank()) {
-                                    stringResource(R.string.ps_menu_by_artist_on_album, artist, trackInfo.album)
-                                } else {
-                                    stringResource(R.string.ps_menu_by_artist, artist)
-                                }
-                            },
-                            color = Color(0xFFB3B3B3),
-                            fontSize = 12.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                val menuAccent = rememberMenuAccent(trackInfo.thumbnailUrl)
+                PlayerMenuHero(
+                    title = trackInfo.title,
+                    subtitle = trackInfo.artist.ifBlank { stringResource(R.string.ps_menu_unknown) }.let { artist ->
+                        if (trackInfo.album.isNotBlank()) {
+                            stringResource(R.string.ps_menu_by_artist_on_album, artist, trackInfo.album)
+                        } else {
+                            stringResource(R.string.ps_menu_by_artist, artist)
+                        }
+                    },
+                    thumbnailUrl = trackInfo.thumbnailUrl,
+                    accent = menuAccent,
+                    liked = trackInfo.liked,
+                    onLike = if (steered == null && currentMetadata != null) ({ playerConnection.toggleLike() }) else null,
+                )
+
+                // the quick tiles: the everyday playback tools one tap away, the rows below skip the ones shown here
+                val showTiles = steered == null
+                if (showTiles) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    val speedNow = rememberPlaybackSpeedNow(currentMetadata?.id)
+                    val (sleepOn, sleepLabel) = rememberSleepLabel()
+                    val tiles = buildList {
+                        add(QuickTile(R.drawable.speed, "Speed", speedLabel(speedNow), kotlin.math.abs(speedNow - 1f) > 0.005f) { showPlaybackSpeed = true })
+                        add(QuickTile(R.drawable.sleep_timer, "Sleep", sleepLabel, sleepOn) { showSleepTimer = true })
+                        add(QuickTile(R.drawable.cast, "Output", "Pick a speaker", false) { showAudioDevices = true })
+                        if (onEqualizer != null) add(QuickTile(R.drawable.equalizer, "Equalizer", "Tune the sound", false) { onDismiss(); onEqualizer() })
+                        if (onFullVideo != null) add(QuickTile(R.drawable.fullscreen, "Video", "Full screen", false) { onDismiss(); onFullVideo() })
+                        add(QuickTile(R.drawable.fast_forward, "Lyrics sync", "Nudge timing", false) { showLyricsOffset = true })
                     }
+                    PlayerQuickTiles(tiles, menuAccent)
                 }
 
                 Spacer(modifier = Modifier.height(SheetHeaderGap))
@@ -496,7 +488,7 @@ fun PlayerActionMenu(
                 }
                 TapShareRow(currentMetadata, onDismiss)
 
-                if (onFullVideo != null) {
+                if (onFullVideo != null && !showTiles) {
                     Spacer(modifier = Modifier.height(SectionGap))
                     MenuRow(
                         icon = R.drawable.fullscreen,
@@ -549,26 +541,30 @@ fun PlayerActionMenu(
 
                 DeviceVolumeRow()
                 Spacer(modifier = Modifier.height(8.dp))
-                MenuRow(
+                if (!showTiles) MenuRow(
                     icon = R.drawable.cast,
                     title = stringResource(R.string.menu_change_output),
                     onClick = { showAudioDevices = true },
                 )
                 // a linked tv with mochy open: play there, line it up there, or work it as a remote
                 DeviceMenuRows(onDismiss = onDismiss)
-                Spacer(modifier = Modifier.height(8.dp))
-                SleepTimerRow(onClick = { showSleepTimer = true })
+                if (!showTiles) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    SleepTimerRow(onClick = { showSleepTimer = true })
+                }
                 Spacer(modifier = Modifier.height(8.dp))
                 KeepScreenOnRow()
                 Spacer(modifier = Modifier.height(8.dp))
                 FloatingLyricsRow()
-                Spacer(modifier = Modifier.height(8.dp))
-                MenuRow(
-                    icon = R.drawable.speed,
-                    title = stringResource(R.string.video_mode_speed),
-                    onClick = { showPlaybackSpeed = true },
-                )
-                if (onEqualizer != null) {
+                if (!showTiles) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    MenuRow(
+                        icon = R.drawable.speed,
+                        title = stringResource(R.string.video_mode_speed),
+                        onClick = { showPlaybackSpeed = true },
+                    )
+                }
+                if (onEqualizer != null && !showTiles) {
                     Spacer(modifier = Modifier.height(8.dp))
                     MenuRow(
                         icon = R.drawable.equalizer,
