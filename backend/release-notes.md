@@ -1,6 +1,8 @@
-Smooth moving covers 🎞️
+Mochy 10.3.2 inside, plus Guess the Song 🎵
 
-- Album moving covers play smoothly now: no more stopping and starting while they load. Album pages use a lighter version of the video that still looks sharp, the full-screen player keeps the sharpest one.
-- A few more albums get their moving cover, since Re:Play now understands both ways the cover service answers.
+- Everything Mochy Music shipped up to 10.3.2 is in: the new Offline tab in Library, music folders, redesigned search and settings, Spanish translations and lots of fixes. All of Re:Play's own stuff stays on top.
+- New game in the Friends tab: Guess the Song. Pick a category (your likes, your most played, hits, 2000s, k-pop, any artist…), send friends the code or play solo, and the first one to name the clip gets the point.
+- Search has a mic now: tap it and Re:Play names the song playing around you, then plays it.
+- 8D's room reverb no longer drops out after a crossfade.
 
 Built on top of Mochy Music by realidkroo, the original lives at github.com/realidkroo/mochy-music
