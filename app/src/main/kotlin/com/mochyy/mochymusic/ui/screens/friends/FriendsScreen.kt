@@ -216,6 +216,9 @@ fun FriendsScreen(navController: NavController, onClose: (() -> Unit)? = null) {
     val scope = rememberCoroutineScope()
     val friends by Social.friends.collectAsState()
     var openFriend by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    var tab by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(FriendsTab.People) }
+    val requests by Social.requests.collectAsState()
+    val waiting = requests.count { it.incoming }
     // the friends a Blend is open with, and whether the group Blend picker is up
     var blendWith by remember { mutableStateOf<List<String>?>(null) }
     var pickingBlend by remember { mutableStateOf(false) }
@@ -268,35 +271,43 @@ fun FriendsScreen(navController: NavController, onClose: (() -> Unit)? = null) {
                 item(key = "hero-gap") { Spacer(Modifier.height(12.dp)) }
                 // who's around, as story bubbles: listening first with a spinning ring
                 item(key = "live") { LiveStrip(friends, onAdd = { adding = true }) { openFriend = it.profile.id } }
-                item(key = "card") { MyCard(s.me, localName, photo) }
-                // the four big tiles for everything you can do together
-                item(key = "actions") {
-                    QuickActions(
-                        friendsCount = friends.size,
-                        roomLine = when {
-                            room?.hosting == true -> "Hosting room ${room?.code.orEmpty()}"
-                            room != null -> "You're in a room"
-                            else -> "Same song, same second"
-                        },
-                        onRoom = { roomSheet = true },
-                        onGuess = { navController.navigate(GuessGameRoute) },
-                        onBlend = { pickingBlend = true },
-                        onAdd = { adding = true },
-                    )
-                }
-                item(key = "requests") { RequestsSection() }
-                // a room you're in stays on the page; starting one lives in its tile's sheet
-                if (room != null) item(key = "rooms") { ListenTogetherSection() }
+                // whoever's playing something, one big swipeable card at a time
                 item(key = "now") { ListeningNow(friends) { openFriend = it.profile.id } }
-                if (friends.isNotEmpty()) item(key = "orbit") {
-                    FriendsOrbit(friends, myName = localName, myPhoto = photo) { openFriend = it.profile.id }
+                // a room you're in stays on top whatever part you're on; starting one lives in its tile's sheet
+                if (room != null) item(key = "rooms") { ListenTogetherSection() }
+                // the rest of the page in three parts instead of one long scroll
+                item(key = "tabs") { FriendsTabBar(tab, waiting = waiting) { tab = it } }
+                when (tab) {
+                    FriendsTab.People -> {
+                        item(key = "requests") { RequestsSection() }
+                        friendsList(friends) { openFriend = it.profile.id }
+                    }
+                    FriendsTab.Together -> {
+                        // the four big tiles for everything you can do together
+                        item(key = "actions") {
+                            QuickActions(
+                                friendsCount = friends.size,
+                                roomLine = when {
+                                    room?.hosting == true -> "Hosting room ${room?.code.orEmpty()}"
+                                    room != null -> "You're in a room"
+                                    else -> "Same song, same second"
+                                },
+                                onRoom = { roomSheet = true },
+                                onGuess = { navController.navigate(GuessGameRoute) },
+                                onBlend = { pickingBlend = true },
+                                onAdd = { adding = true },
+                            )
+                        }
+                        if (friends.isNotEmpty()) item(key = "blends") {
+                            BlendsSection(friends, onOpen = { blendWith = it }, onGroup = { pickingBlend = true })
+                        }
+                        item(key = "games") { GamesSection { navController.navigate(GuessGameRoute) } }
+                    }
+                    FriendsTab.You -> {
+                        item(key = "card") { MyCard(s.me, localName, photo) }
+                        item(key = "week") { WeekBoard() }
+                    }
                 }
-                friendsList(friends) { openFriend = it.profile.id }
-                item(key = "week") { WeekBoard() }
-                if (friends.isNotEmpty()) item(key = "blends") {
-                    BlendsSection(friends, onOpen = { blendWith = it }, onGroup = { pickingBlend = true })
-                }
-                item(key = "games") { GamesSection { navController.navigate(GuessGameRoute) } }
                 item(key = "end") { Spacer(Modifier.height(24.dp)) }
             }
         }

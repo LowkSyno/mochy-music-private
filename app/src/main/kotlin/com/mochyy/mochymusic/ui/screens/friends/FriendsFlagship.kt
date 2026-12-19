@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -280,22 +281,59 @@ private fun ActionTile(
 
 // ---- listening now ------------------------------------------------------------------------------------------------
 
-/** a swipeable row of big cards, one per friend playing something, the cover glowing behind each */
+/**
+ * a spotlight of whoever's playing something: one big card at a time you swipe through, the next one peeking in,
+ * the cards around the middle shrinking back a little, with dots under it
+ */
 @Composable
 internal fun ListeningNow(friends: List<Friend>, onOpen: (Friend) -> Unit) {
     val live = remember(friends) { friends.filter { it.isListening() } }
     if (live.isEmpty()) return
     SectionLabel("Listening now", trailing = "${live.size} LIVE")
-    LazyRow(
+    val pager = androidx.compose.foundation.pager.rememberPagerState { live.size }
+    androidx.compose.foundation.pager.HorizontalPager(
+        state = pager,
         contentPadding = PaddingValues(horizontal = HomeContentInset - 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        items(live, key = { "live-" + it.profile.id }) { f -> LiveCard(f, onOpen) }
+        pageSpacing = 10.dp,
+        key = { "live-" + live[it].profile.id },
+        modifier = Modifier.fillMaxWidth(),
+    ) { page ->
+        LiveCard(
+            live[page],
+            onOpen,
+            Modifier
+                .fillMaxWidth()
+                .graphicsLayer {
+                    val off = kotlin.math.abs((pager.currentPage - page) + pager.currentPageOffsetFraction).coerceIn(0f, 1f)
+                    val s = 1f - 0.06f * off
+                    scaleX = s
+                    scaleY = s
+                    alpha = 1f - 0.35f * off
+                },
+        )
+    }
+    if (live.size > 1) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+            modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+        ) {
+            repeat(live.size.coerceAtMost(8)) { i ->
+                val on = pager.currentPage == i
+                val w by androidx.compose.animation.core.animateDpAsState(if (on) 18.dp else 6.dp, label = "dot")
+                Box(
+                    Modifier
+                        .height(6.dp)
+                        .width(w)
+                        .clip(CircleShape)
+                        .background(if (on) Color.White else Color.White.copy(alpha = 0.25f)),
+                )
+            }
+        }
     }
 }
 
 @Composable
-private fun LiveCard(friend: Friend, onOpen: (Friend) -> Unit) {
+private fun LiveCard(friend: Friend, onOpen: (Friend) -> Unit, modifier: Modifier = Modifier.width(286.dp)) {
     val p = friend.presence ?: return
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -306,8 +344,8 @@ private fun LiveCard(friend: Friend, onOpen: (Friend) -> Unit) {
     Box(
         Modifier
             .pressBounce(interaction, pressedScale = 0.97f)
-            .width(286.dp)
-            .height(170.dp)
+            .then(modifier)
+            .height(184.dp)
             .clip(RoundedCornerShape(26.dp))
             .background(Color(0xFF2F2F2F))
             .clickable(interactionSource = interaction, indication = null) {
