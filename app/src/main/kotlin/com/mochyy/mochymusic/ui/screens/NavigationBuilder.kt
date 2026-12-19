@@ -724,6 +724,11 @@ fun NavGraphBuilder.navigationBuilder(
         )
     }
 
+    // guess the song, the friends tab's mini game
+    composable(com.mochyy.mochymusic.ui.screens.friends.GuessGameRoute) {
+        com.mochyy.mochymusic.ui.screens.friends.GuessGameScreen(navController = navController)
+    }
+
     composable(
         com.mochyy.mochymusic.ui.screens.together.TogetherRoutes.Hub,
         arguments = listOf(navArgument("local") { type = NavType.BoolType; defaultValue = false }),

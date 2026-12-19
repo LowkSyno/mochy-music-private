@@ -258,6 +258,7 @@ fun FriendsScreen(navController: NavController) {
                 }
                 item(key = "week") { WeekBoard() }
                 item(key = "rooms") { ListenTogetherSection() }
+                item(key = "games") { GamesSection { navController.navigate(GuessGameRoute) } }
                 item(key = "end") { Spacer(Modifier.height(24.dp)) }
             }
         }
@@ -350,7 +351,7 @@ internal fun SectionLabel(text: String, trailing: String? = null) {
 }
 
 @Composable
-private fun Panel(content: @Composable () -> Unit) {
+internal fun Panel(content: @Composable () -> Unit) {
     Column(
         modifier = Modifier
             .padding(horizontal = HomeContentInset - 12.dp)
@@ -413,7 +414,7 @@ internal fun Pill(
 
 /** a pill text field with a button riding at its right end */
 @Composable
-private fun PillField(
+internal fun PillField(
     value: String,
     onValueChange: (String) -> Unit,
     placeholder: String,
