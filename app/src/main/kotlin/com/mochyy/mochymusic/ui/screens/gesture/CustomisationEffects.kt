@@ -209,17 +209,44 @@ internal fun SmoothSection(modifier: Modifier = Modifier) {
 @Composable
 internal fun AmbientLightSection(modifier: Modifier = Modifier) {
     val (on, setOn) = rememberPreference(com.mochyy.mochymusic.constants.AmbientLightKey, defaultValue = true)
-    EffectCard(
-        title = "Ambient light",
-        checked = on,
-        onCheckedChange = setOn,
-        preview = { AmbientLightPreview(on) },
-        modifier = modifier,
-    ) {
-        Text(
-            text = "The song's colour glows softly up from the player bar, like a room lit by a screen",
-            style = CaptionStyle,
-            color = Ink.copy(alpha = 0.5f),
+    val (strength, onStrength) = rememberPreference(com.mochyy.mochymusic.constants.AmbientLightStrengthKey, defaultValue = 1f)
+    val (breathe, onBreathe) = rememberPreference(com.mochyy.mochymusic.constants.AmbientLightBreatheKey, defaultValue = true)
+    val (dimPaused, onDimPaused) = rememberPreference(com.mochyy.mochymusic.constants.AmbientLightDimPausedKey, defaultValue = true)
+    val haptic = LocalHapticFeedback.current
+    var lastTick by remember { mutableIntStateOf(-1) }
+    Column(modifier) {
+        EffectCard(
+            title = "Ambient light",
+            checked = on,
+            onCheckedChange = setOn,
+            preview = { AmbientLightPreview(on) },
+        ) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.graphicsLayer { alpha = if (on) 1f else 0.45f },
+            ) {
+                // the card is a fixed height, so the two switches stand in for the caption it had
+                PillSwitchRow(title = "Breathe with the music", checked = breathe, onCheckedChange = onBreathe, enabled = on)
+                PillSwitchRow(title = "Dim when paused", checked = dimPaused, onCheckedChange = onDimPaused, enabled = on)
+            }
+        }
+        Spacer(Modifier.height(11.dp))
+        CustomiseSliderCard(
+            title = "Brightness",
+            valueText = "${(strength * 100).roundToInt()}%",
+            startLabel = "Soft",
+            endLabel = "Bright",
+            fraction = ((strength - 0.4f) / 1.4f).coerceIn(0f, 1f),
+            onFractionChange = { f ->
+                val next = 0.4f + f * 1.4f
+                val tick = (next * 10f).roundToInt()
+                if (tick != lastTick) {
+                    lastTick = tick
+                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                }
+                onStrength(next)
+            },
+            enabled = on,
         )
     }
 }

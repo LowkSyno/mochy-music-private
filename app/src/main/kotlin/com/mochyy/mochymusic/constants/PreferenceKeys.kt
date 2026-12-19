@@ -905,6 +905,10 @@ val IdCardFinishKey = stringPreferencesKey("idCardFinish")
 val IdCardCustomKey = stringPreferencesKey("idCardCustom")
 // the playing song's colour glowing softly over the app from behind the player bar
 val AmbientLightKey = booleanPreferencesKey("ambientLight")
+// act 2: how bright the ambient light is (0.4 to 1.8, 1 the old look), whether it breathes slowly while music plays, and whether it dims on pause
+val AmbientLightStrengthKey = floatPreferencesKey("ambientLightStrength")
+val AmbientLightBreatheKey = booleanPreferencesKey("ambientLightBreathe")
+val AmbientLightDimPausedKey = booleanPreferencesKey("ambientLightDimPaused")
 // mochy dj: which phone voice it talks with ("" is the phone's default) and how often it talks
 val DjVoiceKey = stringPreferencesKey("djVoice")
 val DjTalkKey = stringPreferencesKey("djTalk")
