@@ -2102,7 +2102,12 @@ private fun SheetPillGlass(
     val merged = pillFrame.merged
     val currentProgress by androidx.compose.runtime.rememberUpdatedState(progressProvider)
     val currentIsDismissed by androidx.compose.runtime.rememberUpdatedState(isDismissedProvider)
-    val fixedFrost = glassBlur && !merged && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S &&
+    // re:play's liquid glass draws its own rim at the glass's full size, so it has to follow the pill instead of the fixed, larger frost (that showed as a dome over the mini player)
+    val (liquidChrome) = com.mochyy.mochymusic.utils.rememberPreference(com.mochyy.mochymusic.constants.LiquidChromeKey, defaultValue = true)
+    val (blurOff) = com.mochyy.mochymusic.utils.rememberPreference(com.mochyy.mochymusic.constants.DisableBlurKey, defaultValue = false)
+    val liquidDrawn = liquidChrome && !blurOff && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU &&
+        !com.mochyy.mochymusic.ui.theme.LookTheme.noBlur
+    val fixedFrost = glassBlur && !merged && !liquidDrawn && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S &&
         com.mochyy.mochymusic.ui.component.rememberChromeModuleGlass() == null
     val covered = remember { derivedStateOf { currentProgress() >= BackdropSolidAt } }
     val surfaceExtent = remember(fixedFrost) {

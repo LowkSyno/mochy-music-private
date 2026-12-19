@@ -58,6 +58,8 @@ import com.mochyy.mochymusic.social.SocialProfile
 import com.mochyy.mochymusic.ui.component.HeroPill
 import com.mochyy.mochymusic.ui.component.HeroPillKind
 import com.mochyy.mochymusic.ui.component.HeroScrims
+import com.mochyy.mochymusic.ui.component.fadeIntoThemeGlow
+import com.mochyy.mochymusic.ui.component.replayThemeOn
 import com.mochyy.mochymusic.ui.component.HomeContentInset
 import com.mochyy.mochymusic.ui.component.HomeLabelStyle
 import com.mochyy.mochymusic.ui.component.HomeTitleStyle
@@ -96,7 +98,7 @@ internal fun FriendsHero(me: SocialProfile, titleCollapse: () -> Float = { 0f },
     val current = listening.getOrNull(index % listening.size.coerceAtLeast(1))
     val online = friends.count { it.shownStatus != "offline" }
 
-    Box(Modifier.fillMaxWidth().height(heroHeight() * 0.82f)) {
+    Box(Modifier.fillMaxWidth().height(heroHeight() * 0.82f).fadeIntoThemeGlow(replayThemeOn())) {
         AnimatedContent(
             targetState = current?.presence?.songArtwork,
             transitionSpec = { fadeIn(tween(700)) togetherWith fadeOut(tween(700)) },

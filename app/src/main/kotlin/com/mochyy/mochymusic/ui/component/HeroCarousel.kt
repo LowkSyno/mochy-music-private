@@ -619,10 +619,7 @@ fun HeroCarousel(
             .heroTuck()
             .fillMaxWidth()
             .height(heroHeight)
-            .fadeIntoThemeGlow(
-                com.mochyy.mochymusic.modules.skin.ActiveSkin.appBackground?.skin
-                    ?.let { com.mochyy.mochymusic.ui.theme.ReplayThemes.ofSkin(it) } != null,
-            ),
+            .fadeIntoThemeGlow(replayThemeOn()),
     ) {
         // null while the first load is out so the bones get their reveal, an empty list after loading means nothing to put forward yet
         RevealWhenLoaded(
@@ -2246,7 +2243,7 @@ private fun GachaDie(spinning: Boolean) {
 }
 
 // with a re:play theme on, the hero's bottom melts away into the theme's glow behind the page instead of ending on an edge
-private fun Modifier.fadeIntoThemeGlow(on: Boolean): Modifier = if (!on) this else this
+internal fun Modifier.fadeIntoThemeGlow(on: Boolean): Modifier = if (!on) this else this
     .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
     .drawWithContent {
         drawContent()
@@ -2255,3 +2252,8 @@ private fun Modifier.fadeIntoThemeGlow(on: Boolean): Modifier = if (!on) this el
             blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
         )
     }
+
+/** true while one of re:play's own themes is drawing its glow behind the pages */
+internal fun replayThemeOn(): Boolean =
+    com.mochyy.mochymusic.modules.skin.ActiveSkin.appBackground?.skin
+        ?.let { com.mochyy.mochymusic.ui.theme.ReplayThemes.ofSkin(it) } != null
