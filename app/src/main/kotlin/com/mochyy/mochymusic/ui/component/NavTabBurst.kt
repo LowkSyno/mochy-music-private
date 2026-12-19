@@ -48,11 +48,15 @@ internal fun rememberNavBurst(selected: Boolean): NavBurst {
     val progress = remember { Animatable(1f) }
     val wasSelected = remember { booleanArrayOf(selected) }
     LaunchedEffect(selected) {
-        if (selected && !wasSelected[0]) {
+        val turnedOn = selected && !wasSelected[0]
+        wasSelected[0] = selected
+        if (turnedOn) {
             progress.snapTo(0f)
             progress.animateTo(1f, tween(if (smooth) 450 else 950, easing = LinearEasing))
+        } else if (!selected) {
+            // sliding across the bar lights tabs on the way past: they stop at once, only the one you land on plays
+            progress.snapTo(1f)
         }
-        wasSelected[0] = selected
     }
     return remember(progress, smooth) { NavBurst(progress, smooth) }
 }
@@ -103,5 +107,5 @@ internal fun Modifier.navBurstGlow(burst: NavBurst, color: Color): Modifier = dr
         }
     }
     // a soft core so the fill reads as glowing
-    drawCircle(color.copy(alpha = 0.22f * fade * (1f - t)), 16.dp.toPx(), c)
+    drawCircle(color.copy(alpha = 0.14f * fade * (1f - t)), 13.dp.toPx(), c)
 }
