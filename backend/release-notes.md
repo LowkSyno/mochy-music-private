@@ -8,5 +8,6 @@ Flagship Friends, Guess the Song 2.0 and nine new themes ✨
 - Animated nav bar: tap a tab and its icon pops, fills with its own colour and lights up in a dotted glow.
 - Friend profiles got the flagship treatment: their card floats in over a glow, their song spins on a record, and a ring fills up to how alike your music is.
 - Themes now reach the home banner and the Profile, Stats, Audio Lab and Settings pages, with no more black band.
+- Fixed the nav bar glow getting stuck on several tabs when you slide across it, and the home banner now melts into your theme's glow.
 
 Built on top of Mochy Music by realidkroo, the original lives at github.com/realidkroo/mochy-music
