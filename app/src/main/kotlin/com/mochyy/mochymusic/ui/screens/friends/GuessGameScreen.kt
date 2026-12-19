@@ -129,6 +129,36 @@ import com.mochyy.mochymusic.social.GuessRound
 import com.mochyy.mochymusic.social.GuessSong
 import com.mochyy.mochymusic.module.catalog.WatchEndpoint
 import com.mochyy.mochymusic.playback.queues.YouTubeQueue
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Celebration
+import androidx.compose.material.icons.rounded.ContentCut
+import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Lightbulb
+import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.material.icons.rounded.LocalFlorist
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Nightlife
+import androidx.compose.material.icons.rounded.Radio
+import androidx.compose.material.icons.rounded.RecordVoiceOver
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.ShowChart
+import androidx.compose.material.icons.rounded.Smartphone
+import androidx.compose.material.icons.rounded.WorkspacePremium
+import androidx.compose.ui.graphics.vector.ImageVector
+import com.mochyy.mochymusic.ui.component.FlameColors
+import com.mochyy.mochymusic.ui.component.GlyphMotion
+import com.mochyy.mochymusic.ui.component.GlyphText
+import com.mochyy.mochymusic.ui.component.GoldColors
+import com.mochyy.mochymusic.ui.component.ReGlyph
 import com.mochyy.mochymusic.ui.component.HomeContentInset
 import com.mochyy.mochymusic.ui.component.TopToaster
 import com.mochyy.mochymusic.ui.component.pressBounce
@@ -155,30 +185,30 @@ private val GSmall = TextStyle(fontSize = 13.sp, color = GMuted)
 // ---- how each category looks ------------------------------------------------------------------------------------
 
 /** a category's emoji and the two colours its tile, its glow and its record label wear */
-internal data class GuessLook(val emoji: String, val colors: List<Color>)
+internal data class GuessLook(val icon: ImageVector, val colors: List<Color>)
 
-private fun look(emoji: String, a: Long, b: Long) = GuessLook(emoji, listOf(Color(a), Color(b)))
+private fun look(icon: ImageVector, a: Long, b: Long) = GuessLook(icon, listOf(Color(a), Color(b)))
 
 internal fun GuessCategory.look(): GuessLook = when (this) {
-    GuessCategory.Likes -> look("💖", 0xFFFF4D8D, 0xFFB57BFF)
-    GuessCategory.MostPlayed -> look("🔁", 0xFF7B5CFF, 0xFF00B8FF)
-    GuessCategory.Hits -> look("🔥", 0xFFFF5A36, 0xFFFFB03C)
-    GuessCategory.Pop -> look("🎤", 0xFFFF5CC8, 0xFFFF9A3C)
-    GuessCategory.HipHop -> look("🎧", 0xFFFFC94D, 0xFFFF6A3D)
-    GuessCategory.RnB -> look("💜", 0xFF9D4DFF, 0xFFFF4D8D)
-    GuessCategory.Throwbacks -> look("📼", 0xFF00C2A8, 0xFF7B5CFF)
-    GuessCategory.TwoThousands -> look("💿", 0xFF00B8FF, 0xFFB57BFF)
-    GuessCategory.TwentyTens -> look("📱", 0xFF3AA0FF, 0xFF00D39A)
-    GuessCategory.Nineties -> look("📻", 0xFFFF9A3C, 0xFFFF4D8D)
-    GuessCategory.Rock -> look("🎸", 0xFFFF3B3B, 0xFF8E2DE2)
-    GuessCategory.Latin -> look("💃", 0xFFFF6A3D, 0xFFFFC94D)
-    GuessCategory.KPop -> look("✨", 0xFFFF7AD9, 0xFF6AD8FF)
-    GuessCategory.Viral -> look("📈", 0xFF00E08A, 0xFF00B8FF)
-    GuessCategory.Anime -> look("🌸", 0xFFFF8FB1, 0xFF8A7CFF)
+    GuessCategory.Likes -> look(Icons.Rounded.Favorite, 0xFFFF4D8D, 0xFFB57BFF)
+    GuessCategory.MostPlayed -> look(Icons.Rounded.Repeat, 0xFF7B5CFF, 0xFF00B8FF)
+    GuessCategory.Hits -> look(Icons.Rounded.LocalFireDepartment, 0xFFFF5A36, 0xFFFFB03C)
+    GuessCategory.Pop -> look(Icons.Rounded.Mic, 0xFFFF5CC8, 0xFFFF9A3C)
+    GuessCategory.HipHop -> look(Icons.Rounded.Headphones, 0xFFFFC94D, 0xFFFF6A3D)
+    GuessCategory.RnB -> look(Icons.Rounded.Nightlife, 0xFF9D4DFF, 0xFFFF4D8D)
+    GuessCategory.Throwbacks -> look(Icons.Rounded.History, 0xFF00C2A8, 0xFF7B5CFF)
+    GuessCategory.TwoThousands -> look(Icons.Rounded.Album, 0xFF00B8FF, 0xFFB57BFF)
+    GuessCategory.TwentyTens -> look(Icons.Rounded.Smartphone, 0xFF3AA0FF, 0xFF00D39A)
+    GuessCategory.Nineties -> look(Icons.Rounded.Radio, 0xFFFF9A3C, 0xFFFF4D8D)
+    GuessCategory.Rock -> look(Icons.Rounded.Bolt, 0xFFFF3B3B, 0xFF8E2DE2)
+    GuessCategory.Latin -> look(Icons.Rounded.Celebration, 0xFFFF6A3D, 0xFFFFC94D)
+    GuessCategory.KPop -> look(Icons.Rounded.AutoAwesome, 0xFFFF7AD9, 0xFF6AD8FF)
+    GuessCategory.Viral -> look(Icons.Rounded.ShowChart, 0xFF00E08A, 0xFF00B8FF)
+    GuessCategory.Anime -> look(Icons.Rounded.LocalFlorist, 0xFFFF8FB1, 0xFF8A7CFF)
 }
 
-private val ArtistLook = look("🎙️", 0xFF6A5CFF, 0xFFFF4D8D)
-private val GameLook = GuessLook("🎵", FriendsFx.Guess)
+private val ArtistLook = look(Icons.Rounded.RecordVoiceOver, 0xFF6A5CFF, 0xFFFF4D8D)
+private val GameLook = GuessLook(Icons.Rounded.MusicNote, FriendsFx.Guess)
 
 /** a running game only knows its category by name, so the look is found by that */
 private fun lookFor(label: String): GuessLook =
@@ -303,7 +333,7 @@ fun GuessGameScreen(navController: NavController) {
     }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-        AuroraBackdrop(pageLook.colors, key = "${pageLook.emoji}-${snap?.phase}-${snap?.round}")
+        AuroraBackdrop(pageLook.colors, key = "${pageLook.icon.name}-${snap?.phase}-${snap?.round}")
         // the answer's cover blooms behind the reveal
         val revealArt = snap?.reveal?.song?.artwork.takeIf { snap?.phase == GuessPhase.Reveal }
         AnimatedVisibility(revealArt != null, enter = fadeIn(tween(600)), exit = fadeOut(tween(400))) {
@@ -493,13 +523,13 @@ private fun SetupPage(onFriends: () -> Unit, onSolo: () -> Unit) {
             ) {
                 StatChip("Games", stats.games.toString(), Modifier.weight(1f))
                 StatChip("Best score", stats.bestScore.pts(), Modifier.weight(1f))
-                StatChip("Best streak", "🔥 ${stats.bestStreak}", Modifier.weight(1f))
+                StatChip("Best streak", "${stats.bestStreak}", Modifier.weight(1f), Icons.Rounded.LocalFireDepartment, FlameColors)
             }
         } else {
             Spacer(Modifier.height(14.dp))
         }
         ModeCard(
-            emoji = "👯",
+            icon = Icons.Rounded.Groups,
             title = "Play with friends",
             body = if (friendsOk) "Start a game and send the code" else "Sign in on the Friends tab to play together",
             colors = FriendsFx.Guess,
@@ -507,7 +537,7 @@ private fun SetupPage(onFriends: () -> Unit, onSolo: () -> Unit) {
             onClick = onFriends,
         )
         Spacer(Modifier.height(10.dp))
-        ModeCard(emoji = "🎧", title = "Play solo", body = "Just you against the clock", colors = FriendsFx.Room, onClick = onSolo)
+        ModeCard(icon = Icons.Rounded.Headphones, title = "Play solo", body = "Just you against the clock", colors = FriendsFx.Room, onClick = onSolo)
         if (friendsOk) {
             SectionLabel("Join a friend")
             Column(Modifier.padding(horizontal = HomeContentInset - 12.dp)) {
@@ -526,17 +556,17 @@ private fun SetupPage(onFriends: () -> Unit, onSolo: () -> Unit) {
         }
         SectionLabel("How it works")
         Glass {
-            HowLine("🎶", "Everyone hears the same clip at the same time")
-            HowLine("⚡", "Pick the right song or type it. Quicker = up to 1,000 points")
-            HowLine("🔥", "Win rounds in a row for a streak bonus")
-            HowLine("💡", "Typing? Clues drop in while the clip plays")
+            HowLine(Icons.Rounded.GraphicEq, "Everyone hears the same clip at the same time", FriendsFx.Live)
+            HowLine(Icons.Rounded.Bolt, "Pick the right song or type it. Quicker = up to 1,000 points", GoldColors)
+            HowLine(Icons.Rounded.LocalFireDepartment, "Win rounds in a row for a streak bonus", FlameColors)
+            HowLine(Icons.Rounded.Lightbulb, "Typing? Clues drop in while the clip plays", GoldColors)
         }
         Spacer(Modifier.height(24.dp))
     }
 }
 
 @Composable
-private fun StatChip(label: String, value: String, modifier: Modifier) {
+private fun StatChip(label: String, value: String, modifier: Modifier, icon: ImageVector? = null, colors: List<Color>? = null) {
     Column(
         modifier
             .clip(RoundedCornerShape(18.dp))
@@ -545,15 +575,19 @@ private fun StatChip(label: String, value: String, modifier: Modifier) {
             .padding(horizontal = 12.dp, vertical = 10.dp),
     ) {
         Text(label.uppercase(), style = GMono.copy(fontSize = 9.sp))
-        Text(value, style = GBody.copy(fontWeight = FontWeight.Bold, fontSize = 17.sp), maxLines = 1)
+        if (icon != null) {
+            GlyphText(icon, value, GBody.copy(fontWeight = FontWeight.Bold, fontSize = 17.sp), colors = colors, iconSize = 17.dp)
+        } else {
+            Text(value, style = GBody.copy(fontWeight = FontWeight.Bold, fontSize = 17.sp), maxLines = 1)
+        }
     }
 }
 
 @Composable
-private fun HowLine(emoji: String, text: String) {
+private fun HowLine(icon: ImageVector, text: String, colors: List<Color>) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 7.dp)) {
         Box(Modifier.size(32.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.08f)), contentAlignment = Alignment.Center) {
-            Text(emoji, fontSize = 15.sp)
+            ReGlyph(icon, size = 17.dp, colors = colors)
         }
         Spacer(Modifier.width(12.dp))
         Text(text, style = GBody.copy(fontSize = 14.sp))
@@ -561,7 +595,7 @@ private fun HowLine(emoji: String, text: String) {
 }
 
 @Composable
-private fun ModeCard(emoji: String, title: String, body: String, colors: List<Color>, enabled: Boolean = true, onClick: () -> Unit) {
+private fun ModeCard(icon: ImageVector, title: String, body: String, colors: List<Color>, enabled: Boolean = true, onClick: () -> Unit) {
     val haptics = LocalHapticFeedback.current
     val interaction = remember { MutableInteractionSource() }
     Row(
@@ -585,7 +619,7 @@ private fun ModeCard(emoji: String, title: String, body: String, colors: List<Co
             .padding(horizontal = 18.dp),
     ) {
         Box(Modifier.size(52.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.22f)), contentAlignment = Alignment.Center) {
-            Text(emoji, fontSize = 24.sp)
+            ReGlyph(icon, size = 26.dp)
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
@@ -669,7 +703,7 @@ private fun HostLobby(
                 .padding(horizontal = HomeContentInset - 12.dp, vertical = 12.dp),
         ) {
             val ready = !byArtist || artist.isNotBlank()
-            GlowButton("Start ${picked.emoji}", picked.colors, Modifier.weight(1f), icon = R.drawable.play, enabled = ready) {
+            GlowButton("Start", picked.colors, Modifier.weight(1f), icon = R.drawable.play, enabled = ready) {
                 onStart(category, artist.takeIf { byArtist }, rounds, typed, clip)
             }
             Pill(if (code != null) "End" else "Back", onClick = onEnd)
@@ -720,7 +754,7 @@ private fun PlayerBubbles(snap: GuessSnapshot, myId: String) {
                             Avatar(p.name, null, 52.dp, userId = p.id)
                         }
                         if (p.id == snap.hostId) {
-                            Text("👑", fontSize = 14.sp, modifier = Modifier.align(Alignment.TopEnd))
+                            ReGlyph(Icons.Rounded.WorkspacePremium, Modifier.align(Alignment.TopEnd), size = 16.dp, colors = GoldColors, motion = GlyphMotion.Bob)
                         }
                     }
                     Spacer(Modifier.height(6.dp))
@@ -808,7 +842,7 @@ private fun CategoryTile(label: String, look: GuessLook, on: Boolean, modifier: 
         contentAlignment = Alignment.CenterStart,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(look.emoji, fontSize = 22.sp)
+            ReGlyph(look.icon, size = 22.dp)
             Spacer(Modifier.width(10.dp))
             Text(label, style = GBody.copy(fontWeight = FontWeight.Bold, fontSize = 14.sp), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             if (on) Icon(painterResource(R.drawable.check), contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
@@ -899,7 +933,7 @@ private fun LoadingPage(category: String) {
         Vinyl(look.colors, { angle }, Modifier.size(140.dp))
         Spacer(Modifier.height(24.dp))
         Text("Finding songs", style = GTitle)
-        if (category.isNotBlank()) Text("${look.emoji}  $category", style = GSmall.copy(fontSize = 15.sp))
+        if (category.isNotBlank()) GlyphText(look.icon, category, GSmall.copy(fontSize = 15.sp), colors = look.colors)
     }
 }
 
@@ -910,7 +944,7 @@ private fun RoundLabel(s: GuessSnapshot) {
     Column(Modifier.fillMaxWidth().padding(horizontal = HomeContentInset, vertical = 10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("ROUND ${s.round} OF ${s.rounds}", style = GMono.copy(color = Color.White.copy(alpha = 0.8f)), modifier = Modifier.weight(1f))
-            Text("${look.emoji} ${s.category.uppercase()}", style = GMono, maxLines = 1)
+            GlyphText(look.icon, s.category.uppercase(), GMono, colors = look.colors, iconSize = 13.dp)
         }
         if (s.double && s.phase != GuessPhase.Reveal) {
             Spacer(Modifier.height(8.dp))
@@ -974,7 +1008,7 @@ private fun CountdownPage(s: GuessSession) {
             }
         }
         Text(
-            if (s.snapshot.double) "Last one counts twice 🔥" else "Get ready",
+            if (s.snapshot.double) "Last one counts twice" else "Get ready",
             style = GSmall.copy(fontSize = 16.sp, color = if (s.snapshot.double) FriendsFx.Gold else Color.White.copy(alpha = 0.7f)),
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth().padding(bottom = 80.dp),
@@ -1008,12 +1042,9 @@ private fun PlayingPage(s: GuessSession) {
         }
         val streak = snap.players.firstOrNull { it.id == s.myId }?.streak ?: 0
         if (streak >= 2) {
-            Text(
-                "🔥 $streak in a row, keep it going",
-                style = GSmall.copy(color = FriendsFx.Gold, fontWeight = FontWeight.SemiBold),
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-            )
+            Box(Modifier.fillMaxWidth().padding(bottom = 8.dp), contentAlignment = Alignment.Center) {
+                GlyphText(Icons.Rounded.LocalFireDepartment, "$streak in a row, keep it going", GSmall.copy(color = FriendsFx.Gold, fontWeight = FontWeight.SemiBold), colors = FlameColors, motion = GlyphMotion.Flicker)
+            }
         }
         if (snap.typed) {
             Hints(snap.hints)
@@ -1091,7 +1122,7 @@ private fun Hints(hints: List<String>) {
                             .border(1.dp, FriendsFx.Gold.copy(alpha = 0.35f), CircleShape)
                             .padding(horizontal = 14.dp, vertical = 7.dp),
                     ) {
-                        Text("💡", fontSize = 13.sp)
+                        ReGlyph(Icons.Rounded.Lightbulb, size = 15.dp, colors = GoldColors)
                         Spacer(Modifier.width(8.dp))
                         Text(
                             hint,
@@ -1266,7 +1297,7 @@ private fun ScoreStrip(snap: GuessSnapshot, myId: String) {
                 Text(if (p.id == myId) "You" else p.name.substringBefore(' '), style = GSmall.copy(color = Color.White), maxLines = 1)
                 Spacer(Modifier.width(8.dp))
                 Text(p.score.pts(), style = GMono.copy(color = Color.White, fontWeight = FontWeight.Bold))
-                if (p.streak >= 2) Text(" 🔥${p.streak}", style = GMono.copy(color = FriendsFx.Gold, fontSize = 11.sp))
+                if (p.streak >= 2) GlyphText(Icons.Rounded.LocalFireDepartment, "${p.streak}", GMono.copy(color = FriendsFx.Gold, fontSize = 11.sp), Modifier.padding(start = 4.dp), colors = FlameColors, iconSize = 12.dp)
             }
         }
     }
@@ -1374,14 +1405,14 @@ private fun RevealPage(s: GuessSession, deck: GuessVideoDeck) {
                 }
             }
             val badges = buildList {
-                if (reveal.streak >= 2) add("🔥 ${reveal.streak} IN A ROW" to listOf(Color(0xFFFF7A1A), FriendsFx.Gold))
-                if (reveal.double && reveal.winnerId != null) add("×2 DOUBLE" to listOf(Color(0xFFFFB020), Color(0xFFFF4D8D)))
-                if (reveal.fifty) add("✂️ WITH A 50/50" to listOf(Color(0xFF6A5CFF), Color(0xFF3AC8FF)))
+                if (reveal.streak >= 2) add(Triple(Icons.Rounded.LocalFireDepartment, "${reveal.streak} IN A ROW", listOf(Color(0xFFFF7A1A), FriendsFx.Gold)))
+                if (reveal.double && reveal.winnerId != null) add(Triple(Icons.Rounded.Bolt, "×2 DOUBLE", listOf(Color(0xFFFFB020), Color(0xFFFF4D8D))))
+                if (reveal.fifty) add(Triple(Icons.Rounded.ContentCut, "WITH A 50/50", listOf(Color(0xFF6A5CFF), Color(0xFF3AC8FF))))
             }
             if (badges.isNotEmpty()) {
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.step(2)) {
-                    badges.forEach { (t, c) -> RevealBadge(t, c) }
+                    badges.forEach { (i, t, c) -> RevealBadge(i, t, c) }
                 }
             }
             // in picking mode you see how your own pick went
@@ -1433,7 +1464,7 @@ private fun Leaderboard(players: List<GuessPlayer>, myId: String, limit: Int = I
             Spacer(Modifier.width(12.dp))
             Text(if (p.id == myId) "You" else p.name, style = GBody, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
             climbed[p.id]?.let { Text("▲$it  ", style = GSmall.copy(color = GRight, fontWeight = FontWeight.Bold)) }
-            if (p.streak >= 2) Text("🔥${p.streak}  ", style = GSmall.copy(color = FriendsFx.Gold))
+            if (p.streak >= 2) GlyphText(Icons.Rounded.LocalFireDepartment, "${p.streak}", GSmall.copy(color = FriendsFx.Gold), Modifier.padding(end = 8.dp), colors = FlameColors, iconSize = 14.dp)
             Text(shown.pts(), style = GBody.copy(fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace))
         }
     }
@@ -1459,7 +1490,7 @@ private fun PodiumPage(s: GuessSession, onAgain: () -> Unit, onLeave: () -> Unit
             ) {
                 Spacer(Modifier.height(12.dp))
                 Text("FINAL SCORES", style = GMono.copy(color = Color.White.copy(alpha = 0.7f)))
-                Text("${look.emoji}  ${snap.category}", style = GSmall.copy(fontSize = 15.sp))
+                GlyphText(look.icon, snap.category, GSmall.copy(fontSize = 15.sp), colors = look.colors)
                 Spacer(Modifier.height(18.dp))
                 if (ranked.size <= 1) {
                     val mine = ranked.firstOrNull()?.score ?: 0
@@ -1468,16 +1499,21 @@ private fun PodiumPage(s: GuessSession, onAgain: () -> Unit, onLeave: () -> Unit
                     Spacer(Modifier.height(10.dp))
                     Text(
                         when {
-                            snap.rounds > 0 && myWins == snap.rounds -> "Perfect game. You know your music 🔥"
-                            snap.rounds > 0 && myWins * 2 >= snap.rounds -> "Not bad at all 😎"
-                            else -> "The clips were tough this time 🥲"
+                            snap.rounds > 0 && myWins == snap.rounds -> "Perfect game. You know your music"
+                            snap.rounds > 0 && myWins * 2 >= snap.rounds -> "Not bad at all"
+                            else -> "The clips were tough this time"
                         },
                         style = GBody,
                     )
                 } else {
-                    Text(
-                        if (iWon) "You won! 🏆" else "${ranked.first().name.substringBefore(' ')} takes it 🏆",
-                        style = GTitle.copy(fontSize = 28.sp),
+                    GlyphText(
+                        Icons.Rounded.EmojiEvents,
+                        if (iWon) "You won!" else "${ranked.first().name.substringBefore(' ')} takes it",
+                        GTitle.copy(fontSize = 28.sp),
+                        colors = GoldColors,
+                        motion = GlyphMotion.Pulse,
+                        iconSize = 30.dp,
+                        trailing = true,
                     )
                     Spacer(Modifier.height(18.dp))
                     Podium(ranked.take(3), s.myId)
@@ -1493,7 +1529,7 @@ private fun PodiumPage(s: GuessSession, onAgain: () -> Unit, onLeave: () -> Unit
                         modifier = Modifier.padding(horizontal = HomeContentInset - 12.dp),
                     ) {
                         StatChip("Right", "$myWins/${snap.rounds}", Modifier.weight(1f))
-                        StatChip("Best streak", "🔥 ${me.bestStreak}", Modifier.weight(1f))
+                        StatChip("Best streak", "${me.bestStreak}", Modifier.weight(1f), Icons.Rounded.LocalFireDepartment, FlameColors)
                         StatChip("Fastest", me.fastestMs?.let { "%.1fs".format(it / 1000f) } ?: "–", Modifier.weight(1f))
                     }
                 }
@@ -1551,9 +1587,11 @@ private fun Podium(top: List<GuessPlayer>, myId: String) {
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
                 if (place == 0) {
-                    Text(
-                        "👑",
-                        fontSize = 26.sp,
+                    ReGlyph(
+                        Icons.Rounded.WorkspacePremium,
+                        size = 30.dp,
+                        colors = GoldColors,
+                        motion = GlyphMotion.Bob,
                         modifier = Modifier.graphicsLayer {
                             alpha = rise.value.coerceIn(0f, 1f)
                             translationY = (1f - rise.value) * -20.dp.toPx()
@@ -1660,7 +1698,7 @@ internal fun GamesSection(onOpen: () -> Unit) {
             }
             if (stats.bestScore > 0) {
                 Spacer(Modifier.width(10.dp))
-                Text("Best ${stats.bestScore.pts()}  ·  🔥 ${stats.bestStreak}", style = GSmall.copy(color = Color.White, fontWeight = FontWeight.SemiBold))
+                GlyphText(Icons.Rounded.LocalFireDepartment, "Best ${stats.bestScore.pts()}  ·  ${stats.bestStreak}", GSmall.copy(color = Color.White, fontWeight = FontWeight.SemiBold), colors = FlameColors, trailing = false)
             }
         }
     }
@@ -1765,10 +1803,12 @@ private fun RevealMedia(reveal: GuessReveal, deck: GuessVideoDeck, colors: List<
 
 /** small badges under the answer: the double round, a 50/50 win */
 @Composable
-private fun RevealBadge(text: String, colors: List<Color>) {
-    Text(
+private fun RevealBadge(icon: ImageVector, text: String, colors: List<Color>) {
+    GlyphText(
+        icon,
         text,
-        style = GMono.copy(color = Color.White, fontWeight = FontWeight.Bold, fontSize = 11.sp),
+        GMono.copy(color = Color.White, fontWeight = FontWeight.Bold, fontSize = 11.sp),
+        iconSize = 13.dp,
         modifier = Modifier
             .clip(CircleShape)
             .background(Brush.horizontalGradient(colors))
@@ -1953,7 +1993,7 @@ private fun FiftyButton(used: Boolean, onClick: () -> Unit) {
             .clickable(interactionSource = interaction, indication = null, enabled = !used, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 8.dp),
     ) {
-        Text("✂️", fontSize = 14.sp)
+        ReGlyph(Icons.Rounded.ContentCut, size = 15.dp)
         Spacer(Modifier.width(6.dp))
         Text(if (used) "50/50 used" else "50/50 · once a game", style = GSmall.copy(color = Color.White, fontWeight = FontWeight.SemiBold))
     }

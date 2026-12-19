@@ -3,6 +3,7 @@
 
 package com.mochyy.mochymusic.ui.screens.friends
 
+import androidx.compose.material.icons.rounded.WorkspacePremium
 import android.content.ClipData
 import android.content.Intent
 import androidx.compose.animation.AnimatedVisibility
@@ -1112,7 +1113,7 @@ private fun RoundIcon(icon: Int, label: String, bg: Color, tint: Color, onClick:
 private fun androidx.compose.foundation.lazy.LazyListScope.friendsList(friends: List<Friend>, onOpen: (Friend) -> Unit) {
     if (friends.isEmpty()) {
         item(key = "friends-label") { SectionLabel("Friends") }
-        item(key = "friends-empty") { Notice("No friends yet 👀", "Tap your card for your QR code, or send an invite.") }
+        item(key = "friends-empty") { Notice("No friends yet", "Tap your card for your QR code, or send an invite.") }
         return
     }
     val (on, off) = friends.partition { it.shownStatus != "offline" }
@@ -1356,7 +1357,7 @@ fun WeekBoard(horizontalPadding: Dp = HomeContentInset - 12.dp, label: Boolean =
             if (board.size > 1) {
                 val ahead = board.lastOrNull { it.rank < mine.rank }
                 val line = when {
-                    mine.rank == 1 -> "You're #1 of ${board.size} 👑"
+                    mine.rank == 1 -> "You're #1 of ${board.size}"
                     ahead != null -> "#${mine.rank} of ${board.size} · ${(ahead.minutes - mine.minutes).coerceAtLeast(1)} min behind ${ahead.name.substringBefore(' ')}"
                     else -> "#${mine.rank} of ${board.size}"
                 }
@@ -1447,7 +1448,7 @@ private fun Podium(top: List<com.mochyy.mochymusic.social.BoardEntry>, myPhoto: 
                     } else {
                         Box(Modifier.padding(top = 10.dp)) { Avatar(entry.name, null, size, userId = entry.userId) }
                     }
-                    if (place == 0) Text("👑", fontSize = 18.sp, modifier = Modifier.graphicsLayer { translationY = -6.dp.toPx() * (1f - rise.value) })
+                    if (place == 0) com.mochyy.mochymusic.ui.component.ReGlyph(androidx.compose.material.icons.Icons.Rounded.WorkspacePremium, Modifier.graphicsLayer { translationY = -6.dp.toPx() * (1f - rise.value) }, size = 22.dp, colors = com.mochyy.mochymusic.ui.component.GoldColors, motion = com.mochyy.mochymusic.ui.component.GlyphMotion.Bob)
                 }
                 Spacer(Modifier.height(6.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {

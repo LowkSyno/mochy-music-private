@@ -290,7 +290,7 @@ private fun ThemePhone(theme: ReplayTheme, glow: Int, selected: Boolean, onClick
                         .background(theme.accent),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text("✓", fontSize = 11.sp, fontWeight = FontWeight.Black, color = theme.background)
+                    androidx.compose.material3.Icon(androidx.compose.ui.res.painterResource(com.mochyy.mochymusic.R.drawable.check), contentDescription = null, tint = theme.background, modifier = Modifier.size(13.dp))
                 }
             }
         }

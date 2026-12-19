@@ -251,10 +251,10 @@ internal fun ProfileMatch(match: Int?, week: BoardEntry?, sinceText: String?, sh
             Text(
                 when {
                     match == null -> "Working out your match…"
-                    match >= 80 -> "Basically music twins 🥹"
-                    match >= 60 -> "Your taste lines up a lot 🔥"
-                    match >= 35 -> "Some overlap, lots to swap 🤝"
-                    else -> "Total opposites, perfect for a Blend 😭"
+                    match >= 80 -> "Basically music twins"
+                    match >= 60 -> "Your taste lines up a lot"
+                    match >= 35 -> "Some overlap, lots to swap"
+                    else -> "Total opposites, perfect for a Blend"
                 },
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -262,7 +262,7 @@ internal fun ProfileMatch(match: Int?, week: BoardEntry?, sinceText: String?, sh
             )
             val minutes = week?.minutes?.takeIf { it > 0 }
             MiniStat("This week", if (minutes != null) "#${week.rank} · ${minutes} min" else "Nothing yet")
-            MiniStat("Friends since", sinceText ?: "Just now 🤝")
+            MiniStat("Friends since", sinceText ?: "Just now")
             if (sharedCount > 0) MiniStat("Artists in common", "$sharedCount")
         }
     }

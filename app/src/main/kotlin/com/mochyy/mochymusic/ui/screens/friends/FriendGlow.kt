@@ -181,7 +181,7 @@ internal fun FriendStats(match: Int?, week: BoardEntry?, since: String?, modifie
             modifier = Modifier.weight(1f),
         )
         StatTile(
-            value = if (isNew(since)) "New 🤝" else friendsSince(since) ?: "–",
+            value = if (isNew(since)) "New" else friendsSince(since) ?: "–",
             label = "FRIENDS SINCE",
             modifier = Modifier.weight(1f),
         )
