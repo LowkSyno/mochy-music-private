@@ -218,6 +218,10 @@ fun FriendsScreen(navController: NavController, onClose: (() -> Unit)? = null) {
     // the friends a Blend is open with, and whether the group Blend picker is up
     var blendWith by remember { mutableStateOf<List<String>?>(null) }
     var pickingBlend by remember { mutableStateOf(false) }
+    // the add friend and listen together sheets, opened from the story row and the big tiles
+    var adding by remember { mutableStateOf(false) }
+    var roomSheet by remember { mutableStateOf(false) }
+    val room by ListenTogether.session.collectAsState()
     val density = androidx.compose.ui.platform.LocalDensity.current
     // 0 with the hero's title in place, 1 once it has scrolled up into the little pill that stays at the top
     val collapse = remember(listState, density) {
@@ -260,15 +264,34 @@ fun FriendsScreen(navController: NavController, onClose: (() -> Unit)? = null) {
             is SocialState.Ready -> {
                 // the people come first now: your card, anyone waiting on you, then your friends; the week and rooms after
                 item(key = "hero") { FriendsHero(s.me, titleCollapse = collapse, onClose = onClose) }
-                item(key = "hero-gap") { Spacer(Modifier.height(8.dp)) }
+                item(key = "hero-gap") { Spacer(Modifier.height(12.dp)) }
+                // who's around, as story bubbles: listening first with a spinning ring
+                item(key = "live") { LiveStrip(friends, onAdd = { adding = true }) { openFriend = it.profile.id } }
                 item(key = "card") { MyCard(s.me, localName, photo) }
+                // the four big tiles for everything you can do together
+                item(key = "actions") {
+                    QuickActions(
+                        friendsCount = friends.size,
+                        roomLine = when {
+                            room?.hosting == true -> "Hosting room ${room?.code.orEmpty()}"
+                            room != null -> "You're in a room"
+                            else -> "Same song, same second"
+                        },
+                        onRoom = { roomSheet = true },
+                        onGuess = { navController.navigate(GuessGameRoute) },
+                        onBlend = { pickingBlend = true },
+                        onAdd = { adding = true },
+                    )
+                }
                 item(key = "requests") { RequestsSection() }
+                // a room you're in stays on the page; starting one lives in its tile's sheet
+                if (room != null) item(key = "rooms") { ListenTogetherSection() }
+                item(key = "now") { ListeningNow(friends) { openFriend = it.profile.id } }
                 friendsList(friends) { openFriend = it.profile.id }
+                item(key = "week") { WeekBoard() }
                 if (friends.isNotEmpty()) item(key = "blends") {
                     BlendsSection(friends, onOpen = { blendWith = it }, onGroup = { pickingBlend = true })
                 }
-                item(key = "week") { WeekBoard() }
-                item(key = "rooms") { ListenTogetherSection() }
                 item(key = "games") { GamesSection { navController.navigate(GuessGameRoute) } }
                 item(key = "end") { Spacer(Modifier.height(24.dp)) }
             }
@@ -281,6 +304,8 @@ fun FriendsScreen(navController: NavController, onClose: (() -> Unit)? = null) {
     openFriend?.let { id ->
         FriendSheet(id, onBlend = { openFriend = null; blendWith = listOf(id) }) { openFriend = null }
     }
+    if (adding) AddFriendSheet(onDismiss = { adding = false })
+    if (roomSheet) RisingSheet(onDismiss = { roomSheet = false }) { ListenTogetherSection() }
     if (pickingBlend) BlendPicker(friends, onDismiss = { pickingBlend = false }) { picked ->
         pickingBlend = false
         blendWith = picked
@@ -761,42 +786,51 @@ private fun MyCard(me: SocialProfile, localName: String, photo: Any?) {
         }
     }
 
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
+    // what friends can see of you, both switches in one card
+    val (pings, setPings) = rememberPreference(com.mochyy.mochymusic.social.SocialPingsKey, true)
+    Column(
+        Modifier
             .padding(start = HomeContentInset - 12.dp, end = HomeContentInset - 12.dp, top = 10.dp)
             .fillMaxWidth()
             .clip(RoundedCornerShape(22.dp))
-            .background(Surface)
-            .clickable { setShare(!share); Social.republish(context) }
-            .padding(horizontal = 18.dp, vertical = 14.dp),
+            .background(Surface),
     ) {
-        Column(Modifier.weight(1f)) {
-            Text("Show what I'm listening to", style = Body)
-            Text(if (status == SocialStatus.INVISIBLE) "Hidden while you appear offline" else "Friends see your song live", style = Small)
-        }
-        AppSwitch(checked = share, onCheckedChange = { setShare(it); Social.republish(context) })
+        PrivacyRow(
+            icon = R.drawable.music_note,
+            colors = FriendsFx.Room,
+            title = "Show what I'm listening to",
+            body = if (status == SocialStatus.INVISIBLE) "Hidden while you appear offline" else "Friends see your song live",
+            checked = share,
+        ) { setShare(it); Social.republish(context) }
+        Box(Modifier.padding(start = 66.dp).fillMaxWidth().height(0.75.dp).background(Color.White.copy(alpha = 0.06f)))
+        PrivacyRow(
+            icon = R.drawable.group,
+            colors = FriendsFx.Add,
+            title = "Listening pings",
+            body = if (status == SocialStatus.DND) "Quiet while you're on do not disturb" else "A heads up when a friend starts listening",
+            checked = pings,
+        ) { setPings(it) }
     }
+}
 
-    val (pings, setPings) = rememberPreference(com.mochyy.mochymusic.social.SocialPingsKey, true)
+@Composable
+private fun PrivacyRow(icon: Int, colors: List<Color>, title: String, body: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
-            .padding(start = HomeContentInset - 12.dp, end = HomeContentInset - 12.dp, top = 8.dp)
             .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
-            .background(Surface)
-            .clickable { setPings(!pings) }
-            .padding(horizontal = 18.dp, vertical = 14.dp),
+            .clickable { onChange(!checked) }
+            .padding(horizontal = 14.dp, vertical = 12.dp),
     ) {
-        Column(Modifier.weight(1f)) {
-            Text("Listening pings", style = Body)
-            Text(
-                if (status == SocialStatus.DND) "Quiet while you're on do not disturb" else "A heads up when a friend starts listening",
-                style = Small,
-            )
+        Box(Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(Brush.linearGradient(colors)), contentAlignment = Alignment.Center) {
+            Icon(painterResource(icon), contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
         }
-        AppSwitch(checked = pings, onCheckedChange = { setPings(it) })
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = Body)
+            Text(body, style = Small)
+        }
+        AppSwitch(checked = checked, onCheckedChange = onChange)
     }
 }
 
@@ -1074,27 +1108,34 @@ private fun RoundIcon(icon: Int, label: String, bg: Color, tint: Color, onClick:
 
 // ---- friends ------------------------------------------------------------------------------------------------------
 
-/** the friends list as lazy rows, so a long list only builds what's on screen and rows glide when the order changes */
+/** the friends list as lazy rows, online and offline apart, so a long list only builds what's on screen and rows glide when the order changes */
 private fun androidx.compose.foundation.lazy.LazyListScope.friendsList(friends: List<Friend>, onOpen: (Friend) -> Unit) {
-    val online = friends.count { it.shownStatus != "offline" }
-    item(key = "friends-label") {
-        SectionLabel("Friends", trailing = if (friends.isEmpty()) null else "$online ONLINE · ${friends.size}")
-    }
     if (friends.isEmpty()) {
+        item(key = "friends-label") { SectionLabel("Friends") }
         item(key = "friends-empty") { Notice("No friends yet 👀", "Tap your card for your QR code, or send an invite.") }
         return
     }
-    itemsIndexed(friends, key = { _, f -> "friend-" + f.profile.id }) { index, friend ->
-        // one rounded block out of many rows: only the first and last round their outer corners
-        val top = if (index == 0) 22.dp else 0.dp
-        val bottom = if (index == friends.lastIndex) 22.dp else 0.dp
-        Box(
-            Modifier
-                .animateItem()
-                .padding(horizontal = HomeContentInset - 12.dp)
-                .clip(RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom))
-                .background(Surface),
-        ) { FriendRow(friend, onOpen) }
+    val (on, off) = friends.partition { it.shownStatus != "offline" }
+    listOf("Online" to on, "Offline" to off).forEach { (label, group) ->
+        if (group.isEmpty()) return@forEach
+        item(key = "friends-label-$label") {
+            SectionLabel(label, trailing = if (label == "Online") "${group.size} OF ${friends.size}" else "${group.size}")
+        }
+        itemsIndexed(group, key = { _, f -> "friend-" + f.profile.id }) { index, friend ->
+            // one rounded block out of many rows: only the first and last round their outer corners
+            val top = if (index == 0) 22.dp else 0.dp
+            val bottom = if (index == group.lastIndex) 22.dp else 0.dp
+            Box(
+                Modifier
+                    .animateItem()
+                    .padding(horizontal = HomeContentInset - 12.dp)
+                    .clip(RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom))
+                    .background(Surface),
+            ) {
+                FriendRow(friend, onOpen)
+                if (index > 0) Box(Modifier.padding(start = 74.dp).fillMaxWidth().height(0.75.dp).background(Color.White.copy(alpha = 0.06f)))
+            }
+        }
     }
 }
 
@@ -1311,6 +1352,25 @@ fun WeekBoard(horizontalPadding: Dp = HomeContentInset - 12.dp, label: Boolean =
                 "You listened for ${mine.minutes} minutes this week.",
                 style = Title.copy(fontSize = 22.sp, lineHeight = 26.sp),
             )
+            // where you stand, and how far off the next spot up is
+            if (board.size > 1) {
+                val ahead = board.lastOrNull { it.rank < mine.rank }
+                val line = when {
+                    mine.rank == 1 -> "You're #1 of ${board.size} 👑"
+                    ahead != null -> "#${mine.rank} of ${board.size} · ${(ahead.minutes - mine.minutes).coerceAtLeast(1)} min behind ${ahead.name.substringBefore(' ')}"
+                    else -> "#${mine.rank} of ${board.size}"
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(Brush.linearGradient(if (mine.rank == 1) listOf(FriendsFx.Gold, Color(0xFFFF9A3C)) else FriendsFx.Room))
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                ) {
+                    Text(line, style = Body.copy(fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = if (mine.rank == 1) Color.Black else Color.White))
+                }
+            }
             Spacer(Modifier.height(16.dp))
             Box(Modifier.fillMaxWidth().height(1.dp).background(SurfaceHi))
             Spacer(Modifier.height(8.dp))

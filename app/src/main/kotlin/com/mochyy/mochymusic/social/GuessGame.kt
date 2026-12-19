@@ -47,8 +47,19 @@ data class GuessSong(
 @Serializable
 data class GuessOption(val id: String, val title: String, val artist: String)
 
+/** [score] is points: faster right answers are worth more, and a run of wins adds a streak bonus */
 @Serializable
-data class GuessPlayer(val id: String, val name: String, val score: Int = 0)
+data class GuessPlayer(
+    val id: String,
+    val name: String,
+    val score: Int = 0,
+    /** rounds won in a row right now */
+    val streak: Int = 0,
+    val bestStreak: Int = 0,
+    val wins: Int = 0,
+    /** their quickest right answer this game */
+    val fastestMs: Long? = null,
+)
 
 /** the answer, shown to everyone once a round is over */
 @Serializable
@@ -58,6 +69,10 @@ data class GuessReveal(
     val winnerName: String? = null,
     /** how long the winner took, from the moment the clip started */
     val winnerMs: Long? = null,
+    /** what the round was worth to the winner, streak bonus included */
+    val points: Int = 0,
+    /** the winner's run of wins, counting this one */
+    val streak: Int = 0,
 )
 
 object GuessPhase {
@@ -91,6 +106,12 @@ data class GuessSnapshot(
     val misses: Map<String, Int> = emptyMap(),
     val hostId: String = "",
     val hostName: String = "",
+    /** how long each clip plays */
+    val clipMs: Long = ClipMs,
+    /** in typing mode, clues that turn up as the clip runs: the artist, then the title's first letters */
+    val hints: List<String> = emptyList(),
+    /** changes with every new game, so each phone counts a finished game once in its own stats */
+    val gameId: Long = 0,
 )
 
 @Serializable
@@ -137,8 +158,10 @@ enum class GuessCategory(val label: String, val query: String?) {
     Anime("Anime", "anime openings"),
 }
 
-// the clip plays this long before the round is over without a winner
-private const val ClipMs = 20_000L
+// the clip plays this long before the round is over without a winner, unless the host picks another length
+internal const val ClipMs = 20_000L
+/** the clip lengths the host can pick from */
+val GuessClipLengths = listOf(10_000L, 20_000L, 30_000L)
 private const val CountdownMs = 3_000L
 private const val RevealMs = 5_500L
 private const val RepeatMs = 2_500L
@@ -253,13 +276,15 @@ object GuessGame {
     }
 
     /** the host's start button: loads the category, then plays [rounds] rounds */
-    fun start(database: MusicDatabase, category: GuessCategory, artist: String?, rounds: Int, typed: Boolean, onFail: (String) -> Unit) {
+    fun start(database: MusicDatabase, category: GuessCategory, artist: String?, rounds: Int, typed: Boolean, clipMs: Long = ClipMs, onFail: (String) -> Unit) {
         if (_session.value?.hosting != true || game?.isActive == true) return
         val label = artist?.takeIf { it.isNotBlank() }?.trim() ?: category.label
         game = scope.launch {
             snap = snap.copy(
                 phase = GuessPhase.Countdown, category = label, typed = typed, round = 0, rounds = rounds,
-                players = snap.players.map { it.copy(score = 0) }, reveal = null, songId = null, options = emptyList(),
+                players = snap.players.map { it.copy(score = 0, streak = 0, bestStreak = 0, wins = 0, fastestMs = null) },
+                reveal = null, songId = null, options = emptyList(), hints = emptyList(),
+                clipMs = clipMs.coerceIn(5_000L, 30_000L), gameId = System.currentTimeMillis(),
             )
             setPhaseLeft(CountdownMs)
             send()
@@ -288,7 +313,7 @@ object GuessGame {
     fun again() {
         if (_session.value?.hosting != true) return
         game?.cancel()
-        snap = snap.copy(phase = GuessPhase.Lobby, round = 0, songId = null, options = emptyList(), reveal = null, answered = emptyList(), misses = emptyMap())
+        snap = snap.copy(phase = GuessPhase.Lobby, round = 0, songId = null, options = emptyList(), reveal = null, answered = emptyList(), misses = emptyMap(), hints = emptyList())
         setPhaseLeft(0)
         send()
     }
@@ -351,7 +376,7 @@ object GuessGame {
         snap = snap.copy(
             phase = GuessPhase.Countdown, round = r + 1, rounds = total, songId = song.id,
             clipStartMs = clipStart(song.durationSec), options = if (snap.typed) emptyList() else options,
-            reveal = null, answered = emptyList(), misses = emptyMap(),
+            reveal = null, answered = emptyList(), misses = emptyMap(), hints = emptyList(),
         )
         setPhaseLeft(CountdownMs)
         send()
@@ -360,13 +385,29 @@ object GuessGame {
         val over = CompletableDeferred<Unit>()
         roundOver = over
         clipStartedAt = SystemClock.elapsedRealtime()
+        val clip = snap.clipMs
         snap = snap.copy(phase = GuessPhase.Playing)
-        setPhaseLeft(ClipMs)
+        setPhaseLeft(clip)
         send()
-        withTimeoutOrNull(ClipMs) { over.await() }
+        // typing is harder than picking, so clues drop in while the clip plays: who sings it, then the title's first letters
+        val clues = if (snap.typed) scope.launch {
+            delay((clip * 0.4).toLong())
+            if (snap.phase != GuessPhase.Playing || snap.reveal != null) return@launch
+            snap = snap.copy(hints = listOf("By ${song.artist.substringBefore(',').trim()}"))
+            send()
+            delay((clip * 0.3).toLong())
+            if (snap.phase != GuessPhase.Playing || snap.reveal != null) return@launch
+            snap = snap.copy(hints = snap.hints + maskTitle(song.title))
+            send()
+        } else null
+        withTimeoutOrNull(clip) { over.await() }
+        clues?.cancel()
         roundOver = null
 
         if (snap.reveal == null) snap = snap.copy(reveal = GuessReveal(song))
+        // whoever didn't take this round loses their run
+        val winner = snap.reveal?.winnerId
+        snap = snap.copy(players = snap.players.map { if (it.id != winner) it.copy(streak = 0) else it })
         snap = snap.copy(phase = GuessPhase.Reveal)
         setPhaseLeft(RevealMs)
         send()
@@ -389,9 +430,20 @@ object GuessGame {
         }
         if (right) {
             val name = snap.players.firstOrNull { it.id == a.userId }?.name ?: a.name
+            val took = SystemClock.elapsedRealtime() - clipStartedAt
+            val streak = (snap.players.firstOrNull { it.id == a.userId }?.streak ?: 0) + 1
+            val points = roundPoints(took, snap.clipMs, streak)
             snap = snap.copy(
-                players = snap.players.map { if (it.id == a.userId) it.copy(score = it.score + 1) else it },
-                reveal = GuessReveal(song, a.userId, name, SystemClock.elapsedRealtime() - clipStartedAt),
+                players = snap.players.map {
+                    if (it.id != a.userId) it else it.copy(
+                        score = it.score + points,
+                        streak = streak,
+                        bestStreak = maxOf(it.bestStreak, streak),
+                        wins = it.wins + 1,
+                        fastestMs = minOf(it.fastestMs ?: Long.MAX_VALUE, took),
+                    )
+                },
+                reveal = GuessReveal(song, a.userId, name, took, points, streak),
             )
             send()
             roundOver?.complete(Unit)
@@ -483,6 +535,24 @@ object GuessGame {
         val from = (durationSec * 0.22).toLong()
         val to = (durationSec * 0.45).toLong().coerceAtLeast(from + 1)
         return (from until to).random() * 1000L
+    }
+}
+
+// ---- points and clues ----
+
+/** 1000 for an instant answer down to 500 at the buzzer, in tens, plus 100 for every win in a row after the first (up to 500) */
+internal fun roundPoints(tookMs: Long, clipMs: Long, streak: Int): Int {
+    val speed = 1f - 0.5f * (tookMs.toFloat() / clipMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
+    val base = (1000f * speed / 10f).toInt() * 10
+    val bonus = (100 * (streak - 1)).coerceIn(0, 500)
+    return base + bonus
+}
+
+/** the title with only each word's first letter showing: "Blinding Lights" turns into "B_______ L_____" */
+internal fun maskTitle(title: String): String {
+    val clean = title.replace(Regex("\\(.*?\\)|\\[.*?]"), "").substringBefore(" - ").trim().ifEmpty { title }
+    return clean.split(' ').filter { it.isNotBlank() }.joinToString("  ") { word ->
+        word.mapIndexed { i, ch -> if (i == 0 || !ch.isLetterOrDigit()) ch else '_' }.joinToString(" ")
     }
 }
 
