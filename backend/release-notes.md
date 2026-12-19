@@ -1,12 +1,13 @@
-Act 2: the ReEditor, Guess the Song 2.0 and a whole new look ✨
+Act 2, part 2: new heroes, a fancier player menu and better liquid glass ✨
 
-- The ReEditor: tap the tune button on any album page and dress it up. Pick your own artwork from Files (a picture, a GIF or a short video), blend it into the page, set a title logo or a moving cut-in, choose five colours (or tap Magic), pick fonts, and give the album a theme song that starts when you open it. Fonts you add work on every album.
-- Custom lyrics font: Settings → Now playing → Lyrics font. Use the app font, a built-in one or your own .ttf/.otf. Albums dressed up in the ReEditor can set their own lyrics font and colour while their songs play.
-- Guess the Song 2.0: after each round, the song's music video plays, already loaded and in sync with the audio. There are 50/50 lifelines, double-points rounds, live emoji reactions, a breakdown of who picked what, a leaderboard that climbs, and the setlist on the podium so you can replay any song. Everyone in a game should update to get it all.
-- Real icons instead of emojis across Guess the Song, Friends and themes, with small animations.
-- A new tap to share page: colours from the song's cover, a spinning record, a little drawing of the phones meeting, a countdown, and "Send to another" to share to the next phone right away.
-- 8 new app icons in Customize → Icons: Sunset, Aurora, Ocean, Neon, Ember, Lilac, Midnight and Holo.
-- Better ambient light: two colours from the cover (or the album's ReEditor colours), a slow breathe while music plays, a dim on pause, and a Brightness slider.
-- The mini player is back when you play music from the home screen.
+- New update popup: when a new Re:Play drops you get a proper card with the build number, the size, a "What's new?" button and "remind me tomorrow".
+- Settings has a hero card up top: your avatar, name and build, with a glow from the song you're playing and shortcuts to themes, ambient light and the lyrics font.
+- Library has a hero card: how many songs, artists and albums you have, hours listened, your most played covers, and Shuffle / Play all.
+- Friends has "Your circle": your friends orbit around you, listening friends closest with their song's cover, online and away further out.
+- Home greets you by name for the time of day, with mood chips right under it.
+- The player menu got a glow-up: a big now playing card in the cover's colour with a like button, and quick tiles for speed, sleep timer, output, equalizer, video and lyrics sync that show what's on.
+- Settings → Now playing has a live preview, so you can see what the badge and your lyrics font look like before you leave the page.
+- Better liquid glass on Android 13+: the edges bend like a real curved piece of glass, colours behind it come through brighter, and the rim looks thicker.
+- No more "flagship" labels; the themes are just "Re:Play themes" now.
 
-Started life as a fork of Mochy Music by realidkroo, find the original at github.com/realidkroo/mochy-music
+Built on top of Mochy Music by realidkroo (github.com/realidkroo/mochy-music), go show the original some love
