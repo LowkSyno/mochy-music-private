@@ -15,6 +15,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -66,6 +67,7 @@ internal class SongSelection(private val view: View, private val send: (MotionEv
         songs.clear()
         count = 0
         destination = null
+        toLibrary = false
     }
 
     private fun toggle(song: Pick) {
@@ -82,6 +84,13 @@ internal class SongSelection(private val view: View, private val send: (MotionEv
         var node: LayoutCoordinates? = null
     }
     val targets = mutableSetOf<Target>()
+    // the library tab in the nav bar: drop songs on it and they're saved to your library
+    var libraryNode: LayoutCoordinates? = null
+    var overLibrary by mutableStateOf(false)
+        private set
+    var toLibrary by mutableStateOf(false)
+    // the tab icon is small, so the finger counts as over it a little way around it too
+    private val libraryReach = view.resources.displayMetrics.density * 30f
     var busy by mutableStateOf(false)
     private var consumeTail = false
     private var source: (() -> Pick)? = null
@@ -185,8 +194,14 @@ internal class SongSelection(private val view: View, private val send: (MotionEv
             val node = target.node
             node != null && node.isAttached && node.boundsInWindow().contains(finger)
         }?.playlist
+        overLibrary = hovering == null && libraryNode?.let { node ->
+            node.isAttached && node.boundsInWindow().inflate(libraryReach).contains(finger)
+        } == true
         if (changed == primary && (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_POINTER_UP)) {
-            if (count > 0) destination = hovering
+            if (count > 0) {
+                destination = hovering
+                if (hovering == null && overLibrary) toLibrary = true
+            }
             consumeTail = action == MotionEvent.ACTION_POINTER_UP
             reset()
         }
@@ -199,6 +214,7 @@ internal class SongSelection(private val view: View, private val send: (MotionEv
         primary = -1
         secondary = -1
         hovering = null
+        overLibrary = false
         finger = Offset.Unspecified
     }
 }
@@ -258,6 +274,56 @@ internal fun Modifier.playlistDrop(playlist: Playlist?): Modifier {
     }
 }
 
+/** marks the library tab as a drop spot: while songs are carried it glows, and it swells when the finger is over it */
+@Composable
+internal fun Modifier.libraryDrop(): Modifier {
+    val selection = LocalSongSelection.current ?: return this
+    val carrying = selection.count > 0 && selection.finger != Offset.Unspecified
+    val over = selection.overLibrary
+    val scale by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = when {
+            over -> 1.4f
+            carrying -> 1.12f
+            else -> 1f
+        },
+        animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.5f, stiffness = 500f),
+        label = "libraryDrop",
+    )
+    val glow by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = when {
+            over -> 0.55f
+            carrying -> 0.2f
+            else -> 0f
+        },
+        label = "libraryGlow",
+    )
+    val holder = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    DisposableEffect(selection) {
+        onDispose { if (selection.libraryNode === holder[0]) selection.libraryNode = null }
+    }
+    return this
+        .onGloballyPositioned {
+            holder[0] = it
+            selection.libraryNode = it
+        }
+        .drawBehind {
+            if (glow > 0.01f) {
+                drawCircle(
+                    androidx.compose.ui.graphics.Brush.radialGradient(
+                        listOf(Color(0xFFFF5C8A).copy(alpha = glow), Color.Transparent),
+                        center = center,
+                        radius = size.maxDimension * 1.3f,
+                    ),
+                    radius = size.maxDimension * 1.3f,
+                )
+            }
+        }
+        .graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+        }
+}
+
 @Composable
 internal fun SongSelectionOverlay(selection: SongSelection) {
     val count = selection.count
@@ -302,6 +368,29 @@ internal fun SongSelectionOverlay(selection: SongSelection) {
             }
         }
     }
+    // saves the picked songs to your library, leaving ones already in it as they were
+    fun saveToLibrary() {
+        val n = count
+        val art = cover
+        runAction { tracks ->
+            val ids = store(tracks)
+            withContext(Dispatchers.IO) {
+                val now = java.time.LocalDateTime.now()
+                val records = ids.distinct().chunked(500).flatMap { db.getSongsByIds(it) }
+                db.withTransaction {
+                    records.filter { it.song.inLibrary == null }.forEach { inLibrary(it.id, now) }
+                }
+            }
+            TopToaster.show(context.resources.getQuantityString(R.plurals.n_song, n, n) + " saved to your library", thumbnail = art)
+        }
+    }
+    // dropped on the library tab
+    LaunchedEffect(selection.toLibrary) {
+        if (selection.toLibrary) {
+            selection.toLibrary = false
+            saveToLibrary()
+        }
+    }
     Box(Modifier.fillMaxSize()) {
         if (dragging) {
             Box(Modifier.graphicsLayer {
@@ -316,8 +405,15 @@ internal fun SongSelectionOverlay(selection: SongSelection) {
                         .clip(RoundedCornerShape(10.dp)).background(Color.Gray), contentScale = ContentScale.Crop)
                 }
                 Text(count.toString(), color = Color.White, modifier = Modifier.align(Alignment.TopEnd)
-                    .background(if (selection.hovering == null) Color.DarkGray else Color(0xff256c49), RoundedCornerShape(50))
+                    .background(if (selection.hovering == null && !selection.overLibrary) Color.DarkGray else Color(0xff256c49), RoundedCornerShape(50))
                     .padding(horizontal = 10.dp, vertical = 4.dp))
+                if (selection.overLibrary) {
+                    Text(stringResource(R.string.add_to_library), color = Color.White, maxLines = 1,
+                        style = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier.align(Alignment.BottomStart).offset(y = 26.dp)
+                            .background(Color(0xff256c49), RoundedCornerShape(50))
+                            .padding(horizontal = 10.dp, vertical = 4.dp))
+                }
             }
         } else {
             Surface(
@@ -331,6 +427,7 @@ internal fun SongSelectionOverlay(selection: SongSelection) {
                         Text("$label  ▾", modifier = Modifier.clickable(enabled = !busy) { menu = true }.padding(14.dp))
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                             DropdownMenuItem(text = { Text(stringResource(R.string.add_to_playlist)) }, onClick = { menu = false; picker = true })
+                            DropdownMenuItem(text = { Text(stringResource(R.string.add_to_library)) }, onClick = { saveToLibrary() })
                             DropdownMenuItem(text = { Text(stringResource(R.string.play_next)) }, enabled = connection != null,
                                 onClick = { runAction { tracks -> connection?.playNext(tracks.map { it.toMediaItem() }) } })
                             DropdownMenuItem(text = { Text(stringResource(R.string.add_to_queue)) }, enabled = connection != null,

@@ -337,7 +337,9 @@ internal fun RowScope.NavTab(
             contentAlignment = Alignment.Center,
         ) {
             if (screen == Screens.Library) {
-                LibraryDownloadIcon { TabIcons(screen, unlitIcon, litIcon, iconSize, burst, burstColor) { lit.value } }
+                Box(Modifier.libraryDrop()) {
+                    LibraryDownloadIcon { TabIcons(screen, unlitIcon, litIcon, iconSize, burst, burstColor) { lit.value } }
+                }
             } else {
                 TabIcons(screen, unlitIcon, litIcon, iconSize, burst, burstColor) { lit.value }
             }

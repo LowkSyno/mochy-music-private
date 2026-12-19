@@ -769,7 +769,7 @@ private fun TabPicture(slot: BarSlot, bar: SkinBar, active: ActiveBar, lit: () -
                         Icon(litIcon, contentDescription = null, tint = shown, modifier = Modifier.size(size).fading(lit))
                     }
                 }
-                if (screen == Screens.Library) LibraryDownloadIcon(icons) else icons()
+                if (screen == Screens.Library) Box(Modifier.libraryDrop()) { LibraryDownloadIcon(icons) } else icons()
             } else {
                 val fallbackRes = routeFallbackIcon(slot.tab.target)
                 val painter = androidx.compose.ui.res.painterResource(fallbackRes)
