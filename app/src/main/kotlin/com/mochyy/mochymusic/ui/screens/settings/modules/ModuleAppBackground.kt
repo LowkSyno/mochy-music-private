@@ -42,6 +42,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 internal fun ModuleAppBackground(currentRoute: String?, modifier: Modifier = Modifier) {
     val active = ActiveSkin.appBackground ?: return
     if (SafeModuleRoutes.isSensitiveRoute(currentRoute)) return
+    // re:play's own themes draw their glow here, at the strength picked on the customise page
+    com.mochyy.mochymusic.ui.theme.ReplayThemes.ofSkin(active.skin)?.let { replay ->
+        val (glow) = rememberPreference(com.mochyy.mochymusic.ui.theme.ReplayThemeGlowKey, 2)
+        com.mochyy.mochymusic.ui.theme.ReplayThemeBackdrop(replay, glow, modifier)
+        return
+    }
     val allowed = active.background.screens
     if (allowed.isNotEmpty()) {
         val name = currentRoute?.let(::takeoverName).orEmpty()

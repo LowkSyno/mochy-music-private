@@ -668,6 +668,10 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        // re:play's own flagship theme, picked on the customise page; it goes on as a built-in look
+        val (replayTheme) = rememberPreference(com.mochyy.mochymusic.ui.theme.ReplayThemeKey, "")
+        LaunchedEffect(replayTheme) { com.mochyy.mochymusic.ui.theme.ReplayThemes.apply(replayTheme) }
+
         // light or dark: the root stays mochy's dark, and pages drawn for both turn light through ThemedUi when this says so
         val (themeMode) = rememberEnumPreference(com.mochyy.mochymusic.constants.ThemeModeKey, defaultValue = com.mochyy.mochymusic.ui.screens.DarkMode.ON)
         val systemDark = isSystemInDarkTheme()

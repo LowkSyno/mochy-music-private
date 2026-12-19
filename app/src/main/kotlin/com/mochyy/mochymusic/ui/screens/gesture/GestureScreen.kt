@@ -132,6 +132,7 @@ fun GestureScreen(navController: NavController) = CustomisationScreen(navControl
 
 // the customize page's parts in order, with what a search or a settings result can find each one by
 private enum class CustomiseSection(@StringRes val titleRes: Int, val keys: List<String>, val words: String) {
+    FLAGSHIP_THEMES(R.string.customise_flagship_themes, listOf(FlagshipThemesHighlightKey), "flagship themes theme colour color look aurora sunset gold midnight ocean sakura neon tokyo emerald titanium crimson glow re:play replay"),
     THEME(R.string.customise_theme, listOf(ThemeHighlightKey), "light dark mode theme night day sun moon white black bright appearance follow phone system"),
     SMOOTH(R.string.customise_smooth_mode, listOf("Smooth mode"), "smooth mode performance lag stutter fast speed battery lite light frames fps"),
     AMBIENT(R.string.customise_ambient_light, listOf("Ambient light"), "ambient light glow colour color lighting room song cover"),
@@ -317,6 +318,7 @@ fun CustomisationScreen(navController: NavController) {
 private fun CustomiseSectionContent(section: CustomiseSection, fontSectionState: FontSectionState, bleedPager: Boolean = true) {
     val pagerBleed = if (bleedPager) Modifier.bleedHorizontally(CustomisePageMargin) else Modifier
     when (section) {
+        CustomiseSection.FLAGSHIP_THEMES -> FlagshipThemesSection(rowModifier = pagerBleed)
         CustomiseSection.THEME -> ThemeSection()
         CustomiseSection.SMOOTH -> SmoothSection()
         CustomiseSection.AMBIENT -> AmbientLightSection()

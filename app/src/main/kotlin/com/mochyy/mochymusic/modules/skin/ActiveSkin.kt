@@ -222,16 +222,38 @@ object ActiveSkin {
         private set
 
     /** the highest look's app-wide background, null to keep mochy's */
-    var appBackground: ActiveAppBackground? by mutableStateOf(null)
-        private set
+    // the app background the looks bring, before re:play's own themes are laid under it
+    private var moduleAppBackground: ActiveAppBackground? by mutableStateOf(null)
+
+    /** the highest look's app-wide background, else the re:play theme's glow when no look brings a theme either */
+    val appBackground: ActiveAppBackground?
+        get() = moduleAppBackground ?: builtInBackground.takeIf { moduleTheme == null }
 
     /** the highest look's default chevron/bubble menu style, null to keep mochy's */
     var menuStyle: ActiveMenuStyle? by mutableStateOf(null)
         private set
 
-    /** the highest look's theme over the rest of the app, null to keep mochy's */
-    var theme: ActiveTheme? by mutableStateOf(null)
-        private set
+    // the theme the looks bring, before re:play's own themes are laid under it
+    private var moduleTheme: ActiveTheme? by mutableStateOf(null)
+
+    // re:play's own flagship theme (ui/theme/ReplayThemes), there without any module being on
+    private var builtInTheme: ActiveTheme? by mutableStateOf(null)
+    private var builtInBackground: ActiveAppBackground? by mutableStateOf(null)
+
+    /** the highest look's theme over the rest of the app, else the picked re:play theme, null to keep mochy's */
+    val theme: ActiveTheme?
+        get() = moduleTheme ?: builtInTheme.takeIf { moduleAppBackground == null }
+
+    /** puts one of re:play's own themes on (null takes it off); a look module that brings its own theme or background still wins */
+    fun useBuiltIn(skin: ModuleSkin?) {
+        val look = skin?.theme
+        builtInTheme = if (skin != null && look != null) {
+            ActiveTheme(skin, look, emptyMap(), cover = null, coverUniforms = emptyMap(), screen = null, screenUniforms = emptyMap(), startupShader = null)
+        } else {
+            null
+        }
+        builtInBackground = skin?.appBackground?.let { ActiveAppBackground(skin, it, emptyMap()) }
+    }
 
     /** the looks have been read once since the app started, so a null [theme] now means there really is none */
     var ready: Boolean by mutableStateOf(false)
@@ -361,13 +383,13 @@ object ActiveSkin {
                 val nextSheet = parts.sheet?.let { (skin, values) -> skin.sheet?.let { ActiveSheet(skin, it, values) } }
                 if (nextSheet != sheet) sheet = nextSheet
                 val nextAppBg = parts.appBackground?.let { (skin, values) -> skin.appBackground?.let { ActiveAppBackground(skin, it, values) } }
-                if (nextAppBg != appBackground) appBackground = nextAppBg
+                if (nextAppBg != moduleAppBackground) moduleAppBackground = nextAppBg
                 val nextMenuStyle = parts.menuStyle?.let { (skin, values) -> skin.menuStyle?.let { ActiveMenuStyle(skin, it, values) } }
                 if (nextMenuStyle != menuStyle) menuStyle = nextMenuStyle
                 val nextSheets = parts.sheets.associate { (skin, values) -> skin.moduleId to ActiveModuleSheets(skin, values) }
                 if (nextSheets != moduleSheets) moduleSheets = nextSheets
                 val nextTheme = parts.theme?.let { (skin, values) -> skin.theme?.let { themeOf(skin, it, values, loaded.programs) } }
-                if (nextTheme != theme) theme = nextTheme
+                if (nextTheme != moduleTheme) moduleTheme = nextTheme
                 LookShapes.square = nextTheme?.square == true
                 val nextTakeovers = takeoversOf(parts.pages)
                 if (nextTakeovers != takeovers) takeovers = nextTakeovers
