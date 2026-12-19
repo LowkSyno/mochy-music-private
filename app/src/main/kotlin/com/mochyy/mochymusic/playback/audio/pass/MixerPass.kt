@@ -24,12 +24,26 @@ internal class MixerPass private constructor(
     private val mixer: AudioMixerAttributes,
     private val track: AudioTrack,
     override val bits: Int,
+    startDb: Double,
 ) : PassTransport {
 
     override val sampleRate = mixer.format.sampleRate
     override val channels = track.channelCount
     override val deviceName = device.productName?.toString()?.removePrefix("USB-Audio - ")?.trim().orEmpty().ifEmpty { "USB DAC" }
     override val capacityFrames = track.bufferSizeInFrames.toLong()
+
+    // android leaves bit-perfect volume to the dac's hardware, and many phones' usb audio has none, so the volume keys did nothing and it played at full blast; at 0 db not a sample changes
+    @Volatile private var volumeDb = startDb.coerceIn(AudioPass.SoftVolume.minDb, AudioPass.SoftVolume.maxDb)
+    @Volatile override var gain = softwareGain(volumeDb)
+        private set
+
+    override val ownVolume get() = AudioPass.SoftVolume.copy(currentDb = volumeDb)
+
+    override fun setOwnVolume(db: Double): Boolean {
+        volumeDb = db.coerceIn(AudioPass.SoftVolume.minDb, AudioPass.SoftVolume.maxDb)
+        gain = softwareGain(volumeDb)
+        return true
+    }
 
     @Volatile private var failure: String? = null
     private var nextCheck = 0L
@@ -141,7 +155,7 @@ internal class MixerPass private constructor(
                 .toSet()
         }
 
-        fun open(audio: AudioManager, device: AudioDeviceInfo, rate: Int, channels: Int, sourceBits: Int): MixerPass {
+        fun open(audio: AudioManager, device: AudioDeviceInfo, rate: Int, channels: Int, sourceBits: Int, startDb: Double): MixerPass {
             val attr = pick(audio, device, rate, channels, sourceBits)
                 ?: throw PassFailure("the dac has no bit-perfect $rate Hz ${sourceBits}-bit")
             if (!audio.setPreferredMixerAttributes(AudioOutputs.MediaAttributes, device, attr)) {
@@ -167,7 +181,7 @@ internal class MixerPass private constructor(
                 }
                 // the dac owns the volume here; our track stays at full so not one sample is scaled
                 track.setVolume(1f)
-                return MixerPass(audio, device, attr, track, bits)
+                return MixerPass(audio, device, attr, track, bits, startDb)
             } catch (error: Exception) {
                 runCatching { track?.release() }
                 runCatching { audio.clearPreferredMixerAttributes(AudioOutputs.MediaAttributes, device) }

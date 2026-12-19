@@ -16,6 +16,7 @@ import com.mochyy.mochymusic.module.catalog.IpVersion
 
 val IsFirstRunKey = booleanPreferencesKey("isFirstRun")
 val EnableHighRefreshRateKey = booleanPreferencesKey("enableHighRefreshRate")
+val PreloadAnimationsKey = booleanPreferencesKey("preloadAnimations")
 val DynamicThemeKey = booleanPreferencesKey("dynamicTheme")
 val SelectedThemeColorKey = intPreferencesKey("selectedThemeColor")
 val DarkModeKey = stringPreferencesKey("darkMode")
@@ -186,6 +187,8 @@ val NavidromeSyncHistoryKey = booleanPreferencesKey("navidromeSyncHistory")
 val NavidromeSyncLikesKey = booleanPreferencesKey("navidromeSyncLikes")
 val NavidromeSyncPlaylistsKey = booleanPreferencesKey("navidromeSyncPlaylists")
 val LastNavidromeSyncKey = longPreferencesKey("lastNavidromeSync")
+// asked once, at the first sign in to a service that syncs the library: true keeps songs other platforms brought in from going to it, missing means it hasn't asked yet
+fun keepOtherImportsOutKey(serviceId: String) = booleanPreferencesKey("keepOtherImportsOut_$serviceId")
 
 /** The profile ID card's "USR#" number and join date (epoch day), fixed when onboarding finishes. */
 val ProfileCardNumberKey = stringPreferencesKey("profileCardNumber")
@@ -372,6 +375,13 @@ const val SkipBlendAheadMax = 4
 
 // a music video plays its song's studio upload when there is one, without the video's skits and sound effects
 val StudioForVideosKey = booleanPreferencesKey("studioForVideos")
+// fast start: youtube starts a song at once while a lossless provider ahead of it is asked, then the lossless copy fades in
+val FastStartUpgradeKey = booleanPreferencesKey("fastStartUpgrade")
+// how long a provider gets to answer and a lossless copy to load before mochy moves on, in seconds
+val ProviderWaitKey = intPreferencesKey("providerWaitSeconds")
+const val ProviderWaitDefaultSeconds = 8
+const val ProviderWaitMinSeconds = 5
+const val ProviderWaitMaxSeconds = 60
 
 const val TransportFadeDefaultSeconds = 2f
 const val TransportFadeMinSeconds = 0.5f
@@ -593,6 +603,9 @@ enum class SongSortType {
 
 enum class PlaylistSongSortType {
     CUSTOM,
+    YEAR,
+    ALBUM,
+    DURATION,
     CREATE_DATE,
     NAME,
     ARTIST,
@@ -1468,10 +1481,20 @@ val AmazonMusicInstancesKey = stringPreferencesKey("amazon_music_instances_list"
 val StreamingInstancesKey = stringPreferencesKey("streamingInstances")
 val QobuzInstancesKey = stringPreferencesKey("qobuzInstances")
 val MonochromeInstancesKey = stringPreferencesKey("monochromeInstances")
+// the monochrome support sheet: songs played from it on the day counted, that day, and the day & play milestone the sheet last came up for
+val MonochromeSongsTodayKey = intPreferencesKey("monochromeSongsToday")
+val MonochromeSongsDayKey = longPreferencesKey("monochromeSongsDay")
+val MonochromeSupportShownDayKey = longPreferencesKey("monochromeSupportShownDay")
+val MonochromeSupportShownCountKey = intPreferencesKey("monochromeSupportShownCount")
 
 val MusicHapticsEnabledKey = booleanPreferencesKey("musicHapticsEnabled")
 val MusicHapticsSensitivityKey = stringPreferencesKey("musicHapticsSensitivity")
 val HapticFocusKey = stringPreferencesKey("hapticFocus")
+// tactile feedback across app controls (buttons, tabs, switches, player), on by default with gentle intensity
+val HapticsEnabledKey = booleanPreferencesKey("uiHapticsEnabled")
+val HapticStrengthKey = stringPreferencesKey("uiHapticStrength")
+
+enum class HapticStrength { GENTLE, STRONG }
 val HideAudioQualityBadgeKey = booleanPreferencesKey("hideAudioQualityBadge")
 
 val DisableBlurKey = booleanPreferencesKey("disableBlur")
@@ -1514,6 +1537,10 @@ val OfflineModeKey = booleanPreferencesKey("offlineMode")
 val DisableAiFilterKey = booleanPreferencesKey("disableAiFilter")
 val SetupImportCompletedKey = booleanPreferencesKey("setupImportCompleted")
 val HideLibraryImportBannerKey = booleanPreferencesKey("hideLibraryImportBanner")
+// folders switched off on the music folders page, one path a line; their songs stay in the library but leave the local tab
+val HiddenLocalFoldersKey = stringPreferencesKey("hiddenLocalFolders")
+// how the local tab shows its folders: cards, a tree or every folder in one list
+val LocalFolderViewKey = stringPreferencesKey("localFolderView")
 
 val LastKnownVersionNameKey = stringPreferencesKey("lastKnownVersionName")
 val LastDonateShownTimeKey = longPreferencesKey("lastDonateShownTime")

@@ -12,7 +12,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
-/** decoder pcm into the dac's integer container: convert only repacks, never a value; the planes pair is for when mochy's filter converts the rate */
+/** decoder pcm into the dac's integer container: convert only repacks, never a value unless a volume of mochy's own is below full; the planes pair is for when mochy's filter converts the rate */
 @UnstableApi
 internal object PassPcm {
 
@@ -50,6 +50,8 @@ internal object PassPcm {
         output: ByteBuffer,
         muted: Boolean,
         meter: SampleMeter? = null,
+        gain: Float = 1f,
+        dither: Tpdf? = null,
     ): Boolean {
         input.order(ByteOrder.LITTLE_ENDIAN)
         output.order(ByteOrder.LITTLE_ENDIAN)
@@ -62,6 +64,7 @@ internal object PassPcm {
         val ceiling = SampleMeter.ceilingFor(minOf(sourceBits, containerBits(encoding)))
         var channel = 0
         var exact = true
+        val silence = muted || !gain.isFinite() || gain <= 0f || gain > 1f
         repeat(samples) {
             // every sample is lined up at the top of 32 bits, so one writer serves every container
             val sample = when (encoding) {
@@ -87,9 +90,22 @@ internal object PassPcm {
             // measured before muting: it's the song's own level, not the silence of a muted moment
             meter?.take(sample, channel, ceiling)
             if (++channel == channels) channel = 0
-            put(output, if (muted) 0 else sample, outBits)
+            val out = when {
+                silence -> 0
+                gain < 1f -> turnedDown(sample, gain, outBits, dither)
+                else -> sample
+            }
+            put(output, out, outBits)
         }
         return exact
+    }
+
+    // scaled at the output's own depth with dither, so quiet passages hiss a hair instead of stepping
+    private fun turnedDown(sample: Int, gain: Float, outBits: Int, dither: Tpdf?): Int {
+        val depth = minOf(outBits, 24)
+        val shift = 32 - depth
+        val step = ((sample shr shift) * gain + (dither?.next() ?: 0f)).roundToInt().coerceIn(-(1 shl (depth - 1)), (1 shl (depth - 1)) - 1)
+        return step shl shift
     }
 
     /** decoder pcm into float planes for mochy's filter, when the dac can't take the song's rate; every sample still passes the meter at the song's own depth */
@@ -120,7 +136,7 @@ internal object PassPcm {
                     }
                     else -> {
                         val read = input.float
-                        value = if (read.isFinite()) read else 0f
+                        value = if (read.isFinite()) read.coerceIn(-1f, 1f) else 0f
                         val step = (value * floatScale).roundToLong().coerceIn(-floatScale.toLong(), floatScale.toLong() - 1)
                         sample = step.toInt() shl (32 - depth)
                     }
@@ -132,17 +148,18 @@ internal object PassPcm {
     }
 
     /** float planes from mochy's filter into the dac's container, with tpdf dither at the deepest step a float holds whole */
-    fun fromPlanes(planes: Array<FloatArray>, frames: Int, channels: Int, outBits: Int, output: ByteBuffer, muted: Boolean, dither: Tpdf) {
+    fun fromPlanes(planes: Array<FloatArray>, frames: Int, channels: Int, outBits: Int, output: ByteBuffer, muted: Boolean, dither: Tpdf, gain: Float = 1f) {
         output.order(ByteOrder.LITTLE_ENDIAN)
         val depth = minOf(outBits, 24)
-        val scale = (1L shl (depth - 1)).toFloat()
+        val silence = muted || !gain.isFinite() || gain <= 0f || gain > 1f
+        val scale = (1L shl (depth - 1)).toFloat() * gain
         val low = -(1 shl (depth - 1))
         val high = (1 shl (depth - 1)) - 1
         for (i in 0 until frames) {
             for (c in 0 until channels) {
                 val v = planes[c][i]
                 // the filter can ring a hair past full scale; that's held at the edge instead of wrapping around
-                val step = if (muted || !v.isFinite()) 0 else (v * scale + dither.next()).roundToInt().coerceIn(low, high)
+                val step = if (silence || !v.isFinite()) 0 else (v * scale + dither.next()).roundToInt().coerceIn(low, high)
                 put(output, step shl (32 - depth), outBits)
             }
         }

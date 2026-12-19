@@ -269,13 +269,21 @@ fun AppNavigationBar(
 }
 
 // a tab's tap, or with a double tap handler a second tap close behind the first, the first still goes to the tab at once and the second runs the double tap handler instead
-internal fun tabTapped(lastTap: LongArray, doubleTapTimeoutMillis: Long, onDoubleTap: (() -> Unit)?, onTap: () -> Unit) {
+internal fun tabTapped(
+    lastTap: LongArray,
+    doubleTapTimeoutMillis: Long,
+    onDoubleTap: (() -> Unit)?,
+    haptics: MochyHaptics? = null,
+    onTap: () -> Unit,
+) {
     val now = android.os.SystemClock.uptimeMillis()
     if (onDoubleTap != null && now - lastTap[0] < doubleTapTimeoutMillis) {
         lastTap[0] = 0L
+        haptics?.play(HapticCue.CONFIRM)
         onDoubleTap()
     } else {
         lastTap[0] = now
+        haptics?.play(HapticCue.TAP)
         onTap()
     }
 }
@@ -289,6 +297,7 @@ internal fun RowScope.NavTab(
     onDoubleTap: (() -> Unit)?,
 ) {
     val viewConfiguration = LocalViewConfiguration.current
+    val haptics = LocalMochyHaptics.current
     val interactionSource = remember { MutableInteractionSource() }
     val lastTap = remember { longArrayOf(0L) }
     // a light tick when the tab changes, so a tap is felt as well as seen
@@ -313,8 +322,7 @@ internal fun RowScope.NavTab(
                 interactionSource = interactionSource,
                 indication = RemoteFocus,
                 onClick = {
-                    if (!isSelected) haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick)
-                    tabTapped(lastTap, viewConfiguration.doubleTapTimeoutMillis, onDoubleTap) {
+                    tabTapped(lastTap, viewConfiguration.doubleTapTimeoutMillis, onDoubleTap, haptics) {
                         onItemClick(screen, isSelected)
                     }
                 }

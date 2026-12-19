@@ -23,6 +23,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mochyy.mochymusic.R
 import com.mochyy.mochymusic.ui.component.AppSwitch
+import com.mochyy.mochymusic.ui.component.HapticCue
+import com.mochyy.mochymusic.ui.component.LocalMochyHaptics
 import com.mochyy.mochymusic.ui.component.SettingsGroup
 import com.mochyy.mochymusic.ui.component.SettingsGroupStyle
 import com.mochyy.mochymusic.ui.component.SettingsItem
@@ -76,6 +78,7 @@ internal fun ValueTitle(title: String, value: String) {
 }
 
 // one switch row: key is the english name search results point at, subOptionOf tucks it under a parent that's on
+@Composable
 internal fun switchItem(
     key: String,
     title: String,
@@ -83,22 +86,29 @@ internal fun switchItem(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     subOptionOf: Boolean? = null,
-    visible: Boolean = true,
+    visible: Boolean? = null,
     description: String? = null,
-) = SettingsItem(
-    title = { Text(title) },
-    highlightKey = key,
-    searchText = title,
-    descriptionText = description,
-    icon = icon,
-    iconShape = CircleShape,
-    isVisible = visible && subOptionOf != false,
-    isSubOption = subOptionOf != null,
-    onClick = { onCheckedChange(!checked) },
-    trailingContent = {
-        AppSwitch(checked = checked, onCheckedChange = onCheckedChange, enabled = subOptionOf != false)
-    },
-)
+): SettingsItem {
+    val haptics = LocalMochyHaptics.current
+    return SettingsItem(
+        title = { Text(title) },
+        highlightKey = key,
+        searchText = title,
+        descriptionText = description,
+        icon = icon,
+        iconShape = CircleShape,
+        isVisible = if (subOptionOf == null) visible else visible != false && subOptionOf,
+        isSubOption = subOptionOf != null,
+        onClick = {
+            val next = !checked
+            haptics.play(if (next) HapticCue.TOGGLE_ON else HapticCue.TOGGLE_OFF)
+            onCheckedChange(next)
+        },
+        trailingContent = {
+            AppSwitch(checked = checked, onCheckedChange = onCheckedChange, enabled = subOptionOf != false)
+        },
+    )
+}
 
 // a row that opens another page, with the little arrow on the right and the page's current value under the title
 internal fun linkItem(
@@ -107,7 +117,7 @@ internal fun linkItem(
     icon: Painter,
     value: String? = null,
     onClick: () -> Unit,
-    visible: Boolean = true,
+    visible: Boolean? = null,
     isSubOption: Boolean = false,
 ) = SettingsItem(
     title = { Text(title) },

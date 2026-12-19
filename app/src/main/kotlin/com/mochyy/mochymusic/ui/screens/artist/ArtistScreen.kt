@@ -124,6 +124,7 @@ import com.mochyy.mochymusic.ui.utils.backToMain
 import com.mochyy.mochymusic.ui.utils.resize
 import com.mochyy.mochymusic.utils.ArtistVideos
 import com.mochyy.mochymusic.utils.makeTimeString
+import com.mochyy.mochymusic.utils.rememberDataSaverActive
 import com.mochyy.mochymusic.utils.rememberPreference
 import com.mochyy.mochymusic.viewmodels.ArtistViewModel
 import com.mochyy.mochymusic.module.catalog.AlbumItem
@@ -198,7 +199,8 @@ fun ArtistScreen(
     val showArtistDescription by rememberPreference(key = ShowArtistDescriptionKey, defaultValue = true)
     val showSubscriberCount by rememberPreference(key = ShowArtistSubscriberCountKey, defaultValue = true)
     val showMonthlyListeners by rememberPreference(key = ShowMonthlyListenersKey, defaultValue = true)
-    val showBackgroundVideo by rememberPreference(key = ShowArtistBackgroundVideoKey, defaultValue = true)
+    // data saver keeps the banner still, the moving one played video on mobile data even with it on
+    val showBackgroundVideo = rememberPreference(key = ShowArtistBackgroundVideoKey, defaultValue = true).value && !rememberDataSaverActive()
     val profilePic by rememberPreference(ProfilePicUriKey, defaultValue = "")
     val signedIn = rememberYouTubeSignedIn()
 
@@ -349,7 +351,7 @@ fun ArtistScreen(
                 .glassRoot(glassState, isActive = { morph.value > 0.01f })
         ) {
             ArtistBanner(
-                photoUrl = photo?.resize(1200, 1200),
+                photoUrl = photo?.resize(800, 800),
                 stillUrl = appleStill,
                 motionUrl = header?.motionUrl?.takeIf { opened && showBackgroundVideo },
                 playMotion = { opened && atRest && !obscured.value },
@@ -359,8 +361,10 @@ fun ArtistScreen(
                 background = background,
             )
 
-            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                val screenWidth = maxWidth
+            val screenWidth = with(androidx.compose.ui.platform.LocalDensity.current) {
+                androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width.toDp()
+            }
+            Box(modifier = Modifier.fillMaxSize()) {
                 LazyColumn(
                     state = lazyListState,
                     contentPadding = LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Bottom).asPaddingValues(),
@@ -513,6 +517,20 @@ fun ArtistScreen(
                                 }
                                 // their instagram, x, website and the rest, folded away in a drop down of its own
                                 ArtistSocialsMenuItem(artistName = name, onDismiss = dismiss)
+                                com.mochyy.mochymusic.ui.screens.social.rememberProfileShare(
+                                    kind = "artist",
+                                    ref = viewModel.artistId.takeIf { it.startsWith("UC") },
+                                    title = name,
+                                    cover = page?.artist?.thumbnail,
+                                )?.let { share ->
+                                    ArtistMenuItem(
+                                        text = stringResource(if (share.isOn) R.string.social_remove_from_profile else R.string.social_show_on_profile),
+                                        icon = if (share.isOn) R.drawable.remove else R.drawable.person,
+                                    ) {
+                                        dismiss()
+                                        share.toggle()
+                                    }
+                                }
                             },
                         )
                     }

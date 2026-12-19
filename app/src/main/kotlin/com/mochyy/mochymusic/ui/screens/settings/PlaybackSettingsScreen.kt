@@ -1,21 +1,36 @@
 package com.mochyy.mochymusic.ui.screens.settings
 
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.PowerManager
+import android.provider.Settings
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.core.content.getSystemService
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.navigation.NavController
 import com.mochyy.mochymusic.R
 import com.mochyy.mochymusic.constants.DontSkipOnFailureKey
@@ -29,7 +44,8 @@ import com.mochyy.mochymusic.constants.StopPlaybackOnTaskRemovedKey
 import com.mochyy.mochymusic.constants.StreamFailureTimeoutKey
 import com.mochyy.mochymusic.ui.component.DefaultPlayerSeekBarSlider
 import com.mochyy.mochymusic.ui.component.SettingsItem
-import com.mochyy.mochymusic.ui.component.SubSettingsScaffold
+import com.mochyy.mochymusic.ui.component.LazySubSettingsScaffold
+import com.mochyy.mochymusic.ui.component.SettingsHighlight
 import com.mochyy.mochymusic.ui.component.SubSettingsSearchBar
 import com.mochyy.mochymusic.ui.screens.settings.appmanager.showSlotSheet
 import com.mochyy.mochymusic.ui.theme.CircleShape
@@ -42,16 +58,27 @@ const val PlaybackSettingsRoute = "playback_settings"
 fun PlaybackSettingsScreen(navController: NavController) {
     var query by remember { mutableStateOf("") }
 
-    SubSettingsScaffold(
+    // search links need the requested row laid out immediately so it can scroll into view
+    val revealRow = remember { SettingsHighlight.pending != null }
+    LazySubSettingsScaffold(
         title = stringResource(R.string.settings_playback_category),
         onBack = { navController.navigateUp() },
         searchBar = { SubSettingsSearchBar(query = query, onQueryChange = { query = it }) },
     ) {
-        SettingsSection(stringResource(R.string.settings_section_listening), (listeningItems() + upNextItems(navController)).matching(query))
-        SettingsSection(stringResource(R.string.settings_section_failures), failureItems().matching(query))
-        SettingsSection(stringResource(R.string.settings_related), relatedItems(navController).matching(query))
-        Spacer(Modifier.height(140.dp))
+        //main playback settings.
+        item("listening") {
+            SettingsSection(stringResource(R.string.settings_section_listening), (listeningItems() + upNextItems(navController)).matching(query))
+            if (revealRow) PlaybackExtras(navController, query)
+        }
+        if (!revealRow) item("extras") { PlaybackExtras(navController, query) }
+        item("footer") { Spacer(Modifier.height(140.dp)) }
     }
+}
+
+@Composable
+private fun PlaybackExtras(navController: NavController, query: String) {
+    SettingsSection(stringResource(R.string.settings_section_failures), failureItems().matching(query))
+    SettingsSection(stringResource(R.string.settings_related), relatedItems(navController).matching(query))
 }
 
 // where up next comes from once the queue runs out: the app graph's queue slot, in its sheet
@@ -104,6 +131,12 @@ private fun listeningItems(): List<SettingsItem> {
     val (persistentQueue, onPersistentQueueChange) = rememberPreference(PersistentQueueKey, defaultValue = true)
     val (persistentShuffle, onPersistentShuffleChange) = rememberPreference(PersistentShuffleAcrossQueuesKey, defaultValue = true)
     val (skipSilence, onSkipSilenceChange) = rememberPreference(SkipSilenceKey, defaultValue = false)
+    val context = LocalContext.current
+    val batteryScope = rememberCoroutineScope()
+    // asked again on the way back from android's prompt, so the row leaves once it's allowed
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        batteryScope.launch { refreshPlaybackBatteryStatus(context) }
+    }
     return listOf(
         switchItem(
             key = "Keep playing even when closed",
@@ -111,6 +144,16 @@ private fun listeningItems(): List<SettingsItem> {
             icon = painterResource(R.drawable.clear_all),
             checked = !stopOnTaskRemoved,
             onCheckedChange = { onStopOnTaskRemoved(!it) },
+        ),
+        // realme, oppo and xiaomi close a swiped away app even mid song unless it's let off battery optimisation
+        linkItem(
+            key = "Let Mochy run in the background",
+            title = stringResource(R.string.playback_run_in_background),
+            value = stringResource(R.string.playback_run_in_background_desc),
+            icon = rememberVectorPainter(Icons.Rounded.BatteryChargingFull),
+            onClick = { askToRunInBackground(context) },
+            visible = !stopOnTaskRemoved && !batteryUnrestricted,
+            isSubOption = true,
         ),
         switchItem(
             key = "Play alongside other apps",
@@ -156,6 +199,29 @@ private fun listeningItems(): List<SettingsItem> {
             onCheckedChange = onSkipSilenceChange,
         ),
     )
+}
+
+// check from the settings grid so the battery row doesn't push other rows down mid transition
+private var batteryUnrestricted by mutableStateOf(true)
+
+internal suspend fun refreshPlaybackBatteryStatus(context: Context) {
+    batteryUnrestricted = withContext(Dispatchers.IO) {
+        context.getSystemService<PowerManager>()?.isIgnoringBatteryOptimizations(context.packageName) != false
+    }
+}
+
+// android's own allow prompt first, then the battery list or the app's page on phones that hide it
+@SuppressLint("BatteryLife")
+private fun askToRunInBackground(context: Context) {
+    val app = Uri.parse("package:${context.packageName}")
+    val tries = listOf(
+        Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, app),
+        Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
+        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, app),
+    )
+    for (intent in tries) {
+        if (runCatching { context.startActivity(intent) }.isSuccess) return
+    }
 }
 
 @Composable

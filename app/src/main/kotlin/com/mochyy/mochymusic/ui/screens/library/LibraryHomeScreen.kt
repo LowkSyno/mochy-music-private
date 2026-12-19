@@ -23,7 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -41,6 +41,11 @@ import com.mochyy.mochymusic.LocalPlayerAwareWindowInsets
 import com.mochyy.mochymusic.R
 import com.mochyy.mochymusic.LocalPlayerConnection
 import com.mochyy.mochymusic.constants.HideLibraryImportBannerKey
+import com.mochyy.mochymusic.constants.LocalFolderViewKey
+import com.mochyy.mochymusic.viewmodels.LibraryShelfKind
+import com.mochyy.mochymusic.viewmodels.LocalFolders
+import com.mochyy.mochymusic.viewmodels.StorageViewModel
+import com.mochyy.mochymusic.ui.screens.settings.storage.showExportDownloadsSheet
 import com.mochyy.mochymusic.constants.ProfilePicUriKey
 import com.mochyy.mochymusic.db.entities.Song
 import com.mochyy.mochymusic.extensions.toMediaItem
@@ -49,9 +54,12 @@ import com.mochyy.mochymusic.playback.queues.ListQueue
 import com.mochyy.mochymusic.ui.component.GlassState
 import com.mochyy.mochymusic.ui.component.LikedCover
 import com.mochyy.mochymusic.ui.component.LocalMenuState
+import com.mochyy.mochymusic.ui.component.RewrapPillBanner
 import com.mochyy.mochymusic.ui.component.navigateToTab
+import com.mochyy.mochymusic.ui.component.rememberRewrapHero
 import com.mochyy.mochymusic.ui.menu.SongMenu
 import com.mochyy.mochymusic.ui.screens.profiles.rememberProfilePopupAnchor
+import com.mochyy.mochymusic.ui.screens.recap.showRewarpStory
 import com.mochyy.mochymusic.ui.screens.search.SearchAvatar
 import com.mochyy.mochymusic.ui.screens.search.SearchHorizontalPadding
 import com.mochyy.mochymusic.ui.screens.search.rememberCollapseProgress
@@ -63,6 +71,9 @@ import com.mochyy.mochymusic.viewmodels.LocalGenresViewModel
 import com.mochyy.mochymusic.viewmodels.LibraryImportViewModel
 import com.mochyy.mochymusic.module.catalog.SongItem
 import com.mochyy.mochymusic.module.catalog.CatalogItem
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlin.math.ceil
 
 // the biggest a pinned cover gets before another one fits in its row
@@ -80,46 +91,60 @@ fun LibraryHomeScreen(
     val playerConnection = LocalPlayerConnection.current
     val menuState = LocalMenuState.current
 
-    val pinnedItems by viewModel.pinnedItems.collectAsState()
-    val songs by viewModel.songs.collectAsState()
-    val artists by viewModel.artists.collectAsState()
-    val albums by viewModel.albums.collectAsState()
-    val playlists by viewModel.playlists.collectAsState()
-    val likedSongs by viewModel.likedSongs.collectAsState()
-    val importedSources by viewModel.importedSources.collectAsState()
-    val playlistSources by viewModel.playlistSources.collectAsState()
-    val importedAlbums by viewModel.importedAlbums.collectAsState()
-    val importProgress by viewModel.importProgress.collectAsState()
-    val downloads by importViewModel.downloads.collectAsState()
-    val localImports by importViewModel.localImports.collectAsState()
-
     var tab by rememberSaveable { mutableStateOf(LibraryTab.All) }
+    var query by remember { mutableStateOf(TextFieldValue()) }
+    val all = tab == LibraryTab.All
+    val needsLibrary = all || (tab.shelf == null && query.text.isNotBlank())
+    val pinnedItems = if (all) viewModel.pinnedItems.collectAsStateWithLifecycle().value else emptyList()
+    val songs = if (needsLibrary) viewModel.songs.collectAsStateWithLifecycle().value else emptyList()
+    val artists = if (needsLibrary) viewModel.artists.collectAsStateWithLifecycle().value else emptyList()
+    val albums = if (needsLibrary) viewModel.albums.collectAsStateWithLifecycle().value else emptyList()
+    val playlists = if (needsLibrary) viewModel.playlists.collectAsStateWithLifecycle().value else emptyList()
+    val likedSongs = if (all) viewModel.likedSongs.collectAsStateWithLifecycle().value else emptyList()
+    val importProgress = if (all || tab == LibraryTab.Imported) viewModel.importProgress.collectAsStateWithLifecycle() else null
+    val downloads = if (all || tab == LibraryTab.Offline) importViewModel.downloads.collectAsStateWithLifecycle() else null
+    val localImports = if (all || tab == LibraryTab.Local) importViewModel.localImports.collectAsStateWithLifecycle() else null
+
     // only the open tab's shelf is collected; null while it is first read
     val shelfData = tab.shelf?.let { collectShelfTabData(viewModel, it) }
-    val localActions = rememberLocalImportActions(importViewModel)
+    // the offline tab is two shelves, the downloads above the cache
+    val downloadedData = if (tab == LibraryTab.Offline) collectShelfTabData(viewModel, LibraryShelfKind.Downloaded) else null
+    val localActions = if (tab == LibraryTab.Local) rememberLocalImportActions(importViewModel) else null
 
     // read inside the Cached and History tabs' rows only, so playback changes don't recompose this screen
-    val nowPlaying = playerConnection?.mediaMetadata?.collectAsState()
-    val isPlaying = playerConnection?.isEffectivelyPlaying?.collectAsState()
+    val showsPlayback = tab == LibraryTab.Offline || tab == LibraryTab.History
+    val nowPlaying = if (showsPlayback) playerConnection?.mediaMetadata?.collectAsStateWithLifecycle() else null
+    val isPlaying = if (showsPlayback) playerConnection?.isEffectivelyPlaying?.collectAsStateWithLifecycle() else null
 
     // the History and Genres tabs only load once they're opened: one reads every play, the other every local song's genre
     val historyEvents = if (tab == LibraryTab.History) {
-        hiltViewModel<HistoryViewModel>().events.collectAsState().value
+        hiltViewModel<HistoryViewModel>().events.collectAsStateWithLifecycle().value
     } else {
         null
     }
     val genres = if (tab == LibraryTab.Genres) {
-        hiltViewModel<LocalGenresViewModel>().genres.collectAsState().value
+        hiltViewModel<LocalGenresViewModel>().genres.collectAsStateWithLifecycle().value
     } else {
         null
     }
+    // the folder cards and the downloads are only worked out while their tab is open
+    val localFolders = if (tab == LibraryTab.Local) viewModel.localFolders.collectAsStateWithLifecycle().value else LocalFolders.Empty
+    val (folderViewKey, onFolderViewKeyChange) = rememberPreference(LocalFolderViewKey, LocalFolderView.Folders.key)
+    val folderView = LocalFolderView.fromKey(folderViewKey)
+    // the tree's folders opened or closed by hand, a drive starts open and every other folder closed
+    var toggledFolders by remember { mutableStateOf(emptySet<String>()) }
+    val treeRows = remember(localFolders, toggledFolders, folderView) {
+        if (folderView == LocalFolderView.Tree) localFolders.tree?.treeRows(toggledFolders).orEmpty() else emptyList()
+    }
+    // move to local reuses the storage page's export, only looked up while the offline tab is open
+    val storageViewModel = if (tab == LibraryTab.Offline) hiltViewModel<StorageViewModel>() else null
 
     val profilePicStr by rememberPreference(ProfilePicUriKey, defaultValue = "")
     val (hideImportBanner, onHideImportBannerChange) = rememberPreference(HideLibraryImportBannerKey, defaultValue = false)
+    val rewrapCard = if (all) rememberRewrapHero() else null
 
-    var query by remember { mutableStateOf(TextFieldValue()) }
     // filtered off the main thread so typing in a large library never stalls the keyboard frame
-    val results by produceState(
+    val results = if (query.text.isBlank()) emptyList() else produceState<List<CatalogItem>>(
         initialValue = emptyList(),
         query.text,
         songs,
@@ -128,23 +153,36 @@ fun LibraryHomeScreen(
         playlists,
         tab,
         shelfData,
+        downloadedData,
     ) {
         val q = query.text.trim()
-        if (q.isBlank()) {
-            value = emptyList()
-            return@produceState
-        }
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             if (tab.shelf != null) {
-                shelfData?.let { searchShelf(q, it.songs, it.artists, it.albums, it.playlists) }.orEmpty()
+                // offline looks through its downloads and its cache together
+                val shelves = listOfNotNull(downloadedData, shelfData)
+                searchShelf(
+                    q,
+                    shelves.flatMap { it.songs }.distinctBy { it.id },
+                    shelves.flatMap { it.artists }.distinctBy { it.id },
+                    shelves.flatMap { it.albums }.distinctBy { it.key },
+                    shelves.flatMap { it.playlists }.distinctBy { it.id },
+                )
             } else {
                 searchLibrary(q, songs, artists, albums, playlists)
             }
         }
-    }
-    val services = remember(importedSources, playlists, playlistSources, importedAlbums) {
-        importedServices(importedSources, playlists, playlistSources, importedAlbums)
-    }
+    }.value
+    // only the imported tab needs the three import queries and the playlists grouped by source
+    val services = if (tab == LibraryTab.Imported) {
+        val grouped = remember(viewModel) {
+            combine(
+                viewModel.importedSources, viewModel.playlists, viewModel.playlistSources, viewModel.importedAlbums,
+                ::importedServices,
+            ).flowOn(Dispatchers.Default)
+        }
+        val initial = remember { importedServices(emptyList(), emptyList(), emptyMap(), emptyMap()) }
+        grouped.collectAsStateWithLifecycle(initial).value
+    } else emptyList()
 
     val listState = rememberLazyListState()
     val glassState = remember { GlassState() }
@@ -153,7 +191,7 @@ fun LibraryHomeScreen(
 
     val openImportSheet = { menuState.showLibraryImportSheet() }
     val openImportProgress = { navController.navigate(ImportProgressRoute) }
-    val resyncAll = rememberResyncAll(navController)
+    val resyncAll = if (tab == LibraryTab.Imported) rememberResyncAll(navController) else null
     val openTransfer = { kind: TransferKind -> menuState.showTransferSheet(kind, importViewModel) }
 
     Box(modifier = modifier.fillMaxSize()) {
@@ -162,7 +200,7 @@ fun LibraryHomeScreen(
             subtitle = null,
             searchPlaceholder = when (tab) {
                 LibraryTab.Local -> stringResource(R.string.library_local_search)
-                LibraryTab.Cached -> stringResource(R.string.library_cached_search)
+                LibraryTab.Offline -> stringResource(R.string.library_offline_search)
                 else -> stringResource(R.string.library_all_search)
             },
             query = query,
@@ -212,7 +250,8 @@ fun LibraryHomeScreen(
 
             when (tab) {
                 LibraryTab.All -> {
-                    libraryProgressCards(downloads, localImports, openTransfer)
+                    val progress = importProgress?.value ?: return@LibraryScaffold
+                    libraryProgressCards(downloads?.value, localImports?.value, openTransfer)
                     libraryAllTab(
                         pinnedItems = pinnedItems,
                         songs = songs,
@@ -223,10 +262,19 @@ fun LibraryHomeScreen(
                         playlists = playlists.size,
                         playlistCovers = playlists.take(2).flatMap { it.thumbnails },
                         likedSongs = likedSongs,
-                        importBanner = if (!hideImportBanner || importProgress.isRunning) {
+                        rewrapBanner = rewrapCard?.let { card ->
+                            {
+                                RewrapPillBanner(
+                                    card = card,
+                                    onClick = { menuState.showRewarpStory() },
+                                    modifier = Modifier.padding(horizontal = SearchHorizontalPadding),
+                                )
+                            }
+                        },
+                        importBanner = if (!hideImportBanner || progress.isRunning) {
                             {
                                 LibraryImportBanner(
-                                    progress = importProgress,
+                                    progress = progress,
                                     onOpenSheet = openImportSheet,
                                     onOpenProgress = openImportProgress,
                                     onDismiss = { onHideImportBannerChange(true) },
@@ -243,44 +291,48 @@ fun LibraryHomeScreen(
                 }
 
                 LibraryTab.Local -> {
+                    val actions = localActions ?: return@LibraryScaffold
                     val local = shelfData ?: return@LibraryScaffold
-                    libraryProgressCards(downloads, localImports, openTransfer)
+                    libraryProgressCards(null, localImports?.value, openTransfer)
                     libraryLocalTab(
                         data = local,
-                        hasStorageAccess = localActions.hasStorageAccess,
-                        onImport = localActions::importFromPhone,
-                        onScan = localActions::scanPhone,
-                        onManage = {
-                            menuState.showManageLocalSheet(
-                                viewModel = importViewModel,
-                                onRescan = localActions::rescan,
-                                onAddFolder = localActions::pickFolder,
-                                onRemoveFromList = { menuState.showRemoveLocalSheet(local.files, importViewModel) },
-                            )
-                        },
+                        folders = localFolders,
+                        view = folderView,
+                        onViewChange = { onFolderViewKeyChange(it.key) },
+                        treeRows = treeRows,
+                        onToggleFolder = { path -> toggledFolders = if (path in toggledFolders) toggledFolders - path else toggledFolders + path },
+                        hasStorageAccess = actions.hasStorageAccess,
+                        onImport = actions::importFromPhone,
+                        onScan = actions::scanPhone,
+                        onAddFolder = actions::pickFolder,
+                        onManage = { navController.navigate(MusicFoldersRoute) },
                         navController = navController,
                     )
                 }
 
-                LibraryTab.Cached -> {
+                LibraryTab.Offline -> {
                     val cached = shelfData ?: return@LibraryScaffold
-                    libraryCachedTab(
-                        data = cached,
+                    val downloaded = downloadedData ?: return@LibraryScaffold
+                    libraryProgressCards(downloads?.value, null, openTransfer)
+                    libraryOfflineTab(
+                        downloaded = downloaded,
+                        cached = cached,
                         nowPlayingId = { nowPlaying?.value?.id },
                         isPlaying = { isPlaying?.value == true },
-                        onPlay = { song -> playShelf(cached, cached.songs.indexOf(song), playerConnection) },
+                        onPlayCached = { song -> playShelf(cached, cached.songs.indexOf(song), playerConnection) },
                         onMenu = { song ->
                             menuState.show {
                                 SongMenu(originalSong = song, navController = navController, onDismiss = menuState::dismiss)
                             }
                         },
-                        onManage = {
+                        onManageCache = {
                             menuState.showManageCachedSheet(
                                 cachedSongs = cached.songs,
                                 onClearCache = viewModel::clearCache,
                                 onRemove = viewModel::removeFromCache,
                             )
                         },
+                        onMoveToLocal = { storageViewModel?.let { menuState.showExportDownloadsSheet(it, move = true) } },
                         navController = navController,
                     )
                 }
@@ -290,7 +342,7 @@ fun LibraryHomeScreen(
                 LibraryTab.Genres -> libraryGenresTab(genres, navController)
 
                 LibraryTab.Imported -> libraryImportedTab(
-                    importProgress = importProgress,
+                    importProgress = importProgress?.value ?: return@LibraryScaffold,
                     services = services,
                     onOpenImportSheet = openImportSheet,
                     onOpenImportProgress = openImportProgress,
@@ -301,7 +353,7 @@ fun LibraryHomeScreen(
                         menuState.showManageImportsSheet(
                             sources = services.filterNot { it.isEmpty }.map { it.source },
                             viewModel = importViewModel,
-                            onResyncAll = resyncAll,
+                            onResyncAll = resyncAll ?: return@libraryImportedTab,
                         )
                     },
                 )
@@ -310,16 +362,20 @@ fun LibraryHomeScreen(
     }
 }
 
-/** The download and local import cards; each only shows while its job runs. */
+/** The download and local import cards; each only shows while its job runs, and a tab passes only the ones that belong on it. */
 private fun LazyListScope.libraryProgressCards(
-    downloads: TransferBatch,
-    localImports: TransferBatch,
+    downloads: TransferBatch?,
+    localImports: TransferBatch?,
     onOpen: (TransferKind) -> Unit,
 ) {
     item(key = "progress_cards") {
         Column(modifier = Modifier.padding(horizontal = SearchHorizontalPadding)) {
-            LibraryProgressCard(stringResource(TransferKind.Downloads.title), downloads, onClick = { onOpen(TransferKind.Downloads) })
-            LibraryProgressCard(stringResource(TransferKind.LocalImport.title), localImports, onClick = { onOpen(TransferKind.LocalImport) })
+            if (downloads != null) {
+                LibraryProgressCard(stringResource(TransferKind.Downloads.title), downloads, onClick = { onOpen(TransferKind.Downloads) })
+            }
+            if (localImports != null) {
+                LibraryProgressCard(stringResource(TransferKind.LocalImport.title), localImports, onClick = { onOpen(TransferKind.LocalImport) })
+            }
         }
     }
 }
@@ -334,11 +390,18 @@ private fun LazyListScope.libraryAllTab(
     playlists: Int,
     playlistCovers: List<String?>,
     likedSongs: List<Song>,
+    rewrapBanner: (@Composable () -> Unit)?,
     importBanner: (@Composable () -> Unit)?,
     onOpen: (CatalogItem) -> Unit,
     onUnpin: (String) -> Unit,
     navController: NavController,
 ) {
+    if (rewrapBanner != null) {
+        item(key = "rewrap_banner") {
+            rewrapBanner()
+            Spacer(modifier = Modifier.height(14.dp))
+        }
+    }
     // even in a library with nothing in it since that's when it matters most, it opens the import sheet and is the import's progress bar while one runs
     if (importBanner != null) {
         item(key = "import_banner") {
@@ -366,25 +429,28 @@ private fun LazyListScope.libraryAllTab(
             Spacer(modifier = Modifier.height(16.dp))
         }
         item(key = "pinned_grid") {
-            // chunked rows rather than a nested lazy grid, a scrolling grid inside a scrolling column has no bounded height and nine items never need their own scroller
-            BoxWithConstraints(modifier = Modifier.fillMaxWidth().padding(horizontal = SearchHorizontalPadding)) {
-                // three across on a phone held upright; on its side three filled the width and each tile was taller than the screen
-                val columns = ceil((maxWidth + PinnedGap) / (PinnedTileMax + PinnedGap)).toInt().coerceIn(3, 9)
-                Column(verticalArrangement = Arrangement.spacedBy(PinnedGap)) {
-                    pinnedItems.take(9).chunked(columns).forEach { row ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(PinnedGap)) {
-                            row.forEach { item ->
-                                LibraryPinnedTile(
-                                    thumbnailUrl = item.thumbnail,
-                                    sharedElementKey = com.mochyy.mochymusic.ui.component.coverTransitionKey(item),
-                                    onClick = { onOpen(item) },
-                                    onLongClick = { onUnpin(item.id) },
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
-                            // Keeps the last row's tiles the same size as a full row's.
-                            repeat(columns - row.size) { Spacer(modifier = Modifier.weight(1f)) }
+            val contentWidth = with(androidx.compose.ui.platform.LocalDensity.current) {
+                androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width.toDp()
+            } - SearchHorizontalPadding * 2
+            // three across on a phone held upright; on its side three filled the width and each tile was taller than the screen
+            val columns = ceil((contentWidth + PinnedGap) / (PinnedTileMax + PinnedGap)).toInt().coerceIn(3, 9)
+            Column(
+                verticalArrangement = Arrangement.spacedBy(PinnedGap),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = SearchHorizontalPadding),
+            ) {
+                pinnedItems.take(9).chunked(columns).forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(PinnedGap)) {
+                        row.forEach { item ->
+                            LibraryPinnedTile(
+                                thumbnailUrl = item.thumbnail,
+                                sharedElementKey = com.mochyy.mochymusic.ui.component.coverTransitionKey(item),
+                                onClick = { onOpen(item) },
+                                onLongClick = { onUnpin(item.id) },
+                                modifier = Modifier.weight(1f),
+                            )
                         }
+                        // Keeps the last row's tiles the same size as a full row's.
+                        repeat(columns - row.size) { Spacer(modifier = Modifier.weight(1f)) }
                     }
                 }
             }

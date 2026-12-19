@@ -2,6 +2,7 @@
 
 package com.mochyy.mochymusic.playback
 
+import timber.log.Timber
 import coil3.SingletonImageLoader
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
@@ -54,7 +55,9 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Runnable
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.snapshots.Snapshot
+import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
@@ -72,7 +75,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import java.time.LocalDateTime
-import java.util.concurrent.Executor
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -97,7 +99,9 @@ constructor(
     // the providers each song's download already failed from, so its next try goes further down the download order
     private val failedProviders = java.util.concurrent.ConcurrentHashMap<String, Set<String>>()
 
-    // short reason shown in the download sheet when a song fails, cleared as soon as it tries again
+    // A pending retry remains part of the batch, including while backing off.
+    private val recovering = java.util.concurrent.ConcurrentHashMap<String, Download>()
+    private val recoveryAttempts = java.util.concurrent.ConcurrentHashMap<String, Int>()
     private val failureReasons = java.util.concurrent.ConcurrentHashMap<String, String>()
 
     /** Per-track stream request headers, so a cached url is replayed with its client's Origin. */
@@ -115,6 +119,9 @@ constructor(
 
     val downloads = MutableStateFlow<Map<String, Download>>(emptyMap())
 
+    // compose-observable per-song download state for O(1) row badge lookups without per-row flow collectors
+    val downloadStates = mutableStateMapOf<String, Int>()
+
     private val _batch = MutableStateFlow(TransferBatch())
 
     // the songs downloaded since the last time nothing was downloading with how far each has got, for the library's progress card and sheet, a finished batch stays until the next download starts so the sheet can still save it as a playlist
@@ -123,7 +130,7 @@ constructor(
     // straight from the network and never through the player's cache, the cached stream is often another format than the download asks for and gluing the two made a song that played a few seconds then went silent
     private val dataSourceFactory =
         ResolvingDataSource.Factory(
-            com.mochyy.mochymusic.link.LanHttpDataSource.Factory(
+            ModuleStreamFactory.downloads(com.mochyy.mochymusic.link.LanHttpDataSource.Factory(
                 OkHttpDataSource.Factory(
                     com.mochyy.mochymusic.utils.AppProxy.sharedClient.newBuilder()
                         .dns(object : Dns {
@@ -138,7 +145,7 @@ constructor(
                         })
                         .build(),
                 ),
-            ),
+            )),
         ) { dataSpec ->
             val mediaId = dataSpec.key ?: error("No media id")
 
@@ -157,6 +164,8 @@ constructor(
             moduleDownload(mediaId)?.let { found ->
                 return@Factory dataSpec.buildUpon()
                     .setUri(found.url.toUri())
+                    .setCustomData(if (com.mochyy.mochymusic.modules.security.ModuleTraffic.restricted(found.providerId))
+                        ModuleStreamFactory(found.providerId, found.url, found.headers) else null)
                     .setHttpRequestHeaders(dataSpec.httpRequestHeaders + found.headers)
                     .build()
             }
@@ -252,7 +261,7 @@ constructor(
             databaseProvider,
             downloadCache,
             dataSourceFactory,
-            Executor(Runnable::run)
+            Dispatchers.IO.asExecutor()
         ).apply {
             maxParallelDownloads = 3
             addListener(
@@ -262,9 +271,17 @@ constructor(
                         download: Download,
                         finalException: Exception?,
                     ) {
+                        val id = download.request.id
+                        val state = download.state
+                        if (state == Download.STATE_FAILED) recovering[id] = download else recovering.remove(id)
                         downloads.update { map ->
                             map.toMutableMap().apply {
-                                set(download.request.id, download)
+                                set(id, download)
+                            }
+                        }
+                        Snapshot.withMutableSnapshot {
+                            if (downloadStates[id] != state) {
+                                downloadStates[id] = state
                             }
                         }
 
@@ -275,6 +292,7 @@ constructor(
                                     failureReasons.remove(download.request.id)
                                 }
                                 Download.STATE_COMPLETED -> {
+                                    recoveryAttempts.remove(id)
                                     database.markDownloaded(download.request.id, LocalDateTime.now())
                                     recordDownloadedLength(download)
                                     moduleDownloads.remove(download.request.id)
@@ -283,12 +301,32 @@ constructor(
                                     downloadItags.remove(download.request.id)
                                     saveLyrics(download.request.id)
                                 }
-                                Download.STATE_FAILED -> {
-                                    database.updateDownloadedInfo(download.request.id, false, null)
-                                    failureReasons[download.request.id] = friendlyFailureReason(finalException)
-                                    forgetStream(download.request.id)
+                                Download.STATE_FAILED -> try {
+                                    if (downloads.value[id] !== download) return@launch
+                                    database.updateDownloadedInfo(id, false, null)
+                                    val reason = friendlyFailureReason(finalException)
+                                    failureReasons[id] = appContext.getString(reason)
+                                    if (downloads.value[id] !== download) return@launch
+                                    forgetStream(id)
+                                    // Media3 already retried the original URL. Re-resolve from byte zero
+                                    // so a fresh provider cannot append another encoding to a partial file.
+                                    if (reason != R.string.lib_transfer_failed_storage &&
+                                        reason != R.string.lib_transfer_failed_unplugged &&
+                                        !id.startsWith("LOCAL_") && !OfflineMode.isOn) {
+                                        val attempt = recoveryAttempts.merge(id, 1, Int::plus) ?: 1
+                                        if (attempt <= 2) {
+                                            delay(1500L * attempt)
+                                            kotlinx.coroutines.withContext(Dispatchers.Main) {
+                                                if (recovering[id] === download && downloads.value[id] === download && !OfflineMode.isOn && !downloadManager.downloadsPaused) {
+                                                    downloadManager.addDownload(download.request)
+                                                }
+                                            }
+                                        } else recoveryAttempts.remove(id)
+                                    }
                                     // kept by R8 in release builds, unlike Timber: the reason is the only clue
                                     android.util.Log.w(LOG_TAG, "Download of ${download.request.id} failed", finalException)
+                                } finally {
+                                    recovering.remove(id, download)
                                 }
                                 Download.STATE_STOPPED,
                                 Download.STATE_REMOVING -> {
@@ -307,6 +345,9 @@ constructor(
                         downloads.update { map ->
                             if (id in map) map.toMutableMap().apply { remove(id) } else map
                         }
+                        Snapshot.withMutableSnapshot {
+                            downloadStates.remove(id)
+                        }
                         clearRetryState(id)
                     }
                 }
@@ -314,14 +355,28 @@ constructor(
         }
 
     init {
-        val result = mutableMapOf<String, Download>()
-        // close the sqlite cursor once the initial download map is loaded
-        downloadManager.downloadIndex.getDownloads().use { cursor ->
-            while (cursor.moveToNext()) {
-                result[cursor.download.request.id] = cursor.download
+        // load initial download index off the main thread so activity creation skips a full sqlite cursor scan
+        scope.launch(Dispatchers.IO) {
+            val result = mutableMapOf<String, Download>()
+            val initialStates = mutableMapOf<String, Int>()
+            runCatching {
+                downloadManager.downloadIndex.getDownloads().use { cursor ->
+                    while (cursor.moveToNext()) {
+                        val download = cursor.download
+                        result[download.request.id] = download
+                        initialStates[download.request.id] = download.state
+                    }
+                }
+            }
+            downloads.update { live ->
+                if (live.isEmpty()) result else result + live
+            }
+            Snapshot.withMutableSnapshot {
+                for ((id, st) in initialStates) {
+                    if (id !in downloadStates) downloadStates[id] = st
+                }
             }
         }
-        downloads.value = result
 
         // drop expired stream urls and stale retry state when the ui hides and nothing is downloading
         com.mochyy.mochymusic.utils.AppMemory.register { level ->
@@ -374,6 +429,8 @@ constructor(
 
     // a cancelled or removed download drops all cached urls and failed providers so a retry starts fresh
     private fun clearRetryState(mediaId: String) {
+        recovering.remove(mediaId)
+        recoveryAttempts.remove(mediaId)
         songUrlCache.remove(mediaId)
         songStreamHeaders.remove(mediaId)
         downloadItags.remove(mediaId)
@@ -382,29 +439,77 @@ constructor(
         failureReasons.remove(mediaId)
     }
 
+    // The service owns this same manager. Wake it once, then post commands in
+    // small groups so a thousand-song playlist doesn't launch a thousand intents.
+    private var batchGeneration = 0
+
+    fun updatePlaylistDownloads(tracks: List<Pair<String, String>>, state: Int) {
+        val generation = batchGeneration
+        scope.launch(Dispatchers.Main.immediate) {
+            val remove = state == Download.STATE_COMPLETED || state == Download.STATE_DOWNLOADING
+            var submitted = 0
+            val seen = HashSet<String>()
+            for ((id, title) in tracks) {
+                if (generation != batchGeneration) break
+                if (id.startsWith("LOCAL_") || !seen.add(id)) continue
+                val existing = downloads.value[id]
+                if (remove) {
+                    if (state != Download.STATE_COMPLETED && existing?.state == Download.STATE_COMPLETED) continue
+                    recovering.remove(id)
+                    downloadManager.removeDownload(id)
+                } else {
+                    if (existing?.isUnderWay == true || existing?.state == Download.STATE_COMPLETED || recovering.containsKey(id)) continue
+                    val request = androidx.media3.exoplayer.offline.DownloadRequest.Builder(id, id.toUri())
+                        .setCustomCacheKey(id).setData(title.toByteArray()).build()
+                    if (submitted == 0) runCatching {
+                        androidx.media3.exoplayer.offline.DownloadService.start(appContext, ExoDownloadService::class.java)
+                    }.onFailure { Timber.w(it, "Could not start download service") }
+                    downloadManager.addDownload(request)
+                }
+                if (++submitted % 16 == 0) kotlinx.coroutines.yield()
+            }
+        }
+    }
+
+    fun cancelPendingRetries() {
+        batchGeneration++
+        recovering.clear()
+        recoveryAttempts.clear()
+    }
+
+    fun retryFailures(batch: TransferBatch) {
+        if (OfflineMode.isOn) return
+        val failed = batch.items.mapNotNull { item ->
+            if (item.state != TransferState.Failed || downloads.value[item.key]?.state != Download.STATE_FAILED) return@mapNotNull null
+            recoveryAttempts.remove(item.key)
+            item.key to item.title
+        }
+        updatePlaylistDownloads(failed, Download.STATE_STOPPED)
+    }
+
     // turn the raw download exception into a short reason the user can act on in the progress sheet
-    private fun friendlyFailureReason(error: Exception?): String {
-        if (OfflineMode.isOn) return appContext.getString(R.string.lib_transfer_failed_offline)
+    private fun friendlyFailureReason(error: Exception?): Int {
+        if (OfflineMode.isOn) return R.string.lib_transfer_failed_offline
         val chain = generateSequence<Throwable>(error) { it.cause }.take(6).toList()
         if (chain.any { it is java.net.UnknownHostException || it is java.net.ConnectException || it is java.net.SocketTimeoutException || it is java.net.NoRouteToHostException }) {
-            return appContext.getString(R.string.lib_transfer_failed_offline)
+            return R.string.lib_transfer_failed_offline
         }
         if (chain.any { it is HttpDataSource.InvalidResponseCodeException && it.responseCode in setOf(403, 404, 410) }) {
-            return appContext.getString(R.string.lib_transfer_failed_unavailable)
+            return R.string.lib_transfer_failed_unavailable
         }
         val msg = chain.mapNotNull { it.message?.lowercase() }.joinToString(" ")
         return when {
-            "enospc" in msg || "no space" in msg -> appContext.getString(R.string.lib_transfer_failed_storage)
-            "unplugged" in msg -> appContext.getString(R.string.lib_transfer_failed_unplugged)
-            "no source" in msg || "no provider" in msg || "essentials" in msg -> appContext.getString(R.string.lib_transfer_failed_no_source)
-            "403" in msg || "404" in msg || "410" in msg || "unavailable" in msg || "expired" in msg -> appContext.getString(R.string.lib_transfer_failed_unavailable)
-            else -> appContext.getString(R.string.lib_transfer_failed)
+            "enospc" in msg || "no space" in msg -> R.string.lib_transfer_failed_storage
+            "unplugged" in msg -> R.string.lib_transfer_failed_unplugged
+            "no source" in msg || "no provider" in msg || "essentials" in msg -> R.string.lib_transfer_failed_no_source
+            "403" in msg || "404" in msg || "410" in msg || "unavailable" in msg || "expired" in msg -> R.string.lib_transfer_failed_unavailable
+            else -> R.string.lib_transfer_failed
         }
     }
 
     /** the first module in the download order with a whole file of [mediaId]; null when youtube comes first or nothing else has it */
     private fun moduleDownload(mediaId: String): ModuleDownload? {
-        moduleDownloads[mediaId]?.let { return it }
+        moduleDownloads[mediaId]?.takeIf { sourceModules.isUsableForDownload(it.providerId) }?.let { return it }
         val song = runBlocking(Dispatchers.IO) { database.song(mediaId).first() } ?: return null
         val track = TrackQuery(
             title = song.song.title,
@@ -413,7 +518,11 @@ constructor(
             durationMs = song.song.duration.takeIf { it > 0 }?.times(1000L),
             videoId = youtubeIdOrNull(mediaId),
         )
-        val route = runBlocking(Dispatchers.IO) { sourceModules.downloadRoute(track, failedProviders[mediaId].orEmpty()) }
+        val route = runBlocking(Dispatchers.IO) {
+            if (mediaId.startsWith(com.mochyy.mochymusic.modules.web.ProviderCatalog.prefix)) {
+                sourceModules.exact(mediaId, track, download = true) ?: throw java.io.IOException("Provider download unavailable")
+            } else sourceModules.downloadRoute(track, failedProviders[mediaId].orEmpty())
+        }
         val (module, stream) = route as? SourceModules.Route.Module ?: return null
         val (mimeType, codecs) = savedFormatOf(stream.codec)
 
@@ -460,7 +569,7 @@ constructor(
             if (stored?.stillStands() == true) return
             val song = database.song(songId).first() ?: return
             val found = runCatching { lyricsHelper.getLyrics(song.toMediaMetadata()) }.getOrNull() ?: return
-            if (found.provider == LyricsHelper.NoConnectionProvider) return
+            if (!LyricsHelper.shouldCache(found)) return
             database.query { upsert(LyricsEntity.fromLookup(songId, found.lyrics, found.provider)) }
         }
     }
@@ -482,27 +591,31 @@ constructor(
     // polls active download progress only while a ui screen is actually observing _batch, avoiding 500 ms main-thread hops in background
     private suspend fun followBatches() {
         while (true) {
-            downloads.first { map -> map.values.any { it.isUnderWay } }
-            val ids = LinkedHashSet<String>()
+            val initial = downloads.first { map -> map.values.any { it.isUnderWay } }
+            val ids = initial.values.filter { it.isUnderWay }.mapTo(LinkedHashSet()) { it.request.id }
             val songs = HashMap<String, com.mochyy.mochymusic.db.entities.Song?>()
             while (true) {
                 if (_batch.subscriptionCount.value == 0) {
                     _batch.subscriptionCount.first { it > 0 }
-                    if (downloads.value.values.none { it.isUnderWay }) break
                 }
                 // the manager may only be read on the thread it was made on
                 val running = kotlinx.coroutines.withContext(Dispatchers.Main) {
                     downloadManager.currentDownloads.filter { it.isUnderWay }
                 }
-                running.forEach { ids += it.request.id }
+                val byId = running.associateBy { it.request.id }
+                ids.addAll(byId.keys)
+                ids.addAll(recovering.keys)
                 val known = downloads.value
                 // cancelled or deleted part way: it leaves the batch rather than showing as failed
                 ids.retainAll { id -> known[id]?.state.let { it != null && it != Download.STATE_REMOVING } }
-                ids.forEach { id -> if (id !in songs) songs[id] = database.song(id).first() }
+                ids.filterNot(songs::containsKey).chunked(500).forEach { chunk ->
+                    val loaded = database.getSongsByIds(chunk).associateBy { it.id }
+                    chunk.forEach { id -> songs[id] = loaded[id] }
+                }
                 _batch.value = TransferBatch(
-                    ids.map { id -> transferItem(id, running.firstOrNull { it.request.id == id } ?: known[id], songs[id]) },
+                    ids.map { id -> transferItem(id, byId[id] ?: known[id], songs[id]) },
                 )
-                if (running.isEmpty()) break
+                if (running.isEmpty() && recovering.isEmpty()) break
                 delay(500)
             }
             // a batch that ended on an out-of-date entry in downloads can't spin this loop
@@ -562,6 +675,7 @@ constructor(
                 Download.STATE_COMPLETED -> TransferState.Done
                 Download.STATE_DOWNLOADING -> TransferState.Running
                 Download.STATE_QUEUED, Download.STATE_RESTARTING -> TransferState.Waiting
+                Download.STATE_FAILED -> if (recovering.containsKey(id)) TransferState.Waiting else TransferState.Failed
                 else -> TransferState.Failed
             },
             // unknown until the server says how big the file is

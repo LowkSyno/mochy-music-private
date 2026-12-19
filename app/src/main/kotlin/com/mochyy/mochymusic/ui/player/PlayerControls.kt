@@ -53,6 +53,8 @@ import com.mochyy.mochymusic.LocalPlayerConnection
 import com.mochyy.mochymusic.R
 import com.mochyy.mochymusic.constants.PlayerHorizontalPadding
 import com.mochyy.mochymusic.extensions.togglePlayPause
+import com.mochyy.mochymusic.ui.component.HapticCue
+import com.mochyy.mochymusic.ui.component.LocalMochyHaptics
 import com.mochyy.mochymusic.ui.component.tapOrHold
 import com.mochyy.mochymusic.ui.player.flagship.AnimatedPlayGlyph
 import com.mochyy.mochymusic.ui.player.flagship.AnimatedSkipGlyph
@@ -264,6 +266,7 @@ internal fun AnimatedPressScaleSkipButton(
     var trigger by remember { mutableIntStateOf(0) }
     val cycle = remember { SkipCycleState() }
     val scope = rememberCoroutineScope()
+    val haptics = LocalMochyHaptics.current
     var holding by remember { mutableStateOf(false) }
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
@@ -306,6 +309,7 @@ internal fun AnimatedPressScaleSkipButton(
             .tapOrHold(
                 enabled = enabled,
                 onTap = {
+                    haptics.play(HapticCue.SKIP)
                     trigger++
                     if (flagshipGlyph) scope.launch { cycle.step() }
                     onClick()
@@ -384,6 +388,7 @@ internal fun AnimatedPressScalePlayPauseButton(
     // the flagship's squash and bounce in place of the morphing icon; the turntable wears it, the classic keeps its own
     flagshipGlyph: Boolean = false,
 ) {
+    val haptics = LocalMochyHaptics.current
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
@@ -406,7 +411,10 @@ internal fun AnimatedPressScalePlayPauseButton(
                 enabled = enabled,
                 indication = RemoteFocus,
                 interactionSource = interactionSource,
-                onClick = onClick
+                onClick = {
+                    haptics.play(if (isPlaying && playbackState != Player.STATE_ENDED) HapticCue.PAUSE else HapticCue.PLAY)
+                    onClick()
+                }
             )
     ) {
         if (playbackState == Player.STATE_ENDED) {
