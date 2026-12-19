@@ -633,15 +633,7 @@ private fun PagePreview(look: AlbumLook, title: String, artist: String, year: In
                     } else {
                         AsyncImage(model = coverUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                         // a song's moving background plays over the cover once it's loaded, like on the page
-                        look.artLoop?.let { url ->
-                            com.mochyy.mochymusic.ui.player.CanvasArtworkPlayer(
-                                primaryUrl = url,
-                                fallbackUrl = null,
-                                isPlaying = true,
-                                modifier = Modifier.fillMaxSize(),
-                                light = true,
-                            )
-                        }
+                        look.artLoop?.let { url -> LoopPreview(url, Modifier.fillMaxSize()) }
                     }
                 }
             }
@@ -929,14 +921,12 @@ private fun ThemeSongSheet(tracks: List<ReTrack>, current: String?, onPick: (ReT
 }
 
 /**
- * one of the album's songs' moving backgrounds (its canvas loop, the one the player shows) as the page's artwork. it's
- * looked up the moment you tap, through the canvas sources set in settings
+ * one of the album's songs' moving backgrounds (its canvas loop, the one the player shows) as the page's artwork. every
+ * song is looked up as the sheet opens, through the canvas sources set in settings, so you can see which ones have one
  */
 @Composable
 private fun SongLoopSheet(tracks: List<ReTrack>, current: String?, album: String, albumArtist: String, onPick: (String, String) -> Unit) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var looking by remember { mutableStateOf<String?>(null) }
     SheetTitle("Song loop", "Use a song's moving background, the loop the player shows, as the page's artwork")
     if (com.mochyy.mochymusic.backend.CanvasBackend.providers.isEmpty() || com.mochyy.mochymusic.ui.player.canvasSources(context).isEmpty()) {
         Text(
@@ -947,14 +937,16 @@ private fun SongLoopSheet(tracks: List<ReTrack>, current: String?, album: String
         )
         return
     }
-    LazyColumn(Modifier.heightIn(max = 440.dp)) {
-        items(tracks) { t ->
-            SongPick(if (looking == t.id) "${t.title}  ·  looking…" else t.title, t.title == current) {
-                if (looking != null) return@SongPick
-                looking = t.id
-                scope.launch {
-                    val storefront = java.util.Locale.getDefault().country.takeIf { it.length == 2 }?.lowercase(java.util.Locale.ROOT) ?: "us"
-                    val found = runCatching {
+    // song id → its loop, "" for none; missing while it's still being looked up
+    val loops = remember { androidx.compose.runtime.mutableStateMapOf<String, String>() }
+    LaunchedEffect(tracks) {
+        val storefront = java.util.Locale.getDefault().country.takeIf { it.length == 2 }?.lowercase(java.util.Locale.ROOT) ?: "us"
+        val gate = kotlinx.coroutines.sync.Semaphore(3)
+        tracks.filter { it.id !in loops }.forEach { t ->
+            launch {
+                gate.acquire()
+                try {
+                    val found = try {
                         com.mochyy.mochymusic.ui.player.findCanvas(
                             context = context,
                             title = t.title,
@@ -962,15 +954,66 @@ private fun SongLoopSheet(tracks: List<ReTrack>, current: String?, album: String
                             album = album,
                             storefront = storefront,
                             durationSec = t.seconds,
-                        )
-                    }.getOrNull()?.preferredAnimationUrl
-                    looking = null
-                    if (found.isNullOrBlank()) {
-                        TopToaster.show("${t.title} has no moving background", iconRes = R.drawable.image)
-                    } else {
-                        onPick(found, t.title)
+                        )?.preferredAnimationUrl
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        null
+                    }
+                    loops[t.id] = found.orEmpty()
+                } finally {
+                    gate.release()
+                }
+            }
+        }
+    }
+    val checked = tracks.count { it.id in loops }
+    val withLoop = tracks.count { !loops[it.id].isNullOrEmpty() }
+    Text(
+        when {
+            checked < tracks.size -> "Looking… $checked of ${tracks.size}"
+            withLoop == 0 -> "None of these songs have a moving background on your canvas sources. Try Moving or YouTube instead"
+            else -> "$withLoop of ${tracks.size} have one"
+        },
+        color = EditorMuted,
+        fontSize = 12.sp,
+        modifier = Modifier.padding(bottom = 8.dp),
+    )
+    LazyColumn(Modifier.heightIn(max = 440.dp)) {
+        items(tracks, key = { it.id }) { t ->
+            val loop = loops[t.id]
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(if (t.title == current) Color.White.copy(alpha = 0.12f) else Color.Transparent)
+                    .clickable(enabled = !loop.isNullOrEmpty()) {
+                        val url = loop ?: return@clickable
+                        onPick(url, t.title)
                         TopToaster.show("Using ${t.title}'s moving background", iconRes = R.drawable.check)
                     }
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+            ) {
+                Text(
+                    t.title,
+                    fontSize = 15.sp,
+                    color = if (loop == "") EditorMuted else Color.White,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.width(10.dp))
+                when {
+                    loop == null -> Text("…", color = EditorMuted, fontSize = 13.sp)
+                    loop.isEmpty() -> Text("No loop", color = EditorMuted, fontSize = 12.sp)
+                    else -> Text(
+                        "Moving",
+                        color = Color.Black,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.clip(CircleShape).background(Color.White).padding(horizontal = 9.dp, vertical = 3.dp),
+                    )
                 }
             }
         }

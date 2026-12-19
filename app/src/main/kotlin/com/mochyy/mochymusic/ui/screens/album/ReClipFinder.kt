@@ -244,15 +244,23 @@ internal fun ClipFinder(
             value = listOf(FoundClip(id, "From your link", "https://i.ytimg.com/vi/$id/hqdefault.jpg", null))
             return@produceState
         }
+        val cap = if (longer) use.longest * 5 else use.longest
+        // all of youtube first, in its own order: logos and intros are ordinary uploads youtube music never shows
+        val web = YouTubeClipSearch.search(text, short = use == ClipUse.LOGO && !longer)
+            ?.filter { (it.seconds ?: 0) <= cap }
+            ?.map { FoundClip(it.videoId, it.title, it.thumbnail, it.seconds) }
+        if (!web.isNullOrEmpty()) {
+            value = web
+            return@produceState
+        }
+        // youtube's search didn't answer: youtube music's video search, which at least finds music videos
         val found = withContext(Dispatchers.IO) {
             runCatching {
                 CatalogBackend.search(text, SearchFilter.FILTER_VIDEO).getOrNull()?.items.orEmpty().filterIsInstance<SongItem>()
             }.getOrNull().orEmpty()
         }
-        val cap = if (longer) use.longest * 5 else use.longest
         value = found
             .filter { (it.duration ?: 0) <= cap }
-            .sortedBy { it.duration ?: Int.MAX_VALUE }
             .map { FoundClip(it.id, it.title, it.thumbnail, it.duration) }
     }
 
@@ -454,8 +462,20 @@ private fun ClipCard(clip: FoundClip, on: Boolean, onClick: () -> Unit) {
 @Composable
 private fun StreamPreview(videoId: String, modifier: Modifier) {
     val context = LocalContext.current
-    val streams by produceState<VideoStreams?>(null, videoId) { value = ReClips.streamsFor(videoId) }
-    val s = streams ?: return
+    // first: still asking; second: the streams, null when youtube wouldn't hand them out
+    val asked by produceState<Pair<Boolean, VideoStreams?>>(false to null, videoId) { value = true to ReClips.streamsFor(videoId) }
+    val s = asked.second
+    if (s == null) {
+        Box(modifier, contentAlignment = Alignment.Center) {
+            Text(
+                if (asked.first) "This one won't play here, try another" else "Loading…",
+                color = Color.White,
+                fontSize = 13.sp,
+                modifier = Modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.65f)).padding(horizontal = 12.dp, vertical = 6.dp),
+            )
+        }
+        return
+    }
     val track = remember(s) { s.trackFor(360) } ?: return
     var aspect by remember(videoId) { mutableFloatStateOf(16f / 9f) }
     var ready by remember(videoId) { mutableStateOf(false) }
@@ -514,4 +534,56 @@ internal suspend fun clipLength(path: String): Long = withContext(Dispatchers.IO
             r.release()
         }
     }.getOrDefault(0L)
+}
+
+/**
+ * a song's moving background (a link, an mp4 or a stream playlist) looping muted in the ReEditor's preview. the page
+ * itself plays it on the canvas player; this one keeps going while a sheet is open over the editor
+ */
+@Composable
+internal fun LoopPreview(url: String, modifier: Modifier) {
+    val context = LocalContext.current
+    var aspect by remember(url) { mutableFloatStateOf(0f) }
+    var ready by remember(url) { mutableStateOf(false) }
+    val player = remember(url) {
+        val http = OkHttpDataSource.Factory(AppProxy.sharedClient)
+        ExoPlayer.Builder(context)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(context, http)))
+            .build()
+            .apply {
+                volume = 0f
+                repeatMode = Player.REPEAT_MODE_ONE
+                setMediaItem(MediaItem.Builder().setUri(url).setMimeType(com.mochyy.mochymusic.ui.player.canvasMimeType(url)).build())
+                playWhenReady = true
+                prepare()
+            }
+    }
+    DisposableEffect(player) {
+        val listener = object : Player.Listener {
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                if (videoSize.width > 0 && videoSize.height > 0) aspect = videoSize.width * videoSize.pixelWidthHeightRatio / videoSize.height
+            }
+
+            override fun onRenderedFirstFrame() {
+                ready = true
+            }
+        }
+        player.addListener(listener)
+        onDispose {
+            player.removeListener(listener)
+            player.release()
+        }
+    }
+    BoxWithConstraints(modifier.graphicsLayer { alpha = if (ready) 1f else 0f }, contentAlignment = Alignment.Center) {
+        val a = aspect
+        if (a <= 0f) return@BoxWithConstraints
+        val box = maxWidth / maxHeight
+        // cropped to fill, like the page's band
+        val (w, h) = if (a >= box) (maxHeight * a) to maxHeight else maxWidth to (maxWidth / a)
+        AndroidView(
+            factory = { ctx -> TextureView(ctx).also { player.setVideoTextureView(it) } },
+            onRelease = { player.clearVideoTextureView(it) },
+            modifier = Modifier.requiredSize(w, h),
+        )
+    }
 }
