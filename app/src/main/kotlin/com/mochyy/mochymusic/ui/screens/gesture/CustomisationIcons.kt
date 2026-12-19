@@ -243,9 +243,11 @@ private fun FamilyIcons(
                 TileLabel(text = stringResource(icon.label), picked = icon == picked)
             }
         }
-        val custom = AppIcon.custom(family, customColor)
-        IconTile(icon = custom, art = art, picked = custom == picked, onClick = { onPick(custom) }) {
-            CustomizeButton(open = customizing, onClick = onCustomize)
+        if (family.customizable) {
+            val custom = AppIcon.custom(family, customColor)
+            IconTile(icon = custom, art = art, picked = custom == picked, onClick = { onPick(custom) }) {
+                CustomizeButton(open = customizing, onClick = onCustomize)
+            }
         }
     }
     AnimatedVisibility(
@@ -289,7 +291,14 @@ private fun IconArt(icon: AppIcon, painter: Painter, picked: Boolean, modifier: 
         modifier = modifier
             .size(TileSize)
             .clip(TileShape)
-            .drawBehind { drawRect(fill) }
+            .drawBehind {
+                val gradient = icon.gradient
+                if (gradient != null) {
+                    drawRect(androidx.compose.ui.graphics.Brush.linearGradient(gradient.map { Color(it) }, start = androidx.compose.ui.geometry.Offset.Zero, end = androidx.compose.ui.geometry.Offset(size.width, size.height)))
+                } else {
+                    drawRect(fill)
+                }
+            }
             .border(if (picked) 2.dp else 1.dp, ring, TileShape),
     ) {
         Image(

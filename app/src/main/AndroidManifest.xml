@@ -1058,6 +1058,135 @@
                 android:name="android.app.shortcuts"
                 android:resource="@xml/shortcuts" />
         </activity-alias>
+        <!-- act 2: the re:play glow icons, the mark on a gradient -->
+        <activity-alias
+            android:name=".IconGlowSunset"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/app_icon_glow_sunset"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/app_icon_glow_sunset"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias
+            android:name=".IconGlowAurora"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/app_icon_glow_aurora"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/app_icon_glow_aurora"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias
+            android:name=".IconGlowOcean"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/app_icon_glow_ocean"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/app_icon_glow_ocean"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias
+            android:name=".IconGlowNeon"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/app_icon_glow_neon"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/app_icon_glow_neon"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias
+            android:name=".IconGlowEmber"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/app_icon_glow_ember"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/app_icon_glow_ember"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias
+            android:name=".IconGlowLilac"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/app_icon_glow_lilac"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/app_icon_glow_lilac"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias
+            android:name=".IconGlowMidnight"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/app_icon_glow_midnight"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/app_icon_glow_midnight"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias
+            android:name=".IconGlowHolo"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/app_icon_glow_holo"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/app_icon_glow_holo"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
+        </activity-alias>
 
         <provider
             android:name="androidx.core.content.FileProvider"

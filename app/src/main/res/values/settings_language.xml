@@ -140,6 +140,15 @@
     <string name="app_icon_anime_dark">Mochy dark</string>
     <string name="app_icon_anime_material">Mochy material u</string>
     <string name="app_icon_anime_transparent">Mochy transparent</string>
+    <string name="app_icon_family_glow">Re:Play glow</string>
+    <string name="app_icon_glow_sunset">Sunset</string>
+    <string name="app_icon_glow_aurora">Aurora</string>
+    <string name="app_icon_glow_ocean">Ocean</string>
+    <string name="app_icon_glow_neon">Neon</string>
+    <string name="app_icon_glow_ember">Ember</string>
+    <string name="app_icon_glow_lilac">Lilac</string>
+    <string name="app_icon_glow_midnight">Midnight</string>
+    <string name="app_icon_glow_holo">Holo</string>
     <string name="customise_icons_show_all">Show all icons</string>
     <string name="customise_icons_show_less">Show fewer icons</string>
     <string name="app_icon_customize">Customize</string>

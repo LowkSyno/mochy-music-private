@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- the lilac glow icon's background, a soft gradient corner to corner -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <gradient
+        android:angle="315"
+        android:startColor="#C471F5"
+        android:endColor="#FA71CD"
+        android:type="linear" />
+</shape>

@@ -492,6 +492,8 @@ private class LaunchMarkArt {
 /** the launcher icon as the splash drew it: its background and art through a circle, in splash units */
 private class LaunchIconArt(context: Context, icon: AppIcon) {
     private val fill = icon.background?.let { color -> Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = context.getColor(color) } }
+    // a glow icon's gradient, drawn under the art in the same circle
+    private val backdrop = icon.backdrop?.let { ContextCompat.getDrawable(context, it)?.mutate() }
     // drawn into a fixed box and scaled, so a vector renders sharp at whatever size the canvas asks
     private val art = ContextCompat.getDrawable(context, icon.foreground)?.mutate()?.apply { setBounds(0, 0, ArtBox, ArtBox) }
     private val circle = Path().apply { addCircle(Pivot.x, Pivot.y, IconCircleRadius, Path.Direction.CW) }
@@ -502,6 +504,11 @@ private class LaunchIconArt(context: Context, icon: AppIcon) {
         canvas.scale(scale, scale, Pivot.x, Pivot.y)
         canvas.clipPath(circle)
         fill?.let { canvas.drawPath(circle, it) }
+        backdrop?.let {
+            val b = circle.let { path -> android.graphics.RectF().also { r -> path.computeBounds(r, true) } }
+            it.setBounds(b.left.toInt(), b.top.toInt(), b.right.toInt(), b.bottom.toInt())
+            it.draw(canvas)
+        }
         art?.let {
             canvas.translate(Pivot.x - IconLayerSize / 2f, Pivot.y - IconLayerSize / 2f)
             canvas.scale(IconLayerSize / ArtBox, IconLayerSize / ArtBox)

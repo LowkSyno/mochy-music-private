@@ -18,7 +18,12 @@ enum class AppIconFamily(@StringRes val title: Int) {
     Mark(R.string.app_icon_family_mark),
     Outline(R.string.app_icon_family_outline),
     Anime(R.string.app_icon_family_anime),
+    // act 2: the mark on a gradient, ready-made only
+    Glow(R.string.app_icon_family_glow),
     ;
+
+    /** whether this family comes on the custom colours too; the glow ones are gradients of their own */
+    val customizable: Boolean get() = this != Glow
 
     // the art this family wears on a custom colour: the outline goes dark on a pale one, like on white
     @DrawableRes
@@ -26,6 +31,7 @@ enum class AppIconFamily(@StringRes val title: Int) {
         Mark -> R.drawable.ic_launcher_mark
         Outline -> if (color.pale) R.drawable.ic_launcher_outline_dark else R.drawable.ic_launcher_monochrome
         Anime -> R.drawable.ic_launcher_anime
+        Glow -> R.drawable.ic_launcher_mark
     }
 }
 
@@ -55,6 +61,10 @@ class AppIcon private constructor(
     @ColorRes val background: Int?,
     @StringRes val label: Int,
     val color: AppIconColor? = null,
+    /** a gradient background drawable, for the glow icons, in place of [background] */
+    @DrawableRes val backdrop: Int? = null,
+    /** the same gradient's colours as ARGB, top left to bottom right, for drawing the preview */
+    val gradient: List<Int>? = null,
 ) {
     companion object {
         val Default = AppIcon("Default", "IconDefault", AppIconFamily.Mark, R.drawable.ic_launcher_mark, R.color.ic_launcher_background, R.string.app_icon_default)
@@ -75,10 +85,18 @@ class AppIcon private constructor(
             AppIcon("AnimeDark", "IconAnimeDark", AppIconFamily.Anime, R.drawable.ic_launcher_anime, R.color.app_icon_black, R.string.app_icon_anime_dark),
             AppIcon("AnimeMaterial", "IconAnimeMaterial", AppIconFamily.Anime, R.drawable.ic_launcher_anime, R.color.app_icon_material, R.string.app_icon_anime_material),
             AppIcon("AnimeTransparent", "IconAnimeTransparent", AppIconFamily.Anime, R.drawable.ic_launcher_anime, null, R.string.app_icon_anime_transparent),
+            AppIcon("GlowSunset", "IconGlowSunset", AppIconFamily.Glow, R.drawable.ic_launcher_mark, null, R.string.app_icon_glow_sunset, backdrop = R.drawable.app_icon_glow_sunset, gradient = listOf(0xFFFF5F6D, 0xFFFFC371).map { it.toInt() }),
+            AppIcon("GlowAurora", "IconGlowAurora", AppIconFamily.Glow, R.drawable.ic_launcher_mark, null, R.string.app_icon_glow_aurora, backdrop = R.drawable.app_icon_glow_aurora, gradient = listOf(0xFF00C9A7, 0xFF845EC2).map { it.toInt() }),
+            AppIcon("GlowOcean", "IconGlowOcean", AppIconFamily.Glow, R.drawable.ic_launcher_mark, null, R.string.app_icon_glow_ocean, backdrop = R.drawable.app_icon_glow_ocean, gradient = listOf(0xFF2193B0, 0xFF6DD5ED).map { it.toInt() }),
+            AppIcon("GlowNeon", "IconGlowNeon", AppIconFamily.Glow, R.drawable.ic_launcher_mark, null, R.string.app_icon_glow_neon, backdrop = R.drawable.app_icon_glow_neon, gradient = listOf(0xFFFF00CC, 0xFF333399).map { it.toInt() }),
+            AppIcon("GlowEmber", "IconGlowEmber", AppIconFamily.Glow, R.drawable.ic_launcher_mark, null, R.string.app_icon_glow_ember, backdrop = R.drawable.app_icon_glow_ember, gradient = listOf(0xFFF12711, 0xFFF5AF19).map { it.toInt() }),
+            AppIcon("GlowLilac", "IconGlowLilac", AppIconFamily.Glow, R.drawable.ic_launcher_mark, null, R.string.app_icon_glow_lilac, backdrop = R.drawable.app_icon_glow_lilac, gradient = listOf(0xFFC471F5, 0xFFFA71CD).map { it.toInt() }),
+            AppIcon("GlowMidnight", "IconGlowMidnight", AppIconFamily.Glow, R.drawable.ic_launcher_mark, null, R.string.app_icon_glow_midnight, backdrop = R.drawable.app_icon_glow_midnight, gradient = listOf(0xFF0F2027, 0xFF203A43, 0xFF2C5364).map { it.toInt() }),
+            AppIcon("GlowHolo", "IconGlowHolo", AppIconFamily.Glow, R.drawable.ic_launcher_mark, null, R.string.app_icon_glow_holo, backdrop = R.drawable.app_icon_glow_holo, gradient = listOf(0xFFA1C4FD, 0xFFC2E9FB, 0xFFFBC2EB).map { it.toInt() }),
         )
 
         // every family on every custom colour, named MarkRed with the alias IconMarkRed, as the manifest has them
-        private val customs: List<AppIcon> = AppIconFamily.entries.flatMap { family ->
+        private val customs: List<AppIcon> = AppIconFamily.entries.filter { it.customizable }.flatMap { family ->
             AppIconColor.entries.map { color ->
                 AppIcon(
                     name = family.name + color.name,
