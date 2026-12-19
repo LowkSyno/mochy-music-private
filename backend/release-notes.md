@@ -1,8 +1,9 @@
-Mochy 10.3.2 inside, plus Guess the Song 🎵
+Flagship Friends, Guess the Song 2.0 and nine new themes ✨
 
-- Everything Mochy Music shipped up to 10.3.2 is in: the new Offline tab in Library, music folders, redesigned search and settings, Spanish translations and lots of fixes. All of Re:Play's own stuff stays on top.
-- New game in the Friends tab: Guess the Song. Pick a category (your likes, your most played, hits, 2000s, k-pop, any artist…), send friends the code or play solo, and the first one to name the clip gets the point.
-- Search has a mic now: tap it and Re:Play names the song playing around you, then plays it.
-- 8D's room reverb no longer drops out after a crossfade.
+- Friends got a full glow-up: story bubbles up top (a spinning ring means they're listening right now), four big buttons for Room, Guess the Song, Blend and Add friend, "Listening now" cards with a Play along button, Online and Offline groups, and your rank on the weekly board.
+- Guess the Song 2.0: points for how fast you answer, 🔥 streak bonuses, hints in typed mode (first the artist, then part of the title), a clip length of 10, 20 or 30 seconds, a spinning record timer, confetti and a podium at the end. Your best score and best streak are saved. Everyone in a game needs this update.
+- Nine flagship themes in Settings → Customise: Aurora, Sunset Boulevard, Midnight Gold, Ocean Depth, Sakura, Neon Tokyo, Emerald, Titanium and Crimson. They recolour the whole app and add a soft glow behind every page (off, soft or rich). Pick "Mochy" to get the original black back.
+- Tapping your profile picture, then Social, now opens Re:Play's Friends.
+- The Discord banner on the profile page is gone.
 
 Built on top of Mochy Music by realidkroo, the original lives at github.com/realidkroo/mochy-music
