@@ -80,6 +80,7 @@ fun NowPlayingSettingsScreen(navController: NavController) {
         onBack = { navController.navigateUp() },
         searchBar = { SubSettingsSearchBar(query = query, onQueryChange = { query = it }) },
     ) {
+        if (query.isBlank()) NowPlayingPreview()
         SettingsSection(stringResource(R.string.settings_on_the_player), badgeItems().matching(query))
         SettingsSection(stringResource(R.string.settings_section_lyrics), lyricsItems().matching(query))
         SettingsSection(stringResource(R.string.settings_section_videos), videoItems().matching(query))
