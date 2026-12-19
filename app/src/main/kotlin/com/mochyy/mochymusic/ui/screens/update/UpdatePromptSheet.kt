@@ -10,10 +10,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.ui.text.style.TextAlign
-import com.mochyy.mochymusic.constants.ProfilePicUriKey
 import com.mochyy.mochymusic.ui.screens.donate.NameMarquee
-import com.mochyy.mochymusic.ui.screens.friends.LeaningIdCard
-import com.mochyy.mochymusic.ui.screens.setup.onboarding.IdCardAspect
 import com.mochyy.mochymusic.utils.rememberPreference
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -57,6 +54,8 @@ import com.mochyy.mochymusic.ui.player.menu.MenuRowSurface
 import com.mochyy.mochymusic.ui.player.menu.MenuSheetSurface
 import kotlinx.coroutines.launch
 import com.mochyy.mochymusic.ui.component.RemoteFocus
+import com.mochyy.mochymusic.ui.component.pressBounce
+import androidx.compose.foundation.layout.Arrangement
 import com.mochyy.mochymusic.ui.component.sheetHandleRoom
 import com.mochyy.mochymusic.ui.theme.CircleShape
 import com.mochyy.mochymusic.ui.theme.RoundedCornerShape
@@ -84,9 +83,6 @@ fun UpdatePromptSheet(
     }
 
     var needsPermission by remember { mutableStateOf(false) }
-    val (photoPref) = rememberPreference(ProfilePicUriKey, "")
-    val (badge) = rememberPreference(com.mochyy.mochymusic.social.SocialBadgeKey, "")
-    val photo: Any? = photoPref.takeIf { it.isNotBlank() }?.let { if (it.contains("://")) it else "file://$it" }
     val newBuild = release.version.substringAfter("build#", "").takeIf { it.isNotBlank() }
     val installPermissionMessage = stringResource(R.string.supplemental_install_permission)
     val downloadFailedMessage = stringResource(R.string.download_failed)
@@ -101,6 +97,36 @@ fun UpdatePromptSheet(
         }
     }
 
+    // the release's own headline, the first line of its notes, as the line under the title
+    val headline = remember(release.body) {
+        release.body.lineSequence().map { it.trim().trimStart('#', ' ') }.firstOrNull { it.isNotBlank() && !it.startsWith("-") }
+    }
+    var showChanges by remember { mutableStateOf(false) }
+    val from = BuildConfig.VERSION_NAME.substringAfter("build#", "")
+    val animatedProgress by animateFloatAsState(
+        targetValue = progress.floatValue,
+        animationSpec = tween(durationMillis = 120),
+        label = "promptDownloadProgress",
+    )
+    val install: () -> Unit = {
+        error = null
+        val existing = com.mochyy.mochymusic.core.updater.apkFileFor(context, release)
+        if (com.mochyy.mochymusic.core.updater.isDownloaded(context, release)) {
+            startInstall(existing)
+        } else {
+            downloading = true
+            progress.floatValue = 0f
+            scope.launch {
+                val result = downloadApk(context, release) { progress.floatValue = it }
+                downloading = false
+                result.fold(
+                    onSuccess = { startInstall(it) },
+                    onFailure = { error = it.message ?: downloadFailedMessage },
+                )
+            }
+        }
+    }
+
     MenuSheetSurface(
         onDismiss = onDismiss,
         modifier = modifier,
@@ -110,213 +136,168 @@ fun UpdatePromptSheet(
         dismissEnabled = !downloading,
         revealProvider = onReveal,
     ) { _ ->
+        val scroll = rememberScrollState()
         Column(
             modifier = Modifier
                 // keep the scroll viewport above the navigation bar so bottom actions never sit behind it
                 .navigationBarsPadding()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scroll)
                 .animateContentSize()
         ) {
-            // the version page's top: RE:PLAY gliding along the lilac band, your own card coming in over it with the
-            // new build as its number, and how the download's going as its caption
+            // laid out like mochy's support sheet: RE:PLAY gliding along the lilac band with mochy's coffee girl
+            // leaning out of it, then a big headline, two buttons side by side and a quiet way out
             val room = sheetHandleRoom()
             BoxWithConstraints(Modifier.fillMaxWidth()) {
-                val cardWidth = (maxWidth - HeroCardInset * 2).coerceAtMost(380.dp)
+                val characterWidth = com.mochyy.mochymusic.ui.screens.donate.characterWidth(maxWidth, 900.dp)
                 NameMarquee(
                     text = "RE:PLAY",
                     band = ReplayBand,
                     ink = ReplayInk,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(room + HeroTop + cardWidth / IdCardAspect * BandEndsOnCard),
+                        .height(room + com.mochyy.mochymusic.ui.screens.donate.CharacterTop + characterWidth * com.mochyy.mochymusic.ui.screens.donate.CharacterAspect * PromptBandEndsOnCharacter),
                 )
-                Column(Modifier.fillMaxWidth()) {
-                    Spacer(Modifier.height(room + HeroTop))
-                    LeaningIdCard(
-                        name = userName.ifBlank { "Re:Play" },
-                        photo = photo,
-                        number = newBuild?.let { "BUILD #$it" } ?: shortVersion(release.version),
-                        caption = when {
-                            downloading -> "downloading ${(progress.floatValue * 100).toInt()}%"
-                            readyToInstall -> "downloaded · ready to install"
-                            else -> "new for you · ${shortVersion(release.version)}"
-                        },
-                        owner = badge == "owner",
-                        inset = HeroCardInset,
-                    )
+                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Spacer(Modifier.height(room + com.mochyy.mochymusic.ui.screens.donate.CharacterTop))
+                    com.mochyy.mochymusic.ui.screens.donate.DonateCharacter(width = characterWidth)
                 }
             }
 
-            Column(Modifier.padding(horizontal = 24.dp).padding(top = 18.dp, bottom = 24.dp)) {
-                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = if (userName.isBlank()) stringResource(R.string.update_available_title) else stringResource(R.string.supplemental_update_personal, userName),
-                        color = Color.White,
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = (-0.6).sp,
-                        textAlign = TextAlign.Center,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    // where you are and where this takes you, by build number when both have one
-                    val from = BuildConfig.VERSION_NAME.substringAfter("build#", "")
-                    Text(
-                        text = if (from.isNotBlank() && newBuild != null) "#$from → #$newBuild" else "${shortVersion(BuildConfig.VERSION_NAME)} → ${shortVersion(release.version)}",
-                        color = Color.White.copy(alpha = 0.6f),
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(CardSurface)
-                        .padding(16.dp)
-                ) {
-                    Text(
-                        text = stringResource(R.string.supplemental_update_changes, release.version),
-                        color = Color.White,
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    ChangelogMarkdown(markdown = release.body)
-                }
-
-                Spacer(modifier = Modifier.height(18.dp))
-
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 26.dp).padding(top = 14.dp, bottom = 20.dp),
+            ) {
                 Text(
-                    text = stringResource(R.string.supplemental_update_install_target),
-                    color = Color(0xFF8A8A8A),
-                    fontSize = 11.sp,
+                    text = when {
+                        downloading -> "Downloading ${(animatedProgress * 100).toInt()}%…"
+                        readyToInstall -> "Downloaded, ready to install"
+                        userName.isNotBlank() -> "Hey $userName, something new dropped"
+                        else -> "Something new dropped"
+                    },
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
+                    color = com.mochyy.mochymusic.ui.screens.donate.DonateSoftText,
+                    textAlign = TextAlign.Center,
                 )
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = newBuild?.let { "Re:Play build #$it is here!" } ?: stringResource(R.string.update_available_title),
+                    fontSize = 32.sp,
+                    lineHeight = 36.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = (-1).sp,
+                    textAlign = TextAlign.Center,
+                    color = Color.White,
+                )
+                Spacer(Modifier.height(14.dp))
+                Text(
+                    text = buildString {
+                        headline?.let { append(it).append("\n\n") }
+                        append(if (from.isNotBlank() && newBuild != null) "#$from → #$newBuild" else "${shortVersion(BuildConfig.VERSION_NAME)} → ${shortVersion(release.version)}")
+                        if (release.apkSizeBytes > 0) append(" · ").append(formatBytes(release.apkSizeBytes))
+                    },
+                    fontSize = 13.5.sp,
+                    lineHeight = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center,
+                    color = com.mochyy.mochymusic.ui.screens.donate.DonateSoftText,
+                )
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(CardSurface)
-                        .padding(14.dp)
-                ) {
-
-                    AppIconImage(
+                if (showChanges) {
+                    Spacer(Modifier.height(16.dp))
+                    Column(
                         modifier = Modifier
-                            .size(48.dp)
-                            .clip(RoundedCornerShape(12.dp)),
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(CardSurface)
+                            .padding(16.dp)
+                    ) {
                         Text(
-                            text = release.apkName ?: "mochy.apk",
+                            text = stringResource(R.string.supplemental_update_changes, release.version),
                             color = Color.White,
-                            fontSize = 14.sp,
+                            fontSize = 18.sp,
                             fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                         )
-                        Text(
-                            text = "${BuildConfig.APPLICATION_ID} · ${formatBytes(release.apkSizeBytes)}",
-                            color = Color(0xFF9A9A9A),
-                            fontSize = 11.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        ChangelogMarkdown(markdown = release.body)
                     }
                 }
 
                 error?.let {
                     Spacer(modifier = Modifier.height(10.dp))
-                    Text(text = it, color = Color(0xFFE0736B), fontSize = 12.sp)
+                    Text(text = it, color = Color(0xFFE0736B), fontSize = 12.sp, textAlign = TextAlign.Center)
                 }
 
-                Spacer(modifier = Modifier.height(22.dp))
-
-                val animatedProgress by animateFloatAsState(
-                    targetValue = progress.floatValue,
-                    animationSpec = tween(durationMillis = 120),
-                    label = "promptDownloadProgress",
-                )
-                PromptButton(
-                    enabled = !downloading && release.apkUrl != null,
-                    progress = animatedProgress,
-                    label = when {
-                        downloading -> stringResource(R.string.supplemental_update_downloading, (animatedProgress * 100).toInt())
-                        release.apkUrl == null -> stringResource(R.string.supplemental_update_no_apk)
-                        needsPermission -> stringResource(R.string.supplemental_install_here)
-                        readyToInstall -> stringResource(R.string.supplemental_install_here)
-                        else -> stringResource(R.string.supplemental_install_here)
-                    },
-                    dimmed = release.apkUrl == null,
-                    onClick = {
-                        error = null
-                        val existing = com.mochyy.mochymusic.core.updater.apkFileFor(context, release)
-                        if (com.mochyy.mochymusic.core.updater.isDownloaded(context, release)) {
-
-                            startInstall(existing)
-                        } else {
-                            downloading = true
-                            progress.floatValue = 0f
-                            scope.launch {
-                                val result = downloadApk(context, release) { progress.floatValue = it }
-                                downloading = false
-                                result.fold(
-                                    onSuccess = { startInstall(it) },
-                                    onFailure = { error = it.message ?: downloadFailedMessage },
-                                )
-                            }
-                        }
-                    },
-                )
-
-                Spacer(modifier = Modifier.height(10.dp))
-
+                Spacer(Modifier.height(24.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    PromptButton(
+                        enabled = !downloading && release.apkUrl != null,
+                        progress = animatedProgress,
+                        label = when {
+                            downloading -> "${(animatedProgress * 100).toInt()}%"
+                            release.apkUrl == null -> stringResource(R.string.supplemental_update_no_apk)
+                            readyToInstall || needsPermission -> "Install!"
+                            else -> "Update now!"
+                        },
+                        dimmed = release.apkUrl == null,
+                        onClick = install,
+                        modifier = Modifier.weight(1f),
+                    )
+                    PromptButton(
+                        enabled = true,
+                        label = if (showChanges) "Hide changes" else "What's new?",
+                        onClick = { showChanges = !showChanges },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
                 PromptButton(
                     enabled = !downloading,
-                    label = stringResource(R.string.supplemental_update_open_web),
-                    dimmed = downloading,
-                    onClick = { context.openReleaseUrl(release.htmlUrl) },
-                )
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                PromptButton(
-                    enabled = !downloading,
-                    label = stringResource(R.string.supplemental_update_snooze),
-                    dimmed = downloading,
+                    label = "not now, remind me tomorrow",
+                    quiet = true,
                     onClick = onSnooze,
+                )
+                Text(
+                    text = stringResource(R.string.supplemental_update_open_web),
+                    color = Color.White.copy(alpha = 0.3f),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .padding(top = 4.dp)
+                        .clip(CircleShape)
+                        .clickable(enabled = !downloading) { context.openReleaseUrl(release.htmlUrl) }
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
                 )
             }
         }
     }
 }
 
+// the band stops around her chest like on the support sheet, above where her fade starts
+private const val PromptBandEndsOnCharacter = 0.53f
+
 @Composable
 private fun PromptButton(
     label: String,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
     enabled: Boolean = true,
     dimmed: Boolean = false,
+    quiet: Boolean = false,
     progress: Float = 0f,
 ) {
+    val interaction = remember { MutableInteractionSource() }
     Box(
         contentAlignment = Alignment.Center,
-        modifier = Modifier
+        modifier = modifier
+            .pressBounce(interaction, pressedScale = 0.97f)
             .fillMaxWidth()
-            .height(56.dp)
-
+            .height(48.dp)
             .clip(RoundedCornerShape(50))
             .background(CardSurface)
             .clickable(
                 enabled = enabled,
-                interactionSource = remember { MutableInteractionSource() },
+                interactionSource = interaction,
                 indication = RemoteFocus,
                 onClick = onClick,
             )
@@ -324,18 +305,24 @@ private fun PromptButton(
         if (progress > 0f) {
             Box(
                 modifier = Modifier
-
                     .align(Alignment.CenterStart)
                     .fillMaxHeight()
                     .fillMaxWidth(fraction = progress)
-                    .background(Color(0xFF444444))
+                    .background(ReplayBand.copy(alpha = 0.45f))
             )
         }
         Text(
             text = label,
-            color = Color.White.copy(alpha = if (dimmed) 0.5f else 1f),
-            fontSize = 14.sp,
+            color = Color.White.copy(alpha = when {
+                quiet -> 0.38f
+                dimmed -> 0.5f
+                else -> 1f
+            }),
+            fontSize = 16.sp,
             fontWeight = FontWeight.Bold,
+            letterSpacing = (-0.4).sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
