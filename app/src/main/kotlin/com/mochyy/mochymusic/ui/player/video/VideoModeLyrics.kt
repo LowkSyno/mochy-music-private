@@ -197,7 +197,9 @@ internal fun rememberVideoLyricLook(): VideoLyricLook {
 internal fun ProvideVideoLyricScale(content: @Composable () -> Unit) {
     val density = LocalDensity.current
     val scaled = remember(density) { Density(density.density, density.fontScale * VideoLyricScale) }
-    CompositionLocalProvider(LocalDensity provides scaled, content = content)
+    CompositionLocalProvider(LocalDensity provides scaled) {
+        com.mochyy.mochymusic.ui.player.ProvideLyricsLook(content)
+    }
 }
 
 // one lyric line as the video mode draws it: its translation above, its readings below, the same sweep and glow as the lyrics page

@@ -7,6 +7,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -132,7 +134,22 @@ private fun lyricsItems(): List<SettingsItem> {
     val (islandLyrics, onIslandLyricsChange) = rememberIslandLyricsSwitch()
     val (islandLead, onIslandLeadChange) = rememberPreference(IslandLyricsLeadKey, defaultValue = 700)
     val hyperIsland = hyperIslandProtocol(LocalContext.current) >= 3
+    val (lyricsFont, onLyricsFont) = rememberPreference(com.mochyy.mochymusic.constants.LyricsFontKey, defaultValue = "")
+    val fontContext = LocalContext.current
+    LaunchedEffect(Unit) { com.mochyy.mochymusic.ui.screens.album.ReFonts.load(fontContext) }
+    val addedFonts by com.mochyy.mochymusic.ui.screens.album.ReFonts.all.collectAsState()
+    val fontOverlay = LocalZoomOutOverlayState.current
     return listOf(
+        SettingsItem(
+            title = { Text("Lyrics font") },
+            highlightKey = "Lyrics font",
+            // read so the name shows once an added font is known
+            descriptionText = addedFonts.let { lyricsFontName(lyricsFont) },
+            searchText = "Lyrics font",
+            icon = rememberVectorPainter(Icons.Rounded.TextFields),
+            iconShape = CircleShape,
+            onClick = { fontOverlay.showLyricsFontSheet(selected = lyricsFont, onSelect = onLyricsFont) },
+        ),
         switchItem(
             key = "Translations from YouTube",
             title = stringResource(R.string.settings_youtube_translations),

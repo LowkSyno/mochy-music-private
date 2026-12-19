@@ -87,6 +87,8 @@ data class AlbumLook(
     val background: Int? = null,
     /** the font for the rest of the page's text, same keys as [font]; null keeps the app's */
     val bodyFont: String? = null,
+    /** the font the lyrics use while a song from this album plays, same keys as [font]; null keeps the one from settings */
+    val lyricsFont: String? = null,
     /** a song that starts when the page opens */
     val themeSongId: String? = null,
     val themeSongTitle: String? = null,

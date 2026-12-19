@@ -233,6 +233,8 @@ fun LyricsScreen(
     val density = LocalDensity.current
 
     val mediaMetadata by playerConnection.mediaMetadata.collectAsState()
+    // the lyric font from settings, or the playing album's own font and sung colour from the ReEditor
+    val lyricsLook = rememberLyricsLook()
     // start on the cached line so the opening spring never has to replace a loading page
     val lyricsEntity = playerConnection.currentLyrics.collectAsState().value?.takeIf { it.id == mediaMetadata?.id }
     // kept as state rather than read here, so 15 hz position ticks only recalculate the derived line indices
@@ -514,7 +516,7 @@ fun LyricsScreen(
     var shareSession by remember { mutableStateOf<LyricsShareSession?>(null) }
     val lineCoords = remember(lines) { HashMap<Int, LayoutCoordinates>() }
     val haptic = LocalHapticFeedback.current
-    val lineBaseStyle = MaterialTheme.typography.headlineSmall
+    val lineBaseStyle = lyricsLook.applyTo(MaterialTheme.typography.headlineSmall)
     // held as updated state, so the rows' long-press lambdas stay the same object and the rows can skip recomposing
     val startShare by rememberUpdatedState { index: Int, state: LyricsLineState, alignment: LyricsAlignment ->
         val meta = mediaMetadata ?: return@rememberUpdatedState
@@ -721,6 +723,7 @@ fun LyricsScreen(
                                 }
                                 val textStart = remember { floatArrayOf(Float.NaN) }
                                 LyricsGlowLine(
+                                    look = lyricsLook,
                                     onTextStart = if (growsFromCard) {
                                         { x -> textStart[0] = x }
                                     } else {

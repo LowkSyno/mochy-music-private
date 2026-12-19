@@ -109,7 +109,7 @@ data class ReTrack(val id: String, val title: String)
 
 private enum class ReTab(val label: String) { ARTWORK("Artwork"), TITLE("Title"), COLORS("Colors"), FONTS("Fonts"), SOUND("Sound") }
 
-private enum class ReSheet { BLEND, SIZE, TITLE_FONT, BODY_FONT, MANAGE_FONTS, THEME_SONG, PRIMARY, SECONDARY, TERTIARY, LYRICS, BACKGROUND }
+private enum class ReSheet { BLEND, SIZE, TITLE_FONT, BODY_FONT, LYRICS_FONT, MANAGE_FONTS, THEME_SONG, PRIMARY, SECONDARY, TERTIARY, LYRICS, BACKGROUND }
 
 private val EditorInk = Color.White
 private val EditorMuted = Color.White.copy(alpha = 0.55f)
@@ -281,6 +281,7 @@ fun ReEditor(
                         ReTab.FONTS -> {
                             Tool("Title", picked = draft.mode == TitleMode.FONT, preview = { Aa(ReFonts.family(draft.font) ?: draft.titleFont.family) }) { sheet = ReSheet.TITLE_FONT }
                             Tool("Body", picked = draft.bodyFont != null, preview = { Aa(ReFonts.family(draft.bodyFont)) }) { sheet = ReSheet.BODY_FONT }
+                            Tool("Lyrics", picked = draft.lyricsFont != null, preview = { Aa(ReFonts.family(draft.lyricsFont)) }) { sheet = ReSheet.LYRICS_FONT }
                             Divider()
                             Tool("Add font", picked = false, preview = { ToolIcon(R.drawable.add) }) {
                                 if (ReFonts.supported) fontPicker.launch(arrayOf("font/ttf", "font/otf", "application/x-font-ttf", "application/x-font-otf", "application/octet-stream", "font/*"))
@@ -351,11 +352,13 @@ fun ReEditor(
                         ReSheet.SIZE -> SliderSheet("Title size", null, draft.size, 0.5f..2f, "${(draft.size * 100).toInt()}%") { draft = draft.copy(size = it) }
                         ReSheet.TITLE_FONT -> FontSheet("Title font", draft.font, allowApp = false) { draft = draft.copy(mode = TitleMode.FONT, font = it ?: TitleFont.DISPLAY.name) }
                         ReSheet.BODY_FONT -> FontSheet("Body font", draft.bodyFont, allowApp = true) { draft = draft.copy(bodyFont = it) }
+                        ReSheet.LYRICS_FONT -> FontSheet("Lyrics font", draft.lyricsFont, allowApp = true) { draft = draft.copy(lyricsFont = it) }
                         ReSheet.MANAGE_FONTS -> ManageFonts(context, onAdd = {
                             if (ReFonts.supported) fontPicker.launch(arrayOf("font/ttf", "font/otf", "application/x-font-ttf", "application/x-font-otf", "application/octet-stream", "font/*"))
                         }) { gone ->
                             if (draft.font == gone) draft = draft.copy(font = TitleFont.DISPLAY.name)
                             if (draft.bodyFont == gone) draft = draft.copy(bodyFont = null)
+                            if (draft.lyricsFont == gone) draft = draft.copy(lyricsFont = null)
                         }
                         ReSheet.THEME_SONG -> ThemeSongSheet(tracks, draft.themeSongId) { t ->
                             draft = draft.copy(themeSongId = t?.id, themeSongTitle = t?.title)
@@ -377,7 +380,7 @@ private fun changed(tab: ReTab, l: AlbumLook): Boolean = when (tab) {
     ReTab.ARTWORK -> l.artFile != null || !l.motion || l.blend != 0.5f
     ReTab.TITLE -> l.mode != TitleMode.DEFAULT || l.size != 1f
     ReTab.COLORS -> l.primary != null || l.secondary != null || l.tertiary != null || l.lyrics != null || l.background != null
-    ReTab.FONTS -> l.bodyFont != null || (l.mode == TitleMode.FONT && l.font != TitleFont.DISPLAY.name)
+    ReTab.FONTS -> l.bodyFont != null || l.lyricsFont != null || (l.mode == TitleMode.FONT && l.font != TitleFont.DISPLAY.name)
     ReTab.SOUND -> l.themeSongId != null || l.clipSound || l.themeOverMusic
 }
 

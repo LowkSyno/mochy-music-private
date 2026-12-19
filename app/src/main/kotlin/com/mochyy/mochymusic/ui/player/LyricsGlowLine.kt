@@ -225,8 +225,13 @@ fun LyricsGlowLine(
     suppressEffectsProvider: () -> Boolean = { suppressEffects },
     // only the blur steps aside, for as long as someone is reading around the page
     holdSharpProvider: () -> Boolean = { false },
+    // the picked lyric font and the album's sung colour
+    look: LyricsLook = LocalLyricsLook.current,
 ) {
     val wordMotion = motionStyle.risesWords
+    val sungWeight = look.weightFor(LyricsSungWeight)
+    val restingWeight = look.weightFor(LyricsRestingWeight)
+    val sungColor = look.sung ?: Color.White
     val targetAlpha = restingAlphaOf(state)
     val targetScale = restingScaleOf(state)
 
@@ -258,7 +263,7 @@ fun LyricsGlowLine(
     val baseColor = LocalContentColor.current
     // eased with the alpha and scale, and read only while drawing so the fade doesn't recompose the line every frame
     val lineColor = com.mochyy.mochymusic.ui.utils.animateColorOnChange(
-        target = if (state == LyricsLineState.ACTIVE) Color.White else baseColor,
+        target = if (state == LyricsLineState.ACTIVE) sungColor else baseColor,
         spec = tween(durationMillis = 600),
     )
     val textColor = remember(lineColor) { ColorProducer { lineColor.value } }
@@ -297,9 +302,9 @@ fun LyricsGlowLine(
         lineHeight = if (hasRuby) (LyricsLineHeight.value + RubyHeadroomSp).sp else LyricsLineHeight,
         lineHeightStyle = if (hasRuby) rubyLineHeightStyle(rubyPlacement) else null,
         textAlign = textAlign,
-    ).withLetterMotionFeatures(wordMotion)
+    ).let(look::applyTo).withLetterMotionFeatures(wordMotion)
     // kept above the sweep/plain switch, so the line already has its bold breaks the moment it goes plain again
-    val steadyWrap = rememberSteadyWrap(leadText, leadStyle.copy(fontWeight = LyricsSungWeight))
+    val steadyWrap = rememberSteadyWrap(leadText, leadStyle.copy(fontWeight = sungWeight))
 
     // the row's own frame, so a centred or right-aligned line can say where its words start inside it
     val rowCoords = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
@@ -408,10 +413,10 @@ fun LyricsGlowLine(
                 // The rise is drawn, not shaded, so it runs with the shader setting off too.
                 riseAmplitudeProvider = { waveAmplitudeState.value },
                 motionStyle = motionStyle,
-                fontWeight = LyricsSungWeight,
+                fontWeight = sungWeight,
                 baseColor = unsungColor,
 
-                highlightColor = Color.White,
+                highlightColor = sungColor,
                 // the reading is drawn below for both paths, moving it into the karaoke block made it jump on every line change
                 subLine = null,
                 highBloom = highBloom,
@@ -419,6 +424,7 @@ fun LyricsGlowLine(
                 ruby = ruby,
                 rubyPlacement = rubyPlacement,
                 rubyColor = readingColor,
+                look = look,
             )
         } else if (leadText.isNotEmpty()) {
             // inactive lines carry their readings too so the ruby doesn't pop in and out, it needs its own layout capture
@@ -427,7 +433,7 @@ fun LyricsGlowLine(
                 // same characters as the lead text, with a line break wherever the bold line wraps
                 text = steadyWrap.text,
                 style = leadStyle.copy(
-                    fontWeight = if (state == LyricsLineState.ACTIVE) LyricsSungWeight else LyricsRestingWeight,
+                    fontWeight = if (state == LyricsLineState.ACTIVE) sungWeight else restingWeight,
                 ),
                 color = textColor,
                 // no maxlines cap, a capped line turned into dots and lost the rest of its words
@@ -468,6 +474,7 @@ fun LyricsGlowLine(
                 textAlign = textAlign,
                 motionStyle = motionStyle,
                 riseAmplitudeProvider = { waveAmplitudeState.value },
+                look = look,
             )
         }
 
@@ -967,6 +974,7 @@ internal fun KaraokeSweepText(
     probe: SweepProbe? = null,
     // both copies share it, or the lit words wouldn't sit over the dim ones; the bottom card keeps bold to match its plain line
     fontWeight: FontWeight = FontWeight.Bold,
+    look: LyricsLook = LocalLyricsLook.current,
 ) {
     val wordMotion = motionStyle.risesWords
     val head = rememberKaraokeHead(text, words, positionProvider, wordMotion)
@@ -976,7 +984,7 @@ internal fun KaraokeSweepText(
         fontSize = fontSize,
         lineHeight = if (hasRuby) (lineHeight.value + RubyHeadroomSp).sp else lineHeight,
         lineHeightStyle = if (hasRuby) rubyLineHeightStyle(rubyPlacement) else null,
-    ).withLetterMotionFeatures(wordMotion)
+    ).let(look::applyTo).withLetterMotionFeatures(wordMotion)
 
     val layoutHolder = remember(text) { arrayOfNulls<TextLayoutResult>(1) }
 
@@ -1266,6 +1274,7 @@ private fun BackingVocalLine(
     motionStyle: com.mochyy.mochymusic.constants.LyricsMotionStyle =
         com.mochyy.mochymusic.constants.LyricsMotionStyle.MOTION,
     riseAmplitudeProvider: () -> Float = waveAmplitudeProvider,
+    look: LyricsLook = LocalLyricsLook.current,
 ) {
 
     val expand = rememberBackingExpand(words, positionProvider, expandProvider)
@@ -1312,13 +1321,15 @@ private fun BackingVocalLine(
                 positionProvider = positionProvider,
                 waveAmplitudeProvider = waveAmplitudeProvider,
                 baseColor = { color().copy(alpha = ActiveUnsungAlpha) },
-                highlightColor = Color.White,
+                highlightColor = look.sung ?: Color.White,
                 fontSize = BackingVocalFontSize,
+                fontWeight = look.weightFor(FontWeight.Bold),
                 lineHeight = BackingVocalLineHeight,
                 highBloom = highBloom,
                 textAlign = textAlign,
                 motionStyle = motionStyle,
                 riseAmplitudeProvider = riseAmplitudeProvider,
+                look = look,
             )
         } else {
             BasicText(
@@ -1327,9 +1338,9 @@ private fun BackingVocalLine(
                 style = MaterialTheme.typography.headlineSmall.copy(
                     fontSize = BackingVocalFontSize,
                     lineHeight = BackingVocalLineHeight,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = look.weightFor(FontWeight.Bold),
                     textAlign = textAlign,
-                ).withLetterMotionFeatures(wordMotion),
+                ).let(look::applyTo).withLetterMotionFeatures(wordMotion),
                 color = color,
                 overflow = TextOverflow.Clip,
             )
