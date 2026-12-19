@@ -98,6 +98,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.res.pluralStringResource
@@ -324,6 +325,11 @@ fun PlaylistDetailScaffold(
     barArt: (@Composable () -> Unit)? = null,
     // the artwork stays put behind the whole page and the songs scroll over it (the ReEditor's Full page)
     fullPageCover: Boolean = false,
+    // the page's own title (an album's logo or lettering) that follows the scroll and docks in the top bar; the header
+    // keeps a gap for it in place of its title art
+    titleDockArt: (@Composable () -> Unit)? = null,
+    // the moving cover's colours as it plays, so the page can melt into the picture that's actually showing
+    onMotionColors: ((List<Color>) -> Unit)? = null,
     content: LazyListScope.() -> Unit,
 ) {
     // a bar that replaces the top bar sits over the list and there's no cover band to push the first rows down, so the list starts below the bar's measured height and from the top when it opens
@@ -444,10 +450,17 @@ fun PlaylistDetailScaffold(
         return
     }
 
-    CompositionLocalProvider(LocalPlaylistFramedCover provides framedCover) {
+    // the title rides in the bar only while the normal bar shows; searching or picking songs, it stays in the header
+    val titleDock = remember { TitleDock() }
+    val docking = titleDockArt != null && topBarOverride == null && modeBar == null
+    CompositionLocalProvider(
+        LocalPlaylistFramedCover provides framedCover,
+        LocalTitleDock provides if (docking) titleDock else null,
+    ) {
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .then(if (docking) Modifier.onGloballyPositioned { titleDock.pagePlaced(it) } else Modifier)
             .containerTransformTarget(sharedElementKey)
             .then(
                 if (effectiveRoundCapsule) {
@@ -500,6 +513,7 @@ fun PlaylistDetailScaffold(
                     background = background,
                     motionUrl = motionUrl,
                     onMotionReady = onMotionReady,
+                    onMotionColors = onMotionColors,
                 )
             } else if (effectiveShowCover) {
                 PlaylistCoverBackdrop(
@@ -512,6 +526,7 @@ fun PlaylistDetailScaffold(
                     background = background,
                     motionUrl = motionUrl,
                     onMotionReady = onMotionReady,
+                    onMotionColors = onMotionColors,
                 )
             } else if (classicBackdrop) {
                 PlaylistClassicBackdrop(
@@ -562,6 +577,8 @@ fun PlaylistDetailScaffold(
             )
         }
 
+        if (docking && titleDockArt != null) TitleDockLayer(titleDock, lazyListState, titleDockArt)
+
         overlay()
     }
     }
@@ -584,6 +601,7 @@ private fun PlaylistCoverBackdrop(
     onMotionReady: ((Boolean) -> Unit)? = null,
     coverBlend: Float? = null,
     coverFx: CoverFx? = null,
+    onMotionColors: ((List<Color>) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     // the moving cover rests once the band has mostly scrolled away
@@ -660,6 +678,7 @@ private fun PlaylistCoverBackdrop(
                     isPlaying = motionPlays,
                     modifier = Modifier.lookCover().fillMaxSize(),
                     onReadyChange = onMotionReady,
+                    onFrameColors = onMotionColors,
                     light = true,
                 )
             }
@@ -676,13 +695,26 @@ private fun PlaylistCoverBackdrop(
                         endY = size.height * 0.24f,
                     )
                     // a longer blend starts the fade higher up and eases it in over more of the picture
-                    val fadeFrom = coverBlend?.let { 0.74f - 0.44f * it.coerceIn(0f, 1f) } ?: 0.56f
-                    val fadeMid = coverBlend?.let { 0.93f - 0.23f * it.coerceIn(0f, 1f) } ?: 0.84f
-                    val bottomMask = Brush.verticalGradient(
-                        fadeFrom to Color.Transparent,
-                        fadeMid to Color.White.copy(alpha = 0.78f),
-                        1f to Color.White,
-                    )
+                    // a ReEditor page melts further: the fade starts higher and eases in over more steps, so the
+                    // picture has no edge where the page begins
+                    val bottomMask = if (coverBlend != null) {
+                        val b = coverBlend.coerceIn(0f, 1f)
+                        val from = 0.62f - 0.42f * b
+                        val mid = 0.88f - 0.26f * b
+                        Brush.verticalGradient(
+                            from to Color.Transparent,
+                            (from + (mid - from) * 0.35f) to Color.White.copy(alpha = 0.16f),
+                            (from + (mid - from) * 0.7f) to Color.White.copy(alpha = 0.46f),
+                            mid to Color.White.copy(alpha = 0.8f),
+                            0.97f to Color.White,
+                        )
+                    } else {
+                        Brush.verticalGradient(
+                            0.56f to Color.Transparent,
+                            0.84f to Color.White.copy(alpha = 0.78f),
+                            1f to Color.White,
+                        )
+                    }
                     onDrawBehind {
                         drawRect(top, size = Size(size.width, size.height * 0.24f))
                         drawRect(
@@ -709,6 +741,7 @@ private fun FullPageBackdrop(
     background: State<Color>,
     motionUrl: String?,
     onMotionReady: ((Boolean) -> Unit)?,
+    onMotionColors: ((List<Color>) -> Unit)? = null,
 ) {
     Box(Modifier.fillMaxSize().coverFxOverlay(coverFx)) {
         Box(Modifier.fillMaxSize().clipToBounds().coverDrift(coverFx?.drift == true)) {
@@ -729,6 +762,7 @@ private fun FullPageBackdrop(
                     isPlaying = true,
                     modifier = Modifier.lookCover().fillMaxSize(),
                     onReadyChange = onMotionReady,
+                    onFrameColors = onMotionColors,
                     light = true,
                 )
             }
@@ -1293,7 +1327,10 @@ fun PlaylistHeader(
                         }
                     }
                 }
-                if (titleArt != null) {
+                val titleDock = LocalTitleDock.current
+                if (titleArt != null && titleDock != null) {
+                    TitleDockGap(titleDock)
+                } else if (titleArt != null) {
                     titleArt()
                 } else {
                     Text(

@@ -269,7 +269,11 @@ fun AlbumScreen(
             lookAmbient = com.mochyy.mochymusic.ui.screens.album.AlbumAmbientLight.extract(pageContext, "file://$lookArt")
         }
     }
-    val pageAmbient = lookAmbient ?: shownAmbient
+    // a video, a song loop or a youtube clip of your own: the page takes its colours from the frames as they play, so it
+    // melts into the picture that's actually showing instead of the album's still cover
+    val ownMotion = look?.artLoop != null || (lookArt != null && look?.artKind == com.mochyy.mochymusic.ui.screens.album.MediaKind.VIDEO)
+    var framePage by remember(albumKey, ownMotion, look?.artLoop, lookArt) { mutableStateOf<com.mochyy.mochymusic.ui.screens.album.AlbumAmbient?>(null) }
+    val pageAmbient = lookAmbient ?: framePage?.takeIf { ownMotion } ?: shownAmbient
     val pageColor = look?.background?.let { Color(it) } ?: pageAmbient?.page
     val pageAccent = look?.tertiary?.let { Color(it) } ?: pageAmbient?.accent
     val pageInk = look?.primary?.let { Color(it) }
@@ -324,7 +328,9 @@ fun AlbumScreen(
         onMotionReady = { motionShowing = it && lookArt == null && look?.artLoop == null },
         coverBlend = look?.blend?.takeIf { look?.dressed == true || it != 0.5f },
         coverFx = look?.coverFx,
-        barArt = album?.let { com.mochyy.mochymusic.ui.screens.album.albumBarArt(it.album.title, look) },
+        // the logo or lettering rides up with the page and docks in the top bar
+        titleDockArt = album?.let { com.mochyy.mochymusic.ui.screens.album.albumTitleArt(it.album.title, look) },
+        onMotionColors = if (ownMotion) { tones -> com.mochyy.mochymusic.ui.screens.album.AlbumAmbientLight.fromTones(tones)?.let { framePage = it } } else null,
         fullPageCover = look?.fullPage == true,
         lazyListState = lazyListState,
         onBackClick = { navController.navigateUp() },

@@ -116,6 +116,31 @@ object AlbumAmbientLight {
         return AlbumAmbient(page, Color(android.graphics.Color.HSVToColor(main)))
     }
 
+    /**
+     * the page's light from a playing video's frame colours (the canvas player's tones: the bottom left and bottom right
+     * first, then the whole frame, then the top): the bottom's colour for the page, kept dark for white text, and the
+     * top's softened for Play
+     */
+    fun fromTones(tones: List<Color>): AlbumAmbient? {
+        if (tones.size < 4) return null
+        val a = tones[0]
+        val b = tones[1]
+        val bottom = FloatArray(3)
+        android.graphics.Color.RGBToHSV(
+            (((a.red + b.red) / 2f) * 255).toInt().coerceIn(0, 255),
+            (((a.green + b.green) / 2f) * 255).toInt().coerceIn(0, 255),
+            (((a.blue + b.blue) / 2f) * 255).toInt().coerceIn(0, 255),
+            bottom,
+        )
+        bottom[1] = bottom[1].coerceAtMost(0.6f)
+        bottom[2] = bottom[2].coerceIn(0.05f, 0.3f)
+        val top = FloatArray(3)
+        android.graphics.Color.RGBToHSV((tones[3].red * 255).toInt(), (tones[3].green * 255).toInt(), (tones[3].blue * 255).toInt(), top)
+        top[1] = (top[1] * 0.7f).coerceAtMost(0.34f)
+        top[2] = 0.5f
+        return AlbumAmbient(Color(android.graphics.Color.HSVToColor(bottom)), Color(android.graphics.Color.HSVToColor(top)))
+    }
+
     // album → its moving cover link, or "" when it has none, so going back to an album doesn't ask again
     private val motionCache = LruCache<String, String>(64)
 

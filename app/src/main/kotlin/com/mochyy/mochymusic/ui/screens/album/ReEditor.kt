@@ -596,8 +596,6 @@ private fun PagePreview(look: AlbumLook, title: String, artist: String, year: In
     ) {
         val h = maxHeight
         // the artwork band, melting into the page as the blend says
-        val fadeFrom = 0.74f - 0.44f * look.blend
-        val fadeMid = 0.93f - 0.23f * look.blend
         Box(
             Modifier
                 .fillMaxWidth()
@@ -615,11 +613,16 @@ private fun PagePreview(look: AlbumLook, title: String, artist: String, year: In
                                 1f to Color.White.copy(alpha = 0.14f),
                             )
                         } else {
+                            // the same melt as the page: higher up, and over more steps
+                            val from = 0.62f - 0.42f * look.blend
+                            val mid = 0.88f - 0.26f * look.blend
                             Brush.verticalGradient(
                                 0f to Color.White,
-                                fadeFrom to Color.White,
-                                fadeMid to Color.White.copy(alpha = 0.22f),
-                                1f to Color.Transparent,
+                                from to Color.White,
+                                (from + (mid - from) * 0.35f) to Color.White.copy(alpha = 0.84f),
+                                (from + (mid - from) * 0.7f) to Color.White.copy(alpha = 0.54f),
+                                mid to Color.White.copy(alpha = 0.2f),
+                                0.97f to Color.Transparent,
                             )
                         },
                         blendMode = BlendMode.DstIn,
