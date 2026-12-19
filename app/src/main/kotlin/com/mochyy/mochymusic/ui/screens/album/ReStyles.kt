@@ -75,6 +75,10 @@ internal object ReClipboard {
             mode = if (l.mode == TitleMode.IMAGE) TitleMode.DEFAULT else l.mode,
             themeSongId = null,
             themeSongTitle = null,
+            artLoop = null,
+            artLoopSong = null,
+            logoClipStart = 0L,
+            logoClipEnd = 0L,
         )
     }
 
@@ -91,6 +95,10 @@ internal object ReClipboard {
             themeOverMusic = target.themeOverMusic,
             clipSound = target.clipSound,
             motion = target.motion,
+            artLoop = target.artLoop,
+            artLoopSong = target.artLoopSong,
+            logoClipStart = target.logoClipStart,
+            logoClipEnd = target.logoClipEnd,
         )
     }
 }

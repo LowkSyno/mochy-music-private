@@ -115,6 +115,8 @@ internal fun PictureTitle(path: String, look: AlbumLook, playing: Boolean = true
         playing = playing,
         sound = look.clipSound && look.logoKind == MediaKind.VIDEO,
         alignment = Alignment.CenterStart,
+        clipStartMs = look.logoClipStart,
+        clipEndMs = look.logoClipEnd,
         modifier = Modifier
             .logoBlend(look.logoBlend)
             .fillMaxWidth()
@@ -161,6 +163,8 @@ fun albumBarArt(title: String, look: AlbumLook?): (@Composable () -> Unit)? {
                 fill = false,
                 sound = false,
                 alignment = Alignment.Center,
+                clipStartMs = look.logoClipStart,
+                clipEndMs = look.logoClipEnd,
                 modifier = Modifier.logoBlend(look.logoBlend).width(118.dp).height(24.dp),
             )
         } }

@@ -322,6 +322,8 @@ fun PlaylistDetailScaffold(
     coverFx: CoverFx? = null,
     // the title shrunk into a pill in the top bar once the page scrolls; null keeps the bar as it is
     barArt: (@Composable () -> Unit)? = null,
+    // the artwork stays put behind the whole page and the songs scroll over it (the ReEditor's Full page)
+    fullPageCover: Boolean = false,
     content: LazyListScope.() -> Unit,
 ) {
     // a bar that replaces the top bar sits over the list and there's no cover band to push the first rows down, so the list starts below the bar's measured height and from the top when it opens
@@ -489,7 +491,17 @@ fun PlaylistDetailScaffold(
                     },
                 )
         ) {
-            if (effectiveShowCover) {
+            if (effectiveShowCover && fullPageCover) {
+                FullPageBackdrop(
+                    coverUrl = coverUrl,
+                    cover = cover,
+                    coverFx = coverFx,
+                    scrollProgress = { maxOf(scrollProgress.value, searchSoftness.value) },
+                    background = background,
+                    motionUrl = motionUrl,
+                    onMotionReady = onMotionReady,
+                )
+            } else if (effectiveShowCover) {
                 PlaylistCoverBackdrop(
                     coverUrl = coverUrl,
                     cover = cover,
@@ -682,6 +694,71 @@ private fun PlaylistCoverBackdrop(
                         )
                     }
                 }
+        )
+    }
+}
+
+// the artwork pinned behind the whole page: clear at the top, sinking into the page colour further down so the songs
+// stay readable, and a little darker the further the list scrolls over it
+@Composable
+private fun FullPageBackdrop(
+    coverUrl: String?,
+    cover: (@Composable (Modifier) -> Unit)?,
+    coverFx: CoverFx?,
+    scrollProgress: () -> Float,
+    background: State<Color>,
+    motionUrl: String?,
+    onMotionReady: ((Boolean) -> Unit)?,
+) {
+    Box(Modifier.fillMaxSize().coverFxOverlay(coverFx)) {
+        Box(Modifier.fillMaxSize().clipToBounds().coverDrift(coverFx?.drift == true)) {
+            if (cover != null) {
+                cover(Modifier.fillMaxSize())
+            } else {
+                AsyncImage(
+                    model = coverUrl?.resize(1200, 1200),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.lookCover().fillMaxSize(),
+                )
+            }
+            if (!motionUrl.isNullOrBlank()) {
+                com.mochyy.mochymusic.ui.player.CanvasArtworkPlayer(
+                    primaryUrl = motionUrl,
+                    fallbackUrl = null,
+                    isPlaying = true,
+                    modifier = Modifier.lookCover().fillMaxSize(),
+                    onReadyChange = onMotionReady,
+                    light = true,
+                )
+            }
+        }
+        Box(
+            Modifier
+                .matchParentSize()
+                .drawWithCache {
+                    val top = Brush.verticalGradient(
+                        0f to Color.Black.copy(alpha = 0.34f),
+                        1f to Color.Transparent,
+                        endY = size.height * 0.16f,
+                    )
+                    val sink = Brush.verticalGradient(
+                        0f to Color.Transparent,
+                        0.3f to Color.White.copy(alpha = 0.2f),
+                        0.62f to Color.White.copy(alpha = 0.62f),
+                        1f to Color.White.copy(alpha = 0.86f),
+                    )
+                    onDrawBehind {
+                        drawRect(top, size = Size(size.width, size.height * 0.16f))
+                        val tint = androidx.compose.ui.graphics.ColorFilter.tint(
+                            background.value,
+                            androidx.compose.ui.graphics.BlendMode.Modulate,
+                        )
+                        drawRect(brush = sink, colorFilter = tint)
+                        // scrolled, the whole picture dims a bit more under the songs
+                        drawRect(background.value, alpha = 0.45f * scrollProgress())
+                    }
+                },
         )
     }
 }

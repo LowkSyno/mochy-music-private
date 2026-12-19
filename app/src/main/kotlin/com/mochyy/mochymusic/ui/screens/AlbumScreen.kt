@@ -281,7 +281,10 @@ fun AlbumScreen(
     } else null
     val lookMotion = when {
         lookArt != null && look?.artKind == com.mochyy.mochymusic.ui.screens.album.MediaKind.VIDEO -> android.net.Uri.fromFile(java.io.File(lookArt)).toString()
-        lookArt != null || look?.motion == false -> null
+        lookArt != null -> null
+        // a song's moving background picked in the ReEditor
+        look?.artLoop != null -> look.artLoop
+        look?.motion == false -> null
         else -> motion?.preferredAnimationUrl
     }
     // the theme song starts once per visit, over silence, or over anything when the look says so
@@ -318,10 +321,11 @@ fun AlbumScreen(
         cover = lookCover,
         coverThemeColor = pageColor,
         motionUrl = lookMotion,
-        onMotionReady = { motionShowing = it && lookArt == null },
+        onMotionReady = { motionShowing = it && lookArt == null && look?.artLoop == null },
         coverBlend = look?.blend?.takeIf { look?.dressed == true || it != 0.5f },
         coverFx = look?.coverFx,
         barArt = album?.let { com.mochyy.mochymusic.ui.screens.album.albumBarArt(it.album.title, look) },
+        fullPageCover = look?.fullPage == true,
         lazyListState = lazyListState,
         onBackClick = { navController.navigateUp() },
         onBackLongClick = { navController.backToMain() },
@@ -593,7 +597,7 @@ fun AlbumScreen(
             year = album.album.year,
             coverUrl = album.album.thumbnailUrl,
             ambient = shownAmbient,
-            tracks = album.songs.map { com.mochyy.mochymusic.ui.screens.album.ReTrack(it.id, it.song.title) },
+            tracks = album.songs.map { com.mochyy.mochymusic.ui.screens.album.ReTrack(it.id, it.song.title, it.artists.firstOrNull()?.name.orEmpty(), it.song.duration.takeIf { d -> d > 0 }) },
             onDismiss = { customizing = false },
         )
     }

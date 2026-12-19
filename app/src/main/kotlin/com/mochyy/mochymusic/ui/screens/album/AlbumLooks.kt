@@ -107,6 +107,14 @@ data class AlbumLook(
     val drift: Boolean = false,
     /** see [LogoBlend]; works on still, moving and video logos alike */
     val logoBlend: LogoBlend = LogoBlend.NONE,
+    /** a video logo plays only this stretch of itself, in ms; an end of 0 runs to the end */
+    val logoClipStart: Long = 0L,
+    val logoClipEnd: Long = 0L,
+    /** a song's moving background (its canvas loop) used as the artwork, as a link; played and kept like the player's */
+    val artLoop: String? = null,
+    val artLoopSong: String? = null,
+    /** the artwork stays put behind the whole page, the songs scrolling over it, instead of sitting in a band at the top */
+    val fullPage: Boolean = false,
 ) {
     /** the artwork effects for the page, null when there are none */
     val coverFx: com.mochyy.mochymusic.ui.component.detail.CoverFx?
@@ -121,7 +129,7 @@ data class AlbumLook(
     val titleFont: TitleFont get() = TitleFont.entries.firstOrNull { it.name == font } ?: TitleFont.DISPLAY
 
     /** anything the page needs to change colour or font for */
-    val dressed: Boolean get() = artFile != null || primary != null || secondary != null || tertiary != null || background != null || bodyFont != null
+    val dressed: Boolean get() = artFile != null || artLoop != null || fullPage || primary != null || secondary != null || tertiary != null || background != null || bodyFont != null
 }
 
 /** what kind of file a picked artwork or logo is */

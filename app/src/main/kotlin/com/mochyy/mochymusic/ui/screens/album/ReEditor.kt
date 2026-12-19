@@ -111,11 +111,11 @@ import com.mochyy.mochymusic.utils.get
 import java.io.File
 
 /** an album track the theme song can be picked from */
-data class ReTrack(val id: String, val title: String)
+data class ReTrack(val id: String, val title: String, val artist: String = "", val seconds: Int? = null)
 
 private enum class ReTab(val label: String) { STYLES("Styles"), ARTWORK("Artwork"), TITLE("Title"), COLORS("Colors"), EFFECTS("Effects"), FONTS("Fonts"), SOUND("Sound") }
 
-private enum class ReSheet { BLEND, SIZE, TITLE_FONT, BODY_FONT, LYRICS_FONT, MANAGE_FONTS, THEME_SONG, PRIMARY, SECONDARY, TERTIARY, LYRICS, BACKGROUND, VIGNETTE, GRAIN, TINT }
+private enum class ReSheet { BLEND, SIZE, TITLE_FONT, BODY_FONT, LYRICS_FONT, MANAGE_FONTS, THEME_SONG, PRIMARY, SECONDARY, TERTIARY, LYRICS, BACKGROUND, VIGNETTE, GRAIN, TINT, FIND_LOGO, FIND_ART, SONG_LOOP, TRIM }
 
 private val EditorInk = Color.White
 private val EditorMuted = Color.White.copy(alpha = 0.55f)
@@ -174,6 +174,7 @@ fun ReEditor(
     }
     var sheet by remember { mutableStateOf<ReSheet?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var busyText by remember { mutableStateOf("Copying…") }
     LaunchedEffect(Unit) { ReFonts.load(context) }
 
     // a file picked while editing is only kept if the saved look uses it
@@ -203,6 +204,7 @@ fun ReEditor(
         pickingFor = null
         if (uri == null || target == null) return@rememberLauncherForActivityResult
         busy = true
+        busyText = "Copying…"
         scope.launch {
             val kind = AlbumLooks.kindOf(context, uri)
             val path = AlbumLooks.keepMedia(context, albumId, uri, kind)
@@ -213,9 +215,9 @@ fun ReEditor(
             }
             fresh += path
             draft = if (target == "art") {
-                draft.copy(artFile = path, artKind = kind)
+                draft.copy(artFile = path, artKind = kind, artLoop = null, artLoopSong = null)
             } else {
-                draft.copy(mode = TitleMode.IMAGE, imageFile = path, logoKind = kind)
+                draft.copy(mode = TitleMode.IMAGE, imageFile = path, logoKind = kind, logoClipStart = 0L, logoClipEnd = 0L)
             }
         }
     }
@@ -261,7 +263,7 @@ fun ReEditor(
                 PagePreview(draft, title, artist, year, coverUrl, ambient, Modifier.fillMaxHeight().aspectRatio(0.47f))
                 if (busy) {
                     Text(
-                        "Copying…",
+                        busyText,
                         color = Color.White,
                         fontSize = 13.sp,
                         modifier = Modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.7f)).padding(horizontal = 14.dp, vertical = 8.dp),
@@ -310,12 +312,20 @@ fun ReEditor(
                             }
                         }
                         ReTab.ARTWORK -> {
-                            Tool("Original", picked = draft.artFile == null, preview = { CoverDot(coverUrl) }) { draft = draft.copy(artFile = null) }
+                            Tool("Original", picked = draft.artFile == null && draft.artLoop == null, preview = { CoverDot(coverUrl) }) {
+                                draft = draft.copy(artFile = null, artLoop = null, artLoopSong = null)
+                            }
                             Tool("From Files", picked = draft.artFile != null, preview = {
                                 draft.artFile?.let { ReMediaView(it, draft.artKind, Modifier.fillMaxSize(), playing = false) } ?: ToolIcon(R.drawable.folder)
                             }) { pick("art") }
-                            Tool("Moving", picked = draft.motion && draft.artFile == null, preview = { ToolIcon(R.drawable.replay) }) { draft = draft.copy(motion = !draft.motion) }
+                            Tool("Song loop", picked = draft.artLoop != null, preview = { ToolIcon(R.drawable.music_note) }) { sheet = ReSheet.SONG_LOOP }
+                            Tool("YouTube", picked = false, preview = { ToolIcon(R.drawable.slow_motion_video) }) { sheet = ReSheet.FIND_ART }
+                            Tool("Moving", picked = draft.motion && draft.artFile == null && draft.artLoop == null, preview = { ToolIcon(R.drawable.replay) }) { draft = draft.copy(motion = !draft.motion) }
                             Divider()
+                            Tool("Full page", picked = draft.fullPage, preview = { ToolIcon(R.drawable.fullscreen) }) {
+                                draft = draft.copy(fullPage = !draft.fullPage)
+                                TopToaster.show(if (draft.fullPage) "The artwork now sits behind the whole page" else "The artwork is back in its band at the top", iconRes = R.drawable.fullscreen)
+                            }
                             Tool("Blend", picked = sheet == ReSheet.BLEND, preview = { ToolIcon(R.drawable.gradient) }) { sheet = ReSheet.BLEND }
                         }
                         ReTab.TITLE -> {
@@ -340,12 +350,16 @@ fun ReEditor(
                                         NeedsKey -> TopToaster.show("Add a fanart.tv key in Settings → Integrations to find logos", iconRes = R.drawable.image)
                                         else -> {
                                             fresh += path
-                                            draft = draft.copy(mode = TitleMode.IMAGE, imageFile = path, logoKind = MediaKind.IMAGE, logoBlend = LogoBlend.NONE)
+                                            draft = draft.copy(mode = TitleMode.IMAGE, imageFile = path, logoKind = MediaKind.IMAGE, logoBlend = LogoBlend.NONE, logoClipStart = 0L, logoClipEnd = 0L)
                                         }
                                     }
                                 }
                             }
+                            Tool("Find on YouTube", picked = false, preview = { ToolIcon(R.drawable.slow_motion_video) }) { sheet = ReSheet.FIND_LOGO }
                             if (draft.mode == TitleMode.IMAGE && draft.imageFile != null) {
+                                if (draft.logoKind == MediaKind.VIDEO) {
+                                    Tool("Trim", picked = draft.logoClipStart > 0L || draft.logoClipEnd > 0L, preview = { ToolIcon(R.drawable.crop) }) { sheet = ReSheet.TRIM }
+                                }
                                 Tool("Blend in", picked = draft.logoBlend != LogoBlend.NONE, preview = {
                                     Text(draft.logoBlend.label, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                 }) {
@@ -478,6 +492,28 @@ fun ReEditor(
                         ReSheet.BACKGROUND -> ColorSheet("Background", "The page behind everything", draft.background, swatches) { draft = draft.copy(background = it) }
                         ReSheet.VIGNETTE -> SliderSheet("Vignette", "Darker corners round the artwork", draft.vignette, 0f..1f, "${(draft.vignette * 100).toInt()}%") { draft = draft.copy(vignette = it) }
                         ReSheet.GRAIN -> SliderSheet("Grain", "Film grain over the artwork", draft.grain, 0f..1f, "${(draft.grain * 100).toInt()}%") { draft = draft.copy(grain = it) }
+                        ReSheet.FIND_LOGO -> ClipFinder(albumId, ClipUse.LOGO, "$title logo animation") { path ->
+                            fresh += path
+                            draft = draft.copy(
+                                mode = TitleMode.IMAGE, imageFile = path, logoKind = MediaKind.VIDEO,
+                                logoBlend = LogoBlend.DROP_BLACK, logoClipStart = 0L, logoClipEnd = 0L,
+                            )
+                            sheet = null
+                            TopToaster.show("Logo added. Trim cuts it, Blend in changes how it melts in", iconRes = R.drawable.check)
+                        }
+                        ReSheet.FIND_ART -> ClipFinder(albumId, ClipUse.ARTWORK, "${artist.substringBefore(",").trim()} $title visualizer") { path ->
+                            fresh += path
+                            draft = draft.copy(artFile = path, artKind = MediaKind.VIDEO, artLoop = null, artLoopSong = null)
+                            sheet = null
+                            TopToaster.show("Moving artwork added", iconRes = R.drawable.check)
+                        }
+                        ReSheet.SONG_LOOP -> SongLoopSheet(tracks, draft.artLoopSong, title, artist) { url, song ->
+                            draft = draft.copy(artFile = null, artLoop = url, artLoopSong = song)
+                            sheet = null
+                        }
+                        ReSheet.TRIM -> draft.imageFile?.let { path ->
+                            TrimSheet(path, draft.logoClipStart, draft.logoClipEnd) { a, b -> draft = draft.copy(logoClipStart = a, logoClipEnd = b) }
+                        }
                         ReSheet.TINT -> {
                             ColorSheet("Tint", "Colours the artwork, grey turns it black and white", draft.tint, swatches) { draft = draft.copy(tint = it) }
                             Spacer(Modifier.height(18.dp))
@@ -493,8 +529,8 @@ fun ReEditor(
 private fun changed(tab: ReTab, l: AlbumLook): Boolean = when (tab) {
     ReTab.STYLES -> ReStyles.any { it.applyTo(l) == l }
     ReTab.EFFECTS -> l.vignette > 0.01f || l.grain > 0.01f || l.tint != null || l.drift
-    ReTab.ARTWORK -> l.artFile != null || !l.motion || l.blend != 0.5f
-    ReTab.TITLE -> l.mode != TitleMode.DEFAULT || l.size != 1f
+    ReTab.ARTWORK -> l.artFile != null || l.artLoop != null || l.fullPage || !l.motion || l.blend != 0.5f
+    ReTab.TITLE -> l.mode != TitleMode.DEFAULT || l.size != 1f || l.logoClipStart > 0L || l.logoClipEnd > 0L
     ReTab.COLORS -> l.primary != null || l.secondary != null || l.tertiary != null || l.lyrics != null || l.background != null
     ReTab.FONTS -> l.bodyFont != null || l.lyricsFont != null || (l.mode == TitleMode.FONT && l.font != TitleFont.DISPLAY.name)
     ReTab.SOUND -> l.themeSongId != null || l.clipSound || l.themeOverMusic
@@ -565,17 +601,27 @@ private fun PagePreview(look: AlbumLook, title: String, artist: String, year: In
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(h * 0.66f)
+                // full page, the artwork runs behind everything and only sinks into the page colour
+                .height(if (look.fullPage) h else h * 0.66f)
                 .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                 .drawWithContent {
                     drawContent()
                     drawRect(
-                        Brush.verticalGradient(
-                            0f to Color.White,
-                            fadeFrom to Color.White,
-                            fadeMid to Color.White.copy(alpha = 0.22f),
-                            1f to Color.Transparent,
-                        ),
+                        if (look.fullPage) {
+                            Brush.verticalGradient(
+                                0f to Color.White,
+                                0.3f to Color.White.copy(alpha = 0.8f),
+                                0.62f to Color.White.copy(alpha = 0.38f),
+                                1f to Color.White.copy(alpha = 0.14f),
+                            )
+                        } else {
+                            Brush.verticalGradient(
+                                0f to Color.White,
+                                fadeFrom to Color.White,
+                                fadeMid to Color.White.copy(alpha = 0.22f),
+                                1f to Color.Transparent,
+                            )
+                        },
                         blendMode = BlendMode.DstIn,
                     )
                 },
@@ -586,6 +632,16 @@ private fun PagePreview(look: AlbumLook, title: String, artist: String, year: In
                         ReMediaView(look.artFile, look.artKind, Modifier.fillMaxSize(), sound = false)
                     } else {
                         AsyncImage(model = coverUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                        // a song's moving background plays over the cover once it's loaded, like on the page
+                        look.artLoop?.let { url ->
+                            com.mochyy.mochymusic.ui.player.CanvasArtworkPlayer(
+                                primaryUrl = url,
+                                fallbackUrl = null,
+                                isPlaying = true,
+                                modifier = Modifier.fillMaxSize(),
+                                light = true,
+                            )
+                        }
                     }
                 }
             }
@@ -603,6 +659,7 @@ private fun PagePreview(look: AlbumLook, title: String, artist: String, year: In
                         look.imageFile, look.logoKind,
                         Modifier.logoBlend(look.logoBlend).fillMaxWidth(0.85f).height(46.dp * look.size),
                         fill = false, sound = false, alignment = Alignment.CenterStart,
+                        clipStartMs = look.logoClipStart, clipEndMs = look.logoClipEnd,
                     )
                     else -> Text(
                         title,
@@ -869,6 +926,108 @@ private fun ThemeSongSheet(tracks: List<ReTrack>, current: String?, onPick: (ReT
         }
         items(tracks) { t -> SongPick(t.title, t.id == current) { onPick(t) } }
     }
+}
+
+/**
+ * one of the album's songs' moving backgrounds (its canvas loop, the one the player shows) as the page's artwork. it's
+ * looked up the moment you tap, through the canvas sources set in settings
+ */
+@Composable
+private fun SongLoopSheet(tracks: List<ReTrack>, current: String?, album: String, albumArtist: String, onPick: (String, String) -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var looking by remember { mutableStateOf<String?>(null) }
+    SheetTitle("Song loop", "Use a song's moving background, the loop the player shows, as the page's artwork")
+    if (com.mochyy.mochymusic.backend.CanvasBackend.providers.isEmpty() || com.mochyy.mochymusic.ui.player.canvasSources(context).isEmpty()) {
+        Text(
+            "No canvas sources are on. Turn one on in Settings → Now playing (Canvas), then come back",
+            color = EditorMuted,
+            fontSize = 13.sp,
+            modifier = Modifier.padding(vertical = 18.dp),
+        )
+        return
+    }
+    LazyColumn(Modifier.heightIn(max = 440.dp)) {
+        items(tracks) { t ->
+            SongPick(if (looking == t.id) "${t.title}  ·  looking…" else t.title, t.title == current) {
+                if (looking != null) return@SongPick
+                looking = t.id
+                scope.launch {
+                    val storefront = java.util.Locale.getDefault().country.takeIf { it.length == 2 }?.lowercase(java.util.Locale.ROOT) ?: "us"
+                    val found = runCatching {
+                        com.mochyy.mochymusic.ui.player.findCanvas(
+                            context = context,
+                            title = t.title,
+                            artist = t.artist.ifBlank { albumArtist.substringBefore(",").trim() },
+                            album = album,
+                            storefront = storefront,
+                            durationSec = t.seconds,
+                        )
+                    }.getOrNull()?.preferredAnimationUrl
+                    looking = null
+                    if (found.isNullOrBlank()) {
+                        TopToaster.show("${t.title} has no moving background", iconRes = R.drawable.image)
+                    } else {
+                        onPick(found, t.title)
+                        TopToaster.show("Using ${t.title}'s moving background", iconRes = R.drawable.check)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** the stretch of a video logo that loops: two handles for where it starts and where it ends */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TrimSheet(path: String, start: Long, end: Long, onChange: (Long, Long) -> Unit) {
+    val length by androidx.compose.runtime.produceState(-1L, path) { value = clipLength(path) }
+    SheetTitle("Trim", "Drag the handles to pick the part of the clip that loops")
+    if (length <= 0L) {
+        Text(
+            if (length < 0L) "Reading the clip…" else "Couldn't read how long this clip is, so it plays whole",
+            color = EditorMuted, fontSize = 13.sp, modifier = Modifier.padding(vertical = 18.dp),
+        )
+        return
+    }
+    val total = length / 1000f
+    var range by remember(length) {
+        mutableStateOf((start / 1000f).coerceIn(0f, total)..(if (end > 0L) end / 1000f else total).coerceIn(0f, total))
+    }
+    fun stamp(sec: Float) = "%d:%04.1f".format((sec / 60).toInt(), sec % 60)
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+        Text("${stamp(range.start)} – ${stamp(range.endInclusive)}", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+        Text("%.1fs".format(range.endInclusive - range.start), color = EditorMuted, fontSize = 13.sp)
+    }
+    androidx.compose.material3.RangeSlider(
+        value = range,
+        onValueChange = { r ->
+            // never shorter than half a second, or there'd be nothing to loop
+            range = if (r.endInclusive - r.start < 0.5f) range else r
+        },
+        valueRange = 0f..total,
+        onValueChangeFinished = {
+            val a = (range.start * 1000).toLong()
+            val b = (range.endInclusive * 1000).toLong()
+            onChange(a, if (b >= length - 100L) 0L else b)
+        },
+        colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Color.White, inactiveTrackColor = Color.White.copy(alpha = 0.2f)),
+    )
+    Text(
+        "Whole clip",
+        color = Color.White,
+        fontSize = 13.sp,
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier
+            .padding(top = 6.dp)
+            .clip(CircleShape)
+            .background(EditorChip)
+            .clickable {
+                range = 0f..total
+                onChange(0L, 0L)
+            }
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+    )
 }
 
 @Composable

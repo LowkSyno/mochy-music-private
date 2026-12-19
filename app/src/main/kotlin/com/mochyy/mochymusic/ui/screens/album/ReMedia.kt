@@ -52,6 +52,9 @@ fun ReMediaView(
     sound: Boolean = false,
     alignment: Alignment = Alignment.Center,
     onReady: ((Boolean) -> Unit)? = null,
+    // a video plays only this stretch of itself on its loop, in ms; an end of 0 runs to the end
+    clipStartMs: Long = 0L,
+    clipEndMs: Long = 0L,
 ) {
     when (kind) {
         MediaKind.IMAGE -> AsyncImage(
@@ -62,7 +65,7 @@ fun ReMediaView(
             modifier = modifier,
         )
         MediaKind.GIF -> MovingPicture(path, fill, playing, modifier)
-        MediaKind.VIDEO -> ClipPlayer(path, fill, playing, sound, alignment, modifier, onReady)
+        MediaKind.VIDEO -> ClipPlayer(path, fill, playing, sound, alignment, modifier, onReady, clipStartMs, clipEndMs)
     }
 }
 
@@ -108,13 +111,18 @@ private fun ClipPlayer(
     alignment: Alignment,
     modifier: Modifier,
     onReady: ((Boolean) -> Unit)?,
+    clipStartMs: Long = 0L,
+    clipEndMs: Long = 0L,
 ) {
     val context = LocalContext.current
     var aspect by remember(path) { mutableFloatStateOf(0f) }
-    var ready by remember(path) { mutableStateOf(false) }
-    val player = remember(path) {
+    var ready by remember(path, clipStartMs, clipEndMs) { mutableStateOf(false) }
+    val player = remember(path, clipStartMs, clipEndMs) {
+        val start = clipStartMs.coerceAtLeast(0L)
+        val end = clipEndMs.takeIf { it > start + 200L } ?: androidx.media3.common.C.TIME_END_OF_SOURCE
+        val clip = MediaItem.ClippingConfiguration.Builder().setStartPositionMs(start).setEndPositionMs(end).build()
         ExoPlayer.Builder(context).build().apply {
-            setMediaItem(MediaItem.fromUri(Uri.fromFile(File(path))))
+            setMediaItem(MediaItem.Builder().setUri(Uri.fromFile(File(path))).setClippingConfiguration(clip).build())
             repeatMode = Player.REPEAT_MODE_ONE
             volume = 0f
             prepare()
