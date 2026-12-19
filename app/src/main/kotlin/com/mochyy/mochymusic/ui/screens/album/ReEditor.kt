@@ -106,6 +106,8 @@ import com.mochyy.mochymusic.ui.component.detail.coverFxOverlay
 import com.mochyy.mochymusic.ui.component.detail.coverDrift
 import androidx.compose.ui.draw.clipToBounds
 import kotlinx.coroutines.flow.collectLatest
+import com.mochyy.mochymusic.utils.dataStore
+import com.mochyy.mochymusic.utils.get
 import java.io.File
 
 /** an album track the theme song can be picked from */
@@ -326,6 +328,48 @@ fun ReEditor(
                                 draft.imageFile?.let { ReMediaView(it, draft.logoKind, Modifier.fillMaxSize().padding(6.dp), fill = false, playing = false) } ?: ToolIcon(R.drawable.image)
                             }) {
                                 if (draft.imageFile != null && draft.mode != TitleMode.IMAGE) draft = draft.copy(mode = TitleMode.IMAGE) else pick("logo")
+                            }
+                            Tool("Artist logo", picked = false, preview = { ToolIcon(R.drawable.person) }) {
+                                if (busy) return@Tool
+                                busy = true
+                                scope.launch {
+                                    val path = findArtistLogo(context, albumId, artist)
+                                    busy = false
+                                    when (path) {
+                                        null -> TopToaster.show("No see-through logo found for $artist", iconRes = R.drawable.image)
+                                        NeedsKey -> TopToaster.show("Add a fanart.tv key in Settings → Integrations to find logos", iconRes = R.drawable.image)
+                                        else -> {
+                                            fresh += path
+                                            draft = draft.copy(mode = TitleMode.IMAGE, imageFile = path, logoKind = MediaKind.IMAGE, logoBlend = LogoBlend.NONE)
+                                        }
+                                    }
+                                }
+                            }
+                            if (draft.mode == TitleMode.IMAGE && draft.imageFile != null) {
+                                Tool("Blend in", picked = draft.logoBlend != LogoBlend.NONE, preview = {
+                                    Text(draft.logoBlend.label, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                }) {
+                                    val all = LogoBlend.entries
+                                    draft = draft.copy(logoBlend = all[(draft.logoBlend.ordinal + 1) % all.size])
+                                }
+                                if (draft.logoKind == MediaKind.IMAGE) {
+                                    Tool("Cut out", picked = false, preview = { ToolIcon(R.drawable.gradient) }) {
+                                        val from = draft.imageFile ?: return@Tool
+                                        if (busy) return@Tool
+                                        busy = true
+                                        scope.launch {
+                                            val path = AlbumLooks.cutOut(context, albumId, from)
+                                            busy = false
+                                            if (path == null) {
+                                                TopToaster.show("Couldn't cut that one out", iconRes = R.drawable.image)
+                                            } else {
+                                                fresh += path
+                                                draft = draft.copy(imageFile = path, logoBlend = LogoBlend.NONE)
+                                                TopToaster.show("Background cut out", iconRes = R.drawable.check)
+                                            }
+                                        }
+                                    }
+                                }
                             }
                             Divider()
                             Tool("Size", picked = sheet == ReSheet.SIZE, preview = { ToolIcon(R.drawable.tune) }) { sheet = ReSheet.SIZE }
@@ -557,7 +601,7 @@ private fun PagePreview(look: AlbumLook, title: String, artist: String, year: In
                 when {
                     look.mode == TitleMode.IMAGE && look.imageFile != null -> ReMediaView(
                         look.imageFile, look.logoKind,
-                        Modifier.fillMaxWidth(0.85f).height(46.dp * look.size),
+                        Modifier.logoBlend(look.logoBlend).fillMaxWidth(0.85f).height(46.dp * look.size),
                         fill = false, sound = false, alignment = Alignment.CenterStart,
                     )
                     else -> Text(
@@ -1021,4 +1065,27 @@ private fun GrainDot() {
                 drawRect(com.mochyy.mochymusic.ui.component.FrostGrainBrush, alpha = 0.8f)
             },
     )
+}
+
+
+// what findArtistLogo hands back when there's no fanart.tv key to look with
+private const val NeedsKey = "needs-key"
+
+/**
+ * the artist's see-through hd logo from fanart.tv, saved into the album's folder. it uses the key from
+ * settings → integrations; with none set it says so instead of looking
+ */
+private suspend fun findArtistLogo(context: Context, albumId: String, artist: String): String? {
+    val key = context.dataStore.get(com.mochyy.mochymusic.constants.FanartApiKeyKey, "")
+    if (key.isBlank()) return NeedsKey
+    val name = artist.substringBefore(",").substringBefore(" & ").trim()
+    val art = withContext(Dispatchers.IO) { com.mochyy.mochymusic.ui.screens.artist.ArtistFanart.find(name, key) } ?: return null
+    val url = art.logoUrl ?: return null
+    val bitmap = withContext(Dispatchers.IO) {
+        runCatching {
+            val request = ImageRequest.Builder(context).data(url).allowHardware(false).build()
+            context.imageLoader.execute(request).image?.toBitmap()
+        }.getOrNull()
+    } ?: return null
+    return AlbumLooks.saveBitmap(context, albumId, bitmap)
 }

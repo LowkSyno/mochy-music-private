@@ -320,6 +320,8 @@ fun PlaylistDetailScaffold(
     /** how far the cover band melts into the page colour (the ReEditor's blend), 0 short to 1 long; null keeps the usual fade */
     coverBlend: Float? = null,
     coverFx: CoverFx? = null,
+    // the title shrunk into a pill in the top bar once the page scrolls; null keeps the bar as it is
+    barArt: (@Composable () -> Unit)? = null,
     content: LazyListScope.() -> Unit,
 ) {
     // a bar that replaces the top bar sits over the list and there's no cover band to push the first rows down, so the list starts below the bar's measured height and from the top when it opens
@@ -544,6 +546,7 @@ fun PlaylistDetailScaffold(
                 onMiniCoverClick = { scope.launch { lazyListState.animateScrollToItem(0) } },
                 roundCapsule = effectiveRoundCapsule,
                 mode = modeBar,
+                barArt = barArt,
             )
         }
 
@@ -781,6 +784,7 @@ internal fun PlaylistTopBar(
     onMiniCoverClick: () -> Unit,
     roundCapsule: Boolean = false,
     mode: PlaylistModeBar? = null,
+    barArt: (@Composable () -> Unit)? = null,
 ) {
     val showChrome by remember { derivedStateOf { morph() > 0.01f } }
     val statusBarTop = WindowInsets.stableStatusBars.asPaddingValues().calculateTopPadding()
@@ -849,6 +853,7 @@ internal fun PlaylistTopBar(
                     onMoreClick = onMoreClick,
                     onMiniCoverClick = onMiniCoverClick,
                     roundCapsule = roundCapsule,
+                    barArt = barArt,
                 )
             }
         }
@@ -869,6 +874,7 @@ private fun PlaylistNormalBarRow(
     onMoreClick: (() -> Unit)?,
     onMiniCoverClick: () -> Unit,
     roundCapsule: Boolean,
+    barArt: (@Composable () -> Unit)? = null,
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -885,7 +891,11 @@ private fun PlaylistNormalBarRow(
             onMiniCoverClick = onMiniCoverClick,
             round = roundCapsule,
         )
-        Spacer(Modifier.weight(1f))
+        if (barArt != null) {
+            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { TitlePill(morph, barArt) }
+        } else {
+            Spacer(Modifier.weight(1f))
+        }
         if (onMoreClick != null) {
             val btnBorder = LookTheme.border
             val btnInk = LookTheme.ink ?: Color.White
@@ -2026,4 +2036,34 @@ private fun HeaderChipRow(chips: List<HeaderChip>, ink: Color) {
             }
         }
     }
+}
+
+
+/**
+ * the album's logo or styled title, riding up into the bar as the big one scrolls off: it rises, grows into place and
+ * sharpens in a soft glass pill, and slips back down into the page when you scroll back up
+ */
+@Composable
+private fun TitlePill(morph: () -> Float, art: @Composable () -> Unit) {
+    val shown by remember { derivedStateOf { morph() > 0.02f } }
+    if (!shown) return
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .graphicsLayer {
+                val m = morph().coerceIn(0f, 1f)
+                // eased so it lands with a little settle instead of sliding linearly
+                val e = 1f - (1f - m) * (1f - m)
+                alpha = e
+                val sc = 0.72f + 0.28f * e
+                scaleX = sc
+                scaleY = sc
+                translationY = (1f - e) * 26.dp.toPx()
+            }
+            .height(36.dp)
+            .clip(CircleShape)
+            .background(Color.Black.copy(alpha = 0.28f))
+            .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+            .padding(horizontal = 14.dp),
+    ) { art() }
 }

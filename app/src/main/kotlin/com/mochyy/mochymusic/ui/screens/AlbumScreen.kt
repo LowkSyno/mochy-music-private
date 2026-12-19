@@ -321,6 +321,7 @@ fun AlbumScreen(
         onMotionReady = { motionShowing = it && lookArt == null },
         coverBlend = look?.blend?.takeIf { look?.dressed == true || it != 0.5f },
         coverFx = look?.coverFx,
+        barArt = album?.let { com.mochyy.mochymusic.ui.screens.album.albumBarArt(it.album.title, look) },
         lazyListState = lazyListState,
         onBackClick = { navController.navigateUp() },
         onBackLongClick = { navController.backToMain() },

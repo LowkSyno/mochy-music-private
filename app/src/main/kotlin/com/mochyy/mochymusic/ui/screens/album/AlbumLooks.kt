@@ -105,6 +105,8 @@ data class AlbumLook(
     val tintAmount: Float = 0.5f,
     /** a slow zoom and pan over the artwork */
     val drift: Boolean = false,
+    /** see [LogoBlend]; works on still, moving and video logos alike */
+    val logoBlend: LogoBlend = LogoBlend.NONE,
 ) {
     /** the artwork effects for the page, null when there are none */
     val coverFx: com.mochyy.mochymusic.ui.component.detail.CoverFx?
@@ -125,6 +127,9 @@ data class AlbumLook(
 /** what kind of file a picked artwork or logo is */
 @Serializable
 enum class MediaKind { IMAGE, GIF, VIDEO }
+
+/** how a logo melts into the page: as it is, with its black made see-through, or with its white made see-through */
+enum class LogoBlend(val label: String) { NONE("Off"), DROP_BLACK("No black"), DROP_WHITE("No white") }
 
 object AlbumLooks {
     private const val FileName = "album_looks.json"
@@ -187,6 +192,52 @@ object AlbumLooks {
      * copies a picked artwork or logo into the app's folder: a still is shrunk like a title picture, a gif or a video is
      * kept as it is (videos up to [MaxClipBytes]); null when it couldn't be read or is too big
      */
+    /**
+     * a still logo with its background cut out: the colour in its corners (a flat black, white or any one colour)
+     * turns see-through, with a soft edge so letters don't get jaggy. saved as a new png next to the old one
+     */
+    suspend fun cutOut(context: Context, albumId: String, path: String): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            val src = android.graphics.BitmapFactory.decodeFile(path) ?: return@runCatching null
+            val w = src.width
+            val h = src.height
+            val px = IntArray(w * h)
+            src.getPixels(px, 0, w, 0, 0, w, h)
+            // the background is what the four corners agree on
+            val corners = intArrayOf(px[0], px[w - 1], px[(h - 1) * w], px[h * w - 1])
+            val kr = corners.sumOf { (it shr 16) and 0xFF } / 4
+            val kg = corners.sumOf { (it shr 8) and 0xFF } / 4
+            val kb = corners.sumOf { it and 0xFF } / 4
+            val near = 34.0
+            val far = 110.0
+            for (i in px.indices) {
+                val c = px[i]
+                val a = (c ushr 24) and 0xFF
+                if (a == 0) continue
+                val dr = ((c shr 16) and 0xFF) - kr
+                val dg = ((c shr 8) and 0xFF) - kg
+                val db = (c and 0xFF) - kb
+                val d = kotlin.math.sqrt((dr * dr + dg * dg + db * db).toDouble())
+                val keep = ((d - near) / (far - near)).coerceIn(0.0, 1.0)
+                px[i] = ((a * keep).toInt() shl 24) or (c and 0xFFFFFF)
+            }
+            val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            out.setPixels(px, 0, w, 0, 0, w, h)
+            saveBitmap(context, albumId, out)
+        }.getOrNull()
+    }
+
+    /** saves a bitmap (a logo found online, a cut-out) into the album pictures folder as a png */
+    suspend fun saveBitmap(context: Context, albumId: String, bitmap: Bitmap): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            val folder = File(context.applicationContext.filesDir, PicturesFolder).apply { mkdirs() }
+            val safeId = albumId.replace(Regex("[^A-Za-z0-9_-]"), "_")
+            val out = File(folder, "${safeId}_${System.currentTimeMillis()}.png")
+            out.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            out.absolutePath
+        }.getOrNull()
+    }
+
     suspend fun keepMedia(context: Context, albumId: String, uri: Uri, kind: MediaKind, maxWidth: Int = 1600): String? = withContext(Dispatchers.IO) {
         runCatching {
             val app = context.applicationContext

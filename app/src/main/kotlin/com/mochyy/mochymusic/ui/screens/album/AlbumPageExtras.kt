@@ -116,9 +116,55 @@ internal fun PictureTitle(path: String, look: AlbumLook, playing: Boolean = true
         sound = look.clipSound && look.logoKind == MediaKind.VIDEO,
         alignment = Alignment.CenterStart,
         modifier = Modifier
+            .logoBlend(look.logoBlend)
             .fillMaxWidth()
             .height(84.dp * look.size),
     )
+}
+
+/** draws a logo so its black or white drops out against whatever is under it */
+internal fun Modifier.logoBlend(blend: LogoBlend): Modifier = when (blend) {
+    LogoBlend.NONE -> this
+    LogoBlend.DROP_BLACK -> graphicsLayer {
+        compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen
+        blendMode = androidx.compose.ui.graphics.BlendMode.Screen
+    }
+    LogoBlend.DROP_WHITE -> graphicsLayer {
+        compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen
+        blendMode = androidx.compose.ui.graphics.BlendMode.Multiply
+    }
+}
+
+/**
+ * the album's title shrunk into a pill in the top bar, for once the big one has scrolled away: the logo (moving
+ * ones keep moving) or the title in its font. null for the plain title, which the bar already doesn't need
+ */
+fun albumBarArt(title: String, look: AlbumLook?): (@Composable () -> Unit)? {
+    if (look == null) return null
+    return when (look.mode) {
+        TitleMode.DEFAULT -> null
+        TitleMode.FONT -> { {
+            Text(
+                text = title,
+                fontFamily = ReFonts.family(look.font) ?: look.titleFont.family,
+                fontWeight = ReFonts.weight(look.font),
+                fontSize = 15.sp,
+                color = look.primary?.let { Color(it) } ?: Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        } }
+        TitleMode.IMAGE -> look.imageFile?.let { path -> {
+            ReMediaView(
+                path = path,
+                kind = look.logoKind,
+                fill = false,
+                sound = false,
+                alignment = Alignment.Center,
+                modifier = Modifier.logoBlend(look.logoBlend).width(118.dp).height(24.dp),
+            )
+        } }
+    }
 }
 
 // ---- the customize panel ----------------------------------------------------------------
