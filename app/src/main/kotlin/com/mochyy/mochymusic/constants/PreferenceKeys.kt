@@ -60,6 +60,8 @@ val SwipeLeftActionKey = stringPreferencesKey("swipeLeftAction")
 
 // the top layout of the home tab, picked in customisation settings
 enum class HomeStyle(val displayName: String) {
+    // Re:Play's own home: a big greeting, a jump back in card and quick picks
+    REPLAY("Re:Play"),
     MOCHYY("Mochyy"),
     LISTEN_NOW("Listen now"),
     HOP_IN("Hop in"),

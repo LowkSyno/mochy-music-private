@@ -205,6 +205,21 @@ internal fun PlayerStylePreview(style: PlayerStyle) {
 internal fun HomeStylePreview(style: HomeStyle, coverRadius: Dp) {
     val radius = RoundedCornerShape(scaledRadius(coverRadius, 0.2f))
     when (style) {
+        HomeStyle.REPLAY -> Column(Modifier.fillMaxSize().padding(start = 10.dp, end = 10.dp, top = 14.dp)) {
+            Bar(30.dp, 4.dp)
+            Spacer(Modifier.height(5.dp))
+            Bar(58.dp, 8.dp)
+            Spacer(Modifier.height(8.dp))
+            // the jump back in card
+            Box(Modifier.fillMaxWidth().height(40.dp).clip(radius).background(ArtFill))
+            Spacer(Modifier.height(6.dp))
+            repeat(2) {
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {
+                    repeat(2) { HopTile(radius, Modifier.weight(1f)) }
+                }
+                Spacer(Modifier.height(5.dp))
+            }
+        }
         HomeStyle.MOCHYY -> Column(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxWidth().height(108.dp).background(ArtFill)) {
                 TitleBars(Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = 12.dp))

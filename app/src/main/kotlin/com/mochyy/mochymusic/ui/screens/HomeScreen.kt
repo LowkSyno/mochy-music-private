@@ -522,7 +522,7 @@ private val HomeTopBarRise = 16.dp
 // home before the player service is up, the top bar, hero and bones in exactly the same places so the swap to the real thing can't be seen
 @Composable
 private fun HomeShell() {
-    val homeStyle by rememberEnumPreference(HomeStyleKey, defaultValue = HomeStyle.MOCHYY)
+    val homeStyle by rememberEnumPreference(HomeStyleKey, defaultValue = HomeStyle.REPLAY)
     val profilePicUri by rememberPreference(ProfilePicUriKey, "")
     val profileImageUrl = profilePicUri
         .takeIf { it.isNotBlank() }
@@ -535,7 +535,7 @@ private fun HomeShell() {
             } else {
                 Spacer(Modifier.height(WindowInsets.stableSystemBars.asPaddingValues().calculateTopPadding() + 82.dp))
                 BonesHost(modifier = Modifier.launchRise(order = 1)) {
-                    HomeCompactTopBones(isHopIn = homeStyle == HomeStyle.HOP_IN)
+                    HomeCompactTopBones(isHopIn = homeStyle == HomeStyle.HOP_IN || homeStyle == HomeStyle.REPLAY)
                 }
                 Spacer(Modifier.height(34.dp))
             }
@@ -631,7 +631,7 @@ fun HomeScreen(
     val keepListening by viewModel.keepListening.collectAsStateWithLifecycle()
     val accountPlaylists by viewModel.accountPlaylists.collectAsStateWithLifecycle()
     val localPlaylists by viewModel.localPlaylists.collectAsStateWithLifecycle()
-    val homeStyle by rememberEnumPreference(HomeStyleKey, defaultValue = HomeStyle.MOCHYY)
+    val homeStyle by rememberEnumPreference(HomeStyleKey, defaultValue = HomeStyle.REPLAY)
     val usesHero = homeStyle == HomeStyle.MOCHYY
     // route playlist loading through viewmodel instead of querying room directly in composition
     val playlistPicks = if (!usesHero) emptyList() else remember(localPlaylists, viewModel, playerConnection) {
@@ -1391,6 +1391,38 @@ fun HomeScreen(
                             )
                         }
                     }
+                    HomeStyle.REPLAY -> {
+                        item(key = "hero_replay", contentType = "hero_compact") {
+                            val lastSong = mediaMetadataState.value ?: lastPlayedSongState.value
+                            val quickPicks = remember(recentlyPlayed, keepListening, localPlaylists, mostPlayedSongsForHome, lastSong?.id) {
+                                buildList<LocalItem> {
+                                    recentlyPlayed?.forEach { add(it) }
+                                    keepListening?.forEach { add(it) }
+                                    localPlaylists?.filter { it.songCount > 0 }?.forEach { add(it) }
+                                    mostPlayedSongsForHome?.forEach { add(it) }
+                                }
+                                    .distinctBy { "${it.javaClass.simpleName}_${it.id}" }
+                                    // the song on the big card isn't in the grid again
+                                    .filterNot { it is Song && it.id == lastSong?.id }
+                                    .take(6)
+                            }
+                            val glowCoverUrls = remember(lastSong?.thumbnailUrl, quickPicks, launchHold) {
+                                if (launchHold) emptyList()
+                                else (listOfNotNull(lastSong?.thumbnailUrl) + quickPicks.mapNotNull { (it as? Playlist)?.thumbnails?.firstOrNull() ?: it.thumbnailUrl }).take(2)
+                            }
+                            HomeCompactTop(glowCoverUrls, topGlowVisibility) {
+                                if (launchHold || (isFirstLoad && lastSong == null && quickPicks.isEmpty())) {
+                                    BonesHost {
+                                        HomeCompactTopBones(isHopIn = true)
+                                    }
+                                } else {
+                                    ReplayGreeting()
+                                    if (lastSong != null) JumpBackInCard(lastSong)
+                                    ReplayQuickPicks(quickPicks, hopInColumns, hopInCard)
+                                }
+                            }
+                        }
+                    }
                     HomeStyle.LISTEN_NOW -> {
                         item(key = "hero_listen_now", contentType = "hero_compact") {
                             // no glow under the launch bones; it fades in with the songs
@@ -1493,7 +1525,7 @@ fun HomeScreen(
 
                 // the greeting and the mood chips, under the hero
                 if (!launchHold) item(key = "home_vibes", contentType = "homeVibes") {
-                    HomeVibes(navController)
+                    HomeVibes(navController, showGreeting = homeStyle != HomeStyle.REPLAY)
                 }
 
                 // what friends are playing right now; takes no room when nobody is

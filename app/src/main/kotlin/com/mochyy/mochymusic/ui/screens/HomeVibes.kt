@@ -55,7 +55,7 @@ import java.time.LocalTime
 private const val MaxVibes = 10
 
 @Composable
-internal fun HomeVibes(navController: NavController, modifier: Modifier = Modifier) {
+internal fun HomeVibes(navController: NavController, modifier: Modifier = Modifier, showGreeting: Boolean = true) {
     val viewModel: MoodAndGenresViewModel = hiltViewModel()
     val sections by viewModel.moodAndGenres.collectAsState()
     val (name) = rememberPreference(UsernameKey, "")
@@ -74,28 +74,31 @@ internal fun HomeVibes(navController: NavController, modifier: Modifier = Modifi
         in 18..22 -> "Wind down or turn it up?"
         else -> "Night mode, pick a mood"
     }
+    if (!showGreeting && vibes.isEmpty()) return
     Column(modifier.fillMaxWidth().padding(top = 6.dp, bottom = 14.dp)) {
-        Text(
-            if (name.isNotBlank()) "$greeting, $name" else greeting,
-            fontFamily = InterFontFamily,
-            fontWeight = FontWeight.Black,
-            fontSize = 26.sp,
-            letterSpacing = (-0.8).sp,
-            color = Ink,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = HomeContentInset),
-        )
-        Text(
-            subtitle,
-            fontFamily = InterFontFamily,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 14.sp,
-            color = Ink.copy(alpha = 0.55f),
-            modifier = Modifier.padding(horizontal = HomeContentInset).padding(top = 2.dp),
-        )
+        if (showGreeting) {
+            Text(
+                if (name.isNotBlank()) "$greeting, $name" else greeting,
+                fontFamily = InterFontFamily,
+                fontWeight = FontWeight.Black,
+                fontSize = 26.sp,
+                letterSpacing = (-0.8).sp,
+                color = Ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = HomeContentInset),
+            )
+            Text(
+                subtitle,
+                fontFamily = InterFontFamily,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 14.sp,
+                color = Ink.copy(alpha = 0.55f),
+                modifier = Modifier.padding(horizontal = HomeContentInset).padding(top = 2.dp),
+            )
+        }
         if (vibes.isNotEmpty()) {
-            Spacer(Modifier.height(14.dp))
+            if (showGreeting) Spacer(Modifier.height(14.dp))
             LazyRow(
                 contentPadding = PaddingValues(horizontal = HomeContentInset),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
