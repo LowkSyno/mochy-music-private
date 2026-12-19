@@ -420,6 +420,13 @@ private fun LazyListScope.libraryAllTab(
         return
     }
 
+    if (songs.isNotEmpty()) {
+        item(key = "library_hero") {
+            LibraryHero(songs = songs, artists = artists, albums = albums)
+            Spacer(modifier = Modifier.height(18.dp))
+        }
+    }
+
     // pinned disappears entirely when nothing is pinned instead of showing an empty grid of placeholders which on a fresh install would be the frist thing on screen
     if (pinnedItems.isNotEmpty()) {
         item(key = "pinned_header") {
