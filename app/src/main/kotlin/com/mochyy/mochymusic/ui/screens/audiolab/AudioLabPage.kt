@@ -115,7 +115,7 @@ fun AudioLabPage(
     SubcomposeLayout(
         modifier = modifier
             .fillMaxSize()
-            .background(Color.Black),
+            .background(com.mochyy.mochymusic.ui.theme.LookTheme.background ?: Color.Black),
     ) { constraints ->
         val maxWidth = constraints.maxWidth.toDp()
         val viewport = constraints.maxHeight.toDp()

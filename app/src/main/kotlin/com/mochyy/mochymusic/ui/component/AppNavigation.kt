@@ -312,6 +312,9 @@ internal fun RowScope.NavTab(
     val unlitIcon = coil3.compose.rememberAsyncImagePainter(model = screen.iconIdInactive)
     val litIcon = coil3.compose.rememberAsyncImagePainter(model = screen.iconIdActive)
     val iconSize = if (screen == Screens.Home || screen == Screens.Search) 22.dp else 24.dp
+    // the tap animation: the icon pops and fills with the tab's colour in a dotted glow, then settles back
+    val burst = rememberNavBurst(isSelected)
+    val burstColor = remember(screen) { burstColorOf(screen) }
 
     Box(
         modifier = Modifier
@@ -329,10 +332,15 @@ internal fun RowScope.NavTab(
             ),
         contentAlignment = Alignment.Center
     ) {
-        if (screen == Screens.Library) {
-            LibraryDownloadIcon { TabIcons(screen, unlitIcon, litIcon, iconSize) { lit.value } }
-        } else {
-            TabIcons(screen, unlitIcon, litIcon, iconSize) { lit.value }
+        Box(
+            Modifier.navBurstGlow(burst, burstColor),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (screen == Screens.Library) {
+                LibraryDownloadIcon { TabIcons(screen, unlitIcon, litIcon, iconSize, burst, burstColor) { lit.value } }
+            } else {
+                TabIcons(screen, unlitIcon, litIcon, iconSize, burst, burstColor) { lit.value }
+            }
         }
     }
 }
@@ -344,9 +352,18 @@ private fun TabIcons(
     unlitIcon: androidx.compose.ui.graphics.painter.Painter,
     litIcon: androidx.compose.ui.graphics.painter.Painter,
     iconSize: androidx.compose.ui.unit.Dp,
+    burst: NavBurst,
+    burstColor: Color,
     lit: () -> Float,
 ) {
-    Box(contentAlignment = Alignment.Center) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier.graphicsLayer {
+            val pop = burstScale(burst)
+            scaleX = pop
+            scaleY = pop
+        },
+    ) {
         Icon(
             painter = unlitIcon,
             contentDescription = stringResource(screen.titleId),
@@ -361,7 +378,7 @@ private fun TabIcons(
         Icon(
             painter = litIcon,
             contentDescription = null,
-            tint = Color.White,
+            tint = burstTint(burst, burstColor),
             modifier = Modifier
                 .size(iconSize)
                 .graphicsLayer {

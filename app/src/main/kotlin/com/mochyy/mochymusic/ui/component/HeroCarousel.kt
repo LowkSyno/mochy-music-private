@@ -1198,10 +1198,13 @@ private fun BoxScope.HeroBlurBand(
 internal fun BoxScope.HeroScrims() {
     // on a light page the hero stays dark behind its words and then fades out into the paper, instead of stopping at a black edge
     val paper = if (com.mochyy.mochymusic.ui.theme.isLightUi) com.mochyy.mochymusic.ui.theme.Paper else null
+    // a theme with its own paper: the hero darkens into that colour, so there's no black band where the rows start
+    val base = com.mochyy.mochymusic.ui.theme.LookTheme.background ?: Color.Black
     Box(
         modifier = Modifier
             .matchParentSize()
             .drawWithCache {
+                fun heroScrimBlack(g: Float) = heroScrimOf(base, g)
                 val topEnd = 0.463f
                 val bottomStart = 0.533f
                 val bottomEnd = 0.989f
@@ -1260,7 +1263,9 @@ private fun BoxScope.TvHeroScrims() {
 }
 
 /** black at [gradient], over the 36% dim */
-private fun heroScrimBlack(gradient: Float): Color = Color.Black.copy(alpha = 1f - (1f - HeroDim) * (1f - gradient))
+private fun heroScrimBlack(gradient: Float): Color = heroScrimOf(Color.Black, gradient)
+
+private fun heroScrimOf(base: Color, gradient: Float): Color = base.copy(alpha = 1f - (1f - HeroDim) * (1f - gradient))
 
 /** label, title and pill, sitting on the hero's bottom left like the Figma */
 @Composable
