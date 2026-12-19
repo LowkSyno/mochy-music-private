@@ -904,6 +904,13 @@ class MainActivity : ComponentActivity() {
                                 playerBottomSheetState.collapseSoft()
                             }
                         }
+
+                        // a song starting with the mini player away brings it back, so music never plays with no way to reach it
+                        override fun onIsPlayingChanged(isPlaying: Boolean) {
+                            if (isPlaying && player.currentMediaItem != null && playerBottomSheetState.isDismissed) {
+                                playerBottomSheetState.collapseSoft()
+                            }
+                        }
                     }
                     player.addListener(listener)
                     onDispose {

@@ -2088,6 +2088,24 @@ private fun Modifier.sheetShapeLayout(
     layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(left, 0) }
 }
 
+// inside the frost box made for [extent], takes the size and place the pill really has at the sheet's current progress
+private fun Modifier.pillSizedInside(
+    progress: () -> Float,
+    endpointsPx: MorphEndpointsPx,
+    startPx: Float,
+    endPx: Float,
+    extent: Float,
+) = this.layout { measurable, constraints ->
+    val p = progress().coerceIn(0f, extent)
+    val boxLeft = kotlin.math.floor(startPx * (1f - extent))
+    val left = startPx * (1f - p)
+    val right = endpointsPx.fullWidthPx - endPx * (1f - p)
+    val width = kotlin.math.ceil(right - left).toInt().coerceIn(1, constraints.maxWidth.coerceAtLeast(1))
+    val height = kotlin.math.ceil(lerpF(endpointsPx.miniHeightPx, endpointsPx.fullHeightPx, p)).toInt().coerceIn(1, constraints.maxHeight.coerceAtLeast(1))
+    val placeable = measurable.measure(Constraints.fixed(width, height))
+    layout(constraints.maxWidth, constraints.maxHeight) { placeable.place((left - boxLeft).toInt(), 0) }
+}
+
 @Composable
 private fun SheetPillGlass(
     progressProvider: () -> Float,
@@ -2102,12 +2120,12 @@ private fun SheetPillGlass(
     val merged = pillFrame.merged
     val currentProgress by androidx.compose.runtime.rememberUpdatedState(progressProvider)
     val currentIsDismissed by androidx.compose.runtime.rememberUpdatedState(isDismissedProvider)
-    // re:play's liquid glass draws its own rim at the glass's full size, so it has to follow the pill instead of the fixed, larger frost (that showed as a dome over the mini player)
+    // re:play's liquid glass draws its own rim at the size it's given, so inside mochy's fixed, larger frost box it gets the pill's own size (it showed as a dome over the mini player)
     val (liquidChrome) = com.mochyy.mochymusic.utils.rememberPreference(com.mochyy.mochymusic.constants.LiquidChromeKey, defaultValue = true)
     val (blurOff) = com.mochyy.mochymusic.utils.rememberPreference(com.mochyy.mochymusic.constants.DisableBlurKey, defaultValue = false)
     val liquidDrawn = liquidChrome && !blurOff && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU &&
         !com.mochyy.mochymusic.ui.theme.LookTheme.noBlur
-    val fixedFrost = glassBlur && !merged && !liquidDrawn && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S &&
+    val fixedFrost = glassBlur && !merged && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S &&
         com.mochyy.mochymusic.ui.component.rememberChromeModuleGlass() == null
     val covered = remember { derivedStateOf { currentProgress() >= BackdropSolidAt } }
     val surfaceExtent = remember(fixedFrost) {
@@ -2154,7 +2172,9 @@ private fun SheetPillGlass(
             state = glassState,
             pureBlack = pureBlack,
             accentWash = accentWash,
-            modifier = Modifier.fillMaxSize(),
+            modifier = if (fixedFrost && liquidDrawn) {
+                Modifier.pillSizedInside({ currentProgress() }, endpointsPx, startPx, endPx, BackdropSolidAt)
+            } else Modifier.fillMaxSize(),
             surface = com.mochyy.mochymusic.ui.component.ChromeSurface.MiniPlayer,
             obscured = if (fixedFrost) remember(covered) { { covered.value } } else null,
         )
