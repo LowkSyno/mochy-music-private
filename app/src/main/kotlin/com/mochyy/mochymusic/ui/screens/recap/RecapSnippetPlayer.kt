@@ -84,6 +84,9 @@ internal class RecapSnippetPlayer(
         }
     }
 
+    /** where the song is right now, while it's actually playing; null while it loads, waits or is gone */
+    fun positionMs(): Long? = player?.takeIf { it.isPlaying }?.currentPosition
+
     fun stop(fadeOutMs: Long = 900L) {
         playingId = null
         job?.cancel()

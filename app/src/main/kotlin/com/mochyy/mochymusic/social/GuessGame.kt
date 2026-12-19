@@ -139,6 +139,11 @@ data class GuessSnapshot(
     val cuts: Map<String, List<String>> = emptyMap(),
     /** every round played so far, for the setlist at the end */
     val history: List<GuessRound> = emptyList(),
+    /**
+     * the round's music video, sent as soon as the host finds it so every phone can load it while people still guess;
+     * it gives nothing away that [songId] doesn't already, and nothing on screen shows it before the answer
+     */
+    val videoId: String? = null,
 )
 
 /** one finished round, kept small for the setlist on the final page */
@@ -460,11 +465,18 @@ object GuessGame {
             phase = GuessPhase.Countdown, round = r + 1, rounds = total, songId = song.id,
             clipStartMs = clipStart(song.durationSec), options = if (snap.typed) emptyList() else options,
             reveal = null, answered = emptyList(), misses = emptyMap(), hints = emptyList(), cuts = emptyMap(),
-            double = total >= DoubleFromRounds && r == total - 1,
+            double = total >= DoubleFromRounds && r == total - 1, videoId = null,
         )
         // the music video for the reveal is looked up while the round runs, so it's ready the moment the answer shows
         val video = scope.async(Dispatchers.IO) {
             runCatching { withTimeoutOrNull(12_000L) { findOfficialMusicVideoId(song.title, song.artist.substringBefore(',').trim()) } }.getOrNull()
+        }
+        scope.launch {
+            val id = video.await() ?: return@launch
+            if (current?.id == song.id && snap.songId == song.id && snap.videoId == null) {
+                snap = snap.copy(videoId = id)
+                send()
+            }
         }
         setPhaseLeft(CountdownMs)
         send()
@@ -494,7 +506,7 @@ object GuessGame {
 
         if (snap.reveal == null) snap = snap.copy(reveal = GuessReveal(song))
         // a second more for the video lookup if it's nearly there; a reveal never waits long on it
-        val videoId = withTimeoutOrNull(1_200L) { video.await() }.also { if (it == null) video.cancel() }
+        val videoId = snap.videoId ?: withTimeoutOrNull(1_200L) { video.await() }.also { if (it == null) video.cancel() }
         // whoever didn't take this round loses their run
         val winner = snap.reveal?.winnerId
         val reveal = snap.reveal!!.copy(videoId = videoId, picks = HashMap(picks), double = snap.double)

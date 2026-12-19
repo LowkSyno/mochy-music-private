@@ -53,6 +53,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.statusBars
@@ -126,17 +127,8 @@ import com.mochyy.mochymusic.social.GuessReactions
 import com.mochyy.mochymusic.social.GuessReveal
 import com.mochyy.mochymusic.social.GuessRound
 import com.mochyy.mochymusic.social.GuessSong
-import com.mochyy.mochymusic.backend.CatalogBackend
 import com.mochyy.mochymusic.module.catalog.WatchEndpoint
 import com.mochyy.mochymusic.playback.queues.YouTubeQueue
-import com.mochyy.mochymusic.ui.player.share.song.LoopingVideo
-import com.mochyy.mochymusic.ui.player.share.song.clippedItem
-import com.mochyy.mochymusic.utils.VideoStreams
-import com.mochyy.mochymusic.utils.toVideoStreams
-import androidx.media3.common.MediaItem
-import androidx.media3.common.MimeTypes
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import com.mochyy.mochymusic.ui.component.HomeContentInset
 import com.mochyy.mochymusic.ui.component.TopToaster
 import com.mochyy.mochymusic.ui.component.pressBounce
@@ -241,6 +233,9 @@ fun GuessGameScreen(navController: NavController) {
     // the clips play on their own little player; the real one waits paused until you leave
     val songSource = remember(playerConnection) { playerConnection?.service?.shareDataSourceFactory() }
     val clips = remember { RecapSnippetPlayer(context, scope, database, songSource) }
+    // the answer's music video, loaded while the round is still running and kept on the clip's beat
+    val deck = remember { GuessVideoDeck(context, scope) { playerConnection?.service } }
+    DisposableEffect(deck) { onDispose { deck.release() } }
     var pausedMusic by remember { mutableStateOf(false) }
     DisposableEffect(clips) {
         onDispose {
@@ -272,6 +267,21 @@ fun GuessGameScreen(navController: NavController) {
             // the song keeps going under the answer, then fades when the next one loads
             GuessPhase.Reveal -> clips.setPaused(false)
             else -> clips.stop()
+        }
+    }
+
+    val roundVideo = snap?.videoId ?: snap?.reveal?.videoId
+    LaunchedEffect(roundVideo, snap?.songId) {
+        val s = snap ?: return@LaunchedEffect
+        val song = s.songId ?: s.reveal?.song?.id
+        if (roundVideo != null && song != null) deck.prepare(song, roundVideo, s.clipStartMs)
+    }
+    LaunchedEffect(snap?.phase, snap?.round) {
+        when (snap?.phase) {
+            GuessPhase.Reveal -> deck.start { clips.positionMs() }
+            // a new round, or no more rounds: the last video goes
+            GuessPhase.Countdown, GuessPhase.Done, GuessPhase.Lobby, null -> deck.reset()
+            else -> Unit
         }
     }
 
@@ -351,7 +361,7 @@ fun GuessGameScreen(navController: NavController) {
                     }
                     now.snapshot.phase == GuessPhase.Countdown -> CountdownPage(now)
                     now.snapshot.phase == GuessPhase.Playing -> PlayingPage(now)
-                    now.snapshot.phase == GuessPhase.Reveal -> RevealPage(now)
+                    now.snapshot.phase == GuessPhase.Reveal -> RevealPage(now, deck)
                     else -> PodiumPage(now, onAgain = { GuessGame.again() }, onLeave = { GuessGame.leave(); navController.popBackStack() }, onPlay = { song ->
                         // plays the whole song for real; the game's own clips are already done by now
                         playerConnection?.playQueue(YouTubeQueue(WatchEndpoint(videoId = song.id)))
@@ -1263,7 +1273,7 @@ private fun ScoreStrip(snap: GuessSnapshot, myId: String) {
 }
 
 @Composable
-private fun RevealPage(s: GuessSession) {
+private fun RevealPage(s: GuessSession, deck: GuessVideoDeck) {
     val snap = s.snapshot
     val reveal = snap.reveal ?: return
     val left = rememberLeft(s)
@@ -1305,7 +1315,7 @@ private fun RevealPage(s: GuessSession) {
             RoundLabel(snap)
             Spacer(Modifier.height(6.dp))
             Box(Modifier.padding(horizontal = HomeContentInset - 12.dp), contentAlignment = Alignment.Center) {
-                RevealMedia(reveal, snap.clipStartMs, snap.clipMs, look.colors)
+                RevealMedia(reveal, deck, look.colors)
                 if (reveal.winnerId != null && reveal.points > 0) {
                     Text(
                         "+${reveal.points.pts()}",
@@ -1658,31 +1668,18 @@ internal fun GamesSection(onOpen: () -> Unit) {
 
 // ---- 2.0: the music video, reactions, 50/50, double points and the setlist -----------------------------------------
 
-// light enough that the video starts fast on mobile data, sharp enough for a card
-private const val RevealVideoLines = 480
 
 /**
  * the answer's big card: the cover pops in first, then the song's music video fades in over it once this phone has
  * loaded its own copy. muted, the clip's audio keeps playing under it; no video found and it simply stays the cover
  */
 @Composable
-private fun RevealMedia(reveal: GuessReveal, clipStartMs: Long, clipMs: Long, colors: List<Color>, modifier: Modifier = Modifier) {
-    val videoId = reveal.videoId
-    var streams by remember(videoId) { mutableStateOf<VideoStreams?>(null) }
-    LaunchedEffect(videoId) {
-        if (videoId == null) return@LaunchedEffect
-        streams = withContext(Dispatchers.IO) {
-            runCatching { CatalogBackend.resolveVideoStreams(videoId).getOrNull()?.toVideoStreams() }.getOrNull()
-        }
-    }
-    val track = streams?.trackFor(RevealVideoLines)
-    // the picture takes a beat to decode, so it fades in a little after the link is ready instead of flashing black
-    val videoIn = remember(videoId) { Animatable(0f) }
-    LaunchedEffect(track?.url) {
-        if (track == null) return@LaunchedEffect
-        delay(700)
-        videoIn.animateTo(1f, tween(650, easing = FastOutSlowInEasing))
-    }
+private fun RevealMedia(reveal: GuessReveal, deck: GuessVideoDeck, colors: List<Color>, modifier: Modifier = Modifier) {
+    val hasVideo = reveal.videoId != null
+    val loaded by deck.loaded
+    val showing by deck.showing
+    // fades in only once the picture is lined up with the sound, and back out if it ever has to jump
+    val videoIn by animateFloatAsState(if (showing) 1f else 0f, tween(if (showing) 550 else 250, easing = FastOutSlowInEasing), label = "revealVideoIn")
     val pop = remember { Animatable(0.82f) }
     LaunchedEffect(reveal.song.id) { pop.animateTo(1f, spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessLow)) }
     // the cover drifts slowly while it's the only thing on the card
@@ -1718,26 +1715,25 @@ private fun RevealMedia(reveal: GuessReveal, clipStartMs: Long, clipMs: Long, co
                 .graphicsLayer {
                     scaleX = zoom
                     scaleY = zoom
-                    alpha = 1f - videoIn.value
+                    alpha = 1f - videoIn
                 }
                 .clip(RoundedCornerShape(20.dp)),
         )
-        if (track != null) {
-            val s = streams!!
-            // about where the song is now: the clip's start, plus however long it ran before the answer
-            val start = clipStartMs + (reveal.winnerMs ?: clipMs) + 800L
-            val mime = track.mimeType.substringBefore(';').ifBlank { MimeTypes.VIDEO_MP4 }
-            val item = remember(track.url) {
-                val from = if (s.durationMs > 0 && start + 20_000L > s.durationMs) (s.durationMs - 20_000L).coerceAtLeast(0L) else start
-                clippedItem(MediaItem.Builder().setUri(track.url).setMimeType(mime), from, 20_000L)
+        if (hasVideo && loaded) {
+            val aspect by deck.aspect
+            // cropped to fill the card whatever shape the video is
+            androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize().graphicsLayer { alpha = videoIn }) {
+                val boxAspect = maxWidth / maxHeight
+                val w = if (aspect >= boxAspect) maxHeight * aspect else maxWidth
+                val h = if (aspect >= boxAspect) maxHeight else maxWidth / aspect
+                androidx.compose.ui.viewinterop.AndroidView(
+                    factory = { ctx -> android.view.TextureView(ctx).also { deck.attach(it) } },
+                    onRelease = { deck.detach(it) },
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .requiredSize(w, h),
+                )
             }
-            LoopingVideo(
-                item,
-                s.headers,
-                playing = true,
-                restartKey = 0,
-                modifier = Modifier.fillMaxSize().graphicsLayer { alpha = videoIn.value },
-            )
         }
         // a soft shade at the bottom so the chip and the edges read on any picture
         Box(
@@ -1754,14 +1750,14 @@ private fun RevealMedia(reveal: GuessReveal, clipStartMs: Long, clipMs: Long, co
                 .background(Color.Black.copy(alpha = 0.45f))
                 .padding(horizontal = 10.dp, vertical = 5.dp),
         ) {
-            if (videoIn.value > 0.5f) {
+            if (videoIn > 0.5f) {
                 Box(Modifier.size(7.dp).clip(CircleShape).background(GWrong))
                 Spacer(Modifier.width(6.dp))
                 Text("MUSIC VIDEO", style = GMono.copy(color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold))
             } else {
                 EqualizerBars(playing = true, modifier = Modifier.size(12.dp))
                 Spacer(Modifier.width(6.dp))
-                Text(if (videoId != null) "LOADING VIDEO" else "NOW PLAYING", style = GMono.copy(color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold))
+                Text(if (hasVideo) "SYNCING VIDEO" else "NOW PLAYING", style = GMono.copy(color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold))
             }
         }
     }
