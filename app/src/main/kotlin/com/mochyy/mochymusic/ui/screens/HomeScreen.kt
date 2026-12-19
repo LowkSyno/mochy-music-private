@@ -1491,6 +1491,11 @@ fun HomeScreen(
                     }
                 }
 
+                // the greeting and the mood chips, under the hero
+                if (!launchHold) item(key = "home_vibes", contentType = "homeVibes") {
+                    HomeVibes(navController)
+                }
+
                 // what friends are playing right now; takes no room when nobody is
                 if (!launchHold) item(key = "friends_playing", contentType = "friendsRow") {
                     com.mochyy.mochymusic.ui.screens.friends.FriendsPlayingRow(navController)
