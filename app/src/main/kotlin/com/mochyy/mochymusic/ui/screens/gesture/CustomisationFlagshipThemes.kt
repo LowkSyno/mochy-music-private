@@ -55,7 +55,7 @@ import com.mochyy.mochymusic.ui.theme.ReplayThemes
 import com.mochyy.mochymusic.utils.rememberPreference
 
 /** what a search for themes scrolls to */
-internal const val FlagshipThemesHighlightKey = "Flagship themes"
+internal const val FlagshipThemesHighlightKey = "Re:Play themes"
 
 // mochy's own look, shown as the first choice so there's always a way back
 private val MochyBlack = ReplayTheme(
@@ -144,7 +144,7 @@ private fun HeroCard(theme: ReplayTheme, glow: Int, moduleWins: Boolean) {
         )
         Column(Modifier.padding(start = CardTextInset, top = CardTextInset, end = CardTextInset)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Flagship themes", style = CardLabelStyle, color = theme.ink.copy(alpha = 0.9f))
+                Text("Re:Play themes", style = CardLabelStyle, color = theme.ink.copy(alpha = 0.9f))
                 Spacer(Modifier.width(8.dp))
                 Text(
                     "RE:PLAY",

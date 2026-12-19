@@ -229,6 +229,13 @@ private fun MochySettingsPage(navController: NavController, pane: SettingsPane?)
                     Spacer(modifier = Modifier.height(topSpacerHeight))
                 }
 
+                // you, your build and the quick ways into themes, ambient light and the lyrics font
+                if (query.text.isBlank() && steeredDevice == null) {
+                    item(key = "settings_hero", contentType = "settings_hero") {
+                        SettingsHero(open = open, modifier = contentItemModifier)
+                    }
+                }
+
                 if (query.text.isNotBlank()) {
                     if (steeredDevice != null) {
                         if (steeredResults.isEmpty()) {
