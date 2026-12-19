@@ -718,10 +718,17 @@ fun NavGraphBuilder.navigationBuilder(
 
     composable(com.mochyy.mochymusic.ui.screens.social.SocialRoutes.Socials) {
         val menuState = LocalMenuState.current
-        com.mochyy.mochymusic.ui.screens.social.SocialsScreen(
-            navController = navController,
-            onListenTogether = { local -> menuState.showListenTogetherSheet(local, navController) },
-        )
+        val context = androidx.compose.ui.platform.LocalContext.current
+        // Re:Play: mochy's socials only work on official mochy builds, so every way into them opens our own friends page instead
+        val official = remember { com.mochyy.mochymusic.social.OfficialApp.isAllowed(context) }
+        if (official) {
+            com.mochyy.mochymusic.ui.screens.social.SocialsScreen(
+                navController = navController,
+                onListenTogether = { local -> menuState.showListenTogetherSheet(local, navController) },
+            )
+        } else {
+            com.mochyy.mochymusic.ui.screens.friends.FriendsScreen(navController = navController, onClose = { navController.navigateUp() })
+        }
     }
 
     // naming the song playing around you, from the mic in search

@@ -2,7 +2,6 @@
 
 package com.mochyy.mochymusic.ui.screens.settings
 
-import com.mochyy.mochymusic.core.updater.DiscordUrl
 import com.mochyy.mochymusic.ui.component.BlurEffectCache
 import com.mochyy.mochymusic.ui.component.rememberDeviceTilt
 import androidx.activity.compose.BackHandler
@@ -975,14 +974,7 @@ fun ProfileScreen(navController: NavController) {
                             )
                         }
                         Spacer(Modifier.height(12.dp))
-                        MascotBannerCard(
-                            mascotRes = R.drawable.mochy_discord,
-                            eyebrow = stringResource(R.string.profile_join_bar_eyebrow),
-                            title = stringResource(R.string.profile_join_bar_title),
-                            contentDescription = stringResource(R.string.profile_discord_cd),
-                            onClick = { context.openDevUrl(DiscordUrl) },
-                        )
-                        Spacer(Modifier.height(12.dp))
+                        // Re:Play: the "join mochy's discord" banner is gone, mochy's credit stays on the about sheet
                         // Re:Play: mochy's socials only open for official mochy builds, so the tile opens re:play's friends out of the card instead
                         SocialsTile(onClick = {
                             if (com.mochyy.mochymusic.modules.browser.StoreSignature.isOfficial(context)) navController.navigate(SocialRoutes.Socials)
