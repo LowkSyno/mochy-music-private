@@ -9,6 +9,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -76,7 +77,7 @@ private const val FriendHeroMillis = 7_000L
  * listening it glows in your friends' colours and asks you to bring more people in.
  */
 @Composable
-internal fun FriendsHero(me: SocialProfile, titleCollapse: () -> Float = { 0f }) {
+internal fun FriendsHero(me: SocialProfile, titleCollapse: () -> Float = { 0f }, onClose: (() -> Unit)? = null) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val playerConnection = LocalPlayerConnection.current
@@ -131,6 +132,25 @@ internal fun FriendsHero(me: SocialProfile, titleCollapse: () -> Float = { 0f })
                     scaleY = 1f - 0.3f * c
                 },
         ) {
+            // opened over the profile page: a way back to it
+            if (onClose != null) {
+                androidx.compose.foundation.layout.Box(
+                    Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.35f))
+                        .clickable(onClick = onClose),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    androidx.compose.material3.Icon(
+                        androidx.compose.ui.res.painterResource(com.mochyy.mochymusic.R.drawable.arrow_back),
+                        contentDescription = "Back",
+                        tint = Color.White,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+            }
             Text(
                 "Friends",
                 style = HomeTitleStyle.copy(fontSize = 26.sp),

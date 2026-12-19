@@ -983,7 +983,11 @@ fun ProfileScreen(navController: NavController) {
                             onClick = { context.openDevUrl(DiscordUrl) },
                         )
                         Spacer(Modifier.height(12.dp))
-                        SocialsTile(onClick = { navController.navigate(SocialRoutes.Socials) })
+                        // Re:Play: mochy's socials only open for official mochy builds, so the tile opens re:play's friends out of the card instead
+                        SocialsTile(onClick = {
+                            if (com.mochyy.mochymusic.modules.browser.StoreSignature.isOfficial(context)) navController.navigate(SocialRoutes.Socials)
+                            else profile.open()
+                        })
                         Spacer(Modifier.height(180.dp))
                     }
                     },

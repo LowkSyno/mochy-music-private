@@ -306,7 +306,12 @@ internal fun ProfileMorphHost(
     val account by socials.account.collectAsState()
     val (simulateFork) = com.mochyy.mochymusic.utils.rememberPreference(com.mochyy.mochymusic.constants.SimulateForkKey, false)
     val officialAllowed = remember(context) { com.mochyy.mochymusic.modules.browser.StoreSignature.isOfficial(context) } && !simulateFork
-    val signedIn = if (officialAllowed) account as? SocialAccount.SignedIn else null
+    // Re:Play: mochy's socials only open for official mochy builds, so here the card opens into re:play's own friends page
+    if (!officialAllowed) {
+        ReplayFriendsMorph(state, username, photo, cardNumber, navController)
+        return
+    }
+    val signedIn = account as? SocialAccount.SignedIn
 
     SideEffect { state.expectFlyingTargets = signedIn != null }
 
@@ -337,6 +342,53 @@ internal fun ProfileMorphHost(
     }
 }
 
+// Re:Play: the same morph, landing on re:play's friends page. your photo and name fly from the profile card onto
+// your card in friends (it's the very same id card), the profile page zooms away and friends fades in around it
+@Composable
+private fun ReplayFriendsMorph(
+    state: ProfileMorphState,
+    username: String,
+    photo: Any?,
+    cardNumber: String,
+    navController: NavController,
+) {
+    val social by com.mochyy.mochymusic.social.Social.state.collectAsState()
+    // only signed in is there a card in friends to land on; otherwise the page just opens around the card
+    val landing = social is com.mochyy.mochymusic.social.SocialState.Ready
+    SideEffect { state.expectFlyingTargets = landing }
+
+    val active by remember(state) { derivedStateOf { state.isActive } }
+    if (!active) return
+    val link = remember(state) { com.mochyy.mochymusic.ui.screens.friends.FriendsMorphLink(state) }
+
+    ProfileBackHandler(state)
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .onPlaced { state.target.root = it }
+            .pointerInput(Unit) {},
+    ) {
+        ProfileBackdrop(state, dots = false)
+        androidx.compose.runtime.CompositionLocalProvider(com.mochyy.mochymusic.ui.screens.friends.LocalFriendsMorph provides link) {
+            Box(Modifier.fillMaxSize().graphicsLayer { alpha = state.content.value.coerceIn(0f, 1f) }) {
+                com.mochyy.mochymusic.ui.screens.friends.FriendsScreen(navController = navController, onClose = { state.close() })
+            }
+        }
+        if (landing) {
+            // the copy is written in the landing card's own name and type, so it settles onto it without a jump
+            val target = link.landingName
+            FlyingParts(
+                state = state,
+                name = target?.layoutInput?.text?.text ?: idCardName(username),
+                photo = photo,
+                cardNumber = cardNumber,
+                nameMaxWidth = maxWidth - HomeContentInset * 2,
+                nameStyle = target?.layoutInput?.style ?: SocialFlyingNameStyle,
+            )
+        }
+    }
+}
+
 @Composable
 private fun ProfileBackHandler(state: ProfileMorphState) {
     BackHandler(enabled = state.phase == ProfilePhase.Opening || state.phase == ProfilePhase.Open) { state.close() }
@@ -363,6 +415,7 @@ private fun FlyingParts(
     photo: Any?,
     cardNumber: String,
     nameMaxWidth: Dp,
+    nameStyle: TextStyle = SocialFlyingNameStyle,
 ) {
     LaunchedEffect(photo) { if (photo == null) state.flyingPhotoReady = true }
     Box(
@@ -397,7 +450,7 @@ private fun FlyingParts(
         }
         Text(
             text = name,
-            style = SocialFlyingNameStyle,
+            style = nameStyle,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             onTextLayout = { state.flyingNameLayout = it },

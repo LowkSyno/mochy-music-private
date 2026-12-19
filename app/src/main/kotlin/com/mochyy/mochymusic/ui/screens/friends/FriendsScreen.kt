@@ -173,8 +173,17 @@ private val Mono = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 12.sp
 private val Body = TextStyle(fontSize = 15.sp, color = Color.White)
 private val Small = TextStyle(fontSize = 13.sp, color = Muted)
 
+/** set while the friends page is opening out of the profile page's id card, so your card here can be where the photo and name land */
+internal class FriendsMorphLink(val state: com.mochyy.mochymusic.ui.screens.profile.ProfileMorphState) {
+    /** the landing card's name, so the flying copy is drawn in exactly its type */
+    var landingName by mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null)
+}
+
+internal val LocalFriendsMorph = androidx.compose.runtime.staticCompositionLocalOf<FriendsMorphLink?> { null }
+
+/** [onClose] puts a back button by the title, for when the page opens over the profile page instead of as its tab */
 @Composable
-fun FriendsScreen(navController: NavController) {
+fun FriendsScreen(navController: NavController, onClose: (() -> Unit)? = null) {
     val context = LocalContext.current
     val state by Social.state.collectAsState()
     val (localName) = rememberPreference(UsernameKey, "")
@@ -226,13 +235,15 @@ fun FriendsScreen(navController: NavController) {
     ) {
         // once signed in, the top is a hero like home's; before that, a plain title
         if (state !is SocialState.Ready) item {
-            Text(
-                "Friends",
-                style = Title,
-                modifier = Modifier
-                    .windowInsetsPadding(WindowInsets.statusBars)
-                    .padding(start = HomeContentInset, end = HomeContentInset, top = 56.dp, bottom = 18.dp),
-            )
+            Column(Modifier.windowInsetsPadding(WindowInsets.statusBars)) {
+                if (onClose != null) Pill("Back", icon = R.drawable.arrow_back, modifier = Modifier.padding(start = HomeContentInset - 12.dp, top = 12.dp), onClick = onClose)
+                Text(
+                    "Friends",
+                    style = Title,
+                    modifier = Modifier
+                        .padding(start = HomeContentInset, end = HomeContentInset, top = if (onClose != null) 20.dp else 56.dp, bottom = 18.dp),
+                )
+            }
         }
         when (val s = state) {
             SocialState.NotSetUp -> item { Notice("Friends isn't set up in this build", "Re:Play needs its friends server address. Ask whoever gave you the app for a new build.") }
@@ -248,7 +259,7 @@ fun FriendsScreen(navController: NavController) {
             SocialState.NeedsProfile -> item { ClaimUsername(localName, photo) }
             is SocialState.Ready -> {
                 // the people come first now: your card, anyone waiting on you, then your friends; the week and rooms after
-                item(key = "hero") { FriendsHero(s.me, titleCollapse = collapse) }
+                item(key = "hero") { FriendsHero(s.me, titleCollapse = collapse, onClose = onClose) }
                 item(key = "hero-gap") { Spacer(Modifier.height(8.dp)) }
                 item(key = "card") { MyCard(s.me, localName, photo) }
                 item(key = "requests") { RequestsSection() }
@@ -509,6 +520,10 @@ internal fun LeaningIdCard(
     back: (@Composable (sheen: () -> Float) -> Unit)? = null,
     /** room on each side of the card */
     inset: Dp = HomeContentInset,
+    /** where the photo and name sit, for the profile page's card morph */
+    anchors: com.mochyy.mochymusic.ui.screens.setup.onboarding.IdCardAnchors? = null,
+    photoAlpha: () -> Float = { 1f },
+    nameAlpha: () -> Float = { 1f },
 ) {
     // a springy half turn with a little overshoot, so the card lands with weight instead of stopping dead
     val flip by androidx.compose.animation.core.animateFloatAsState(
@@ -621,6 +636,9 @@ internal fun LeaningIdCard(
                 owner = owner,
                 sheen = sheen,
                 marqueeRunning = { !held.value && awake },
+                anchors = anchors,
+                photoAlpha = photoAlpha,
+                nameAlpha = nameAlpha,
             )
         } else {
             // drawn turned round once more, so it reads the right way once the card has flipped
@@ -677,12 +695,38 @@ private fun MyCard(me: SocialProfile, localName: String, photo: Any?) {
     // tap the card and it turns over to your qr code; the front just shows your @ big enough to type in
     var flipped by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
 
+    // opening out of the profile page's card: this card is where its photo and name land
+    val morph = LocalFriendsMorph.current
+    val anchors = remember(morph) { morph?.let { com.mochyy.mochymusic.ui.screens.setup.onboarding.IdCardAnchors() } }
+    if (morph != null && anchors != null) LaunchedEffect(morph) {
+        val state = morph.state
+        val busy = setOf(
+            com.mochyy.mochymusic.ui.screens.profile.ProfilePhase.Preparing,
+            com.mochyy.mochymusic.ui.screens.profile.ProfilePhase.Opening,
+            com.mochyy.mochymusic.ui.screens.profile.ProfilePhase.Closing,
+        )
+        // hands the morph this card's parts every frame while it flies, the copies read them live
+        snapshotFlow { state.phase }.collect { phase ->
+            do {
+                state.target.photo = anchors.photo
+                state.target.name = anchors.name
+                state.target.nameLayout = anchors.nameLayout
+                if (morph.landingName !== anchors.nameLayout) morph.landingName = anchors.nameLayout
+                androidx.compose.runtime.withFrameNanos { }
+            } while (phase in busy && state.phase == phase)
+        }
+    }
+    val landed = { if (morph == null || morph.state.isOpen) 1f else 0f }
+
     Box {
         LeaningIdCard(
             name = localName.ifBlank { me.displayName.ifBlank { me.username } },
             photo = photo,
             number = me.friendCode,
             caption = "@${me.username}",
+            anchors = anchors,
+            photoAlpha = landed,
+            nameAlpha = landed,
             onClick = {
                 haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
                 flipped = !flipped
