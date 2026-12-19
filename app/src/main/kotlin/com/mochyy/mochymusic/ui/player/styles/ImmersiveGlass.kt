@@ -45,9 +45,9 @@ import com.mochyy.mochymusic.ui.component.setAgslUniform
 /** how soft the picture through the glass is */
 private const val GlassBlurPx = 28f
 /** how far in from the edge the lens bends the picture */
-private val BendDepth = 18.dp
+private val BendDepth = 22.dp
 /** how far the picture shifts at the very edge */
-private val BendShift = 10.dp
+private val BendShift = 12.dp
 
 /**
  * a glass surface behind [content]: put it where a background would go.
@@ -178,14 +178,26 @@ float roundBox(float2 p, float2 hs, float r) {
     return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
 }
 
+// apple's glass makes what's behind a touch more colourful and a touch brighter, so it reads as glass and not a grey film
+float3 vibrant(float3 c, float boost) {
+    float luma = dot(c, float3(0.2126, 0.7152, 0.0722));
+    return clamp(mix(float3(luma), c, 1.0 + boost) * 1.03, 0.0, 1.0);
+}
+
 half4 main(float2 coord) {
     float2 hs = size * 0.5;
     float2 p = coord - hs;
     float d = roundBox(p, hs, corner);
-    // 1 right at the rim, easing to 0 by [depth] in
-    float bend = 1.0 - clamp(-d / depth, 0.0, 1.0);
-    bend = bend * bend;
-    if (bend <= 0.0) return content.eval(coord);
+    // 0 right at the rim, 1 once [depth] in
+    float t = clamp(-d / depth, 0.0, 1.0);
+    // the rim is a rounded bevel, like the curved edge of a glass drop: flat in the middle, bending harder and harder
+    // toward the very edge, so the picture is squeezed into the rim instead of sliding over evenly
+    float u = 1.0 - t;
+    float bend = 1.0 - sqrt(max(1.0 - u * u, 0.0));
+    if (bend <= 0.0001) {
+        half4 inner = content.eval(coord);
+        return half4(half3(vibrant(float3(inner.rgb), 0.22)), inner.a);
+    }
     // the way out of the shape at this point
     float e = 1.0;
     float2 n = float2(
@@ -195,10 +207,15 @@ half4 main(float2 coord) {
     float len = length(n);
     n = len > 0.0001 ? n / len : float2(0.0);
     float2 offset = -n * bend * shift;
-    half4 r = content.eval(coord + offset * 1.12);
+    // red, green and blue bend by slightly different amounts, only right at the rim, for a thin rainbow edge
+    float split = 0.1 * bend;
     half4 g = content.eval(coord + offset);
-    half4 b = content.eval(coord + offset * 0.88);
-    return half4(r.r, g.g, b.b, g.a);
+    half4 r = content.eval(coord + offset * (1.0 + split));
+    half4 b = content.eval(coord + offset * (1.0 - split));
+    float3 c = vibrant(float3(r.r, g.g, b.b), 0.22 + 0.12 * bend);
+    // the bevel gathers light, a soft glow along the inner edge
+    c = clamp(c + float3(0.07 * bend * bend), 0.0, 1.0);
+    return half4(half3(c), g.a);
 }
 """
 
@@ -258,5 +275,28 @@ private fun Modifier.glassSheen(shape: Shape, strength: Float, overBlur: Boolean
                 ),
                 style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.dp.toPx()),
             )
+            // a second, fainter line just inside the rim, lit from the other side: the back face of the glass,
+            // what makes the edge look thick like a real slab instead of a drawn outline
+            val inset = 2.5.dp.toPx()
+            if (size.width > inset * 4f && size.height > inset * 4f) {
+                val inner = shape.createOutline(
+                    androidx.compose.ui.geometry.Size(size.width - inset * 2f, size.height - inset * 2f),
+                    layoutDirection,
+                    this,
+                )
+                translate(left = inset, top = inset) {
+                    drawOutline(
+                        outline = inner,
+                        brush = Brush.linearGradient(
+                            0f to Color.White.copy(alpha = 0.04f),
+                            0.6f to Color.Transparent,
+                            1f to Color.White.copy(alpha = 0.16f * strength + 0.04f),
+                            start = toward,
+                            end = away,
+                        ),
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.dp.toPx()),
+                    )
+                }
+            }
         }
 }
