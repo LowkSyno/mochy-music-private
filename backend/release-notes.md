@@ -1,16 +1,12 @@
-Flagship Friends, Guess the Song 2.0 and nine new themes ✨
+Act 2: the ReEditor, Guess the Song 2.0 and a whole new look ✨
 
-- Friends got a full glow-up: story bubbles up top (a spinning ring means they're listening right now), four big buttons for Room, Guess the Song, Blend and Add friend, "Listening now" cards with a Play along button, Online and Offline groups, and your rank on the weekly board.
-- Guess the Song 2.0: points for how fast you answer, 🔥 streak bonuses, hints in typed mode (first the artist, then part of the title), a clip length of 10, 20 or 30 seconds, a spinning record timer, confetti and a podium at the end. Your best score and best streak are saved. Everyone in a game needs this update.
-- Nine flagship themes in Settings → Customise: Aurora, Sunset Boulevard, Midnight Gold, Ocean Depth, Sakura, Neon Tokyo, Emerald, Titanium and Crimson. They recolour the whole app and add a soft glow behind every page (off, soft or rich). Pick "Mochy" to get the original black back.
-- Tapping your profile picture, then Social, now opens Re:Play's Friends.
-- The Discord banner on the profile page is gone.
-- Animated nav bar: tap a tab and its icon pops, fills with its own colour and lights up in a dotted glow.
-- Friend profiles got the flagship treatment: their card floats in over a glow, their song spins on a record, and a ring fills up to how alike your music is.
-- Themes now reach the home banner and the Profile, Stats, Audio Lab and Settings pages, with no more black band.
-- Fixed the nav bar glow getting stuck on several tabs when you slide across it, and the home banner now melts into your theme's glow.
-- New: tap to share. Player menu → Tap to share, then hold the back of your phone against a friend's (both Android, NFC on). The song opens on their phone, with a shockwave animation on yours and a tapped-in one on theirs.
-- Search's Exact matches now really match what you typed, even with words stuck together (skimask) or one wrong letter.
-- The Friends banner melts into your theme too, and the weird glass dome over the mini player is gone.
+- The ReEditor: tap the tune button on any album page and dress it up. Pick your own artwork from Files (a picture, a GIF or a short video), blend it into the page, set a title logo or a moving cut-in, choose five colours (or tap Magic), pick fonts, and give the album a theme song that starts when you open it. Fonts you add work on every album.
+- Custom lyrics font: Settings → Now playing → Lyrics font. Use the app font, a built-in one or your own .ttf/.otf. Albums dressed up in the ReEditor can set their own lyrics font and colour while their songs play.
+- Guess the Song 2.0: after each round, the song's music video plays, already loaded and in sync with the audio. There are 50/50 lifelines, double-points rounds, live emoji reactions, a breakdown of who picked what, a leaderboard that climbs, and the setlist on the podium so you can replay any song. Everyone in a game should update to get it all.
+- Real icons instead of emojis across Guess the Song, Friends and themes, with small animations.
+- A new tap to share page: colours from the song's cover, a spinning record, a little drawing of the phones meeting, a countdown, and "Send to another" to share to the next phone right away.
+- 8 new app icons in Customize → Icons: Sunset, Aurora, Ocean, Neon, Ember, Lilac, Midnight and Holo.
+- Better ambient light: two colours from the cover (or the album's ReEditor colours), a slow breathe while music plays, a dim on pause, and a Brightness slider.
+- The mini player is back when you play music from the home screen.
 
-Built on top of Mochy Music by realidkroo, the original lives at github.com/realidkroo/mochy-music
+Started life as a fork of Mochy Music by realidkroo, find the original at github.com/realidkroo/mochy-music
