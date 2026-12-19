@@ -724,6 +724,11 @@ fun NavGraphBuilder.navigationBuilder(
         )
     }
 
+    // naming the song playing around you, from the mic in search
+    composable(com.mochyy.mochymusic.ui.screens.search.RecognizeRoute) {
+        com.mochyy.mochymusic.ui.screens.search.RecognizeScreen(navController = navController)
+    }
+
     // guess the song, the friends tab's mini game
     composable(com.mochyy.mochymusic.ui.screens.friends.GuessGameRoute) {
         com.mochyy.mochymusic.ui.screens.friends.GuessGameScreen(navController = navController)

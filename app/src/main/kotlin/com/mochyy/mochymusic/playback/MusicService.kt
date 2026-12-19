@@ -6074,6 +6074,8 @@ class MusicService :
         _playerFlow.value = player
         secondaryPlayer = null
         announceEffectSession(nextPlayer.audioSessionId, open = true)
+        // Re:Play: 8D's room reverb hangs on one player's audio session; it moves to the new song here, or a crossfade left it on the old player and the new song played dry
+        updateEightDReverb(audioLab.eightD.value)
 
         fadingPlayer?.removeListener(this)
         fadingPlayer?.removeListener(sleepTimer)
@@ -6237,6 +6239,8 @@ class MusicService :
         fadingPlayer = null
         fadingLoudnessEnhancer?.runCatching { release() }
         fadingLoudnessEnhancer = null
+        // Re:Play: and once more after the old player is gone, for a new song that was still loading at the swap
+        runCatching { updateEightDReverb(audioLab.eightD.value) }
         isCrossfading = false
         updateFinePositionWake()
         sleepTimer.notifySongTransition()

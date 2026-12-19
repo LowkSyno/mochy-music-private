@@ -440,7 +440,20 @@ fun SearchScreen(
                         )
                     }
                 } else {
-                    null
+                    // Re:Play: an empty field shows a mic that names the song playing around you
+                    {
+                        Icon(
+                            painter = painterResource(R.drawable.mic),
+                            contentDescription = "What's this song?",
+                            tint = SearchColors.Secondary,
+                            modifier = Modifier
+                                .size(20.dp)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = RemoteFocus,
+                                ) { navController.navigate(RecognizeRoute) },
+                        )
+                    }
                 },
                 focusRequester = focusRequester,
                 onFocusChanged = { focused ->
