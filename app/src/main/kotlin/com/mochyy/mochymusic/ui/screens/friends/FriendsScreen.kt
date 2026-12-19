@@ -288,6 +288,9 @@ fun FriendsScreen(navController: NavController, onClose: (() -> Unit)? = null) {
                 // a room you're in stays on the page; starting one lives in its tile's sheet
                 if (room != null) item(key = "rooms") { ListenTogetherSection() }
                 item(key = "now") { ListeningNow(friends) { openFriend = it.profile.id } }
+                if (friends.isNotEmpty()) item(key = "orbit") {
+                    FriendsOrbit(friends, myName = localName, myPhoto = photo) { openFriend = it.profile.id }
+                }
                 friendsList(friends) { openFriend = it.profile.id }
                 item(key = "week") { WeekBoard() }
                 if (friends.isNotEmpty()) item(key = "blends") {
