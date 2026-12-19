@@ -1383,12 +1383,22 @@ class MainActivity : ComponentActivity() {
                                         // folding into a module bar, the bar's capsule takes this pill's exact place on the fold's first frame and reshapes from there, so this one steps aside instead of fading
                                         val foldsMini = wideBar == null && chromeScrollCollapse.mergesMini
                                         CompositionLocalProvider(com.mochyy.mochymusic.ui.component.LocalMiniPillFrame provides miniPill) {
+                                        // the whole player comes in front, its chevron menu and sheets with it; on the sheet alone it covered them and the chevron's menu opened unseen behind it
+                                        Box(
+                                            Modifier
+                                                .fillMaxSize()
+                                                .layout { measurable, constraints ->
+                                                    val placeable = measurable.measure(constraints)
+                                                    layout(placeable.width, placeable.height) {
+                                                        placeable.place(0, 0, zIndex = if (playerAboveChrome) 1f else 0f)
+                                                    }
+                                                },
+                                        ) {
                                             BottomSheetPlayer(
                                                 state = playerBottomSheetState,
                                                 navController = navController,
                                                 pureBlack = pureBlack,
                                                 modifier = Modifier
-                                                    .zIndex(if (playerAboveChrome) 1f else 0f)
                                                     .launchRise(order = 3)
                                                     .then(
                                                         if (foldsMini) {
@@ -1400,6 +1410,7 @@ class MainActivity : ComponentActivity() {
                                                         } else Modifier
                                                     ),
                                             )
+                                        }
                                         }
 
                                         if (wideBar != null && withPlayerNow != null) {
