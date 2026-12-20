@@ -1017,10 +1017,26 @@ private fun AddFriendSheet(onDismiss: () -> Unit) {
             val (ok, text) = result ?: (true to "")
             Text(text, style = Small.copy(color = if (ok) StatusOnline else StatusDnd), modifier = Modifier.padding(start = 20.dp, top = 10.dp))
         }
+        // side by side: your phone becomes an nfc "sticker" holding your add link, and theirs reads it with a tap
+        val context = LocalContext.current
+        val socialState by Social.state.collectAsState()
+        val me = (socialState as? SocialState.Ready)?.me
+        val canTap = remember(context) { com.mochyy.mochymusic.ui.player.share.tap.TapShareUi.available(context) }
+        if (me != null && canTap) {
+            Pill("Tap phones to add me", modifier = Modifier.fillMaxWidth().padding(top = 14.dp)) {
+                haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
+                onDismiss()
+                com.mochyy.mochymusic.ui.player.share.tap.TapShareUi.openFriend(me.username, me.displayName, addLink(me), Social.avatars.value[me.id])
+            }
+        }
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 16.dp, bottom = 8.dp)) {
             Icon(painterResource(R.drawable.qr_code), contentDescription = null, tint = Faint, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(10.dp))
-            Text("Together? Have them tap their card and scan the QR with your camera.", style = Small.copy(color = Faint))
+            Text(
+                if (me != null && canTap) "Together? Tap phones, or have them tap their card and scan the QR with your camera."
+                else "Together? Have them tap their card and scan the QR with your camera.",
+                style = Small.copy(color = Faint),
+            )
         }
     }
 }

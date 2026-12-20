@@ -92,9 +92,21 @@ import kotlin.math.sin
 
 private val TapColors = listOf(Color(0xFFFF4D8D), Color(0xFFFFB03C), Color(0xFF7B5CFF), Color(0xFF00B8FF))
 
+/** what the tap screen holds: the link on the "sticker" and how the screen shows it (a song, or you to add as a friend) */
+internal data class TapOffer(
+    val key: String,
+    val url: String,
+    val title: String,
+    val subtitle: String,
+    val cover: Any?,
+    val onRecord: Boolean,
+    val sentTitle: String,
+    val sentBody: String,
+)
+
 /** opens and closes the tap screens; the player menu calls [open], a tapped-in link calls [received] */
 object TapShareUi {
-    internal var song by mutableStateOf<MediaMetadata?>(null)
+    internal var offer by mutableStateOf<TapOffer?>(null)
         private set
     internal var receivedAt by mutableLongStateOf(0L)
         private set
@@ -104,11 +116,34 @@ object TapShareUi {
         context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_NFC_HOST_CARD_EMULATION)
 
     fun open(song: MediaMetadata) {
-        this.song = song
+        offer = TapOffer(
+            key = "song:${song.id}",
+            url = TapShare.songUrl(song.id),
+            title = song.title,
+            subtitle = song.artists.joinToString(", ") { it.name },
+            cover = song.thumbnailUrl,
+            onRecord = true,
+            sentTitle = "It's on their phone",
+            sentBody = "Re:Play opens it if they have it, if not it plays on YouTube Music",
+        )
+    }
+
+    /** puts your add-friend link on the "sticker": their re:play opens it and sends you a friend request */
+    fun openFriend(username: String, displayName: String, link: String, avatar: ByteArray?) {
+        offer = TapOffer(
+            key = "friend:$link",
+            url = link,
+            title = displayName.ifBlank { "@$username" },
+            subtitle = "Tap phones to add @$username",
+            cover = avatar,
+            onRecord = false,
+            sentTitle = "Friend request on its way 🤝",
+            sentBody = "Their Re:Play sends it as soon as it opens. They need Re:Play and a friends profile",
+        )
     }
 
     internal fun close() {
-        song = null
+        offer = null
         TapShare.stop()
     }
 
@@ -124,13 +159,13 @@ object TapShareUi {
 /** sits over the whole app; draws whichever tap screen is up */
 @Composable
 fun TapShareHost() {
-    TapShareUi.song?.let { TapSendScreen(it) }
+    TapShareUi.offer?.let { TapSendScreen(it) }
     val at = TapShareUi.receivedAt
     if (at != 0L) TapReceivedScreen(at)
 }
 
 @Composable
-private fun TapSendScreen(song: MediaMetadata) {
+private fun TapSendScreen(song: TapOffer) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -149,10 +184,10 @@ private fun TapSendScreen(song: MediaMetadata) {
     val burst = remember { Animatable(0f) }
     val pop = remember { Animatable(0f) }
     val enter = remember { Animatable(0f) }
-    val colors = rememberTapColors(song.thumbnailUrl)
+    val colors = rememberTapColors(song.cover as? String)
 
     // the link goes on the "sticker" while this screen is up, and this app answers before any other that claims stickers
-    DisposableEffect(song.id) {
+    DisposableEffect(song.key) {
         val activity = context as? android.app.Activity
         val emulation = nfc?.let { runCatching { CardEmulation.getInstance(it) }.getOrNull() }
         if (activity != null) runCatching { emulation?.setPreferredService(activity, ComponentName(context, TapShareService::class.java)) }
@@ -161,8 +196,8 @@ private fun TapSendScreen(song: MediaMetadata) {
             if (activity != null) runCatching { emulation?.unsetPreferredService(activity) }
         }
     }
-    LaunchedEffect(song.id, round) {
-        TapShare.offer(TapShare.songUrl(song.id))
+    LaunchedEffect(song.key, round) {
+        TapShare.offer(song.url)
         offeredAt = System.currentTimeMillis()
     }
     LaunchedEffect(Unit) { enter.animateTo(1f, spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessLow)) }
@@ -171,7 +206,7 @@ private fun TapSendScreen(song: MediaMetadata) {
         delay(if (sent) 6_000L else TapWindowMs)
         TapShareUi.close()
     }
-    LaunchedEffect(song.id) {
+    LaunchedEffect(song.key) {
         TapShare.delivered.collect {
             if (sent) return@collect
             sent = true
@@ -195,7 +230,7 @@ private fun TapSendScreen(song: MediaMetadata) {
             .background(Color.Black)
             .clickable(remember { MutableInteractionSource() }, indication = null) {},
     ) {
-        TapBackdrop(song.thumbnailUrl, colors)
+        TapBackdrop(song.cover, colors)
 
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -232,7 +267,7 @@ private fun TapSendScreen(song: MediaMetadata) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 WaitingRings(running = waiting, colors = colors, modifier = Modifier.size(420.dp))
                 Shockwave(progress = { burst.value }, colors = colors, modifier = Modifier.size(540.dp))
-                CoverOnRecord(song.thumbnailUrl, spinning = waiting, enter = { enter.value }, pop = { pop.value })
+                CoverOnRecord(song.cover, spinning = waiting, enter = { enter.value }, pop = { pop.value }, record = song.onRecord, initial = song.title)
                 if (sent) {
                     Box(
                         Modifier
@@ -261,7 +296,7 @@ private fun TapSendScreen(song: MediaMetadata) {
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                song.artists.joinToString(", ") { it.name },
+                song.subtitle,
                 fontSize = 15.sp,
                 color = Color.White.copy(alpha = 0.6f),
                 textAlign = TextAlign.Center,
@@ -273,7 +308,7 @@ private fun TapSendScreen(song: MediaMetadata) {
             HintCard(colors) {
                 when {
                     sent -> {
-                        HintText("It's on their phone", "Re:Play opens it if they have it, if not it plays on YouTube Music")
+                        HintText(song.sentTitle, song.sentBody)
                     }
                     !nfcOn -> {
                         HintText("Turn on NFC first", "Settings › Connected devices › NFC, then come back here")
@@ -339,10 +374,10 @@ private fun rememberTapColors(url: String?): List<Color> {
 
 /** the cover blurred huge behind everything, with the colours glowing up from the bottom */
 @Composable
-private fun TapBackdrop(url: String?, colors: List<Color>) {
+private fun TapBackdrop(url: Any?, colors: List<Color>) {
     if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
         AsyncImage(
-            model = url?.resize(400, 400),
+            model = (url as? String)?.resize(400, 400) ?: url,
             contentDescription = null,
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize().graphicsLayer { alpha = 0.5f }.blur(90.dp),
@@ -375,7 +410,7 @@ private fun TapBackdrop(url: String?, colors: List<Color>) {
 
 /** the cover floating on top of a record that peeks out the side and spins while it waits */
 @Composable
-private fun CoverOnRecord(url: String?, spinning: Boolean, enter: () -> Float, pop: () -> Float) {
+private fun CoverOnRecord(url: Any?, spinning: Boolean, enter: () -> Float, pop: () -> Float, record: Boolean = true, initial: String = "") {
     val transition = rememberInfiniteTransition(label = "tapRecord")
     val spin by transition.animateFloat(0f, 360f, infiniteRepeatable(tween(3600, easing = LinearEasing)), label = "tapSpin")
     val bob by transition.animateFloat(-1f, 1f, infiniteRepeatable(tween(2600, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "tapBob")
@@ -393,7 +428,7 @@ private fun CoverOnRecord(url: String?, spinning: Boolean, enter: () -> Float, p
             translationY = bob * 6.dp.toPx()
         },
     ) {
-        Canvas(
+        if (record) Canvas(
             Modifier
                 .size(186.dp)
                 .graphicsLayer {
@@ -415,16 +450,24 @@ private fun CoverOnRecord(url: String?, spinning: Boolean, enter: () -> Float, p
             drawCircle(Color(0xFF26262B), r * 0.3f, c)
             drawCircle(Color.Black, r * 0.04f, c)
         }
-        AsyncImage(
-            model = url?.resize(720, 720),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier
-                .graphicsLayer { translationX = -26.dp.toPx() * slide.value }
+        // a person sits in a circle with no record behind, their first letter showing until (or unless) a picture loads
+        val shape = if (record) RoundedCornerShape(30.dp) else CircleShape
+        Box(
+            Modifier
+                .graphicsLayer { translationX = if (record) -26.dp.toPx() * slide.value else 0f }
                 .size(196.dp)
-                .clip(RoundedCornerShape(30.dp))
+                .clip(shape)
                 .background(Color.White.copy(alpha = 0.1f)),
-        )
+            contentAlignment = Alignment.Center,
+        ) {
+            if (!record) Text(initial.trim().removePrefix("@").take(1).uppercase(), fontSize = 72.sp, fontWeight = FontWeight.Black, color = Color.White.copy(alpha = 0.8f))
+            AsyncImage(
+                model = (url as? String)?.resize(720, 720) ?: url,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
     }
 }
 

@@ -155,9 +155,11 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
 
-            <!-- re:play's own links: replay://add/CODE adds a friend, replay://jam/CODE joins a listen together room -->
+            <!-- re:play's own links: replay://add/CODE adds a friend, replay://jam/CODE joins a listen together room;
+                 they also come in by tapping phones, from the add friend sheet's "Tap phones to add me" -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
+                <action android:name="android.nfc.action.NDEF_DISCOVERED" />
 
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
