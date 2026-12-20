@@ -62,7 +62,39 @@ enum AppProxy {
         UserDefaults.standard.bool(forKey: onKey) && parse(UserDefaults.standard.string(forKey: addressKey) ?? "") != nil
     }
 
-    static var onlyBlocked: Bool { UserDefaults.standard.object(forKey: onlyBlockedKey) as? Bool ?? true }
+    /// what goes through the proxy
+    enum Mode: String, CaseIterable, Identifiable {
+        /// search through the proxy (the full results of the proxy's country), songs straight from YouTube unless blocked
+        case smart
+        /// only songs YouTube won't play where you are
+        case blocked
+        /// search, Home and every song
+        case all
+        var id: String { rawValue }
+        var label: String {
+            switch self {
+            case .smart: return "Search + blocked songs"
+            case .blocked: return "Blocked songs only"
+            case .all: return "Everything"
+            }
+        }
+        var short: String {
+            switch self {
+            case .smart: return "On for search + blocked songs"
+            case .blocked: return "On for blocked songs"
+            case .all: return "On for everything"
+            }
+        }
+    }
+    static let modeKey = "rp.proxy.mode"
+    static var mode: Mode {
+        let defaults = UserDefaults.standard
+        if let raw = defaults.string(forKey: modeKey), let picked = Mode(rawValue: raw) { return picked }
+        return (defaults.object(forKey: onlyBlockedKey) as? Bool) == false ? .all : .smart
+    }
+    static var onlyBlocked: Bool { mode != .all }
+    /// Smart mode: searches go through the proxy too
+    static var searchToo: Bool { enabled && mode == .smart }
 
     /// everything goes through the proxy
     static var isOn: Bool { enabled && !onlyBlocked }
@@ -108,7 +140,7 @@ enum AppProxy {
 
     /// changes whenever the proxy does
     static var stamp: String {
-        "\(isOn)-\(onlyBlocked)-\(UserDefaults.standard.integer(forKey: versionKey))"
+        "\(isOn)-\(mode.rawValue)-\(UserDefaults.standard.integer(forKey: versionKey))"
     }
 
     static func changed() {

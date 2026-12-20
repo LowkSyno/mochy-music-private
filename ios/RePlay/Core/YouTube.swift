@@ -160,6 +160,9 @@ actor YouTube {
 
     // MARK: - requests
 
+    /// what Smart proxy mode sends through the proxy: searching, and the result pages behind it
+    static let proxiedEndpoints: Set<String> = ["search"]
+
     private func post(_ endpoint: String, client: Client, body: [String: Any], signed: Bool = false, viaProxy: Bool = false) async throws -> J {
         var context: [String: Any] = [
             "clientName": client.name,
@@ -168,6 +171,8 @@ actor YouTube {
             "gl": region,
         ]
         for (key, value) in client.extra { context[key] = value }
+        // Proxy → Search + blocked songs: searches ask from the proxy's country so nothing is missing; songs stay direct
+        let viaProxy = viaProxy || (!signed && AppProxy.searchToo && YouTube.proxiedEndpoints.contains(endpoint))
         // the visitor id belongs to this phone's own address, not the proxy's
         let visitorData = viaProxy ? nil : self.visitorData
         if let visitorData { context["visitorData"] = visitorData }

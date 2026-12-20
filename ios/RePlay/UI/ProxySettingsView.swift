@@ -7,7 +7,7 @@ struct ProxySettingsView: View {
     @AppStorage(AppProxy.addressKey) private var address = ""
     @AppStorage(AppProxy.kindKey) private var kindName = AppProxy.Kind.http.rawValue
     @AppStorage(AppProxy.userKey) private var user = ""
-    @AppStorage(AppProxy.onlyBlockedKey) private var onlyBlocked = true
+    @State private var mode = AppProxy.mode
     @State private var pasted = ""
     @State private var password = ProxyKeychain.read() ?? ""
     @State private var checking = false
@@ -16,6 +16,14 @@ struct ProxySettingsView: View {
 
     private var kind: Binding<AppProxy.Kind> {
         Binding(get: { AppProxy.Kind(rawValue: kindName) ?? .http }, set: { kindName = $0.rawValue })
+    }
+
+    private var modeNote: String {
+        switch mode {
+        case .smart: return "Best of both: search shows everything from the proxy's country, while songs play straight from YouTube at full speed. Only a song blocked where you live goes through the proxy."
+        case .blocked: return "Fastest: everything comes straight from YouTube, and only a song that's blocked in your country goes through the proxy."
+        case .all: return "Search, Home and every song go through the proxy. Use this only when YouTube Music doesn't open at all where you are. A slow proxy means slow songs."
+        }
     }
 
     private var valid: Bool { AppProxy.parse(address) != nil }
@@ -27,13 +35,11 @@ struct ProxySettingsView: View {
                                   detail: valid ? nil : "Add the address first",
                                   isOn: Binding(get: { on && valid }, set: { on = $0 && valid; AppProxy.changed() }))
             }
-            SettingsGroupCard(label: "What goes through it", note: onlyBlocked
-                ? "Fastest: everything comes straight from YouTube, and only a song that's blocked in your country goes through the proxy."
-                : "Search, Home and every song go through the proxy. Use this when YouTube Music doesn't open at all where you are. A slow proxy means slower songs.") {
+            SettingsGroupCard(label: "What goes through it", note: modeNote) {
                 SettingsMenuRow(icon: "arrow.triangle.branch", title: "Use it for", selection: Binding(
-                    get: { onlyBlocked },
-                    set: { onlyBlocked = $0; AppProxy.changed() }
-                ), options: [SettingsOption(label: "Blocked songs only", value: true), SettingsOption(label: "Everything", value: false)])
+                    get: { mode },
+                    set: { mode = $0; UserDefaults.standard.set($0.rawValue, forKey: AppProxy.modeKey); AppProxy.changed() }
+                ), options: AppProxy.Mode.allCases.map { SettingsOption(label: $0.label, value: $0) })
             }
             SettingsGroupCard(label: "Quick setup", note: "Paste the link your proxy gave you, like socks5://name:password@1.2.3.4:1080. The address, type and login fill in by themselves.") {
                 fieldRow("Paste a link", text: $pasted, prompt: "socks5:// or http://", keyboard: .URL)
@@ -94,7 +100,7 @@ struct ProxySettingsView: View {
             switch outcome {
             case .success(let ms):
                 worked = true
-                result = ms < 400 ? "It works, and it's quick: \(ms) ms." : ms < 1200 ? "It works: \(ms) ms. Songs may take a moment longer to start." : "It works, but it's slow (\(ms) ms). Blocked songs only keeps the rest fast."
+                result = ms < 400 ? "It works, and it's quick: \(ms) ms." : ms < 1200 ? "It works: \(ms) ms. Songs may take a moment longer to start." : "It works, but it's slow (\(ms) ms). Smart mode keeps songs fast."
             case .failure(let error):
                 worked = false
                 result = "That didn't work: \(error.localizedDescription)"

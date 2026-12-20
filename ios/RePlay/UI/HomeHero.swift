@@ -230,7 +230,7 @@ struct HomeTopBar: View {
                 switch destination {
                 case .editProfile: SettingsGroupPage(group: .profile)
                 case .customisation: SettingsGroupPage(group: .customisation)
-                case .settings: SettingsView()
+                case .settings: SettingsView(onBack: { goTo = nil })
                 case .stats: StatsView()
                 }
             }

@@ -15,6 +15,8 @@ struct SettingsView: View {
     @AppStorage(Downloads.autoLikesKey) private var downloadLikes = false
     @AppStorage("rp.settingsGridView") private var gridView = true
     @Environment(\.dismiss) private var dismiss
+    /// how to leave when it was opened from Home's profile popup (dismiss alone can't always pop that one)
+    var onBack: (() -> Void)? = nil
 
     private var social: Social { Social.shared }
 
@@ -144,7 +146,9 @@ struct SettingsView: View {
     }
 
     private var backButton: some View {
-        Button { dismiss() } label: {
+        Button {
+            if let onBack { onBack() } else { dismiss() }
+        } label: {
             Image(systemName: "chevron.left")
                 .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(Theme.ink)
@@ -936,7 +940,7 @@ struct SettingsGroupPage: View {
             SettingsMenuRow(icon: "character.bubble", title: "Results language", selection: $musicLanguage,
                             options: [SettingsOption(label: "English", value: ""), SettingsOption(label: "My phone's", value: "phone")])
             SettingsLinkRow(icon: "network", title: "Proxy",
-                            detail: AppProxy.enabled ? (AppProxy.onlyBlocked ? "On for blocked songs" : "On for everything") : "Off") { ProxySettingsView() }
+                            detail: AppProxy.enabled ? AppProxy.mode.short : "Off") { ProxySettingsView() }
         }
         SettingsGroupCard(label: "Sound", note: "Best quality picks the highest bitrate YouTube has. Signed in to YouTube Music with Premium, that's 256k instead of 128k. The badge next to the song's name shows what you really get. 8D audio takes the song slowly round your head. Best on headphones.") {
             SettingsToggleRow(icon: "waveform", title: "Best quality", detail: "Highest bitrate YouTube offers", isOn: $bestQuality)
