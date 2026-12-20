@@ -987,6 +987,9 @@ private fun GuestRoom(s: JamSession) {
 /** adding someone by code, @ or link, in a sheet that rises from the bottom instead of a field always on the page */
 @Composable
 private fun AddFriendSheet(onDismiss: () -> Unit) {
+    val (myName) = rememberPreference(UsernameKey, "")
+    val (myPhotoPref) = rememberPreference(ProfilePicUriKey, "")
+    val myPhoto: Any? = myPhotoPref.takeIf { it.isNotBlank() }?.let { if (it.contains("://")) it else "file://$it" }
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
     var input by remember { mutableStateOf("") }
@@ -1026,7 +1029,11 @@ private fun AddFriendSheet(onDismiss: () -> Unit) {
             Pill("Tap phones to add me", modifier = Modifier.fillMaxWidth().padding(top = 14.dp)) {
                 haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
                 onDismiss()
-                com.mochyy.mochymusic.ui.player.share.tap.TapShareUi.openFriend(me.username, me.displayName, addLink(me), Social.avatars.value[me.id])
+                val pic: Any? = myPhoto ?: Social.avatars.value[me.id]
+                val name = myName.ifBlank { me.displayName.ifBlank { me.username } }
+                com.mochyy.mochymusic.ui.player.share.tap.TapShareUi.openFriend(me.username, name, addLink(me), pic) {
+                    LeaningIdCard(name, pic, me.friendCode, "@${me.username}", owner = me.badge == "owner")
+                }
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 16.dp, bottom = 8.dp)) {

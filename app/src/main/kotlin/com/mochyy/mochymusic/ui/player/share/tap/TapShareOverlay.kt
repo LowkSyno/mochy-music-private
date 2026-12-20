@@ -102,6 +102,8 @@ internal data class TapOffer(
     val onRecord: Boolean,
     val sentTitle: String,
     val sentBody: String,
+    /** shown in place of the cover: your re:play id card when you're the one being added */
+    val card: (@Composable () -> Unit)? = null,
 )
 
 /** opens and closes the tap screens; the player menu calls [open], a tapped-in link calls [received] */
@@ -129,7 +131,7 @@ object TapShareUi {
     }
 
     /** puts your add-friend link on the "sticker": their re:play opens it and sends you a friend request */
-    fun openFriend(username: String, displayName: String, link: String, avatar: ByteArray?) {
+    fun openFriend(username: String, displayName: String, link: String, avatar: Any?, card: (@Composable () -> Unit)? = null) {
         offer = TapOffer(
             key = "friend:$link",
             url = link,
@@ -139,6 +141,7 @@ object TapShareUi {
             onRecord = false,
             sentTitle = "Friend request on its way 🤝",
             sentBody = "Their Re:Play sends it as soon as it opens. They need Re:Play and a friends profile",
+            card = card,
         )
     }
 
@@ -267,7 +270,16 @@ private fun TapSendScreen(song: TapOffer) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 WaitingRings(running = waiting, colors = colors, modifier = Modifier.size(420.dp))
                 Shockwave(progress = { burst.value }, colors = colors, modifier = Modifier.size(540.dp))
-                CoverOnRecord(song.cover, spinning = waiting, enter = { enter.value }, pop = { pop.value }, record = song.onRecord, initial = song.title)
+                val card = song.card
+                if (card != null) Box(
+                    Modifier.fillMaxWidth().graphicsLayer {
+                        val e = enter.value
+                        val s = 0.85f + 0.15f * e + 0.08f * sin(pop.value * Math.PI.toFloat())
+                        scaleX = s
+                        scaleY = s
+                        alpha = e.coerceIn(0f, 1f)
+                    },
+                ) { card() } else CoverOnRecord(song.cover, spinning = waiting, enter = { enter.value }, pop = { pop.value }, record = song.onRecord, initial = song.title)
                 if (sent) {
                     Box(
                         Modifier
