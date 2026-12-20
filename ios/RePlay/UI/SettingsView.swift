@@ -792,6 +792,7 @@ struct SettingsGroupPage: View {
     @AppStorage(LiveLyrics.settingKey) private var liveLyrics = false
     @AppStorage(Downloads.autoLikesKey) private var downloadLikes = false
     @AppStorage(Player.movingCoversKey) private var movingCovers = true
+    @AppStorage(PlayerView.oneHandKey) private var oneHandPlayer = false
     @AppStorage(LockLoops.onKey) private var lockLoops = true
     @AppStorage(AmbientLightView.key) private var ambientLight = true
     @AppStorage(AmbientLightView.breatheKey) private var ambientBreathe = true
@@ -985,6 +986,7 @@ struct SettingsGroupPage: View {
             }
         }
         SettingsGroupCard(label: "Player", note: movingCoversNote) {
+            SettingsToggleRow(icon: "hand.raised", title: "One-hand mode", isOn: $oneHandPlayer)
             SettingsToggleRow(icon: "play.rectangle", title: "Moving covers", isOn: $movingCovers)
             SettingsLinkRow(icon: "square.stack.3d.up", title: "Canvas", detail: "Where moving covers come from") { CanvasOrderView() }
             SettingsToggleRow(icon: "film", title: "Music videos in the player", isOn: Binding(
@@ -995,7 +997,7 @@ struct SettingsGroupPage: View {
     }
 
     private var movingCoversNote: String {
-        let base = "A song's music video plays in the full screen player in step with the song, lighter on mobile data; without one, the album's moving cover plays when Apple Music has one"
+        let base = "One-hand mode keeps every player button in thumb reach. A song's music video plays in the full screen player in step with the song, lighter on mobile data; without one, the album's moving cover plays when Apple Music has one"
         if #available(iOS 26.0, *) {
             return base + ". Apple's moving covers are saved for your Lock Screen on Wi-Fi only, about 10-30 MB a song, and old ones get cleared out. Off in Low Power Mode."
         }

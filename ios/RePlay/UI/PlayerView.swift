@@ -46,6 +46,9 @@ struct PlayerView: View {
     @State private var menuOpen = false
     @State private var menuAfter: PlayerMenuAction?
     @State private var palette = Covers.Palette.plain
+    /// One-hand mode: a shorter cover, the song and its buttons lower, a close button by your thumb
+    @AppStorage(PlayerView.oneHandKey) private var oneHand = false
+    static let oneHandKey = "rp.oneHand"
 
     private var player: Player { Player.shared }
     private var library: Library { Library.shared }
@@ -56,7 +59,7 @@ struct PlayerView: View {
             let top = geo.safeAreaInsets.top
             let bottom = geo.safeAreaInsets.bottom
             let full = geo.size.height + top + bottom
-            let coverHeight = full * 0.56
+            let coverHeight = full * (oneHand ? 0.44 : 0.56)
             let layout = FlagshipLayout(width: geo.size.width, fullHeight: full, bottomInset: bottom)
             ZStack(alignment: .top) {
                 background
@@ -89,7 +92,7 @@ struct PlayerView: View {
                             .padding(.top, 10)
                         // the buttons sit halfway between the seek bar and the deck, as Android works it out
                         Color.clear
-                            .frame(height: layout.gap)
+                            .frame(height: oneHand ? min(layout.gap, 14) : layout.gap)
                         FlagshipTransport(width: geo.size.width)
                             .frame(height: layout.transportHeight)
                     }
@@ -318,7 +321,15 @@ struct PlayerView: View {
                     .glassPanel(Capsule())
                     .padding(.top, 4)
             }
-            Spacer(minLength: 0)
+            if oneHand {
+                // the whole empty space over the song pulls the player closed, no reaching for the top
+                Color.clear
+                    .frame(maxHeight: .infinity)
+                    .contentShape(Rectangle())
+                    .gesture(pullToClose)
+            } else {
+                Spacer(minLength: 0)
+            }
             titleRow
         }
     }
@@ -359,6 +370,11 @@ struct PlayerView: View {
             Spacer(minLength: 8)
             if let song = player.current {
                 HStack(spacing: 7) {
+                    if oneHand {
+                        Button { dismiss() } label: { RoundIcon(systemName: "chevron.down") }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Close player")
+                    }
                     likeButton(song)
                     menuButton(song)
                 }
