@@ -26,6 +26,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
@@ -64,14 +67,16 @@ fun ReMediaView(
             alignment = alignment,
             modifier = modifier,
         )
-        MediaKind.GIF -> MovingPicture(path, fill, playing, modifier)
+        MediaKind.GIF -> MovingPicture(path, fill, playing, modifier, centered = alignment == Alignment.Center)
         MediaKind.VIDEO -> ClipPlayer(path, fill, playing, sound, alignment, modifier, onReady, clipStartMs, clipEndMs)
     }
 }
 
 // android 9 and up play gifs and moving webp themselves; older phones show the first frame
 @Composable
-private fun MovingPicture(path: String, fill: Boolean, playing: Boolean, modifier: Modifier) {
+private fun MovingPicture(path: String, fill: Boolean, playing: Boolean, modifier: Modifier, centered: Boolean = false) {
+    // a logo sits at the start of its line; an artwork shown whole sits in the middle
+    val fitType = if (centered) ImageView.ScaleType.FIT_CENTER else ImageView.ScaleType.FIT_START
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
         AsyncImage(model = File(path), contentDescription = null, contentScale = if (fill) ContentScale.Crop else ContentScale.Fit, modifier = modifier)
         return
@@ -89,13 +94,13 @@ private fun MovingPicture(path: String, fill: Boolean, playing: Boolean, modifie
     AndroidView(
         factory = { ctx ->
             ImageView(ctx).apply {
-                scaleType = if (fill) ImageView.ScaleType.CENTER_CROP else ImageView.ScaleType.FIT_START
+                scaleType = if (fill) ImageView.ScaleType.CENTER_CROP else fitType
                 setImageDrawable(d)
             }
         },
         update = {
             if (it.drawable !== d) it.setImageDrawable(d)
-            it.scaleType = if (fill) ImageView.ScaleType.CENTER_CROP else ImageView.ScaleType.FIT_START
+            it.scaleType = if (fill) ImageView.ScaleType.CENTER_CROP else fitType
         },
         modifier = modifier,
     )
@@ -166,8 +171,29 @@ private fun ClipPlayer(
 @Composable
 fun ReArtwork(look: AlbumLook, modifier: Modifier = Modifier.fillMaxSize(), playing: Boolean = true) {
     val path = look.artFile ?: return
-    ReMediaView(path, look.artKind, modifier, fill = true, playing = playing, sound = look.clipSound && look.artKind == MediaKind.VIDEO)
+    val sound = look.clipSound && look.artKind == MediaKind.VIDEO
+    if (look.artFill) {
+        ReMediaView(path, look.artKind, modifier, fill = true, playing = playing, sound = sound)
+        return
+    }
+    // the whole picture, nothing cut off, on a blurred and dimmed copy of itself that fills the rest of the space
+    androidx.compose.foundation.layout.Box(modifier) {
+        ReMediaView(
+            path, look.artKind,
+            Modifier.fillMaxSize().wholeBackdrop(),
+            fill = true, playing = playing, sound = false,
+        )
+        ReMediaView(path, look.artKind, Modifier.fillMaxSize(), fill = false, playing = playing, sound = sound, alignment = Alignment.Center)
+    }
 }
+
+/** blurred and darkened, for the copy behind a picture shown whole; before android 12 it's only darkened */
+fun Modifier.wholeBackdrop(): Modifier = this
+    .then(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Modifier.blur(36.dp) else Modifier)
+    .drawWithContent {
+        drawContent()
+        drawRect(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.32f))
+    }
 
 /** a video artwork's sound, on a little player of its own with no picture, looping while the page is open */
 @Composable

@@ -332,6 +332,7 @@ fun AlbumScreen(
         titleDockArt = album?.let { com.mochyy.mochymusic.ui.screens.album.albumTitleArt(it.album.title, look) },
         onMotionColors = if (ownMotion) { tones -> com.mochyy.mochymusic.ui.screens.album.AlbumAmbientLight.fromTones(tones)?.let { framePage = it } } else null,
         fullPageCover = look?.fullPage == true,
+        motionWhole = ownMotion && look?.artFill != true,
         lazyListState = lazyListState,
         onBackClick = { navController.navigateUp() },
         onBackLongClick = { navController.backToMain() },

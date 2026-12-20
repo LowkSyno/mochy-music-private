@@ -541,7 +541,7 @@ internal suspend fun clipLength(path: String): Long = withContext(Dispatchers.IO
  * itself plays it on the canvas player; this one keeps going while a sheet is open over the editor
  */
 @Composable
-internal fun LoopPreview(url: String, modifier: Modifier) {
+internal fun LoopPreview(url: String, modifier: Modifier, whole: Boolean = false) {
     val context = LocalContext.current
     var aspect by remember(url) { mutableFloatStateOf(0f) }
     var ready by remember(url) { mutableStateOf(false) }
@@ -578,8 +578,8 @@ internal fun LoopPreview(url: String, modifier: Modifier) {
         val a = aspect
         if (a <= 0f) return@BoxWithConstraints
         val box = maxWidth / maxHeight
-        // cropped to fill, like the page's band
-        val (w, h) = if (a >= box) (maxHeight * a) to maxHeight else maxWidth to (maxWidth / a)
+        // cropped to fill like the page's band, or the whole loop fitted in
+        val (w, h) = if ((a >= box) != whole) (maxHeight * a) to maxHeight else maxWidth to (maxWidth / a)
         AndroidView(
             factory = { ctx -> TextureView(ctx).also { player.setVideoTextureView(it) } },
             onRelease = { player.clearVideoTextureView(it) },

@@ -322,6 +322,15 @@ fun ReEditor(
                             Tool("YouTube", picked = false, preview = { ToolIcon(R.drawable.slow_motion_video) }) { sheet = ReSheet.FIND_ART }
                             Tool("Moving", picked = draft.motion && draft.artFile == null && draft.artLoop == null, preview = { ToolIcon(R.drawable.replay) }) { draft = draft.copy(motion = !draft.motion) }
                             Divider()
+                            if (draft.artFile != null || draft.artLoop != null) {
+                                Tool("Whole picture", picked = !draft.artFill, preview = { ToolIcon(R.drawable.fullscreen_exit) }) {
+                                    draft = draft.copy(artFill = !draft.artFill)
+                                    TopToaster.show(
+                                        if (draft.artFill) "Artwork crops to fill the space" else "The whole picture shows, nothing cut off",
+                                        iconRes = R.drawable.image,
+                                    )
+                                }
+                            }
                             Tool("Full page", picked = draft.fullPage, preview = { ToolIcon(R.drawable.fullscreen) }) {
                                 draft = draft.copy(fullPage = !draft.fullPage)
                                 TopToaster.show(if (draft.fullPage) "The artwork now sits behind the whole page" else "The artwork is back in its band at the top", iconRes = R.drawable.fullscreen)
@@ -632,11 +641,14 @@ private fun PagePreview(look: AlbumLook, title: String, artist: String, year: In
             Box(Modifier.fillMaxSize().coverFxOverlay(look.coverFx)) {
                 Box(Modifier.fillMaxSize().clipToBounds().coverDrift(look.drift)) {
                     if (look.artFile != null) {
-                        ReMediaView(look.artFile, look.artKind, Modifier.fillMaxSize(), sound = false)
+                        ReArtwork(look.copy(clipSound = false), Modifier.fillMaxSize())
                     } else {
                         AsyncImage(model = coverUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                         // a song's moving background plays over the cover once it's loaded, like on the page
-                        look.artLoop?.let { url -> LoopPreview(url, Modifier.fillMaxSize()) }
+                        look.artLoop?.let { url ->
+                            if (!look.artFill) LoopPreview(url, Modifier.fillMaxSize().wholeBackdrop())
+                            LoopPreview(url, Modifier.fillMaxSize(), whole = !look.artFill)
+                        }
                     }
                 }
             }

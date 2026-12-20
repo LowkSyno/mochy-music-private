@@ -115,6 +115,8 @@ data class AlbumLook(
     val artLoopSong: String? = null,
     /** the artwork stays put behind the whole page, the songs scrolling over it, instead of sitting in a band at the top */
     val fullPage: Boolean = false,
+    /** the artwork crops to fill its space; off (the default), the whole picture shows, whatever its shape, on a soft blurred copy of itself */
+    val artFill: Boolean = false,
 ) {
     /** the artwork effects for the page, null when there are none */
     val coverFx: com.mochyy.mochymusic.ui.component.detail.CoverFx?

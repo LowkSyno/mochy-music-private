@@ -330,6 +330,8 @@ fun PlaylistDetailScaffold(
     titleDockArt: (@Composable () -> Unit)? = null,
     // the moving cover's colours as it plays, so the page can melt into the picture that's actually showing
     onMotionColors: ((List<Color>) -> Unit)? = null,
+    // the moving cover is shown whole, whatever its shape, on a blurred copy of itself instead of cropped to fill
+    motionWhole: Boolean = false,
     content: LazyListScope.() -> Unit,
 ) {
     // a bar that replaces the top bar sits over the list and there's no cover band to push the first rows down, so the list starts below the bar's measured height and from the top when it opens
@@ -514,6 +516,7 @@ fun PlaylistDetailScaffold(
                     motionUrl = motionUrl,
                     onMotionReady = onMotionReady,
                     onMotionColors = onMotionColors,
+                    motionWhole = motionWhole,
                 )
             } else if (effectiveShowCover) {
                 PlaylistCoverBackdrop(
@@ -527,6 +530,7 @@ fun PlaylistDetailScaffold(
                     motionUrl = motionUrl,
                     onMotionReady = onMotionReady,
                     onMotionColors = onMotionColors,
+                    motionWhole = motionWhole,
                 )
             } else if (classicBackdrop) {
                 PlaylistClassicBackdrop(
@@ -602,6 +606,7 @@ private fun PlaylistCoverBackdrop(
     coverBlend: Float? = null,
     coverFx: CoverFx? = null,
     onMotionColors: ((List<Color>) -> Unit)? = null,
+    motionWhole: Boolean = false,
 ) {
     val context = LocalContext.current
     // the moving cover rests once the band has mostly scrolled away
@@ -672,15 +677,7 @@ private fun PlaylistCoverBackdrop(
             )
             // the album's moving cover fades in over the picture once its first frame is up
             if (!motionUrl.isNullOrBlank()) {
-                com.mochyy.mochymusic.ui.player.CanvasArtworkPlayer(
-                    primaryUrl = motionUrl,
-                    fallbackUrl = null,
-                    isPlaying = motionPlays,
-                    modifier = Modifier.lookCover().fillMaxSize(),
-                    onReadyChange = onMotionReady,
-                    onFrameColors = onMotionColors,
-                    light = true,
-                )
+                MotionCover(motionUrl, { motionPlays }, motionWhole, onMotionReady, onMotionColors)
             }
         }
         }
@@ -730,6 +727,42 @@ private fun PlaylistCoverBackdrop(
     }
 }
 
+// the moving cover: cropped to fill, or shown whole over a blurred copy of itself that fills the rest
+@Composable
+private fun MotionCover(
+    url: String,
+    playing: () -> Boolean,
+    whole: Boolean,
+    onReady: ((Boolean) -> Unit)?,
+    onColors: ((List<Color>) -> Unit)?,
+) {
+    val plays by remember { derivedStateOf { playing() } }
+    if (whole) {
+        val blur = with(LocalDensity.current) { 36.dp.toPx() }
+        com.mochyy.mochymusic.ui.player.CanvasArtworkPlayer(
+            primaryUrl = url,
+            fallbackUrl = null,
+            isPlaying = plays,
+            modifier = Modifier.lookCover().fillMaxSize().drawWithContent {
+                drawContent()
+                drawRect(Color.Black.copy(alpha = 0.32f))
+            },
+            blurRadiusPx = blur,
+            light = true,
+        )
+    }
+    com.mochyy.mochymusic.ui.player.CanvasArtworkPlayer(
+        primaryUrl = url,
+        fallbackUrl = null,
+        isPlaying = plays,
+        modifier = Modifier.lookCover().fillMaxSize(),
+        onReadyChange = onReady,
+        onFrameColors = onColors,
+        fit = whole,
+        light = true,
+    )
+}
+
 // the artwork pinned behind the whole page: clear at the top, sinking into the page colour further down so the songs
 // stay readable, and a little darker the further the list scrolls over it
 @Composable
@@ -742,6 +775,7 @@ private fun FullPageBackdrop(
     motionUrl: String?,
     onMotionReady: ((Boolean) -> Unit)?,
     onMotionColors: ((List<Color>) -> Unit)? = null,
+    motionWhole: Boolean = false,
 ) {
     Box(Modifier.fillMaxSize().coverFxOverlay(coverFx)) {
         Box(Modifier.fillMaxSize().clipToBounds().coverDrift(coverFx?.drift == true)) {
@@ -756,15 +790,7 @@ private fun FullPageBackdrop(
                 )
             }
             if (!motionUrl.isNullOrBlank()) {
-                com.mochyy.mochymusic.ui.player.CanvasArtworkPlayer(
-                    primaryUrl = motionUrl,
-                    fallbackUrl = null,
-                    isPlaying = true,
-                    modifier = Modifier.lookCover().fillMaxSize(),
-                    onReadyChange = onMotionReady,
-                    onFrameColors = onMotionColors,
-                    light = true,
-                )
+                MotionCover(motionUrl, { true }, motionWhole, onMotionReady, onMotionColors)
             }
         }
         Box(
