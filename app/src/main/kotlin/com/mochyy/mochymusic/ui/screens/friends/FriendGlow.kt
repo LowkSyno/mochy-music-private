@@ -101,12 +101,12 @@ internal fun playSent(playerConnection: PlayerConnection?, song: SentSong) {
 
 /** "Mar 2026", or null when it isn't known */
 internal fun friendsSince(since: String?): String? {
-    val at = since?.let { runCatching { Instant.parse(it) }.getOrNull() } ?: return null
+    val at = com.mochyy.mochymusic.social.serverTime(since) ?: return null
     return DateTimeFormatter.ofPattern("MMM yyyy", Locale.getDefault()).format(at.atZone(ZoneId.systemDefault()))
 }
 
 private fun isNew(since: String?): Boolean {
-    val at = since?.let { runCatching { Instant.parse(it) }.getOrNull() } ?: return false
+    val at = com.mochyy.mochymusic.social.serverTime(since) ?: return false
     return ChronoUnit.DAYS.between(at, Instant.now()) < 7
 }
 

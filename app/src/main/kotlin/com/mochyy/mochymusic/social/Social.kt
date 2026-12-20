@@ -154,16 +154,25 @@ data class Friend(
     val shownStatus: String
         get() {
             val p = presence ?: return "offline"
-            val seen = runCatching { Instant.parse(p.updatedAt) }.getOrNull() ?: return "offline"
+            val seen = serverTime(p.updatedAt) ?: return "offline"
             return if (Instant.now().toEpochMilli() - seen.toEpochMilli() > StaleAfterMs) "offline" else p.status
         }
+}
+
+/** a server time as an Instant: the database sends "+00:00" offsets that Instant.parse turns down on some Androids */
+internal fun serverTime(text: String?): Instant? {
+    if (text.isNullOrBlank()) return null
+    return runCatching { Instant.parse(text) }.getOrNull()
+        ?: runCatching { java.time.OffsetDateTime.parse(text).toInstant() }.getOrNull()
+        ?: runCatching { java.time.OffsetDateTime.parse(text.replace(' ', 'T')).toInstant() }.getOrNull()
+        ?: runCatching { java.time.OffsetDateTime.parse(text.replace(' ', 'T') + ":00").toInstant() }.getOrNull()
 }
 
 /** for an offline friend whose app went quiet: how long ago they were last around, or null when they chose to look offline */
 fun Friend.lastSeen(): String? {
     val p = presence ?: return null
     if (p.status == "offline") return null
-    val seen = runCatching { Instant.parse(p.updatedAt) }.getOrNull() ?: return null
+    val seen = serverTime(p.updatedAt) ?: return null
     val mins = (Instant.now().toEpochMilli() - seen.toEpochMilli()) / 60_000L
     return when {
         mins < 60 -> "Last seen ${mins}m ago"
