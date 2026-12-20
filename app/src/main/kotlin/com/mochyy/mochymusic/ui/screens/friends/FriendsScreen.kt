@@ -3,6 +3,7 @@
 
 package com.mochyy.mochymusic.ui.screens.friends
 
+import com.mochyy.mochymusic.ui.screens.profile.showEditProfileSheet
 import androidx.compose.material.icons.rounded.WorkspacePremium
 import android.content.ClipData
 import android.content.Intent
@@ -782,6 +783,11 @@ private fun MyCard(me: SocialProfile, localName: String, photo: Any?) {
         modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
     )
+    // your picture, banner, card finish and name, all in one editor
+    val popup = com.mochyy.mochymusic.ui.component.LocalZoomOutOverlayState.current
+    Pill("Edit profile", modifier = Modifier.fillMaxWidth().padding(top = 12.dp), icon = R.drawable.edit) {
+        popup.showEditProfileSheet(localName.ifBlank { me.displayName.ifBlank { me.username } }, photo)
+    }
     if (adding) AddFriendSheet(onDismiss = { adding = false })
     // the status pill changes your status, like the dot on discord
     if (menu) StatusPicker(status, onDismiss = { menu = false }) { option ->
