@@ -68,6 +68,7 @@ struct StatsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 26) {
                 headline
+                WrappedBanner()
                 chart
                 if library.plays.isEmpty {
                     VStack(spacing: 8) {

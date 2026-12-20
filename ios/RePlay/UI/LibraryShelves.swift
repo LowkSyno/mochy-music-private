@@ -9,6 +9,7 @@ struct LibraryShelves: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
+            WrappedBanner().padding(.horizontal, 16)
             shelf("Your playlists") {
                 Button {
                     Haptics.tap()
