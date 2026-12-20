@@ -13,7 +13,6 @@ import android.view.TextureView
 import android.widget.ImageView
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -30,6 +29,7 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
@@ -67,14 +67,14 @@ fun ReMediaView(
             alignment = alignment,
             modifier = modifier,
         )
-        MediaKind.GIF -> MovingPicture(path, fill, playing, modifier, centered = alignment == Alignment.Center)
+        MediaKind.GIF -> MovingPicture(path, fill, playing, modifier, centered = alignment == Alignment.Center, alignment = alignment)
         MediaKind.VIDEO -> ClipPlayer(path, fill, playing, sound, alignment, modifier, onReady, clipStartMs, clipEndMs)
     }
 }
 
 // android 9 and up play gifs and moving webp themselves; older phones show the first frame
 @Composable
-private fun MovingPicture(path: String, fill: Boolean, playing: Boolean, modifier: Modifier, centered: Boolean = false) {
+private fun MovingPicture(path: String, fill: Boolean, playing: Boolean, modifier: Modifier, centered: Boolean = false, alignment: Alignment = Alignment.Center) {
     // a logo sits at the start of its line; an artwork shown whole sits in the middle
     val fitType = if (centered) ImageView.ScaleType.FIT_CENTER else ImageView.ScaleType.FIT_START
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
@@ -90,6 +90,16 @@ private fun MovingPicture(path: String, fill: Boolean, playing: Boolean, modifie
     DisposableEffect(d, playing) {
         (d as? AnimatedImageDrawable)?.let { if (playing) it.start() else it.stop() }
         onDispose { (d as? AnimatedImageDrawable)?.stop() }
+    }
+    // cropped toward one side (a framed cut-in): drawn at its own shape, big enough to cover, and slid to that side
+    if (fill && alignment != Alignment.Center && d.intrinsicWidth > 0 && d.intrinsicHeight > 0) {
+        val aspect = d.intrinsicWidth.toFloat() / d.intrinsicHeight
+        AndroidView(
+            factory = { ctx -> ImageView(ctx).apply { scaleType = ImageView.ScaleType.FIT_XY; setImageDrawable(d) } },
+            update = { if (it.drawable !== d) it.setImageDrawable(d) },
+            modifier = modifier.coverAt(aspect, alignment),
+        )
+        return
     }
     AndroidView(
         factory = { ctx ->
@@ -157,12 +167,13 @@ private fun ClipPlayer(
         val a = aspect
         if (a <= 0f) return@BoxWithConstraints
         val box = maxWidth / maxHeight
-        // cropped to fill, or shrunk to fit inside, keeping the video's own shape
+        // cropped to fill, or shrunk to fit inside, keeping the video's own shape; placed by the alignment either way,
+        // so a crop can show the left or top of the clip instead of always its middle
         val (w, h) = if ((a >= box) == fill) (maxHeight * a) to maxHeight else maxWidth to (maxWidth / a)
         AndroidView(
             factory = { ctx -> TextureView(ctx).also { player.setVideoTextureView(it) } },
             onRelease = { player.clearVideoTextureView(it) },
-            modifier = Modifier.requiredSize(w, h),
+            modifier = Modifier.placedAt(w, h, alignment),
         )
     }
 }
@@ -213,3 +224,27 @@ fun ReClipSound(path: String) {
         onStopOrDispose { player.playWhenReady = false }
     }
 }
+
+// lays a child out at exactly this size, even past its box, and puts it where the alignment says inside the box (a
+// plain required size would always centre whatever spills over)
+private fun Modifier.placedAt(width: androidx.compose.ui.unit.Dp, height: androidx.compose.ui.unit.Dp, alignment: Alignment): Modifier =
+    layout { measurable, constraints ->
+        val placeable = measurable.measure(androidx.compose.ui.unit.Constraints.fixed(width.roundToPx().coerceAtLeast(1), height.roundToPx().coerceAtLeast(1)))
+        val boxW = if (constraints.hasBoundedWidth) constraints.maxWidth else placeable.width
+        val boxH = if (constraints.hasBoundedHeight) constraints.maxHeight else placeable.height
+        layout(boxW, boxH) {
+            placeable.place(alignment.align(androidx.compose.ui.unit.IntSize(placeable.width, placeable.height), androidx.compose.ui.unit.IntSize(boxW, boxH), layoutDirection))
+        }
+    }
+
+// covers the box at the picture's own shape (cropping the rest) with the crop slid toward the alignment's side
+private fun Modifier.coverAt(aspect: Float, alignment: Alignment): Modifier =
+    layout { measurable, constraints ->
+        val boxW = if (constraints.hasBoundedWidth) constraints.maxWidth else constraints.minWidth.coerceAtLeast(1)
+        val boxH = if (constraints.hasBoundedHeight) constraints.maxHeight else (boxW / aspect).toInt().coerceAtLeast(1)
+        val (w, h) = if (aspect >= boxW.toFloat() / boxH) (boxH * aspect).toInt() to boxH else boxW to (boxW / aspect).toInt()
+        val placeable = measurable.measure(androidx.compose.ui.unit.Constraints.fixed(w.coerceAtLeast(1), h.coerceAtLeast(1)))
+        layout(boxW, boxH) {
+            placeable.place(alignment.align(androidx.compose.ui.unit.IntSize(placeable.width, placeable.height), androidx.compose.ui.unit.IntSize(boxW, boxH), layoutDirection))
+        }
+    }

@@ -79,6 +79,10 @@ internal object ReClipboard {
             artLoopSong = null,
             logoClipStart = 0L,
             logoClipEnd = 0L,
+            logoShape = 0f,
+            logoZoom = 1f,
+            logoFocusX = 0.5f,
+            logoFocusY = 0.5f,
         )
     }
 
@@ -99,6 +103,11 @@ internal object ReClipboard {
             artLoopSong = target.artLoopSong,
             logoClipStart = target.logoClipStart,
             logoClipEnd = target.logoClipEnd,
+            logoShape = target.logoShape,
+            logoWidth = target.logoWidth,
+            logoZoom = target.logoZoom,
+            logoFocusX = target.logoFocusX,
+            logoFocusY = target.logoFocusY,
         )
     }
 }

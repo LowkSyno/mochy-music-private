@@ -117,6 +117,15 @@ data class AlbumLook(
     val fullPage: Boolean = false,
     /** the artwork crops to fill its space; off (the default), the whole picture shows, whatever its shape, on a soft blurred copy of itself */
     val artFill: Boolean = false,
+    /** a logo framed into a cut-in strip, like the small moving strips game soundtracks get: the strip's shape (width ÷
+     *  height), 0 keeps the logo's own shape */
+    val logoShape: Float = 0f,
+    /** how much of the line a framed strip takes */
+    val logoWidth: Float = 0.8f,
+    /** how far into the logo a framed strip zooms, and which part of it shows (0 to 1 across, 0 to 1 down) */
+    val logoZoom: Float = 1f,
+    val logoFocusX: Float = 0.5f,
+    val logoFocusY: Float = 0.5f,
 ) {
     /** the artwork effects for the page, null when there are none */
     val coverFx: com.mochyy.mochymusic.ui.component.detail.CoverFx?
@@ -139,7 +148,8 @@ data class AlbumLook(
 enum class MediaKind { IMAGE, GIF, VIDEO }
 
 /** how a logo melts into the page: as it is, with its black made see-through, or with its white made see-through */
-enum class LogoBlend(val label: String) { NONE("Off"), DROP_BLACK("No black"), DROP_WHITE("No white") }
+// "No green" keys out a green screen, so a cut-in filmed on green sits on the page with nothing round it (android 13 and up)
+enum class LogoBlend(val label: String) { NONE("Off"), DROP_BLACK("No black"), DROP_WHITE("No white"), KEY_GREEN("No green") }
 
 object AlbumLooks {
     private const val FileName = "album_looks.json"

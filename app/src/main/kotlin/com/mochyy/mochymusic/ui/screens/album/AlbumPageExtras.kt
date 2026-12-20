@@ -17,6 +17,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
@@ -58,6 +59,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -108,20 +111,60 @@ internal fun FontTitle(title: String, look: AlbumLook, plain: Boolean = false) {
 
 @Composable
 internal fun PictureTitle(path: String, look: AlbumLook, playing: Boolean = true) {
-    ReMediaView(
-        path = path,
-        kind = look.logoKind,
-        fill = false,
-        playing = playing,
-        sound = look.clipSound && look.logoKind == MediaKind.VIDEO,
-        alignment = Alignment.CenterStart,
-        clipStartMs = look.logoClipStart,
-        clipEndMs = look.logoClipEnd,
-        modifier = Modifier
+    LogoMedia(path, look, height = 84.dp, playing = playing, sound = look.clipSound && look.logoKind == MediaKind.VIDEO)
+}
+
+/**
+ * the logo as the page draws it: at its own shape, [height] tall (times the title size), or framed into a cut-in strip
+ * (see [AlbumLook.logoShape]) that zooms into the part of the clip picked in the editor's Frame
+ */
+@Composable
+internal fun LogoMedia(path: String, look: AlbumLook, height: androidx.compose.ui.unit.Dp, modifier: Modifier = Modifier, playing: Boolean = true, sound: Boolean = false) {
+    if (look.logoShape <= 0f) {
+        ReMediaView(
+            path = path,
+            kind = look.logoKind,
+            fill = false,
+            playing = playing,
+            sound = sound,
+            alignment = Alignment.CenterStart,
+            clipStartMs = look.logoClipStart,
+            clipEndMs = look.logoClipEnd,
+            modifier = modifier
+                .logoBlend(look.logoBlend)
+                .fillMaxWidth()
+                .height(height * look.size),
+        )
+        return
+    }
+    val fx = look.logoFocusX.coerceIn(0f, 1f)
+    val fy = look.logoFocusY.coerceIn(0f, 1f)
+    val zoom = look.logoZoom.coerceIn(1f, 4f)
+    androidx.compose.foundation.layout.Box(
+        modifier
             .logoBlend(look.logoBlend)
-            .fillMaxWidth()
-            .height(84.dp * look.size),
-    )
+            .fillMaxWidth((look.logoWidth * look.size).coerceIn(0.25f, 1f))
+            .aspectRatio(look.logoShape.coerceIn(0.5f, 8f))
+            .clipToBounds(),
+    ) {
+        ReMediaView(
+            path = path,
+            kind = look.logoKind,
+            fill = true,
+            playing = playing,
+            sound = sound,
+            alignment = androidx.compose.ui.BiasAlignment(fx * 2f - 1f, fy * 2f - 1f),
+            clipStartMs = look.logoClipStart,
+            clipEndMs = look.logoClipEnd,
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    scaleX = zoom
+                    scaleY = zoom
+                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(fx, fy)
+                },
+        )
+    }
 }
 
 /** draws a logo so its black or white drops out against whatever is under it */
@@ -134,6 +177,34 @@ internal fun Modifier.logoBlend(blend: LogoBlend): Modifier = when (blend) {
     LogoBlend.DROP_WHITE -> graphicsLayer {
         compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen
         blendMode = androidx.compose.ui.graphics.BlendMode.Multiply
+    }
+    LogoBlend.KEY_GREEN -> if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+        graphicsLayer { renderEffect = GreenKey.effect }
+    } else this
+}
+
+/** true where the green screen cut-out works: it runs a small shader, which needs android 13 */
+internal val greenKeyWorks: Boolean get() = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU
+
+// makes green-screen green see-through: the more a pixel's green outweighs its red and blue, the more it fades, and the
+// green fringe left on the edges is pulled back toward grey so the cut-in doesn't glow green
+@androidx.annotation.RequiresApi(android.os.Build.VERSION_CODES.TIRAMISU)
+private object GreenKey {
+    private const val Source = """
+        uniform shader content;
+        half4 main(float2 p) {
+            half4 c = content.eval(p);
+            if (c.a <= 0.0) return c;
+            half3 rgb = c.rgb / c.a;
+            half spill = rgb.g - max(rgb.r, rgb.b);
+            half keep = 1.0 - smoothstep(0.10, 0.28, spill);
+            rgb.g = min(rgb.g, max(rgb.r, rgb.b) + 0.04);
+            half a = c.a * keep;
+            return half4(rgb * a, a);
+        }
+    """
+    val effect: androidx.compose.ui.graphics.RenderEffect by lazy {
+        android.graphics.RenderEffect.createRuntimeShaderEffect(android.graphics.RuntimeShader(Source), "content").asComposeRenderEffect()
     }
 }
 

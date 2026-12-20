@@ -81,6 +81,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -115,7 +116,7 @@ data class ReTrack(val id: String, val title: String, val artist: String = "", v
 
 private enum class ReTab(val label: String) { STYLES("Styles"), ARTWORK("Artwork"), TITLE("Title"), COLORS("Colors"), EFFECTS("Effects"), FONTS("Fonts"), SOUND("Sound") }
 
-private enum class ReSheet { BLEND, SIZE, TITLE_FONT, BODY_FONT, LYRICS_FONT, MANAGE_FONTS, THEME_SONG, PRIMARY, SECONDARY, TERTIARY, LYRICS, BACKGROUND, VIGNETTE, GRAIN, TINT, FIND_LOGO, FIND_ART, SONG_LOOP, TRIM }
+private enum class ReSheet { BLEND, SIZE, TITLE_FONT, BODY_FONT, LYRICS_FONT, MANAGE_FONTS, THEME_SONG, PRIMARY, SECONDARY, TERTIARY, LYRICS, BACKGROUND, VIGNETTE, GRAIN, TINT, FIND_LOGO, FIND_ART, SONG_LOOP, TRIM, FRAME, FIND_CUTIN }
 
 private val EditorInk = Color.White
 private val EditorMuted = Color.White.copy(alpha = 0.55f)
@@ -365,15 +366,18 @@ fun ReEditor(
                                 }
                             }
                             Tool("Find on YouTube", picked = false, preview = { ToolIcon(R.drawable.slow_motion_video) }) { sheet = ReSheet.FIND_LOGO }
+                            Tool("Cut-in", picked = draft.mode == TitleMode.IMAGE && draft.logoShape > 0f, preview = { Box(Modifier.size(width = 30.dp, height = 10.dp).clip(RoundedCornerShape(3.dp)).background(Color.White)) }) { sheet = ReSheet.FIND_CUTIN }
                             if (draft.mode == TitleMode.IMAGE && draft.imageFile != null) {
                                 if (draft.logoKind == MediaKind.VIDEO) {
-                                    Tool("Trim", picked = draft.logoClipStart > 0L || draft.logoClipEnd > 0L, preview = { ToolIcon(R.drawable.crop) }) { sheet = ReSheet.TRIM }
+                                    Tool("Trim", picked = draft.logoClipStart > 0L || draft.logoClipEnd > 0L, preview = { ToolIcon(R.drawable.timer) }) { sheet = ReSheet.TRIM }
                                 }
+                                Tool("Frame", picked = draft.logoShape > 0f, preview = { ToolIcon(R.drawable.crop) }) { sheet = ReSheet.FRAME }
                                 Tool("Blend in", picked = draft.logoBlend != LogoBlend.NONE, preview = {
                                     Text(draft.logoBlend.label, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                 }) {
-                                    val all = LogoBlend.entries
-                                    draft = draft.copy(logoBlend = all[(draft.logoBlend.ordinal + 1) % all.size])
+                                    // the green screen cut-out needs android 13, so older phones skip it
+                                    val all = LogoBlend.entries.filter { it != LogoBlend.KEY_GREEN || greenKeyWorks }
+                                    draft = draft.copy(logoBlend = all[(all.indexOf(draft.logoBlend) + 1) % all.size])
                                 }
                                 if (draft.logoKind == MediaKind.IMAGE) {
                                     Tool("Cut out", picked = false, preview = { ToolIcon(R.drawable.gradient) }) {
@@ -520,6 +524,20 @@ fun ReEditor(
                             draft = draft.copy(artFile = null, artLoop = url, artLoopSong = song)
                             sheet = null
                         }
+                        ReSheet.FIND_CUTIN -> ClipFinder(albumId, ClipUse.LOGO, "$title cut-in animation") { path ->
+                            fresh += path
+                            // a cut-in: a thin moving strip, zoomed a little so the black bars round most clips fall away
+                            draft = draft.copy(
+                                mode = TitleMode.IMAGE, imageFile = path, logoKind = MediaKind.VIDEO,
+                                logoBlend = LogoBlend.NONE, logoClipStart = 0L, logoClipEnd = 0L,
+                                logoShape = 3.2f, logoWidth = 0.8f, logoZoom = 1.15f, logoFocusX = 0.5f, logoFocusY = 0.5f,
+                            )
+                            sheet = ReSheet.FRAME
+                            TopToaster.show("Cut-in added. Drag it to pick the part that shows", iconRes = R.drawable.check)
+                        }
+                        ReSheet.FRAME -> draft.imageFile?.let { path ->
+                            FrameSheet(path, draft) { draft = it }
+                        }
                         ReSheet.TRIM -> draft.imageFile?.let { path ->
                             TrimSheet(path, draft.logoClipStart, draft.logoClipEnd) { a, b -> draft = draft.copy(logoClipStart = a, logoClipEnd = b) }
                         }
@@ -662,12 +680,9 @@ private fun PagePreview(look: AlbumLook, title: String, artist: String, year: In
             // the title, the way the page will draw it, shrunk to the preview
             Box(Modifier.heightIn(min = 30.dp), contentAlignment = Alignment.CenterStart) {
                 when {
-                    look.mode == TitleMode.IMAGE && look.imageFile != null -> ReMediaView(
-                        look.imageFile, look.logoKind,
-                        Modifier.logoBlend(look.logoBlend).fillMaxWidth(0.85f).height(46.dp * look.size),
-                        fill = false, sound = false, alignment = Alignment.CenterStart,
-                        clipStartMs = look.logoClipStart, clipEndMs = look.logoClipEnd,
-                    )
+                    look.mode == TitleMode.IMAGE && look.imageFile != null -> Box(Modifier.fillMaxWidth(0.85f)) {
+                        LogoMedia(look.imageFile, look, height = 46.dp)
+                    }
                     else -> Text(
                         title,
                         color = ink,
@@ -1032,6 +1047,75 @@ private fun SongLoopSheet(tracks: List<ReTrack>, current: String?, album: String
                 }
             }
         }
+    }
+}
+
+/** frames a logo into a cut-in strip: its shape, how wide, how far in, and drag (or pinch) the preview to pick the part */
+@Composable
+private fun FrameSheet(path: String, look: AlbumLook, onChange: (AlbumLook) -> Unit) {
+    val current by androidx.compose.runtime.rememberUpdatedState(look)
+    SheetTitle("Frame", "Crop the logo into a strip, like a game's cut-in. Drag or pinch the preview to pick the part that shows")
+    val shapes = listOf("Own shape" to 0f, "Wide" to 2f, "Strip" to 3.2f, "Thin" to 4.5f)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp, bottom = 12.dp)) {
+        shapes.forEach { (label, shape) ->
+            val on = if (shape == 0f) look.logoShape <= 0f else kotlin.math.abs(look.logoShape - shape) < 0.05f
+            Text(
+                label,
+                color = if (on) Color.Black else Color.White,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(if (on) Color.White else EditorChip)
+                    .clickable { onChange(current.copy(logoShape = shape)) }
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+            )
+        }
+    }
+    // the preview over a checkerboard-free dark stage, the same drawing the page uses
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 90.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color.White.copy(alpha = 0.06f))
+            .pointerInput(Unit) {
+                detectTransformGestures { _, pan, zoom, _ ->
+                    val l = current
+                    if (l.logoShape <= 0f) return@detectTransformGestures
+                    // the finger drags the picture: moving it right shows more of its left side
+                    val w = size.width.toFloat().coerceAtLeast(1f)
+                    val z = (l.logoZoom * zoom).coerceIn(1f, 4f)
+                    onChange(
+                        l.copy(
+                            logoZoom = z,
+                            logoFocusX = (l.logoFocusX - pan.x / w * 1.6f / z).coerceIn(0f, 1f),
+                            logoFocusY = (l.logoFocusY - pan.y / w * 4f / z).coerceIn(0f, 1f),
+                        ),
+                    )
+                }
+            }
+            .padding(14.dp),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        LogoMedia(path, look, height = 70.dp)
+    }
+    if (look.logoShape > 0f) {
+        Spacer(Modifier.height(10.dp))
+        SliderSheet("Width", null, look.logoWidth, 0.3f..1f, "${(look.logoWidth * 100).toInt()}%") { onChange(current.copy(logoWidth = it)) }
+        SliderSheet("Zoom", null, look.logoZoom, 1f..4f, "%.1fx".format(look.logoZoom)) { onChange(current.copy(logoZoom = it)) }
+        Text(
+            "Reset",
+            color = Color.White,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier
+                .padding(top = 6.dp)
+                .clip(CircleShape)
+                .background(EditorChip)
+                .clickable { onChange(current.copy(logoWidth = 0.8f, logoZoom = 1f, logoFocusX = 0.5f, logoFocusY = 0.5f)) }
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+        )
     }
 }
 
