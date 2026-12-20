@@ -868,6 +868,9 @@ struct SettingsGroupPage: View {
                 }
             }
             SettingsGroupCard(label: "Your card") {
+                SettingsLinkRow(icon: "wand.and.stars", title: "Edit profile", detail: "Picture, banner, card and name in one place") {
+                    ProfileStudio()
+                }
                 SettingsLinkRow(icon: "creditcard", title: "Card finish",
                                 detail: (CardFinish(rawValue: cardFinish) ?? .graphite).label) { CardFinishPage() }
                 SettingsLinkRow(icon: "photo.artframe", title: "Banner", detail: "A picture or GIF behind your card") { BannerPage() }

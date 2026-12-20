@@ -18,6 +18,7 @@ private struct OpenFriend: Identifiable {
 struct FriendsView: View {
     @State private var opened: OpenFriend?
     @State private var showAdd = false
+    @State private var showStudio = false
     @State private var showBlendPicker = false
     @State private var cardFlipped = false
 
@@ -72,6 +73,9 @@ struct FriendsView: View {
         }
         .sheet(isPresented: $showAdd) {
             AddFriendSheet()
+        }
+        .sheet(isPresented: $showStudio) {
+            ProfileStudio()
         }
         .sheet(isPresented: $showBlendPicker) {
             BlendPickerSheet()
@@ -176,6 +180,9 @@ struct FriendsView: View {
                 ShareLink(item: me.inviteText) {
                     Pill(title: "Invite", icon: "paperplane.fill")
                 }
+                Button { showStudio = true } label: {
+                    Pill(title: "Edit profile", icon: "pencil")
+                }
                 if !social.friends.isEmpty {
                     Button { showBlendPicker = true } label: {
                         Pill(title: "Blend", icon: "circle.hexagongrid.fill")
@@ -272,6 +279,7 @@ struct FriendRowView: View {
                         Image(systemName: "checkmark.seal.fill").font(.inter(.caption)).foregroundStyle(Theme.accent)
                     }
                 }
+                if friend.profile.isOwner { OwnerTag() }
                 if let song = friend.listening {
                     HStack(spacing: 6) {
                         EqualizerBars()
@@ -374,6 +382,7 @@ struct FriendSheet: View {
                     Text("@\(friend.profile.username) · \(friend.lastSeen ?? Social.label(for: friend.shownStatus))")
                         .font(.inter(.subheadline))
                         .foregroundStyle(Theme.muted)
+                    if friend.profile.isOwner { OwnerTag().padding(.top, 4) }
                 }
                 if let song = friend.listening {
                     HStack(spacing: 12) {
