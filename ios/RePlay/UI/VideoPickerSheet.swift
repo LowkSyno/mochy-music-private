@@ -19,7 +19,7 @@ struct VideoPickerSheet: View {
 
     init(song: Song) {
         self.song = song
-        _query = State(initialValue: "\(song.title) \(song.artist)")
+        _query = State(initialValue: "\(song.title) \(ArtistParse.leadArtist(song.artist)) official video")
     }
 
     var body: some View {
@@ -224,7 +224,9 @@ struct VideoPickerSheet: View {
         do {
             let found = try await YouTube.shared.searchVideos(text)
             guard !Task.isCancelled else { return }
-            results = found
+            // the best fits for this song first, so the right video is at the top instead of somewhere down the list
+            let scored = found.enumerated().map { ($0.element, YouTube.videoScore($0.element, for: song), $0.offset) }
+            results = scored.sorted { $0.1 != $1.1 ? $0.1 > $1.1 : $0.2 < $1.2 }.map(\.0)
         } catch {
             guard !Task.isCancelled else { return }
             failed = true

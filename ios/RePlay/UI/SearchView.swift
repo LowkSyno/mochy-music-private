@@ -681,13 +681,19 @@ struct SearchView: View {
             return
         }
         typingTask = Task {
-            try? await Task.sleep(nanoseconds: 200_000_000)
+            try? await Task.sleep(nanoseconds: 180_000_000)
             guard !Task.isCancelled else { return }
-            let words = await YouTube.shared.suggestions(trimmed)
-            guard !Task.isCancelled else { return }
-            suggestions = words
-            try? await Task.sleep(nanoseconds: 350_000_000)
-            guard !Task.isCancelled else { return }
+            // suggestions and results load side by side now; results used to wait for the suggestions first
+            let suggest = Task {
+                let words = await YouTube.shared.suggestions(trimmed)
+                guard !Task.isCancelled else { return }
+                suggestions = words
+            }
+            try? await Task.sleep(nanoseconds: 320_000_000)
+            guard !Task.isCancelled else {
+                suggest.cancel()
+                return
+            }
             await search(text)
         }
     }
@@ -726,6 +732,7 @@ struct SearchView: View {
         problem = nil
         do {
             let found = try await YouTube.shared.searchAll(trimmed)
+            // a newer search took over; it owns the spinner from here
             guard !Task.isCancelled else { return }
             withAnimation(.easeOut(duration: 0.25)) {
                 results = found.songs
@@ -735,6 +742,17 @@ struct SearchView: View {
             warmUp(found.finds)
             if filter == .all || filter == .videos { loadVideos() }
         } catch {
+            guard !Task.isCancelled else { return }
+            // one quiet retry before telling you it failed: a dropped answer on mobile data is the usual cause
+            if let again = try? await YouTube.shared.searchAll(trimmed), !Task.isCancelled {
+                withAnimation(.easeOut(duration: 0.25)) {
+                    results = again.songs
+                    finds = again.finds
+                    searched = text
+                }
+                searching = false
+                return
+            }
             guard !Task.isCancelled else { return }
             problem = "Search didn't work: \(error.localizedDescription)"
             finds = SearchFinds()
@@ -773,7 +791,11 @@ struct SearchView: View {
     private func warmUp(_ finds: SearchFinds) {
         AppLog.note("search: top artist \(finds.top != nil ? "yes" : "no"), \(finds.artists.count) more artists, \(finds.albums.count) albums")
         guard let top = finds.top else { return }
+        let asked = searched
         Task {
+            // only once you've stopped on these results, so typing doesn't load an artist page per letter
+            try? await Task.sleep(nanoseconds: 1_200_000_000)
+            guard asked == searched else { return }
             if let page = try? await YouTube.shared.artist(top.id) {
                 AppLog.note("artist page: \(page.topSongs.count) top songs, \(page.shelves.count) shelves (\(page.shelves.map(\.title).joined(separator: ", "))), \(page.similar.count) similar, all songs \(page.allSongs != nil ? "yes" : "no"), radio \(page.radioId != nil ? "yes" : "no")")
             } else {

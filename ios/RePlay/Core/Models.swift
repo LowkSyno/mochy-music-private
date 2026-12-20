@@ -127,7 +127,7 @@ struct Shelf: Hashable, Identifiable {
 }
 
 /// A playable link for one song.
-struct Stream {
+struct Stream: Sendable {
     var url: URL
     var userAgent: String
     var client: String

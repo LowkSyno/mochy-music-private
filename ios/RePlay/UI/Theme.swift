@@ -54,22 +54,90 @@ struct Artwork: View {
     let url: URL?
     var corner: CGFloat = 10
 
+    @State private var image: UIImage?
+
     var body: some View {
         Rectangle()
             .fill(Theme.ink.opacity(0.05))
             .overlay {
-                AsyncImage(url: url, transaction: Transaction(animation: .easeOut(duration: 0.25))) { phase in
-                    switch phase {
-                    case .success(let image):
-                        image.resizable().scaledToFill()
-                    default:
-                        Image(systemName: "music.note")
-                            .font(.inter(.title3))
-                            .foregroundStyle(Theme.muted)
-                    }
+                if let image {
+                    Image(uiImage: image).resizable().scaledToFill().transition(.opacity)
+                } else {
+                    Image(systemName: "music.note")
+                        .font(.inter(.title3))
+                        .foregroundStyle(Theme.muted)
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
+            // our own loader instead of AsyncImage: covers are kept in memory, the same cover isn't fetched twice at
+            // once, and a cover that fails (or got cancelled by scrolling) is tried again instead of staying blank
+            .task(id: url) {
+                if let url, let cached = ArtCache.shared.cached(url) {
+                    image = cached
+                    return
+                }
+                image = nil
+                guard let url else { return }
+                let loaded = await ArtCache.shared.image(for: url)
+                guard !Task.isCancelled else { return }
+                withAnimation(.easeOut(duration: 0.2)) { image = loaded }
+            }
+    }
+}
+
+/// Covers in memory and on disk (URLCache), one download per cover however many rows show it, three tries each.
+final class ArtCache: @unchecked Sendable {
+    static let shared = ArtCache()
+
+    private let memory = NSCache<NSURL, UIImage>()
+    private let lock = NSLock()
+    private var inFlight: [URL: Task<UIImage?, Never>] = [:]
+    private let session: URLSession = {
+        let config = URLSessionConfiguration.default
+        config.urlCache = URLCache.shared
+        config.requestCachePolicy = .returnCacheDataElseLoad
+        config.timeoutIntervalForRequest = 15
+        config.httpMaximumConnectionsPerHost = 8
+        return URLSession(configuration: config)
+    }()
+
+    init() {
+        memory.countLimit = 400
+        memory.totalCostLimit = 80 * 1024 * 1024
+    }
+
+    func cached(_ url: URL) -> UIImage? { memory.object(forKey: url as NSURL) }
+
+    func image(for url: URL) async -> UIImage? {
+        if let hit = cached(url) { return hit }
+        let task: Task<UIImage?, Never>
+        lock.lock()
+        if let running = inFlight[url] {
+            task = running
+        } else {
+            task = Task.detached(priority: .userInitiated) { [session] in
+                for attempt in 0..<3 {
+                    if attempt > 0 { try? await Task.sleep(nanoseconds: UInt64(attempt) * 700_000_000) }
+                    guard let reply = try? await session.data(from: url) else { continue }
+                    let status = (reply.1 as? HTTPURLResponse)?.statusCode ?? 200
+                    guard status < 400, let picture = UIImage(data: reply.0) else { continue }
+                    // decoded here, off the main thread, so scrolling doesn't stutter when it shows
+                    return picture.preparingForDisplay() ?? picture
+                }
+                return nil
+            }
+            inFlight[url] = task
+        }
+        lock.unlock()
+        let result = await task.value
+        lock.lock()
+        inFlight[url] = nil
+        lock.unlock()
+        if let result {
+            let cost = Int(result.size.width * result.size.height * result.scale * result.scale * 4)
+            memory.setObject(result, forKey: url as NSURL, cost: cost)
+        }
+        return result
     }
 }
 

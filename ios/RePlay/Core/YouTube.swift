@@ -473,20 +473,62 @@ actor YouTube {
                 return song.id
             }
         }
-        // nothing paired: look for it by name, and only take one whose title and artist line up
-        let wanted = YouTube.plain(song.title)
-        let artist = YouTube.plain(ArtistParse.leadArtist(song.artist))
-        guard !wanted.isEmpty,
-              let json = try? await post("search", client: .web, body: ["query": "\(song.title) \(ArtistParse.leadArtist(song.artist))",
+        // nothing paired: look for it by name, score every result and only take a clear winner
+        let lead = ArtistParse.leadArtist(song.artist)
+        guard !YouTube.plain(song.title).isEmpty,
+              let json = try? await post("search", client: .web, body: ["query": "\(song.title) \(lead) official video",
                                                                        "params": YouTube.videosFilter]) else { return nil }
-        let match = YouTube.songs(in: json).prefix(6).first { candidate in
-            let title = YouTube.plain(candidate.title)
-            let by = YouTube.plain(candidate.artist)
-            let titleFits = title.contains(wanted) || (!title.isEmpty && wanted.contains(title))
-            let artistFits = artist.isEmpty || by.contains(artist) || title.contains(artist)
-            return titleFits && artistFits
+        let ranked = YouTube.songs(in: json).prefix(12)
+            .map { ($0, YouTube.videoScore($0, for: song)) }
+            .filter { $0.1 >= 60 }
+            .sorted { $0.1 > $1.1 }
+        return ranked.first?.0.id
+    }
+
+    /// how well a search result fits as a song's music video, 0 to about 130: the title and artist must line up,
+    /// "official" and the artist's own channel count up, covers, live takes, lyric videos and edits count down
+    static func videoScore(_ candidate: Song, for song: Song) -> Int {
+        let wanted = plain(song.title)
+        let title = plain(candidate.title)
+        let channel = plain(candidate.artist)
+        let artist = plain(ArtistParse.leadArtist(song.artist))
+        guard !wanted.isEmpty, !title.isEmpty else { return 0 }
+        var score = 0
+        if title == wanted || title == "\(artist) \(wanted)" || title == "\(wanted) \(artist)" {
+            score += 60
+        } else if title.contains(wanted) {
+            score += 45
+        } else {
+            // most of the song's words are there
+            let words = Set(wanted.split(separator: " "))
+            let have = Set(title.split(separator: " "))
+            let share = Double(words.intersection(have).count) / Double(max(words.count, 1))
+            if share < 0.75 { return 0 }
+            score += Int(share * 35)
         }
-        return match?.id
+        if !artist.isEmpty {
+            if channel.contains(artist) || artist.contains(channel) && !channel.isEmpty { score += 35 }
+            else if title.contains(artist) { score += 25 }
+            else { score -= 30 }
+        }
+        let raw = candidate.title.lowercased()
+        let rawChannel = candidate.artist.lowercased()
+        if raw.contains("official video") || raw.contains("official music video") { score += 20 }
+        else if raw.contains("official") { score += 8 }
+        if rawChannel.hasSuffix("vevo") { score += 15 }
+        // the kinds of uploads that are the wrong video, unless the song itself is one of them
+        let own = song.title.lowercased()
+        for bad in ["cover", "live", "lyric", "lyrics", "karaoke", "reaction", "remix", "sped up", "slowed", "nightcore",
+                    "8d", "instrumental", "visualizer", "visualiser", "audio", "fan made", "fanmade", "tutorial", "edit",
+                    "extended", "1 hour", "loop", "shorts"] where raw.contains(bad) && !own.contains(bad) {
+            score -= bad == "audio" || bad == "visualizer" || bad == "visualiser" ? 15 : 40
+        }
+        // a music video runs a little longer than the song, rarely shorter or minutes off
+        if song.duration > 0, candidate.duration > 0 {
+            let diff = candidate.duration - song.duration
+            if diff < -20 || diff > 150 { score -= 25 } else if abs(diff) <= 30 { score += 10 }
+        }
+        return score
     }
 
     /// a real video, not a song's still picture ("ATV" is YouTube Music's name for a plain audio track)
@@ -496,7 +538,7 @@ actor YouTube {
     }
 
     /// lowercased, without brackets like "(Official Video)" and without punctuation, for comparing names
-    private static func plain(_ text: String) -> String {
+    static func plain(_ text: String) -> String {
         var out = text.lowercased()
         for (open, close) in [("(", ")"), ("[", "]")] {
             while let start = out.range(of: open), let end = out.range(of: close, range: start.upperBound..<out.endIndex) {
@@ -585,7 +627,7 @@ actor YouTube {
             return stream
         }
         do {
-            return try await streamOnce(for: videoId, skipping: skipping)
+            return try await hedged(for: videoId, skipping: skipping)
         } catch YouTubeError.noStream(let reason) where YouTube.isBotCheck(reason) {
             // signed in to YouTube Music: ask again as that account, which YouTube doesn't bot-check
             if YouTubeKeychain.read() != nil {
@@ -599,6 +641,42 @@ actor YouTube {
             await ensureVisitorId()
             return try await streamOnce(for: videoId, skipping: skipping)
         }
+    }
+
+    /// Asks the usual first player, and when it hasn't answered after a moment, the next one too, then takes whichever
+    /// link comes first. One slow or stuck answer used to hold a song on "Loading" for up to 15 seconds.
+    private func hedged(for videoId: String, skipping: Set<String>) async throws -> Stream {
+        let lead = lastGoodClient.flatMap { skipping.contains($0) ? nil : $0 }
+            ?? Client.playback.first(where: { !skipping.contains($0.tag) })?.tag
+        guard let lead else { return try await streamOnce(for: videoId, skipping: skipping) }
+        let results = await withTaskGroup(of: (Bool, Result<Stream, Error>).self) { group -> [(Bool, Result<Stream, Error>)] in
+            group.addTask {
+                do { return (true, .success(try await self.streamOnce(for: videoId, skipping: skipping))) }
+                catch { return (true, .failure(error)) }
+            }
+            group.addTask {
+                try? await Task.sleep(nanoseconds: 2_500_000_000)
+                if Task.isCancelled { return (false, .failure(CancellationError())) }
+                do { return (false, .success(try await self.streamOnce(for: videoId, skipping: skipping.union([lead])))) }
+                catch { return (false, .failure(error)) }
+            }
+            var seen: [(Bool, Result<Stream, Error>)] = []
+            for await answer in group {
+                seen.append(answer)
+                if case .success = answer.1 {
+                    group.cancelAll()
+                    break
+                }
+            }
+            return seen
+        }
+        for answer in results {
+            if case .success(let stream) = answer.1 { return stream }
+        }
+        // both failed: the first one's reason, it tried every player
+        if let first = results.first(where: { $0.0 }), case .failure(let error) = first.1 { throw error }
+        if let any = results.first, case .failure(let error) = any.1 { throw error }
+        throw YouTubeError.noStream("This song can't be played right now")
     }
 
     /// "Sign in to confirm you're not a bot" and friends

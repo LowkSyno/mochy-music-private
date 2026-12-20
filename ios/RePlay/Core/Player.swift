@@ -605,12 +605,16 @@ final class Player {
         }
     }
 
+    /// gets the next two songs' links ready, so skipping ahead starts right away
     private func prefetchNext() {
-        guard let next = queue[safe: index + 1], !MyFiles.isFile(next.id), streams[next.id] == nil,
-              Downloads.shared.localAudio(for: next.id) == nil else { return }
-        Task { [weak self] in
-            guard let stream = try? await YouTube.shared.stream(for: next.id) else { return }
-            self?.streams[next.id] = (stream, Date())
+        for offset in 1...2 {
+            guard let next = queue[safe: index + offset], !MyFiles.isFile(next.id), streams[next.id] == nil,
+                  Downloads.shared.localAudio(for: next.id) == nil else { continue }
+            Task { [weak self] in
+                if offset > 1 { try? await Task.sleep(nanoseconds: 3_000_000_000) }
+                guard let stream = try? await YouTube.shared.stream(for: next.id) else { return }
+                self?.streams[next.id] = (stream, Date())
+            }
         }
     }
 
