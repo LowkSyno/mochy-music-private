@@ -205,7 +205,7 @@ actor YouTube {
         guard code == 200 else { throw YouTubeError.http(code) }
         let json = J(data: data)
         if !signed, !viaProxy, self.visitorData == nil, let visitor = json["responseContext"]["visitorData"].string, !visitor.isEmpty {
-            visitorData = visitor
+            self.visitorData = visitor
         }
         return json
     }
