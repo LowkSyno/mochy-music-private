@@ -1630,6 +1630,9 @@ private fun FriendSheet(friendId: String, onBlend: () -> Unit, onDismiss: () -> 
                     colors = heroColors,
                     nameStyle = com.mochyy.mochymusic.social.NameStyle.of(showcase?.nameStyle),
                 )
+                showcase?.pinned?.firstOrNull()?.let { com.mochyy.mochymusic.social.Achievements.byId(it) }?.let {
+                    com.mochyy.mochymusic.ui.screens.profile.TitleChip(it, Modifier.padding(start = 8.dp, top = 6.dp))
+                }
                 showcase?.bio?.let { Text(it, style = Small.copy(color = Color.White.copy(alpha = 0.75f)), modifier = Modifier.padding(start = 8.dp, top = 6.dp)) }
                 if (friend.profile.badge == "owner") com.mochyy.mochymusic.ui.screens.profile.OwnerTag(Modifier.padding(top = 6.dp))
             }

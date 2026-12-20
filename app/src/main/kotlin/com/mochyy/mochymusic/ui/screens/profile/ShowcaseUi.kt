@@ -39,6 +39,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -72,6 +73,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
 private val Muted = Color.White.copy(alpha = 0.6f)
+
+private fun Modifier.graphicsLayerAlpha(a: Float) = this.alpha(a)
 private val Tile = Color.White.copy(alpha = 0.07f)
 private val Label = androidx.compose.ui.text.TextStyle(
     fontSize = 11.sp,
@@ -106,6 +109,24 @@ internal fun rememberProfileStats(curated: Boolean): ProfileStats {
 }
 
 
+/** the small chip under a name: the achievement someone picked as their title */
+@Composable
+internal fun TitleChip(achievement: com.mochyy.mochymusic.social.Achievement, modifier: Modifier = Modifier) {
+    val c = achievement.tier.colors
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier
+            .clip(CircleShape)
+            .background(c[1].copy(alpha = 0.18f))
+            .border(1.dp, c[1].copy(alpha = 0.4f), CircleShape)
+            .padding(start = 4.dp, end = 10.dp, top = 3.dp, bottom = 3.dp),
+    ) {
+        Medallion(achievement, true, size = 16.dp)
+        Spacer(Modifier.width(5.dp))
+        Text(achievement.title.uppercase(), color = c[0], fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 1.1.sp)
+    }
+}
+
 // ---- the editor tab ------------------------------------------------------------------------------------------------
 
 /** the Showcase tab in edit profile: badges, name style, profile song, favorites and a bio */
@@ -138,6 +159,21 @@ internal fun ShowcaseEditor() {
         Column {
             Text("ACHIEVEMENTS · ${earned.size}/${Achievements.all.size}", style = Label, modifier = Modifier.padding(start = 4.dp, bottom = 10.dp))
             AchievementGrid(earned.toSet(), stats)
+        }
+
+        // title
+        Column {
+            Text("TITLE", style = Label, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp))
+            Text("Shows under your name. Pick any achievement you've earned", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp, bottom = 10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                Chip("None", showcase.pinned.isEmpty()) { save(showcase.copy(pinned = emptyList())) }
+                earned.mapNotNull { Achievements.byId(it) }.forEach { a ->
+                    val on = showcase.pinned.firstOrNull() == a.id
+                    Box(Modifier.clip(CircleShape).clickable { save(showcase.copy(pinned = listOf(a.id))) }.graphicsLayerAlpha(if (on) 1f else 0.55f)) {
+                        TitleChip(a)
+                    }
+                }
+            }
         }
 
         // name style
