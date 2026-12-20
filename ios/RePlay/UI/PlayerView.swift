@@ -37,6 +37,7 @@ struct PlayerView: View {
     @State private var karaoke = false
     /// "About this song": the song whose story and credits are open
     @State private var songInfo: Song?
+    @State private var tapShare = false
     @State private var artistLookup: ArtistLookup?
     @State private var drift = false
     /// how far the player has been pulled down to close it
@@ -146,6 +147,9 @@ struct PlayerView: View {
         }
         .sheet(item: $songInfo) { song in
             SongInfoSheet(song: song)
+        }
+        .sheet(isPresented: $tapShare) {
+            TapShareSheet()
         }
         .sheet(isPresented: $menuOpen, onDismiss: runMenuAction) {
             if let song = player.current {
@@ -458,6 +462,9 @@ struct PlayerView: View {
         case .fullVideo: landscape = true
         case .artist: ArtistPresenter.show(named: song.artist)
         case .wakeUp: WakeAlarmPresenter.show(song)
+        case .tapShare:
+            TapShare.shared.open(song)
+            tapShare = true
         }
     }
 
@@ -497,6 +504,12 @@ struct PlayerView: View {
             }
             Button { songInfo = song } label: {
                 Label("About", systemImage: "info.circle")
+            }
+            Button {
+                TapShare.shared.open(song)
+                tapShare = true
+            } label: {
+                Label("Tap to share", systemImage: "iphone.radiowaves.left.and.right")
             }
         }
         Section {

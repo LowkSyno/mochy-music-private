@@ -23,6 +23,10 @@ struct NowPlayingAttributes: ActivityAttributes {
         var glow: String
         /// a tiny JPEG of the cover (the whole update has to stay under 4 KB)
         var art: Data?
+        /// Live Activities 3.0: the song after this one, "Title · Artist"
+        var nextUp: String? = nil
+        /// whether the song is in your likes, for the heart on the card
+        var liked: Bool? = nil
     }
 
     var app = "Re:Play"

@@ -106,6 +106,9 @@ struct RootView: View {
                 .presentationBackground(.clear)
                 .darkSheet()
         }
+        .sheet(isPresented: Binding(get: { TapShare.shared.presented }, set: { TapShare.shared.presented = $0 })) {
+            TapShareSheet()
+        }
         .sheet(isPresented: $showReport) {
             ReportSheet()
                 .darkSheet()

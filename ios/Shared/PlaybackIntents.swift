@@ -4,7 +4,7 @@ import AppIntents
 import Foundation
 
 enum PlaybackCommand {
-    case toggle, next, previous, shuffleLikes, startDJ, continuePodcast
+    case toggle, next, previous, shuffleLikes, startDJ, continuePodcast, like
 }
 
 /// The app plugs its player in here when it starts; in the widget extension nothing is plugged in.
@@ -44,6 +44,17 @@ struct PreviousSongIntent: AudioPlaybackIntent {
     @MainActor
     func perform() async throws -> some IntentResult {
         PlaybackBridge.run?(.previous)
+        return .result()
+    }
+}
+
+struct LikeSongIntent: AudioPlaybackIntent {
+    static let title: LocalizedStringResource = "Like the song playing"
+    static let description = IntentDescription("Adds the song playing in Re:Play to your likes, or takes it out.")
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        PlaybackBridge.run?(.like)
         return .result()
     }
 }

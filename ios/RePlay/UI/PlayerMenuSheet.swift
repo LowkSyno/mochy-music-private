@@ -6,7 +6,7 @@ import SwiftUI
 
 /// the menu's actions that open another page; the player runs them once the menu has closed
 enum PlayerMenuAction {
-    case about, lyricsCard, wallpaper, karaoke, wrongVideo, fullVideo, artist, wakeUp
+    case about, lyricsCard, wallpaper, karaoke, wrongVideo, fullVideo, artist, wakeUp, tapShare
 }
 
 struct PlayerMenuSheet: View {
@@ -29,6 +29,7 @@ struct PlayerMenuSheet: View {
                 group {
                     AddToPlaylistMenu(songs: [song])
                     DownloadMenuItem(song: song)
+                    row("Tap to share", "iphone.radiowaves.left.and.right", closes: .tapShare)
                     row("Play next", "text.line.first.and.arrowtriangle.forward") { player.playNext(song) }
                     row("Add to queue", "text.append") { player.addToQueue(song) }
                     row("Start radio", "dot.radiowaves.left.and.right") { player.play(song) }

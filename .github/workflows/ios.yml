@@ -70,7 +70,7 @@ jobs:
           APP=build/Build/Products/Release-iphoneos/RePlay.app
           mkdir -p Payload
           cp -R "$APP" Payload/
-          codesign --force --sign - --timestamp=none Payload/RePlay.app || true
+          codesign --force --sign - --timestamp=none --entitlements Support/RePlay.entitlements Payload/RePlay.app || codesign --force --sign - --timestamp=none Payload/RePlay.app || true
           zip -qry RePlay.ipa Payload
           ls -la RePlay.ipa Payload/RePlay.app/RePlay
           plutil -p Payload/RePlay.app/Info.plist | grep -v -i "supabase\|fanart" | head -40

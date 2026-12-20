@@ -9,8 +9,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "11.1.0"
-    CURRENT_PROJECT_VERSION: "15"
+    MARKETING_VERSION: "12.0.0"
+    CURRENT_PROJECT_VERSION: "16"
 targets:
   RePlay:
     type: application
@@ -41,6 +41,8 @@ targets:
         SUPABASE_ANON_KEY: ""
         # fanart.tv key for artist logos, filled in by the GitHub build from the FANART_API_KEY secret; empty means only your own key from Settings
         FANART_API_KEY: ""
+        # NFC reading for Tap to share (reading an Android's tap); signed builds pick this up
+        CODE_SIGN_ENTITLEMENTS: Support/RePlay.entitlements
     info:
       path: Support/Info.plist
       properties:
@@ -58,6 +60,11 @@ targets:
         NSPhotoLibraryAddUsageDescription: "Re:Play saves the lyrics cards you make to your photos."
         NSAlarmKitUsageDescription: "Re:Play rings your alarms with the songs you pick, even on silent."
         NSAppleMusicUsageDescription: "Re:Play reads your Apple Music playlists so you can bring them over."
+        # Tap to share: phones nearby find each other, an Android's NFC tap is read, QR codes are scanned
+        NSLocalNetworkUsageDescription: "Re:Play finds friends' phones nearby when you use Tap to share."
+        NSBonjourServices: [_replay-share._tcp, _replay-share._udp]
+        NFCReaderUsageDescription: "Re:Play reads the song an Android phone shares when you tap it."
+        NSCameraUsageDescription: "Re:Play scans song QR codes from your friends."
         UIApplicationShortcutItems:
           - UIApplicationShortcutItemType: com.replay.music.shuffle
             UIApplicationShortcutItemTitle: Shuffle likes

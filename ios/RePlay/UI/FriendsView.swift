@@ -151,6 +151,9 @@ struct FriendsView: View {
                         .padding(.bottom, 18)
                     MyShowcaseStrip { showShowcase = true }
                         .padding(.horizontal, 12)
+                        .padding(.bottom, 14)
+                    CatchSongButton()
+                        .padding(.horizontal, 12)
                         .padding(.bottom, 24)
                     ListenTogetherCard()
                 }
@@ -1237,5 +1240,36 @@ struct FriendsPill: View {
             .padding(.horizontal, 18)
             .frame(height: 44)
             .background(primary ? Color.white : FriendsLook.surfaceHi, in: Capsule())
+    }
+}
+
+
+/// Friends → Catch a song: opens Tap to share ready to receive from a friend nearby, an Android or a QR code
+private struct CatchSongButton: View {
+    var body: some View {
+        Button { TapShare.shared.catchSong() } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "iphone.radiowaves.left.and.right")
+                    .font(.system(size: 17, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 40, height: 40)
+                    .background(Theme.gradient, in: Circle())
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Catch a song").font(.inter(15, .bold)).foregroundStyle(.white)
+                    Text("From a friend nearby, an Android tap or a QR code")
+                        .font(.inter(12, .medium))
+                        .foregroundStyle(.white.opacity(0.55))
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(.white.opacity(0.4))
+            }
+            .padding(12)
+            .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(.white.opacity(0.08)))
+        }
+        .buttonStyle(Pressable(scale: 0.97))
     }
 }

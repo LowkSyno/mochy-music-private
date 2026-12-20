@@ -18,45 +18,36 @@ struct NowPlayingLiveActivity: Widget {
             let glow = Color(hexString: state.glow)
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    CoverThumb(state: state, size: 52, corner: 12)
+                    CoverThumb(state: state, size: 58, corner: 14)
+                        .shadow(color: glow.opacity(0.55), radius: 10)
                         .padding(.leading, 4)
                         .padding(.top, 4)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    HStack(spacing: 14) {
-                        Button(intent: PlayPauseIntent()) {
-                            Image(systemName: state.isPlaying ? "pause.fill" : "play.fill")
-                                .frame(width: 22)
-                        }
-                        Button(intent: NextSongIntent()) {
-                            Image(systemName: "forward.fill")
-                        }
-                    }
-                    .font(.system(size: 20, weight: .semibold))
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.white)
-                    .padding(.trailing, 6)
-                    .frame(maxHeight: .infinity)
+                    ReplayMark(playing: state.isPlaying, tint: glow)
+                        .padding(.trailing, 6)
+                        .padding(.top, 8)
                 }
                 DynamicIslandExpandedRegion(.center) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(state.title)
-                            .font(.subheadline.weight(.semibold))
+                            .font(.system(size: 16, weight: .bold, design: .rounded))
                             .lineLimit(1)
                         Text(state.artist)
-                            .font(.caption)
+                            .font(.system(size: 13, weight: .medium))
                             .foregroundStyle(.white.opacity(0.6))
                             .lineLimit(1)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.top, 6)
+                    .padding(.top, 8)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 10) {
                         if !state.line.isEmpty {
                             Text(state.line)
-                                .font(.system(size: 17, weight: .bold, design: .rounded))
+                                .font(.system(size: 18, weight: .heavy, design: .rounded))
                                 .foregroundStyle(glow)
+                                .shadow(color: glow.opacity(0.5), radius: 8)
                                 .lineLimit(2)
                                 .minimumScaleFactor(0.75)
                                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -64,17 +55,22 @@ struct NowPlayingLiveActivity: Widget {
                                 .transition(.push(from: .bottom))
                         }
                         ProgressRow(state: state, moving: state.isPlaying && !context.isStale, tint: glow)
+                        ControlsRow(state: state, tint: glow, big: 40)
                     }
-                    .padding(.horizontal, 4)
+                    .padding(.horizontal, 6)
+                    .padding(.bottom, 4)
                 }
             } compactLeading: {
                 CoverThumb(state: state, size: 24, corner: 7)
+                    .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(glow.opacity(0.8), lineWidth: 1))
             } compactTrailing: {
                 Image(systemName: state.isPlaying ? "waveform" : "pause.fill")
                     .font(.system(size: 13, weight: .bold))
                     .foregroundStyle(glow)
+                    .contentTransition(.symbolEffect(.replace))
             } minimal: {
                 CoverThumb(state: state, size: 24, corner: 12)
+                    .overlay(Circle().strokeBorder(glow, lineWidth: 1.5))
             }
             .keylineTint(glow)
             .widgetURL(URL(string: "replay://player"))
@@ -82,53 +78,45 @@ struct NowPlayingLiveActivity: Widget {
     }
 }
 
-/// the card under the clock
+/// Live Activities 3.0: the card under the clock. The blurred cover fills it, the lyric glows in the cover's
+/// colour, and the heart, skip buttons and what's up next sit along the bottom.
 struct LockScreenCard: View {
     let state: NowPlayingAttributes.ContentState
     let stale: Bool
 
+    private var glow: Color { Color(hexString: state.glow) }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 12) {
-                CoverThumb(state: state, size: 46, corner: 10)
-                VStack(alignment: .leading, spacing: 2) {
+                CoverThumb(state: state, size: 60, corner: 14)
+                    .shadow(color: .black.opacity(0.45), radius: 10, y: 5)
+                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.white.opacity(0.18), lineWidth: 0.75))
+                VStack(alignment: .leading, spacing: 3) {
                     Text(state.title)
-                        .font(.headline)
+                        .font(.system(size: 17, weight: .bold, design: .rounded))
                         .lineLimit(1)
                     Text(state.artist)
-                        .font(.subheadline)
+                        .font(.system(size: 14, weight: .medium))
                         .foregroundStyle(.white.opacity(0.7))
                         .lineLimit(1)
                 }
                 Spacer(minLength: 8)
-                HStack(spacing: 16) {
-                    Button(intent: PreviousSongIntent()) {
-                        Image(systemName: "backward.fill")
-                    }
-                    Button(intent: PlayPauseIntent()) {
-                        Image(systemName: state.isPlaying ? "pause.fill" : "play.fill")
-                            .font(.system(size: 22, weight: .bold))
-                            .frame(width: 26)
-                    }
-                    Button(intent: NextSongIntent()) {
-                        Image(systemName: "forward.fill")
-                    }
-                }
-                .font(.system(size: 17, weight: .semibold))
-                .buttonStyle(.plain)
+                ReplayMark(playing: state.isPlaying && !stale, tint: glow)
             }
 
             if !state.line.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(state.line)
-                        .font(.system(size: 22, weight: .bold, design: .rounded))
+                        .font(.system(size: 23, weight: .heavy, design: .rounded))
+                        .shadow(color: glow.opacity(0.6), radius: 10)
                         .lineLimit(2)
                         .minimumScaleFactor(0.7)
                         .id(state.line)
                         .transition(.push(from: .bottom))
                     if !state.nextLine.isEmpty {
                         Text(state.nextLine)
-                            .font(.subheadline.weight(.semibold))
+                            .font(.system(size: 15, weight: .semibold, design: .rounded))
                             .foregroundStyle(.white.opacity(0.4))
                             .lineLimit(1)
                     }
@@ -137,16 +125,102 @@ struct LockScreenCard: View {
             }
 
             ProgressRow(state: state, moving: state.isPlaying && !stale, tint: .white)
+            ControlsRow(state: state, tint: glow, big: 44)
+            if let next = state.nextUp, !next.isEmpty {
+                HStack(spacing: 6) {
+                    Image(systemName: "text.line.first.and.arrowtriangle.forward")
+                        .font(.system(size: 10, weight: .bold))
+                    Text("Up next  ").font(.system(size: 11, weight: .bold)) + Text(next).font(.system(size: 11, weight: .medium))
+                }
+                .foregroundStyle(.white.opacity(0.55))
+                .lineLimit(1)
+            }
         }
         .foregroundStyle(.white)
         .padding(16)
         .background {
-            LinearGradient(
-                colors: [Color(hexString: state.tint), Color(hexString: state.tintDeep)],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
+            ZStack {
+                LinearGradient(
+                    colors: [Color(hexString: state.tint), Color(hexString: state.tintDeep)],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+                if let data = state.art, let image = UIImage(data: data) {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFill()
+                        .blur(radius: 28)
+                        .scaleEffect(1.4)
+                        .opacity(0.55)
+                }
+                LinearGradient(colors: [.black.opacity(0.05), .black.opacity(0.45)], startPoint: .top, endPoint: .bottom)
+                RadialGradient(colors: [glow.opacity(0.35), .clear], center: .topTrailing, startRadius: 4, endRadius: 220)
+            }
         }
+    }
+}
+
+/// the heart, back, the big play button and next
+struct ControlsRow: View {
+    let state: NowPlayingAttributes.ContentState
+    let tint: Color
+    let big: CGFloat
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Button(intent: LikeSongIntent()) {
+                Image(systemName: state.liked == true ? "heart.fill" : "heart")
+                    .foregroundStyle(state.liked == true ? tint : .white.opacity(0.85))
+                    .contentTransition(.symbolEffect(.replace))
+            }
+            Spacer()
+            Button(intent: PreviousSongIntent()) {
+                Image(systemName: "backward.fill")
+            }
+            Spacer()
+            Button(intent: PlayPauseIntent()) {
+                Image(systemName: state.isPlaying ? "pause.fill" : "play.fill")
+                    .font(.system(size: big * 0.42, weight: .black))
+                    .foregroundStyle(.black)
+                    .frame(width: big, height: big)
+                    .background(.white, in: Circle())
+                    .shadow(color: tint.opacity(0.6), radius: 10)
+                    .contentTransition(.symbolEffect(.replace))
+            }
+            Spacer()
+            Button(intent: NextSongIntent()) {
+                Image(systemName: "forward.fill")
+            }
+            Spacer()
+            Link(destination: URL(string: "replay://player")!) {
+                Image(systemName: "arrow.up.left.and.arrow.down.right")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(.white.opacity(0.85))
+            }
+        }
+        .font(.system(size: 19, weight: .semibold))
+        .buttonStyle(.plain)
+        .padding(.horizontal, 6)
+    }
+}
+
+/// a little Re:Play tag: bars while it plays, a pause sign when it doesn't
+struct ReplayMark: View {
+    let playing: Bool
+    let tint: Color
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Image(systemName: playing ? "waveform" : "pause.fill")
+                .font(.system(size: 11, weight: .heavy))
+                .foregroundStyle(tint)
+            Text("Re:Play")
+                .font(.system(size: 11, weight: .heavy, design: .rounded))
+        }
+        .padding(.horizontal, 9)
+        .frame(height: 24)
+        .background(.white.opacity(0.14), in: Capsule())
+        .overlay(Capsule().strokeBorder(.white.opacity(0.15), lineWidth: 0.5))
     }
 }
 

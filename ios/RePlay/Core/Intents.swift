@@ -21,6 +21,12 @@ extension PlaybackBridge {
                 } else {
                     player.playAll(liked, shuffle: true)
                 }
+            case .like:
+                if let song = player.current {
+                    Library.shared.toggleLike(song)
+                    Haptics.tap()
+                }
+                LiveLyrics.shared.refresh()
             case .startDJ, .continuePodcast:
                 Task { _ = await PlaybackBridge.answer?(command) }
             }

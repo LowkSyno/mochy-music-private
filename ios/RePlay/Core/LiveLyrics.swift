@@ -87,6 +87,11 @@ final class LiveLyrics {
         send()
     }
 
+    /// something on the card changed outside the player, like the heart
+    func refresh() {
+        send()
+    }
+
     /// the DJ started (or stopped, with nil) talking
     func djSays(_ text: String?) {
         djLine = text.map { String($0.prefix(130)) }
@@ -150,7 +155,9 @@ final class LiveLyrics {
             tint: palette.tint,
             tintDeep: palette.deep,
             glow: palette.glow,
-            art: art
+            art: art,
+            nextUp: Player.shared.upNext.first.map { String("\($0.title) · \($0.artist)".prefix(70)) },
+            liked: Library.shared.isLiked(now.song)
         )
     }
 
@@ -213,7 +220,8 @@ final class LiveLyrics {
     /// the moving bar runs by itself, so only a jump of more than a second and a half needs an update
     private static func looksTheSame(_ a: NowPlayingAttributes.ContentState, _ b: NowPlayingAttributes.ContentState) -> Bool {
         guard a.title == b.title, a.artist == b.artist, a.line == b.line, a.nextLine == b.nextLine,
-              a.isPlaying == b.isPlaying, a.duration == b.duration, a.tint == b.tint, a.art == b.art else { return false }
+              a.isPlaying == b.isPlaying, a.duration == b.duration, a.tint == b.tint, a.art == b.art,
+              a.nextUp == b.nextUp, a.liked == b.liked else { return false }
         if a.isPlaying {
             return abs(a.startedAt.timeIntervalSince(b.startedAt)) < 1.5
         }
