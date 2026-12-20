@@ -980,9 +980,21 @@ class BottomSheetState(
         }
     }
 
+    // a finger hold that never got its lift (the touch was taken away mid-drag) would pin the sheet where it was, and
+    // every later collapse or open would move only the hidden spring; sending the sheet somewhere lets that hold go
+    private suspend fun dropStuckHold() {
+        if (!isHeld) return
+        try {
+            animatable.snapTo(heldAt)
+        } finally {
+            isHeld = false
+        }
+    }
+
     fun collapse(animationSpec: AnimationSpec<Dp>) {
         onAnchorChanged(collapsedAnchor)
         coroutineScope.launch {
+            dropStuckHold()
             animatable.animateTo(collapsedBound, animationSpec)
         }
     }
@@ -990,6 +1002,7 @@ class BottomSheetState(
     fun expand(animationSpec: AnimationSpec<Dp>) {
         onAnchorChanged(expandedAnchor)
         coroutineScope.launch {
+            dropStuckHold()
             animatable.animateTo(expandedBound, animationSpec)
         }
     }

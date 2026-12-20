@@ -1003,6 +1003,26 @@ class MainActivity : ComponentActivity() {
                     chromeScrollCollapse.thresholdPx = with(collapseDensity) { (cfg?.thresholdDp ?: 50.dp).toPx() }
                     if (cfg == null) chromeScrollCollapse.expand()
                 }
+                // a song picked from a list always gets its mini player back in full view: back on its spot, not slid
+                // aside or folded away, so the music never plays with no bar to reach it (whatever left it hidden)
+                DisposableEffect(playerConnection, playerBottomSheetState) {
+                    val player = playerConnection?.player ?: return@DisposableEffect onDispose { }
+                    fun bringMiniBack() {
+                        if (player.currentMediaItem == null || playerBottomSheetState.isExpandedOrExpanding) return
+                        chromeScrollCollapse.expand()
+                        if (playerBottomSheetState.horizontalOffset != 0f) {
+                            coroutineScope.launch { playerBottomSheetState.animateHorizontalOffsetTo(0f) }
+                        }
+                        if (!playerBottomSheetState.isCollapsed) playerBottomSheetState.collapseSoft()
+                    }
+                    val listener = object : Player.Listener {
+                        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED && mediaItem != null) bringMiniBack()
+                        }
+                    }
+                    player.addListener(listener)
+                    onDispose { player.removeListener(listener) }
+                }
                 // watch route changes off composition so navigating never recomposes the root shell
                 LaunchedEffect(navController, navigationItems, tabOwnership, topAppBarScrollBehavior, chromeScrollCollapse) {
                     navController.currentBackStackEntryFlow.collect { entry ->
