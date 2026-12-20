@@ -1,8 +1,6 @@
-Act 2, part 5: the logo follows you, YouTube search fixed, and artwork that melts in 💫
+Act 2, part 6: the whole picture, and the mini bar stays put 🖼️
 
-- Your album logo follows the scroll: it slides up with the page, shrinks as it goes and docks in the top bar beside the back button. Scroll back and it grows back into place. Moving logos keep playing the whole way.
-- Find on YouTube works now: it searches all of YouTube instead of only YouTube Music, so logo animations, intros and Shorts actually show up. Pasting a YouTube link works too, and a clip that can't play tells you instead of staying blank.
-- Song loop shows which songs have a moving background (Moving / No loop) before you pick one, and the editor preview keeps playing while a sheet is open.
-- Artwork melts into the page more: a longer, softer fade, and a video, song loop or YouTube artwork now colours the page from the video itself as it plays.
+- Artwork that isn't square (a wide banner, a tall poster, a big video) now shows in full instead of getting cropped. The page fills the space around it with a soft blurred copy so it still melts in. Want it to fill the space instead? Turn off Whole picture in the ReEditor's Artwork tab.
+- The mini player comes back whenever you pick a song from an album or list, so it can't stay hidden until you restart the app. A swipe on the player that got cut off halfway can't freeze it in place anymore either.
 
-Started life as a fork of Mochy Music by realidkroo: github.com/realidkroo/mochy-music
+Re:Play is built on top of Mochy (github.com/realidkroo/mochy-music), made by realidkroo
