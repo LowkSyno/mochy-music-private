@@ -244,6 +244,9 @@ final class Library {
         }
     }
 
+    /// every minute you've listened, all weeks together
+    var totalMinutes: Int { Int(listening.values.reduce(0, +) / 60) }
+
     func minutes(weeksAgo: Int = 0) -> Int {
         Int((listening[Library.weekStart(weeksAgo: weeksAgo)] ?? 0) / 60)
     }

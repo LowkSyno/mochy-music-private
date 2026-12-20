@@ -19,6 +19,7 @@ struct FriendsView: View {
     @State private var opened: OpenFriend?
     @State private var showAdd = false
     @State private var showStudio = false
+    @State private var showShowcase = false
     @State private var showBlendPicker = false
     @State private var cardFlipped = false
 
@@ -76,6 +77,9 @@ struct FriendsView: View {
         }
         .sheet(isPresented: $showStudio) {
             ProfileStudio()
+        }
+        .sheet(isPresented: $showShowcase) {
+            ProfileStudio(openShowcase: true)
         }
         .sheet(isPresented: $showBlendPicker) {
             BlendPickerSheet()
@@ -144,6 +148,9 @@ struct FriendsView: View {
                         .padding(.top, 10)
                         .padding(.bottom, 18)
                     actions(me)
+                        .padding(.bottom, 18)
+                    MyShowcaseStrip { showShowcase = true }
+                        .padding(.horizontal, 12)
                         .padding(.bottom, 24)
                     ListenTogetherCard()
                 }
@@ -305,17 +312,23 @@ struct FriendRowView: View {
     let avatar: Data?
     let onOpen: () -> Void
 
+    private var showcase: Showcase? { Social.shared.showcases[friend.id] }
+
     var body: some View {
         HStack(spacing: 12) {
             Avatar(name: friend.profile.name, data: avatar, size: 48, status: friend.shownStatus)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 4) {
-                    Text(friend.profile.name).font(.inter(15, .semibold)).foregroundStyle(.white).lineLimit(1)
+                    StyledName(text: friend.profile.name, style: showcase?.style ?? .CLASSIC, size: 16)
                     if friend.profile.isOwner {
                         Image(systemName: "checkmark.seal.fill").font(.inter(.caption)).foregroundStyle(Theme.accent)
                     }
                 }
-                if friend.profile.isOwner { OwnerTag() }
+                if let title = showcase?.title {
+                    TitleChip(achievement: title)
+                } else if friend.profile.isOwner {
+                    OwnerTag()
+                }
                 if let song = friend.listening {
                     HStack(spacing: 6) {
                         EqualizerBars()
@@ -352,6 +365,8 @@ struct FriendRowView: View {
                         }
                 }
                 .buttonStyle(Pressable(scale: 0.88))
+            } else if let best = (showcase?.badges ?? []).compactMap(Achievements.byId).max(by: { $0.tier.rawValue < $1.tier.rawValue }) {
+                Medallion(achievement: best, unlocked: true, size: 34)
             }
         }
         .padding(.horizontal, 14)
@@ -384,97 +399,64 @@ private struct FloatingEmoji: View {
     }
 }
 
-/// A friend up close: what they're playing, play along, and emoji reactions.
+/// A friend's profile: their real card (it leans and flips), their name in the style they unlocked, the profile song,
+/// what they're playing, how alike you are, their favorites, medals and on repeat, and emoji reactions.
 struct FriendSheet: View {
     let friendId: String
     @Environment(\.dismiss) private var dismiss
     @State private var bursts: [Burst] = []
     @State private var confirmRemove = false
     @State private var showBlend = false
+    @State private var flipped = false
+    @State private var theirs: [TasteSong]?
+    @State private var glow = false
 
     private var social: Social { Social.shared }
     private var friend: Friend? { social.friends.first { $0.id == friendId } }
 
     var body: some View {
-        VStack(spacing: 18) {
+        ZStack(alignment: .top) {
+            Theme.background.ignoresSafeArea()
             if let friend {
-                // their RePlay card, in the finish they picked (on either phone)
-                LeaningCard { moment in
-                    MochyCardFace(name: friend.profile.name, avatar: social.avatars[friend.id],
-                                  number: friend.profile.friendCode.replacingOccurrences(of: "RP-", with: ""),
-                                  caption: "@\(friend.profile.username)", owner: friend.profile.isOwner,
-                                  pressed: moment.pressed, sheen: moment.sheen, marquee: moment.marquee,
-                                  look: CardLook.from(wire: social.cards[friend.id]) ?? .plain)
-                }
-                .frame(maxWidth: 340)
-                .padding(.top, 28)
-                VStack(spacing: 4) {
-                    HStack(spacing: 6) {
-                        Text(friend.profile.name).font(.inter(.title2, .bold))
-                        if friend.profile.isOwner {
-                            Image(systemName: "checkmark.seal.fill").foregroundStyle(Theme.accent)
+                let showcase = social.showcases[friend.id]
+                hero(friend, showcase: showcase)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        card(friend, showcase: showcase)
+                            .padding(.top, 34)
+                        header(friend, showcase: showcase)
+                            .padding(.top, 18)
+                        if let showcase, showcase.anthem != nil {
+                            AnthemPill(showcase: showcase)
+                                .padding(.top, 14)
+                                .padding(.horizontal, 20)
                         }
-                    }
-                    Text("@\(friend.profile.username) · \(friend.lastSeen ?? Social.label(for: friend.shownStatus))")
-                        .font(.inter(.subheadline))
-                        .foregroundStyle(Theme.muted)
-                    if friend.profile.isOwner { OwnerTag().padding(.top, 4) }
-                }
-                if let song = friend.listening {
-                    HStack(spacing: 12) {
-                        Artwork(url: song.artworkSmall, corner: 12).frame(width: 58, height: 58)
-                        VStack(alignment: .leading, spacing: 3) {
-                            HStack(spacing: 6) {
-                                EqualizerBars()
-                                Text("LISTENING NOW").font(.inter(.caption2, .heavy)).foregroundStyle(Theme.accent)
-                            }
-                            Text(song.title).font(.inter(.headline)).lineLimit(1)
-                            Text(song.artist).font(.inter(.subheadline)).foregroundStyle(Theme.muted).lineLimit(1)
+                        if let song = friend.listening {
+                            liveCard(friend, song: song)
+                                .padding(.top, 18)
                         }
-                        Spacer()
-                    }
-                    .padding(12)
-                    .card(18)
-                    Button {
-                        FriendsActions.playAlong(friend)
-                        dismiss()
-                    } label: {
-                        Pill(title: "Play along", icon: "headphones", iconColor: .black, filled: true)
-                    }
-                    .buttonStyle(Pressable())
-                }
-                HStack(spacing: 10) {
-                    Button { showBlend = true } label: {
-                        Pill(title: "Blend with \(friend.profile.name)", icon: "circle.hexagongrid.fill")
-                    }
-                    if let room = friend.presence?.jamCode, friend.shownStatus != "offline" {
-                        JoinRoomButton(code: room)
-                    }
-                }
-                .buttonStyle(Pressable())
-                VStack(spacing: 10) {
-                    Text("Send a reaction").font(.inter(.caption, .semibold)).foregroundStyle(Theme.muted)
-                    HStack(spacing: 10) {
-                        ForEach(Social.reactions, id: \.self) { emoji in
-                            Button {
-                                send(emoji, to: friend)
-                            } label: {
-                                Text(emoji)
-                                    .font(.system(size: 28))
-                                    .frame(width: 48, height: 48)
-                                    .background(Theme.surfaceStrong, in: Circle())
-                            }
-                            .buttonStyle(Pressable(scale: 0.8))
+                        stats(friend)
+                            .padding(.top, 16)
+                        actions(friend)
+                            .padding(.top, 12)
+                        shared(friend)
+                        if let showcase {
+                            favorites(friend, showcase: showcase)
+                            medals(friend, showcase: showcase)
                         }
+                        onRepeat(friend)
+                        reactions(friend)
+                            .padding(.top, 26)
+                        Button(role: .destructive) {
+                            confirmRemove = true
+                        } label: {
+                            Text("Remove friend").font(.inter(14, .medium)).foregroundStyle(Color.red.opacity(0.8))
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 26)
                     }
                 }
-                Spacer()
-                Button(role: .destructive) {
-                    confirmRemove = true
-                } label: {
-                    Text("Remove friend").font(.inter(.subheadline))
-                }
-                .padding(.bottom, 12)
+                .scrollIndicators(.hidden)
                 .confirmationDialog("Remove \(friend.profile.name)?", isPresented: $confirmRemove, titleVisibility: .visible) {
                     Button("Remove", role: .destructive) {
                         Task {
@@ -484,13 +466,15 @@ struct FriendSheet: View {
                     }
                 }
             } else {
-                Spacer()
-                Text("Not friends anymore").foregroundStyle(Theme.muted)
-                Spacer()
+                VStack {
+                    Spacer()
+                    Text("Not friends anymore").foregroundStyle(Theme.muted)
+                    Spacer()
+                }
             }
         }
-        .padding(.horizontal, 20)
         .frame(maxWidth: .infinity)
+        .foregroundStyle(.white)
         .overlay(alignment: .center) {
             ZStack {
                 ForEach(bursts) { burst in
@@ -499,12 +483,282 @@ struct FriendSheet: View {
             }
             .allowsHitTesting(false)
         }
-        .background(Theme.background.ignoresSafeArea())
-        .presentationDetents([.fraction(0.8), .large])
+        .presentationDetents([.large])
         .presentationDragIndicator(.visible)
         .sheet(isPresented: $showBlend) {
             BlendView(friendIds: [friendId])
         }
+        .task(id: friendId) {
+            theirs = await Tastes.of([friendId])?[friendId] ?? []
+        }
+    }
+
+    // MARK: pieces
+
+    /// a soft glow behind the card: what they're playing, blurred, or the colours of their name
+    private func hero(_ friend: Friend, showcase: Showcase?) -> some View {
+        let colors = (showcase?.style ?? .CLASSIC) == .CLASSIC
+            ? [Color(hexString: "6E5BFF"), Color(hexString: "FF5FA2")]
+            : Array((showcase?.style ?? .CLASSIC).colors.prefix(2))
+        return ZStack {
+            if let song = friend.listening {
+                Artwork(url: song.artworkLarge, corner: 0)
+                    .blur(radius: 60)
+                    .opacity(0.7)
+            } else {
+                RadialGradient(colors: [colors[0].opacity(0.55), .clear], center: .topLeading, startRadius: 0, endRadius: 380)
+                RadialGradient(colors: [colors[colors.count - 1].opacity(0.45), .clear], center: .topTrailing, startRadius: 0, endRadius: 360)
+                    .scaleEffect(glow ? 1.15 : 0.95)
+                    .animation(.easeInOut(duration: 5).repeatForever(autoreverses: true), value: glow)
+            }
+            LinearGradient(colors: [.clear, Theme.background], startPoint: .center, endPoint: .bottom)
+        }
+        .frame(height: 460)
+        .clipped()
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .onAppear { glow = !SmoothMode.on }
+    }
+
+    private func card(_ friend: Friend, showcase: Showcase?) -> some View {
+        VStack(spacing: 8) {
+            LeaningCard(flipped: flipped, hasBack: true, onTap: {
+                Haptics.tap()
+                flipped.toggle()
+            }) { moment in
+                MochyCardFace(name: friend.profile.name, avatar: social.avatars[friend.id],
+                              number: friend.profile.friendCode.replacingOccurrences(of: "RP-", with: ""),
+                              caption: "@\(friend.profile.username)", owner: friend.profile.isOwner,
+                              pressed: moment.pressed, sheen: moment.sheen, marquee: moment.marquee,
+                              look: CardLook.from(wire: social.cards[friend.id]) ?? .plain)
+            } back: {
+                ShowcaseCardBack(showcase: showcase, first: friend.profile.name)
+            }
+            .frame(maxWidth: 340)
+            Text(flipped ? "Tap to flip back" : "Tap the card for their badges")
+                .font(.system(size: 11, design: .monospaced))
+                .foregroundStyle(FriendsLook.faint)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 20)
+    }
+
+    private func header(_ friend: Friend, showcase: Showcase?) -> some View {
+        let status = friend.shownStatus
+        let statusText = friend.listening != nil ? "Listening" : (friend.lastSeen ?? Social.label(for: status))
+        let statusColor = status == "offline" ? FriendsLook.faint : Theme.statusColor(status)
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                StyledName(text: friend.profile.name, style: showcase?.style ?? .CLASSIC, size: 32)
+                if friend.profile.isOwner {
+                    Image(systemName: "checkmark.seal.fill").font(.system(size: 18)).foregroundStyle(Theme.accent)
+                }
+            }
+            HStack(spacing: 8) {
+                Text("@\(friend.profile.username)").font(.inter(14, .medium)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
+                HStack(spacing: 5) {
+                    Circle().fill(statusColor).frame(width: 7, height: 7)
+                    Text(statusText).font(.inter(11, .semibold)).foregroundStyle(statusColor).lineLimit(1)
+                }
+                .padding(.horizontal, 9)
+                .padding(.vertical, 4)
+                .background(Capsule().fill(statusColor.opacity(0.16)))
+            }
+            HStack(spacing: 6) {
+                if let title = showcase?.title { TitleChip(achievement: title) }
+                if friend.profile.isOwner { OwnerTag() }
+            }
+            if let bio = showcase?.bio {
+                Text(bio).font(.inter(14, .medium)).foregroundStyle(.white.opacity(0.8)).padding(.top, 2)
+            }
+        }
+        .padding(.horizontal, 24)
+    }
+
+    private func liveCard(_ friend: Friend, song: Song) -> some View {
+        HStack(spacing: 12) {
+            Artwork(url: song.artworkSmall, corner: 12).frame(width: 60, height: 60)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    EqualizerBars()
+                    Text("LISTENING NOW").font(.inter(10, .heavy)).tracking(1.2).foregroundStyle(Theme.accent)
+                }
+                Text(song.title).font(.inter(15, .bold)).lineLimit(1)
+                Text(song.artist).font(.inter(13)).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
+            }
+            Spacer(minLength: 6)
+            Button {
+                FriendsActions.playAlong(friend)
+                dismiss()
+            } label: {
+                Image(systemName: "headphones")
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundStyle(.black)
+                    .frame(width: 44, height: 44)
+                    .background(.white, in: Circle())
+            }
+            .buttonStyle(Pressable(scale: 0.88))
+            .accessibilityLabel("Play along")
+        }
+        .padding(12)
+        .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .padding(.horizontal, 16)
+    }
+
+    /// match, songs on their profile and medals, side by side
+    private func stats(_ friend: Friend) -> some View {
+        let mine = Tastes.mine()
+        let match = (theirs?.isEmpty == false && !mine.isEmpty) ? Blend.match(mine, theirs ?? []) : nil
+        let medals = social.showcases[friend.id]?.badges.count ?? 0
+        return HStack(spacing: 8) {
+            statTile(match.map { "\($0)%" } ?? "–", "Match", colors: [Color(hexString: "FF5FA2"), Color(hexString: "6E5BFF")])
+            statTile("\(medals)", "Medals", colors: Tier.gold.colors)
+            statTile(theirs.map { "\($0.count)" } ?? "–", "On repeat", colors: [Color(hexString: "3AA8FF"), Color(hexString: "7CF5E1")])
+        }
+        .padding(.horizontal, 16)
+    }
+
+    private func statTile(_ value: String, _ label: String, colors: [Color]) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(value)
+                .font(.inter(24, .black))
+                .foregroundStyle(LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing))
+            Text(label.uppercased()).font(.inter(10, .heavy)).tracking(1.1).foregroundStyle(.white.opacity(0.5))
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+
+    private func actions(_ friend: Friend) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 10) {
+                Button { showBlend = true } label: {
+                    Pill(title: "Blend with \(friend.profile.name)", icon: "circle.hexagongrid.fill", iconColor: .black, filled: true)
+                }
+                if let room = friend.presence?.jamCode, friend.shownStatus != "offline" {
+                    JoinRoomButton(code: room)
+                }
+            }
+            .buttonStyle(Pressable())
+            .padding(.horizontal, 16)
+        }
+    }
+
+    @ViewBuilder private func shared(_ friend: Friend) -> some View {
+        let mine = Tastes.mine()
+        if let theirs, !theirs.isEmpty, !mine.isEmpty {
+            let artists = Blend.sharedArtists([BlendMember(id: "me", name: "You", songs: mine),
+                                               BlendMember(id: friend.id, name: friend.profile.name, songs: theirs)])
+            if !artists.isEmpty {
+                label("You both love")
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(artists, id: \.self) { name in
+                            Text(name)
+                                .font(.inter(13, .semibold))
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 8)
+                                .background(Capsule().fill(Color.white.opacity(0.08)))
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func favorites(_ friend: Friend, showcase: Showcase) -> some View {
+        if !showcase.favorites.isEmpty {
+            label("\(friend.profile.name)'s favorites", action: "Play all") {
+                Player.shared.playAll(showcase.favorites.map(\.song))
+                dismiss()
+            }
+            VStack(spacing: 6) {
+                ForEach(Array(showcase.favorites.enumerated()), id: \.element.id) { index, song in
+                    ShowcaseSongRow(song: song, trailing: "play.fill", index: index + 1) {
+                        Player.shared.play(song.song, in: showcase.favorites.map(\.song))
+                        dismiss()
+                    }
+                }
+            }
+            .padding(.horizontal, 16)
+        }
+    }
+
+    @ViewBuilder private func medals(_ friend: Friend, showcase: Showcase) -> some View {
+        if !showcase.badges.isEmpty {
+            label("Achievements · \(showcase.badges.count)/\(Achievements.all.count)")
+            AchievementGrid(earned: Set(showcase.badges), only: showcase.badges, size: 54)
+                .padding(.horizontal, 16)
+        }
+    }
+
+    @ViewBuilder private func onRepeat(_ friend: Friend) -> some View {
+        if let theirs, !theirs.isEmpty {
+            let songs = theirs.prefix(8).map { Song(id: $0.id, title: $0.title, artist: $0.artist, artwork: $0.art) }
+            label("\(friend.profile.name) has on repeat", action: "Play all") {
+                Player.shared.playAll(theirs.map { Song(id: $0.id, title: $0.title, artist: $0.artist, artwork: $0.art) })
+                dismiss()
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(alignment: .top, spacing: 12) {
+                    ForEach(songs) { song in
+                        Button {
+                            Player.shared.play(song, in: songs)
+                            dismiss()
+                        } label: {
+                            VStack(alignment: .leading, spacing: 5) {
+                                Artwork(url: song.artworkLarge, corner: 14).frame(width: 120, height: 120)
+                                Text(song.title).font(.inter(13, .semibold)).lineLimit(1)
+                                Text(song.artist).font(.inter(12)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
+                            }
+                            .frame(width: 120, alignment: .leading)
+                        }
+                        .buttonStyle(Pressable())
+                    }
+                }
+                .padding(.horizontal, 16)
+            }
+        }
+    }
+
+    private func reactions(_ friend: Friend) -> some View {
+        VStack(spacing: 10) {
+            Text("SEND A REACTION").font(.inter(11, .heavy)).tracking(1.4).foregroundStyle(.white.opacity(0.5))
+            HStack(spacing: 10) {
+                ForEach(Social.reactions, id: \.self) { emoji in
+                    Button {
+                        send(emoji, to: friend)
+                    } label: {
+                        Text(emoji)
+                            .font(.system(size: 26))
+                            .frame(width: 48, height: 48)
+                            .glassBubble(Circle(), fallback: Color.white.opacity(0.1))
+                    }
+                    .buttonStyle(Pressable(scale: 0.8))
+                }
+            }
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private func label(_ text: String, action: String? = nil, perform: (() -> Void)? = nil) -> some View {
+        HStack {
+            Text(text.uppercased()).font(.inter(11, .heavy)).tracking(1.4).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
+            Spacer()
+            if let action, let perform {
+                Button(action: perform) {
+                    Text(action).font(.inter(13, .semibold)).foregroundStyle(.white)
+                        .padding(.horizontal, 10).padding(.vertical, 4)
+                        .background(Capsule().fill(Color.white.opacity(0.1)))
+                }
+                .buttonStyle(Pressable())
+            }
+        }
+        .padding(.horizontal, 22)
+        .padding(.top, 26)
+        .padding(.bottom, 10)
     }
 
     private func send(_ emoji: String, to friend: Friend) {

@@ -151,6 +151,8 @@ final class Social {
     private(set) var avatars: [String: Data] = [:]
     /// friends' card looks by their id, as CardLook.from(wire:) reads them; missing until they pick one
     private(set) var cards: [String: String] = [:]
+    /// friends' profile showcases (favorites, profile song, badges, name style), the same "showcase" column Android uses
+    private(set) var showcases: [String: Showcase] = [:]
     private(set) var board: [BoardEntry] = []
     private(set) var lastReaction: IncomingReaction?
     private(set) var status: String = UserDefaults.standard.string(forKey: "rp.status") ?? "online"
@@ -175,6 +177,7 @@ final class Social {
     @ObservationIgnored private var avatarVersions: [String: String] = [:]
     @ObservationIgnored private var reactionSentAt: [String: Date] = [:]
     @ObservationIgnored private var cardSend: Task<Void, Never>?
+    @ObservationIgnored private var showcaseSend: Task<Void, Never>?
 
     private init() {}
 
@@ -245,6 +248,7 @@ final class Social {
         await publish(force: true)
         // your card's finish, if it changed since it was last sent
         await sendCard()
+        await sendShowcase()
         await uploadWeeks()
     }
 
@@ -410,6 +414,7 @@ final class Social {
             requests = fresh
             await fetchAvatars(for: Array(byId.values))
             await fetchCards(for: accepted.map(\.id))
+            await fetchShowcases(for: accepted.map(\.id))
         } catch {
             AppLog.note("friends refresh failed: \(error.localizedDescription)")
         }
@@ -445,6 +450,46 @@ final class Social {
             if let id = row["id"].string, let card = row["card"].string, !card.isEmpty { next[id] = card }
         }
         cards = next
+    }
+
+    // MARK: - showcases
+
+    /// friends' showcases; an older server without the column just means none
+    private func fetchShowcases(for ids: [String]) async {
+        guard let api, !ids.isEmpty else { return }
+        guard let rows = try? await api.rest("GET", "profiles", ["select": "id,showcase", "id": "in.(\(ids.joined(separator: ",")))"]).array else { return }
+        var next: [String: Showcase] = [:]
+        for row in rows {
+            guard let id = row["id"].string, let raw = row["showcase"].raw, JSONSerialization.isValidJSONObject(raw),
+                  let data = try? JSONSerialization.data(withJSONObject: raw),
+                  let showcase = try? JSONDecoder().decode(Showcase.self, from: data) else { continue }
+            next[id] = showcase
+        }
+        showcases = next
+    }
+
+    /// your showcase changed in the editor: sent a moment after you stop changing it
+    func showcaseChanged() {
+        showcaseSend?.cancel()
+        showcaseSend = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            guard !Task.isCancelled else { return }
+            await self?.sendShowcase()
+        }
+    }
+
+    private func sendShowcase() async {
+        guard let api, me != nil, let mine = me else { return }
+        guard let wire = ShowcaseStore.wire(), wire.count <= 7_500,
+              wire != UserDefaults.standard.string(forKey: ShowcaseStore.sentKey),
+              let data = wire.data(using: .utf8),
+              let object = try? JSONSerialization.jsonObject(with: data) else { return }
+        do {
+            try await api.rest("PATCH", "profiles", ["id": "eq.\(mine.id)"], body: ["showcase": object], prefer: "return=minimal")
+            UserDefaults.standard.set(wire, forKey: ShowcaseStore.sentKey)
+        } catch {
+            AppLog.note("showcase not sent")
+        }
     }
 
     /// you picked another finish: sent a moment after you stop picking, so trying a few isn't a send each

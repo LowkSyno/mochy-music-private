@@ -28,7 +28,8 @@ struct OwnerTag: View {
 
 private enum StudioTab: String, CaseIterable, Identifiable {
     case look = "Look"
-    case card = "ID card"
+    case card = "Card"
+    case showcase = "Showcase"
     case account = "Account"
 
     var id: String { rawValue }
@@ -36,6 +37,7 @@ private enum StudioTab: String, CaseIterable, Identifiable {
         switch self {
         case .look: return "photo"
         case .card: return "paintpalette"
+        case .showcase: return "star"
         case .account: return "person"
         }
     }
@@ -43,7 +45,11 @@ private enum StudioTab: String, CaseIterable, Identifiable {
 
 struct ProfileStudio: View {
     @Environment(\.dismiss) private var dismiss
-    @State private var tab: StudioTab = .look
+    @State private var tab: StudioTab
+
+    init(openShowcase: Bool = false) {
+        _tab = State(initialValue: openShowcase ? .showcase : .look)
+    }
     @State private var name = ""
     @State private var pickedPhoto: PhotosPickerItem?
     @State private var pickedBanner: PhotosPickerItem?
@@ -77,6 +83,7 @@ struct ProfileStudio: View {
                         switch tab {
                         case .look: lookTab
                         case .card: cardTab
+                        case .showcase: ShowcaseEditor()
                         case .account: accountTab
                         }
                     }
@@ -208,8 +215,8 @@ struct ProfileStudio: View {
                     withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) { tab = t }
                 } label: {
                     HStack(spacing: 6) {
-                        Image(systemName: t.icon).font(.system(size: 14, weight: .semibold))
-                        Text(t.rawValue).font(.inter(14, .bold)).lineLimit(1)
+                        Image(systemName: t.icon).font(.system(size: 12, weight: .semibold))
+                        Text(t.rawValue).font(.inter(13, .bold)).lineLimit(1).minimumScaleFactor(0.7)
                     }
                     .foregroundStyle(on ? Color.black : Color.white.opacity(0.7))
                     .frame(maxWidth: .infinity)
