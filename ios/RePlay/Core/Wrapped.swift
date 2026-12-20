@@ -90,6 +90,8 @@ struct WrappedSummary {
     let personality: Personality
     /// the hour you listened most, nil when the hours weren't kept (All time)
     let peakHour: Int?
+    /// listens by hour of the day (a month only; all time doesn't keep them)
+    let hours: [Int]?
 
     var isEmpty: Bool { totalPlays == 0 }
 
@@ -134,6 +136,7 @@ struct WrappedSummary {
         }
         self.personality = personality
         peakHour = peak
+        self.hours = (hours?.count == 24 && (hours?.reduce(0, +) ?? 0) > 0) ? hours : nil
     }
 
     /// a month from the log
@@ -147,8 +150,13 @@ struct WrappedSummary {
         let counts = library.plays.mapValues(\.count)
         let songs = library.plays.mapValues(\.song)
         let seconds = library.months.values.map(\.seconds).reduce(0, +) + 0
+        // the hours from every month kept, added up
+        var allHours = Array(repeating: 0, count: 24)
+        for log in library.months.values where log.hours.count == 24 {
+            for h in 0..<24 { allHours[h] += log.hours[h] }
+        }
         return WrappedSummary(title: "All time", seconds: max(seconds, library.listening.values.reduce(0, +)),
-                              counts: counts, songs: songs, hours: nil)
+                              counts: counts, songs: songs, hours: allHours)
     }
 
     static func monthName(_ key: String) -> String {

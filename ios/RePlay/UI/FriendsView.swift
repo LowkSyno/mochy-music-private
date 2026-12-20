@@ -84,19 +84,55 @@ struct FriendsView: View {
 
     /// Android's "Friends": small and bold, well under the clock
     private var pageTitle: some View {
-        Text("Friends")
-            .font(.inter(23, .bold))
-            .tracking(-0.6)
-            .foregroundStyle(.white)
-            .padding(.horizontal, 24)
-            .padding(.top, 48)
-            .padding(.bottom, 18)
+        HStack(alignment: .center) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Friends")
+                    .font(.inter(34, .bold))
+                    .tracking(-1.7)
+                    .foregroundStyle(.white)
+                if social.state == .ready, !social.friends.isEmpty {
+                    Text(social.listeningNow.isEmpty
+                         ? "\(social.online.count) online right now"
+                         : "\(social.listeningNow.count) listening right now")
+                        .font(.inter(14, .medium))
+                        .foregroundStyle(FriendsLook.muted)
+                }
+            }
+            Spacer()
+            if social.state == .ready {
+                Button { showAdd = true } label: {
+                    Image(systemName: "person.badge.plus")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 44, height: 44)
+                        .glassBubble(Circle(), fallback: FriendsLook.surface)
+                }
+                .buttonStyle(Pressable(scale: 0.9))
+                .accessibilityLabel("Add friend")
+            }
+        }
+        .padding(.horizontal, 24)
+        .padding(.top, 20)
+        .padding(.bottom, 18)
+    }
+
+    /// playing something first, then online, then everyone else
+    private var sortedFriends: [Friend] {
+        func rank(_ friend: Friend) -> Int {
+            if friend.listening != nil { return 0 }
+            return friend.shownStatus == "offline" ? 2 : 1
+        }
+        return social.friends.sorted { rank($0) < rank($1) }
     }
 
     private var ready: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 pageTitle
+                if !social.listeningNow.isEmpty {
+                    FriendsLiveCarousel(friends: social.listeningNow) { opened = OpenFriend(id: $0.id) }
+                        .padding(.bottom, 26)
+                }
                 if let me = social.me {
                     IDCard(me: me, avatar: social.avatars[me.id], flipped: $cardFlipped)
                         .frame(maxWidth: .infinity)
@@ -119,7 +155,7 @@ struct FriendsView: View {
                     FriendsNotice(title: "No friends yet 👀", text: "Tap your card for your QR code, or send an invite.")
                 } else {
                     VStack(spacing: 0) {
-                        ForEach(social.friends) { friend in
+                        ForEach(sortedFriends) { friend in
                             FriendRowView(friend: friend, avatar: social.avatars[friend.id]) {
                                 opened = OpenFriend(id: friend.id)
                             }
