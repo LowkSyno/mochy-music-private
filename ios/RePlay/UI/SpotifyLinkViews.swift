@@ -86,7 +86,7 @@ struct SpotifySignInPage: UIViewRepresentable {
     func makeUIView(context: Context) -> WKWebView {
         let store = WKWebsiteDataStore.nonPersistent()
         let web = WKWebView(frame: .zero, configuration: SpotifyWeb.configuration(store: store, handler: context.coordinator))
-        web.customUserAgent = SpotifyWeb.userAgent
+        web.customUserAgent = SpotifyWeb.signInUserAgent
         web.navigationDelegate = context.coordinator
         web.uiDelegate = context.coordinator
         web.allowsBackForwardNavigationGestures = true
@@ -120,7 +120,36 @@ struct SpotifySignInPage: UIViewRepresentable {
             finish(with: session)
         }
 
+        private var reloads = 0
+
+        /// a page that loads but shows nothing gets one more go, so a blank white sheet doesn't just sit there
+        private func reloadIfBlank(_ webView: WKWebView) {
+            Task { [weak self, weak webView] in
+                try? await Task.sleep(for: .seconds(5))
+                guard let self, let webView, !self.finished, self.reloads < 2 else { return }
+                let text = try? await webView.evaluateJavaScript("document.body ? document.body.innerText.length : 0")
+                if (text as? Int ?? 0) == 0 {
+                    self.reloads += 1
+                    AppLog.note("spotify sign-in: page came up blank, loading it again")
+                    webView.load(URLRequest(url: SpotifyWeb.signIn))
+                }
+            }
+        }
+
+        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+            reloadIfBlank(webView)
+        }
+
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+            reloadIfBlank(webView)
+        }
+
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+            webView.load(URLRequest(url: SpotifyWeb.signIn))
+        }
+
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            if webView.url?.host == "accounts.spotify.com" { reloadIfBlank(webView) }
             // back on the web player but no pass seen yet: check the cookie with a hidden web player instead
             guard webView.url?.host == "open.spotify.com" else { return }
             Task { [weak self] in

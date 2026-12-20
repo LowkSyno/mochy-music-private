@@ -180,9 +180,11 @@ enum SpotifyWeb {
     }
 
     static let messageName = "rpSpotify"
-    static let signIn = URL(string: "https://accounts.spotify.com/login?continue=https%3A%2F%2Fopen.spotify.com%2F")!
+    static let signIn = URL(string: "https://accounts.spotify.com/en/login?continue=https%3A%2F%2Fopen.spotify.com%2F")!
     static let player = URL(string: "https://open.spotify.com/")!
     static let userAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Safari/605.1.15"
+    /// the sign-in page you see: plain iPhone Safari, since Spotify's new login page came up blank for a Mac on a phone
+    static let signInUserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1"
 
     /// a web view setup that keeps nothing on disk and reports Spotify's pass
     @MainActor
@@ -232,6 +234,8 @@ enum SpotifyWeb {
     /// wraps fetch and XHR so the answer to Spotify's own token request reaches the app; nothing else is read
     private static let hook = """
     (function() {
+      // only the web player is listened to; the login pages are left exactly as Spotify made them
+      if (location.hostname !== 'open.spotify.com') return;
       if (window.__rpHooked) return;
       window.__rpHooked = true;
       function wanted(url) {
