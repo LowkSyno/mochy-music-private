@@ -236,6 +236,21 @@ final class Player {
         save()
     }
 
+    /// moves one up-next song to the very end of the queue
+    func moveToEnd(at offset: Int) {
+        let spot = index + 1 + offset
+        guard offset >= 0, queue.indices.contains(spot) else { return }
+        let song = queue.remove(at: spot)
+        queue.append(song)
+        save()
+    }
+
+    /// puts a whole saved queue back and starts it
+    func playSaved(_ songs: [Song]) {
+        guard let first = songs.first else { return }
+        play(first, in: songs)
+    }
+
     func moveUpNext(from source: IndexSet, to destination: Int) {
         var rest = upNext
         rest.move(fromOffsets: source, toOffset: destination)

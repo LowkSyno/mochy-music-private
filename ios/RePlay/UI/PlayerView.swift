@@ -1556,6 +1556,12 @@ private struct QueuePage: View {
                         HStack(spacing: 8) {
                             Menu {
                                 AddToPlaylistMenu(songs: player.queue, title: "Save queue to a playlist")
+                                Button {
+                                    SavedQueues.shared.save(player.queue)
+                                } label: {
+                                    Label("Save this queue", systemImage: "tray.and.arrow.down")
+                                }
+                                SavedQueuesMenu()
                             } label: {
                                 chip("Save")
                             }
@@ -1569,6 +1575,18 @@ private struct QueuePage: View {
                     }
                     ForEach(next) { item in
                         row(item, movable: true)
+                            .contextMenu {
+                                Button { player.play(at: item.spot) } label: { Label("Play now", systemImage: "play.fill") }
+                                Button { Haptics.tick(); player.playNext(item.song) } label: {
+                                    Label("Play after this one", systemImage: "text.line.first.and.arrowtriangle.forward")
+                                }
+                                Button { Haptics.tick(); withAnimation { player.moveToEnd(at: item.spot - player.index - 1) } } label: {
+                                    Label("Move to the end", systemImage: "text.line.last.and.arrowtriangle.forward")
+                                }
+                                Button(role: .destructive) { withAnimation { player.removeUpNext(at: item.spot - player.index - 1) } } label: {
+                                    Label("Remove", systemImage: "minus.circle")
+                                }
+                            }
                             .swipeActions(edge: .leading, allowsFullSwipe: true) {
                                 Button {
                                     player.playNext(item.song)
@@ -1586,6 +1604,7 @@ private struct QueuePage: View {
                             }
                     }
                     .onMove { source, destination in
+                        Haptics.thud()
                         player.moveUpNext(from: source, to: destination)
                     }
                 }
