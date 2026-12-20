@@ -287,26 +287,36 @@ struct WrappedAura: View {
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1 / 30, paused: still)) { context in
-            let t = context.date.timeIntervalSinceReferenceDate
             GeometryReader { geo in
-                let w = geo.size.width
-                let h = geo.size.height
-                ZStack {
-                    ForEach(Array(colors.prefix(3).enumerated()), id: \.offset) { i, color in
-                        let speed = 0.23 + Double(i) * 0.09
-                        let x = w * (0.5 + 0.38 * sin(t * speed + Double(i) * 2.1))
-                        let y = h * (0.45 + 0.32 * cos(t * speed * 0.8 + Double(i) * 1.3))
-                        Circle()
-                            .fill(color)
-                            .frame(width: w * 1.05, height: w * 1.05)
-                            .position(x: x, y: y)
-                            .opacity(0.85)
-                    }
-                }
-                .blur(radius: 70)
-                .overlay(Color.black.opacity(0.18))
+                lights(time: context.date.timeIntervalSinceReferenceDate, size: geo.size)
             }
         }
+    }
+
+    private func lights(time: Double, size: CGSize) -> some View {
+        let side: CGFloat = size.width * 1.05
+        return ZStack {
+            ForEach(Array(colors.prefix(3).enumerated()), id: \.offset) { item in
+                Circle()
+                    .fill(item.element)
+                    .frame(width: side, height: side)
+                    .position(Self.spot(index: item.offset, time: time, size: size))
+                    .opacity(0.85)
+            }
+        }
+        .blur(radius: 70)
+        .overlay(Color.black.opacity(0.18))
+    }
+
+    /// where light number `index` floats at `time`
+    private static func spot(index: Int, time: Double, size: CGSize) -> CGPoint {
+        let i = Double(index)
+        let speed: Double = 0.23 + i * 0.09
+        let sx: Double = sin(time * speed + i * 2.1)
+        let cy: Double = cos(time * speed * 0.8 + i * 1.3)
+        let x: Double = Double(size.width) * (0.5 + 0.38 * sx)
+        let y: Double = Double(size.height) * (0.45 + 0.32 * cy)
+        return CGPoint(x: x, y: y)
     }
 }
 
@@ -378,6 +388,12 @@ private struct WrappedIntro: View {
     let summary: WrappedSummary
     @State private var spin = false
 
+    private static func tilt(_ i: Int) -> Double { Double(i - 2) * 11 }
+    private static func fan(_ i: Int) -> CGSize {
+        let step: CGFloat = CGFloat(i - 2)
+        return CGSize(width: step * 46, height: abs(step) * 12)
+    }
+
     var body: some View {
         PageFrame {
             // your top covers fanned out like a hand of cards
@@ -386,8 +402,8 @@ private struct WrappedIntro: View {
                     Artwork(url: r.song.artworkLarge ?? r.song.artworkSmall, corner: 18)
                         .frame(width: 150, height: 150)
                         .shadow(color: .black.opacity(0.35), radius: 18, y: 10)
-                        .rotationEffect(.degrees(spin ? Double(i - 2) * 11 : 0))
-                        .offset(x: spin ? CGFloat(i - 2) * 46 : 0, y: spin ? CGFloat(abs(i - 2)) * 12 : 0)
+                        .rotationEffect(.degrees(spin ? Self.tilt(i) : 0))
+                        .offset(spin ? Self.fan(i) : .zero)
                 }
             }
             .frame(maxWidth: .infinity)
@@ -615,7 +631,7 @@ private struct WrappedHours: View {
                     ForEach(0..<24, id: \.self) { h in
                         Capsule()
                             .fill(h == peak ? Color.white : Color.white.opacity(0.35))
-                            .frame(height: grow ? max(4, 150 * Double(hours[h]) / top) : 4)
+                            .frame(height: grow ? Self.bar(hours[h], top: top) : 4)
                             .animation(.spring(response: 0.7, dampingFraction: 0.7).delay(0.6 + Double(h) * 0.03), value: grow)
                     }
                 }
@@ -632,6 +648,11 @@ private struct WrappedHours: View {
                     .font(.inter(18, .semibold)).opacity(0.9).rise(0.4)
             }
         }
+    }
+
+    private static func bar(_ count: Int, top: Double) -> CGFloat {
+        let height: Double = 150 * Double(count) / top
+        return CGFloat(max(4, height))
     }
 
     private func peakLine(_ hour: Int) -> String {

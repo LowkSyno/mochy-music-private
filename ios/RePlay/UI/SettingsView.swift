@@ -233,6 +233,8 @@ struct SettingsView: View {
     @ViewBuilder private var home: some View {
         SettingsHero()
             .padding(.top, 4)
+        SettingsSectionLabel(text: "Quick controls")
+        SettingsQuickControls()
         SettingsSectionLabel(text: "Recommendations")
         recommendations
         ForEach(Self.sections) { section in
