@@ -1683,6 +1683,8 @@ struct LyricsPanel: View {
     @State private var loading = true
     /// the line being sung, set by LyricsClock only when it moves on, so the lines aren't redrawn twice a second
     @State private var active: Int?
+    /// Settings → Playback → Lyrics font; empty keeps the app's own
+    @AppStorage(LyricsFont.key) private var lyricsFont = ""
 
     private var player: Player { Player.shared }
 
@@ -1701,7 +1703,7 @@ struct LyricsPanel: View {
                 ProgressView().tint(.white)
             } else if lines.isEmpty {
                 VStack(spacing: 8) {
-                    Text("🥀").font(.inter(.largeTitle))
+                    ReGlyph(systemName: "text.quote", colors: [Color(red: 1, green: 0.42, blue: 0.55), Color(red: 0.55, green: 0.42, blue: 1)])
                     Text("No lyrics for this one").foregroundStyle(Theme.muted)
                 }
             } else {
@@ -1710,8 +1712,8 @@ struct LyricsPanel: View {
                         VStack(alignment: .leading, spacing: 18) {
                             ForEach(lines) { line in
                                 Text(line.text.isEmpty ? "♪" : line.text)
-                                    .font(.inter(30, .bold))
-                                    .tracking(-1.2)
+                                    .font(ReFonts.shared.font(lyricsFont, size: 30) ?? .inter(30, .bold))
+                                    .tracking(lyricsFont.isEmpty ? -1.2 : 0)
                                     .foregroundStyle(line.id == active || active == nil ? Color.white : Color.white.opacity(0.3))
                                     .blur(radius: blur(for: line.id))
                                     .scaleEffect(line.id == active ? 1.0 : 0.97, anchor: .leading)

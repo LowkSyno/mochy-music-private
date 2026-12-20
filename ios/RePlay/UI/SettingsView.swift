@@ -778,6 +778,7 @@ struct SettingsGroupPage: View {
     var highlight: String? = nil
 
     @AppStorage("rp.shakeToReport") private var shakeToReport = true
+    @AppStorage(LyricsFont.key) private var lyricsFont = ""
     @AppStorage(LiveLyrics.settingKey) private var liveLyrics = false
     @AppStorage(Downloads.autoLikesKey) private var downloadLikes = false
     @AppStorage(Player.movingCoversKey) private var movingCovers = true
@@ -926,6 +927,9 @@ struct SettingsGroupPage: View {
                 set: { EightD.shared.setOn($0) }
             ))
             SettingsLinkRow(icon: "slider.horizontal.3", title: "8D settings", detail: "Speed, depth and room") { EightDSettingsView() }
+        }
+        SettingsGroupCard(label: "Lyrics") {
+            SettingsLinkRow(icon: "textformat", title: "Lyrics font", detail: ReFonts.shared.label(lyricsFont)) { LyricsFontPage() }
         }
         SettingsGroupCard(label: "Queue") {
             SettingsToggleRow(icon: "clock.arrow.circlepath", title: "Remember what was playing", detail: "Picks up your queue after a restart", isOn: $rememberQueue)

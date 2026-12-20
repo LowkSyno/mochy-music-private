@@ -6,6 +6,7 @@ import UIKit
 /// sung sits in the corner in bold with the next one dimmer under it, and the song's small cover in the other corner.
 /// The app stays upright, so the whole frame is turned a quarter round instead. Tap for play/pause and close.
 struct LandscapeVideoView: View {
+    @AppStorage(LyricsFont.key) private var lyricsFont = ""
     @Environment(\.dismiss) private var dismiss
     @State private var lines: [LyricLine] = []
     @State private var active: Int?
@@ -100,12 +101,12 @@ struct LandscapeVideoView: View {
         let next = now.flatMap { lines[safe: $0 + 1]?.text } ?? ""
         VStack(alignment: .trailing, spacing: 4) {
             Text(current)
-                .font(.inter(26, .bold))
-                .tracking(-0.8)
+                .font(ReFonts.shared.font(lyricsFont, size: 26) ?? .inter(26, .bold))
+                .tracking(lyricsFont.isEmpty ? -0.8 : 0)
                 .foregroundStyle(.white)
             Text(next)
-                .font(.inter(22, .semibold))
-                .tracking(-0.6)
+                .font(ReFonts.shared.font(lyricsFont, size: 22) ?? .inter(22, .semibold))
+                .tracking(lyricsFont.isEmpty ? -0.6 : 0)
                 .foregroundStyle(Color.white.opacity(0.45))
         }
         .multilineTextAlignment(.trailing)

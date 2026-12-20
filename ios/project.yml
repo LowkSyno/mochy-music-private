@@ -72,7 +72,7 @@ targets:
             UIApplicationShortcutItemTitle: Search
             UIApplicationShortcutItemIconSymbolName: magnifyingglass
         # Inter, the font the Android app uses (SIL Open Font License)
-        UIAppFonts: [Inter-regular.ttf, Inter-medium.ttf, Inter-semibold.ttf, Inter-bold.ttf, Inter-extrabold.ttf, Inter-light.ttf]
+        UIAppFonts: [Inter-regular.ttf, Inter-medium.ttf, Inter-semibold.ttf, Inter-bold.ttf, Inter-extrabold.ttf, Inter-light.ttf, BBHBartle-Regular.ttf]
         UIRequiresFullScreen: false
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         UISupportedInterfaceOrientations~ipad:

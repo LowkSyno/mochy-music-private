@@ -71,7 +71,7 @@ struct StatsView: View {
                 chart
                 if library.plays.isEmpty {
                     VStack(spacing: 8) {
-                        Text("🎧").font(.inter(.largeTitle))
+                        ReGlyph(systemName: "headphones", colors: [Color(red: 0.48, green: 0.36, blue: 1), Color(red: 0, green: 0.72, blue: 1)])
                         Text("Play some music").font(.inter(.headline))
                         Text("Songs count once you've listened for 30 seconds. Your top songs and artists show up here.")
                             .font(.inter(.subheadline))

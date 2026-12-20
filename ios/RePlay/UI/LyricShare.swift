@@ -90,7 +90,7 @@ struct LyricShareSheet: View {
             ProgressView().frame(height: 220)
         } else if usable.isEmpty {
             VStack(spacing: 8) {
-                Text("🥀").font(.inter(.largeTitle))
+                ReGlyph(systemName: "text.quote", colors: [Color(red: 1, green: 0.42, blue: 0.55), Color(red: 0.55, green: 0.42, blue: 1)])
                 Text("No lyrics for this one").foregroundStyle(Theme.muted)
             }
             .frame(height: 220)

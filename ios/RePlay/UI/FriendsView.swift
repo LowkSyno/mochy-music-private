@@ -775,7 +775,11 @@ private struct PodiumColumn: View {
                     .overlay(Circle().strokeBorder(Color.white.opacity(first ? 0.9 : 0.35), lineWidth: first ? 2.5 : 1.5))
                     .padding(.top, first ? 22 : 0)
                 if first {
-                    Text("👑").font(.system(size: 28)).offset(y: -4)
+                    Image(systemName: "crown.fill")
+                        .font(.system(size: 24, weight: .bold))
+                        .foregroundStyle(LinearGradient(colors: [OwnerTag.gold, Color(red: 1, green: 0.6, blue: 0.2)], startPoint: .top, endPoint: .bottom))
+                        .shadow(color: OwnerTag.gold.opacity(0.5), radius: 6)
+                        .offset(y: -2)
                 }
             }
             VStack(spacing: 2) {
