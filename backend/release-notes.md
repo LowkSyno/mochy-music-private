@@ -1,7 +1,8 @@
-Act 2, part 8: Home stops crashing, your ID card goes tap-to-add, and the owner gets a title 👑
+Act 2, part 9: the profile editor is back, and it got a glow-up ✏️
 
-- Home no longer crashes while you scroll (especially after searching). Rows that got the same song, album or section twice now just show it once.
-- Tap phones to add me now shows your leaning Re:Play ID card with your real profile picture, moving GIF pfps included, instead of a letter in a circle.
-- Re:Play's owner now has a gold "Owner of Re:Play" title under their name in friends lists and on their profile, so you know it's really them. Only the server can give it out, nobody can fake it.
+- Edit profile is back: open Friends and tap "Edit profile" under your ID card (the pencil in the profile switcher opens it too).
+- A live preview up top shows your banner, your picture on its edge, your name and @ exactly how friends see you. Tap the banner or picture to change them.
+- Three tabs: Look (picture and banner, moving GIFs included), ID card (pick a finish and watch the card change right away) and Account (name, gold check, passcode).
+- Done stays pinned at the bottom, so it's always one tap away.
 
-Built on top of Mochy, made by realidkroo (github.com/realidkroo/mochy-music)
+Started life as a fork of Mochy Music by realidkroo (github.com/realidkroo/mochy-music)
