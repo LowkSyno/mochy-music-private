@@ -126,7 +126,7 @@ internal fun ProviderResults(
                     }
                     SearchSectionHeader(title = stringResource(R.string.songs), ruleAbove = true)
                 }
-                itemsIndexed(results, key = { _, row -> row.track.id }) { index, row ->
+                itemsIndexed(results.distinctBy { it.track.id }, key = { _, row -> row.track.id }) { index, row ->
                     val track = row.track
                     val hero = target == null && index == 0 && artist == null
                     val surface = if (hero) Modifier.padding(horizontal = SearchHorizontalPadding)

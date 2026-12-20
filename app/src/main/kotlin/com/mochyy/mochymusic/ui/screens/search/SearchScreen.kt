@@ -673,7 +673,7 @@ internal fun SearchActiveContent(
                 }
                 renderedEmptySection = true
                 items(
-                    items = state.history.take(5),
+                    items = state.history.distinctBy { it.query }.take(5),
                     key = { "history_${it.query}" },
                     contentType = { "history" },
                 ) { entry ->
@@ -701,7 +701,7 @@ internal fun SearchActiveContent(
                     )
                 }
                 items(
-                    items = state.recommendedSongs,
+                    items = state.recommendedSongs.distinctBy { it.id },
                     key = { "empty_rec_${it.id}" },
                     contentType = { "ytItem" },
                 ) { song ->
@@ -734,7 +734,7 @@ internal fun SearchActiveContent(
                     }
                 }
                 items(
-                    items = people,
+                    items = people.distinctBy { it.id },
                     key = { "mochy_user_${it.id}" },
                     contentType = { "mochyUser" },
                 ) { person ->
@@ -770,7 +770,7 @@ internal fun SearchActiveContent(
                     }
                 }
                 items(
-                    items = state.topMatches,
+                    items = state.topMatches.distinctBy { it.id },
                     key = { "top_match_${it.id}" },
                     contentType = { "topMatch" },
                 ) { song ->
@@ -802,7 +802,7 @@ internal fun SearchActiveContent(
                     SearchSectionHeader(title = stringResource(R.string.search_top_result))
                 }
                 items(
-                    items = state.items,
+                    items = state.items.distinctBy { it.id },
                     key = { "item_${it.id}" },
                     contentType = { "ytItem" },
                 ) { item ->
@@ -838,7 +838,7 @@ internal fun SearchActiveContent(
                     }
                 }
                 items(
-                    items = state.recommendedSongs,
+                    items = state.recommendedSongs.distinctBy { it.id },
                     key = { "song_rec_${it.id}" },
                     contentType = { "ytItem" },
                 ) { song ->
@@ -878,7 +878,7 @@ internal fun SearchActiveContent(
                     }
                 }
                 items(
-                    items = state.suggestions.take(3),
+                    items = state.suggestions.distinct().take(3),
                     key = { "suggestion_$it" },
                     contentType = { "suggestion" },
                 ) { suggestion ->

@@ -385,7 +385,7 @@ fun OnlineSearchResult(
                         }
                         else -> {
                             items(
-                                items = peopleState.people,
+                                items = peopleState.people.distinctBy { it.id },
                                 key = { "mochy_user_result_${it.id}" },
                                 contentType = { "mochyUser" },
                             ) { person ->
@@ -480,7 +480,7 @@ fun OnlineSearchResult(
                             }
                             renderedAny = true
                             items(
-                                items = tracksToShow,
+                                items = tracksToShow.distinctBy { t -> t.id ?: "${t.title}_${t.artist}" },
                                 key = { t -> "svc_track_${t.id ?: "${t.title}_${t.artist}"}" },
                             ) { track ->
                                 ServiceSearchTrackRow(
@@ -507,7 +507,7 @@ fun OnlineSearchResult(
                             }
                             renderedAny = true
                             items(
-                                items = artistsToShow,
+                                items = artistsToShow.distinctBy { it.id },
                                 key = { a -> "svc_artist_${a.id}" },
                             ) { artist ->
                                 ServiceSearchMetaRow(
@@ -536,7 +536,7 @@ fun OnlineSearchResult(
                             }
                             renderedAny = true
                             items(
-                                items = albumsToShow,
+                                items = albumsToShow.distinctBy { it.id },
                                 key = { a -> "svc_album_${a.id}" },
                             ) { album ->
                                 ServiceSearchMetaRow(
@@ -563,7 +563,7 @@ fun OnlineSearchResult(
                                 SearchSectionHeader(title = stringResource(R.string.search_category_playlist), ruleAbove = renderedAny)
                             }
                             items(
-                                items = playlistsToShow,
+                                items = playlistsToShow.distinctBy { it.id },
                                 key = { p -> "svc_playlist_${p.id}" },
                             ) { playlist ->
                                 ServiceSearchMetaRow(
@@ -697,7 +697,7 @@ fun OnlineSearchResult(
                                 }
                             }
                             items(
-                                items = peopleState.people.take(3),
+                                items = peopleState.people.distinctBy { it.id }.take(3),
                                 key = { "summary_user_${it.id}" },
                                 contentType = { "mochyUser" },
                             ) { person ->

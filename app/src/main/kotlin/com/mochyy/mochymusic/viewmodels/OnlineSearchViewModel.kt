@@ -190,7 +190,7 @@ constructor(
                 .onSuccess {
                     podcastFailed = false
                     podcastContinuation = it.continuation
-                    podcastShows = it.shows
+                    podcastShows = it.shows.distinctBy { show -> show.id }
                 }.onFailure {
                     podcastFailed = true
                     timber.log.Timber.w(it, "podcast search failed")
