@@ -23,6 +23,9 @@ val SocialBadgeKey = stringPreferencesKey("social_badge")
 
 /** the card look friends already have (like AURORA, or CUSTOM|280,200,1), so it's only sent again after a change */
 val SocialCardSentKey = stringPreferencesKey("social_card_sent")
+/** your profile showcase as json: favorites, profile song, badges, name style */
+val SocialShowcaseKey = stringPreferencesKey("social_showcase")
+val SocialShowcaseSentKey = stringPreferencesKey("social_showcase_sent")
 
 /** which songs Blend last sent and when, so your taste is sent at most every few hours */
 val SocialTasteSentKey = stringPreferencesKey("social_taste_sent")

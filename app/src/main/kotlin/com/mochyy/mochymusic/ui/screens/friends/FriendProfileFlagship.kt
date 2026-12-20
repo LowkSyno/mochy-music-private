@@ -96,19 +96,16 @@ internal fun ProfileHero(colors: List<Color>, artwork: String?, key: Any?, card:
 
 /** their name big in a gradient, the handle under it, and a status chip */
 @Composable
-internal fun ProfileName(name: String, handle: String, statusText: String, statusColor: Color, colors: List<Color>) {
+internal fun ProfileName(
+    name: String,
+    handle: String,
+    statusText: String,
+    statusColor: Color,
+    colors: List<Color>,
+    nameStyle: com.mochyy.mochymusic.social.NameStyle = com.mochyy.mochymusic.social.NameStyle.CLASSIC,
+) {
     Column(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 14.dp)) {
-        Text(
-            name,
-            style = androidx.compose.ui.text.TextStyle(
-                brush = Brush.linearGradient(listOf(Color.White) + colors.take(2)),
-                fontSize = 30.sp,
-                fontWeight = FontWeight.Black,
-                letterSpacing = (-0.8).sp,
-            ),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        com.mochyy.mochymusic.social.StyledName(name, nameStyle, fallback = listOf(Color.White) + colors.take(2))
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
             Text("@$handle", fontSize = 13.sp, color = Color.White.copy(alpha = 0.55f), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
             Spacer(Modifier.width(8.dp))

@@ -71,6 +71,9 @@ private data class AvatarRow(val id: String, val avatar: String? = null)
 @Serializable
 private data class CardRow(val id: String, val card: String? = null)
 
+@Serializable
+private data class ShowcaseRow(val id: String, val showcase: kotlinx.serialization.json.JsonElement? = null)
+
 /** one of someone's most played songs, as Blend mixes them */
 @Serializable
 data class TasteSong(
@@ -223,6 +226,11 @@ object Social {
     /** friends' card looks by their id, as cardLookOf reads them; missing until they open the new Re:Play */
     val cards: StateFlow<Map<String, String>> = _cards
     private var cardWatch: Job? = null
+
+    private val _showcases = MutableStateFlow<Map<String, Showcase>>(emptyMap())
+    /** friends' profile showcases (favorites, profile song, badges, name style) by their id */
+    val showcases: StateFlow<Map<String, Showcase>> = _showcases
+    private var showcaseWatch: Job? = null
 
     private var liveChannel: RealtimeChannel? = null
     @Volatile private var loadedOnce = false
@@ -418,6 +426,7 @@ object Social {
             _friends.value = accepted.map { Friend(it, presenceById[it.id], sinceById[it.id]) }.sortedWith(friendOrder)
             fetchAvatars(profiles)
             fetchCards(accepted.map { it.id })
+            fetchShowcases(accepted.map { it.id })
             _requests.value = newRequests
         }.onFailure { Timber.w(it, "Couldn't load friends") }
     }
@@ -435,6 +444,7 @@ object Social {
         appContext?.let {
             uploadAvatar(it)
             watchCard(it)
+            watchShowcase(it)
         }
         refreshFriends()
         listenLive()
@@ -617,6 +627,49 @@ object Social {
             c.from("profiles").update({ set("card", wire.take(40)) }) { filter { eq("id", me.id) } }
             prefs.edit { it[SocialCardSentKey] = wire }
         }.onFailure { Timber.w(it, "Couldn't send your card") }
+    }
+
+    private suspend fun fetchShowcases(ids: List<String>) {
+        val c = client ?: return
+        if (ids.isEmpty()) return
+        runCatching {
+            val rows = c.from("profiles").select(io.github.jan.supabase.postgrest.query.Columns.raw("id,showcase")) {
+                filter { isIn("id", ids) }
+            }.decodeList<ShowcaseRow>()
+            _showcases.value = rows.mapNotNull { row ->
+                val json = row.showcase ?: return@mapNotNull null
+                if (json is kotlinx.serialization.json.JsonNull) return@mapNotNull null
+                Showcase.decode(json.toString())?.let { row.id to it }
+            }.toMap()
+        }.onFailure { Timber.w(it, "Couldn't load friends' showcases") }
+    }
+
+    /** sends your showcase a moment after you change it in the profile editor */
+    private fun watchShowcase(context: Context) {
+        if (showcaseWatch?.isActive == true) return
+        showcaseWatch = scope.launch {
+            context.dataStore.data
+                .map { it[SocialShowcaseKey].orEmpty() }
+                .distinctUntilChanged()
+                .collectLatest { wire ->
+                    if (wire.isBlank()) return@collectLatest
+                    delay(1_500)
+                    uploadShowcase(context, wire)
+                }
+        }
+    }
+
+    private suspend fun uploadShowcase(context: Context, wire: String) {
+        val c = client ?: return
+        val me = (_state.value as? SocialState.Ready)?.me ?: return
+        val prefs = context.dataStore
+        if (wire == prefs.get(SocialShowcaseSentKey, "")) return
+        if (wire.length > 7_500) return
+        runCatching {
+            val json = kotlinx.serialization.json.Json.parseToJsonElement(wire)
+            c.from("profiles").update({ set("showcase", json) }) { filter { eq("id", me.id) } }
+            prefs.edit { it[SocialShowcaseSentKey] = wire }
+        }.onFailure { Timber.w(it, "Couldn't send your showcase") }
     }
 
     /** your 50 most played songs of the last month, or of all time when the month is quiet, most played first */

@@ -156,6 +156,10 @@ grant insert (message, device, app_version, log) on public.bug_reports to authen
 alter table public.profiles add column if not exists card text check (card is null or char_length(card) <= 40);
 grant update (display_name, avatar, avatar_at, card) on public.profiles to authenticated;
 
+-- Act 3: the profile showcase (favorites, profile song, badges, name style), small json only
+alter table public.profiles add column if not exists showcase jsonb check (showcase is null or (jsonb_typeof(showcase) = 'object' and octet_length(showcase::text) <= 8000));
+grant update (display_name, avatar, avatar_at, card, showcase) on public.profiles to authenticated;
+
 -- Blend: up to 50 of your most played songs (id, title, artist, cover link). You and your friends can read it,
 -- only you write it, and it's kept small so nobody can stuff it
 create table if not exists public.tastes (

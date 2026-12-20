@@ -1,8 +1,10 @@
-Act 2, part 9: the profile editor is back, and it got a glow-up ✏️
+Act 3, Update 11: your profile is yours now 🪪✨
 
-- Edit profile is back: open Friends and tap "Edit profile" under your ID card (the pencil in the profile switcher opens it too).
-- A live preview up top shows your banner, your picture on its edge, your name and @ exactly how friends see you. Tap the banner or picture to change them.
-- Three tabs: Look (picture and banner, moving GIFs included), ID card (pick a finish and watch the card change right away) and Account (name, gold check, passcode).
-- Done stays pinned at the bottom, so it's always one tap away.
+- New Showcase tab in Edit profile: pick up to 10 favorite songs, a bio, and a profile song.
+- Profile song: choose where it starts and how long it plays (10 to 30 seconds). It plays when friends open your profile, with a mute button, and your music picks back up after.
+- Achievements: 14 medals in bronze, silver, gold and holo, earned from your listening, likes and friends.
+- Animated name colors (Sunset, Ocean, Neon, Aurora, Fire, Rainbow, Holo, Royal), each unlocked by an achievement.
+- Friend profiles now show the real ID card: it tilts, leans and flips over to show their best badges and bio.
+- Friends see your favorites, badges and name style on your profile.
 
-Started life as a fork of Mochy Music by realidkroo (github.com/realidkroo/mochy-music)
+Re:Play is built on top of Mochy, the open source player by realidkroo: github.com/realidkroo/mochy-music

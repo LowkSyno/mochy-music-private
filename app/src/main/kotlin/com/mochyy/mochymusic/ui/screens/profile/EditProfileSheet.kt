@@ -224,6 +224,7 @@ private fun EditablePhoto(photo: Any?, onClick: () -> Unit) {
 private enum class StudioTab(val label: String, val icon: Int) {
     Look("Look", R.drawable.image),
     Card("ID card", R.drawable.palette),
+    Showcase("Showcase", R.drawable.star),
     Account("Account", R.drawable.person),
 }
 
@@ -348,6 +349,7 @@ private fun ProfileStudio(currentName: String, currentPhoto: Any?, profileId: St
                             Text("Pick a finish, it changes on the card above right away", color = Onb.Muted, fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp))
                             CardFinishPicker()
                         }
+                        StudioTab.Showcase -> ShowcaseEditor()
                         StudioTab.Account -> {
                             StudioGroup(stringResource(R.string.profile_username_label), null) {
                                 OnbTextField(value = name, onValueChange = { name = it.take(32) }, placeholder = stringResource(R.string.profile_username_placeholder))

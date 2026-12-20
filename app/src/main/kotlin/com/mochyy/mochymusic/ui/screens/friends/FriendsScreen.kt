@@ -565,6 +565,8 @@ internal fun LeaningIdCard(
     anchors: com.mochyy.mochymusic.ui.screens.setup.onboarding.IdCardAnchors? = null,
     photoAlpha: () -> Float = { 1f },
     nameAlpha: () -> Float = { 1f },
+    /** a friend's card finish; null uses your own from settings */
+    look: com.mochyy.mochymusic.ui.screens.profile.CardLook? = null,
 ) {
     // a springy half turn with a little overshoot, so the card lands with weight instead of stopping dead
     val flip by androidx.compose.animation.core.animateFloatAsState(
@@ -680,6 +682,7 @@ internal fun LeaningIdCard(
                 anchors = anchors,
                 photoAlpha = photoAlpha,
                 nameAlpha = nameAlpha,
+                look = look,
             )
         } else {
             // drawn turned round once more, so it reads the right way once the card has flipped
@@ -1559,6 +1562,7 @@ private fun FriendSheet(friendId: String, onBlend: () -> Unit, onDismiss: () -> 
     var confirmRemove by remember { mutableStateOf(false) }
     val pictures by Social.avatars.collectAsState()
     val cards by Social.cards.collectAsState()
+    val showcases by Social.showcases.collectAsState()
     val muted by remember(context) { Pings.mutedFriends(context) }.collectAsState(initial = emptySet())
     val inbox by remember(context) { Pings.inbox(context) }.collectAsState(initial = emptyList())
     val fromThem = inbox.filter { it.from == friendId }
@@ -1589,14 +1593,19 @@ private fun FriendSheet(friendId: String, onBlend: () -> Unit, onDismiss: () -> 
             else -> FriendsFx.Room
         }
         // their card floats in over a glow, in the finish they picked; plain graphite until their app has sent one
+        val showcase = showcases[friend.profile.id]
+        var cardFlipped by remember(friendId) { mutableStateOf(false) }
         ProfileHero(heroColors, p?.songArtwork?.takeIf { listening }, key = friendId) {
-            ProfileIdCard(
-                username = name,
+            LeaningIdCard(
+                name = name,
                 photo = pictures[friend.profile.id],
-                cardNumber = friend.profile.friendCode,
-                joinedText = "@${friend.profile.username}",
-                showIdCardOf = true,
+                number = friend.profile.friendCode,
+                caption = "@${friend.profile.username}",
                 owner = friend.profile.badge == "owner",
+                flipped = cardFlipped,
+                onClick = { cardFlipped = !cardFlipped },
+                inset = 0.dp,
+                back = { com.mochyy.mochymusic.ui.screens.profile.ShowcaseCardBack(showcase, first) },
                 look = com.mochyy.mochymusic.ui.screens.profile.cardLookOf(cards[friend.profile.id])
                     ?: com.mochyy.mochymusic.ui.screens.profile.CardLook(
                         com.mochyy.mochymusic.ui.screens.profile.CardFinish.GRAPHITE,
@@ -1604,6 +1613,7 @@ private fun FriendSheet(friendId: String, onBlend: () -> Unit, onDismiss: () -> 
                     ),
             )
         }
+        com.mochyy.mochymusic.ui.screens.profile.AnthemPlayer(showcase, key = friendId)
         Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.weight(1f)) {
                 ProfileName(
@@ -1618,7 +1628,9 @@ private fun FriendSheet(friendId: String, onBlend: () -> Unit, onDismiss: () -> 
                     },
                     statusColor = if (status == "offline") Faint else statusColor(status),
                     colors = heroColors,
+                    nameStyle = com.mochyy.mochymusic.social.NameStyle.of(showcase?.nameStyle),
                 )
+                showcase?.bio?.let { Text(it, style = Small.copy(color = Color.White.copy(alpha = 0.75f)), modifier = Modifier.padding(start = 8.dp, top = 6.dp)) }
                 if (friend.profile.badge == "owner") com.mochyy.mochymusic.ui.screens.profile.OwnerTag(Modifier.padding(top = 6.dp))
             }
             // pings from just this friend on or off
@@ -1672,6 +1684,17 @@ private fun FriendSheet(friendId: String, onBlend: () -> Unit, onDismiss: () -> 
 
         Spacer(Modifier.height(12.dp))
         BlendTile(name, onBlend)
+
+        if (showcase != null) {
+            com.mochyy.mochymusic.ui.screens.profile.ShowcaseSections(
+                showcase = showcase,
+                owner = first,
+                onPlay = { songs, index ->
+                    playTaste(playerConnection, "$first's favorites", songs.map { com.mochyy.mochymusic.social.TasteSong(it.id, it.title, it.artist, it.art) }, index)
+                    onDismiss()
+                },
+            )
+        }
 
         if (shared.isNotEmpty()) {
             Text("YOU BOTH LOVE", style = Mono, modifier = Modifier.padding(start = 14.dp, top = 18.dp, bottom = 8.dp))
