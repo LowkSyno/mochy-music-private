@@ -234,6 +234,34 @@ struct AlbumLook: Codable, Equatable {
     /// the artwork crops to fill its space; off, the whole picture shows on a soft blurred copy of itself
     var artFill = false
 
+    // ---- ReEditor part 2 ----
+    /// a cut-in strip: the logo cropped to a thin band, straight or slanted, like a game's cut-in
+    enum LogoFrame: String, Codable, CaseIterable {
+        case none, strip, slant
+        var label: String {
+            switch self {
+            case .none: "Off"
+            case .strip: "Strip"
+            case .slant: "Slant"
+            }
+        }
+    }
+    /// a YouTube clip as the logo (its video id), looping from logoTrimStart to logoTrimEnd
+    var logoVideo: String?
+    var logoTrimStart: Double = 0
+    var logoTrimEnd: Double?
+    /// how long the logo clip runs in seconds, for the trim handles; 0 when unknown
+    var logoLength: Double = 0
+    /// a YouTube clip as the artwork (a visualizer or a music video), or a song's moving cover loop
+    var artVideo: String?
+    var artLoop: Song?
+    var logoFrame: LogoFrame = .none
+    /// the strip's thickness (0.25 to 1 of the logo's height), how far it's zoomed in, and which part shows (-1 to 1)
+    var frameThickness: Double = 0.5
+    var frameZoom: Double = 1.4
+    var frameX: Double = 0
+    var frameY: Double = 0
+
     init() {}
 
     init(from decoder: Decoder) throws {
@@ -264,10 +292,25 @@ struct AlbumLook: Codable, Equatable {
         drift = try c.decodeIfPresent(Bool.self, forKey: .drift) ?? d.drift
         fullPage = try c.decodeIfPresent(Bool.self, forKey: .fullPage) ?? d.fullPage
         artFill = try c.decodeIfPresent(Bool.self, forKey: .artFill) ?? d.artFill
+        logoVideo = try c.decodeIfPresent(String.self, forKey: .logoVideo)
+        logoTrimStart = try c.decodeIfPresent(Double.self, forKey: .logoTrimStart) ?? d.logoTrimStart
+        logoTrimEnd = try c.decodeIfPresent(Double.self, forKey: .logoTrimEnd)
+        logoLength = try c.decodeIfPresent(Double.self, forKey: .logoLength) ?? d.logoLength
+        artVideo = try c.decodeIfPresent(String.self, forKey: .artVideo)
+        artLoop = try? c.decodeIfPresent(Song.self, forKey: .artLoop)
+        logoFrame = (try? c.decodeIfPresent(LogoFrame.self, forKey: .logoFrame)) ?? d.logoFrame
+        frameThickness = try c.decodeIfPresent(Double.self, forKey: .frameThickness) ?? d.frameThickness
+        frameZoom = try c.decodeIfPresent(Double.self, forKey: .frameZoom) ?? d.frameZoom
+        frameX = try c.decodeIfPresent(Double.self, forKey: .frameX) ?? d.frameX
+        frameY = try c.decodeIfPresent(Double.self, forKey: .frameY) ?? d.frameY
     }
 
     /// any effect on the artwork at all
     var hasEffects: Bool { vignette > 0 || grain > 0 || tint != nil || drift }
+    /// artwork of your own in place of the album's cover: a picture or GIF, a YouTube clip, or a song's loop
+    var hasOwnArt: Bool { artFile != nil || artVideo != nil || artLoop != nil }
+    /// a logo to show: a picture, a GIF or a YouTube clip
+    var hasLogo: Bool { imageFile != nil || logoVideo != nil }
 }
 
 extension Color {
@@ -344,9 +387,15 @@ final class AlbumExtras {
     func look(_ albumId: String) -> AlbumLook { looks[albumId] ?? AlbumLook() }
 
     /// nil puts the title back to normal and deletes its picture
-    func setLook(_ look: AlbumLook?, for albumId: String) {
+    /// `sweep` off keeps replaced pictures on disk, so the ReEditor's undo can bring them back; it cleans up with
+    /// sweepMedia when it closes
+    func setLook(_ look: AlbumLook?, for albumId: String, sweep: Bool = true) {
         let old = looks[albumId]
         if let look, look != AlbumLook() { looks[albumId] = look } else { looks[albumId] = nil }
+        guard sweep else {
+            save()
+            return
+        }
         if let file = old?.imageFile, file != look?.imageFile {
             try? FileManager.default.removeItem(at: Self.folder.appendingPathComponent(file))
         }
@@ -354,6 +403,23 @@ final class AlbumExtras {
             try? FileManager.default.removeItem(at: Self.folder.appendingPathComponent(file))
         }
         save()
+    }
+
+    /// deletes this album's kept pictures that no look uses any more (left behind by the ReEditor's undo history)
+    func sweepMedia(for albumId: String) {
+        let safe = albumId.replacingOccurrences(of: "[^A-Za-z0-9_-]", with: "_", options: .regularExpression)
+        var used = Set<String>()
+        for look in looks.values {
+            if let file = look.imageFile { used.insert(file) }
+            if let file = look.artFile { used.insert(file) }
+        }
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: Self.folder.path)) ?? []
+        for name in names where name.hasPrefix(safe + "_") && !used.contains(name)
+            && (name.hasSuffix(".png") || name.hasSuffix(".gif")) {
+            try? FileManager.default.removeItem(at: Self.folder.appendingPathComponent(name))
+            media[name] = nil
+            pictures[name] = nil
+        }
     }
 
     /// keeps a picked picture, shrunk to at most 1200 wide, and gives back its file name

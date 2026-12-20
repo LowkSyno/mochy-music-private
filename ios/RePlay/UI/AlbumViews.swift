@@ -116,12 +116,19 @@ struct AlbumView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar {
+            // once the title scrolls away it docks in the bar, shrunk: the logo itself when the page has one
+            ToolbarItem(placement: .principal) {
+                if scrolledPast {
+                    AlbumDockedTitle(title: page?.title ?? list.title, look: look)
+                        .transition(.scale(scale: 0.5, anchor: .bottom).combined(with: .opacity))
+                }
+            }
             ToolbarItem(placement: .topBarTrailing) { moreMenu }
         }
         .sheet(isPresented: $customizing, onDismiss: {
             if let page { extras.remember(songs: page.songs, of: list.id) }
         }) {
-            ReEditorSheet(albumId: list.id, title: page?.title ?? list.title, cover: cover)
+            ReEditorSheet(albumId: list.id, title: page?.title ?? list.title, cover: cover, songs: songs, artist: fallbackArtist)
         }
         .task {
             await loadCover(Song.sized(list.artwork, 1200))
@@ -168,7 +175,8 @@ struct AlbumView: View {
         .onGeometryChange(for: Bool.self) { proxy in
             proxy.frame(in: .named("albumPage")).maxY < 120
         } action: { past in
-            scrolledPast = past
+            guard past != scrolledPast else { return }
+            withAnimation(.spring(response: 0.38, dampingFraction: 0.8)) { scrolledPast = past }
         }
     }
 
@@ -181,7 +189,7 @@ struct AlbumView: View {
             ZStack {
                 artwork
                 // the moving cover fades in over the photo once its first frame is up
-                if let motion, !reduceMotion, look.motion, look.artFile == nil {
+                if let motion, !reduceMotion, look.motion, !look.hasOwnArt {
                     LoopingVideo(url: motion, onReady: {
                         withAnimation(.easeOut(duration: 0.6)) {
                             motionReady = true
@@ -217,7 +225,7 @@ struct AlbumView: View {
 
     /// the album's cover, or your own artwork from the ReEditor
     @ViewBuilder private var artwork: some View {
-        if look.artFile != nil {
+        if look.hasOwnArt {
             ReArtwork(look: look)
         } else if let cover {
             Image(uiImage: cover).resizable().scaledToFill()
@@ -233,7 +241,7 @@ struct AlbumView: View {
         GeometryReader { geo in
             ZStack {
                 artwork
-                if let motion, !reduceMotion, look.motion, look.artFile == nil {
+                if let motion, !reduceMotion, look.motion, !look.hasOwnArt {
                     LoopingVideo(url: motion, onReady: {}, onFail: {})
                 }
             }
@@ -537,7 +545,19 @@ struct AlbumTitleView: View {
 
     @ViewBuilder private var logo: some View {
         let height = 84 * look.size
-        if look.logoMoving, let data = AlbumExtras.shared.mediaData(look.imageFile) {
+        if look.logoFrame != .none, look.hasLogo {
+            ReCutIn(look: look, height: height) { logoArt(height: height) }
+        } else {
+            logoArt(height: height)
+        }
+    }
+
+    @ViewBuilder private func logoArt(height: CGFloat) -> some View {
+        if let id = look.logoVideo {
+            ReClipVideo(videoId: id, start: look.logoTrimStart, end: look.logoTrimEnd, fill: false, blend: look.logoBlend)
+                .frame(maxWidth: .infinity)
+                .frame(height: height)
+        } else if look.logoMoving, let data = AlbumExtras.shared.mediaData(look.imageFile) {
             AnimatedPicture(data: data, key: "logo-\(look.imageFile ?? "")", fill: false)
                 .frame(maxWidth: .infinity, maxHeight: height)
                 .frame(height: height)
@@ -584,6 +604,38 @@ extension AlbumLook.TitleFont {
 }
 
 /// a small rounded tag: the year, the song count, the length, Explicit
+/// the title once it has docked in the bar: the logo shrunk to fit, or the name in the page's title font
+struct AlbumDockedTitle: View {
+    let title: String
+    let look: AlbumLook
+
+    var body: some View {
+        Group {
+            if look.mode == .image, look.hasLogo {
+                AlbumTitleView(title: title, look: shrunk)
+            } else if look.mode == .font {
+                Text(title)
+                    .font(ReFonts.shared.font(look.titleFontKey, size: 17) ?? look.font.font(17))
+                    .lineLimit(1)
+            } else {
+                Text(title)
+                    .font(.inter(16, .bold))
+                    .lineLimit(1)
+            }
+        }
+        .foregroundStyle(look.primaryColor ?? .white)
+        .frame(maxWidth: 200, maxHeight: 36)
+        .accessibilityLabel(title)
+    }
+
+    /// a logo about 34 points tall
+    private var shrunk: AlbumLook {
+        var l = look
+        l.size = 0.4
+        return l
+    }
+}
+
 struct AlbumChip: View {
     let text: String
     var icon: String? = nil

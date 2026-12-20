@@ -128,6 +128,9 @@ struct ReEditorSheet: View {
     let albumId: String
     let title: String
     let cover: UIImage?
+    /// the album's songs and artist, for Song loop and for what Find on YouTube searches first
+    var songs: [Song] = []
+    var artist: String = ""
 
     @Environment(\.dismiss) private var dismiss
     @State private var tab: ReTab = .styles
@@ -138,6 +141,8 @@ struct ReEditorSheet: View {
     @State private var busy = false
     /// the colour being dragged, so one drag is one undo step
     @State private var colorBurst: String?
+    @State private var finder: ReClipPurpose?
+    @State private var pickingLoop = false
 
     private var extras: AlbumExtras { AlbumExtras.shared }
     private var look: AlbumLook { extras.look(albumId) }
@@ -150,6 +155,42 @@ struct ReEditorSheet: View {
         .preferredColorScheme(.dark)
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
+        .sheet(item: $finder) { purpose in
+            ReClipFinder(purpose: purpose, album: title, artist: artist) { pick in usePick(pick, for: purpose) }
+        }
+        .sheet(isPresented: $pickingLoop) {
+            ReLoopPicker(songs: songs) { song in
+                apply {
+                    $0.artLoop = song
+                    $0.artVideo = nil
+                    $0.artFile = nil
+                    $0.artMoving = false
+                }
+            }
+        }
+        // pictures swapped out while editing stay until now, so undo could bring them back
+        .onDisappear { extras.sweepMedia(for: albumId) }
+    }
+
+    /// a clip from Find on YouTube: a logo (its black made see-through, like Android), a cut-in strip, or artwork
+    private func usePick(_ pick: ReClipPick, for purpose: ReClipPurpose) {
+        apply {
+            switch purpose {
+            case .logo, .cutIn:
+                $0.mode = .image
+                $0.logoVideo = pick.videoId
+                $0.logoLength = pick.length
+                $0.logoTrimStart = 0
+                $0.logoTrimEnd = nil
+                $0.logoBlend = .noBlack
+                if purpose == .cutIn, $0.logoFrame == .none { $0.logoFrame = .slant }
+            case .artwork:
+                $0.artVideo = pick.videoId
+                $0.artLoop = nil
+                $0.artFile = nil
+                $0.artMoving = false
+            }
+        }
     }
 
     private var editor: some View {
@@ -183,6 +224,7 @@ struct ReEditorSheet: View {
                 l.mode = .image
                 l.imageFile = file
                 l.logoMoving = moving
+                l.logoVideo = nil
             }
             pickedLogo = nil
         }
@@ -191,6 +233,8 @@ struct ReEditorSheet: View {
             keep(item, tag: "art") { l, file, moving in
                 l.artFile = file
                 l.artMoving = moving
+                l.artVideo = nil
+                l.artLoop = nil
             }
             pickedArt = nil
         }
@@ -204,14 +248,14 @@ struct ReEditorSheet: View {
         colorBurst = nil
         var next = look
         edit(&next)
-        extras.setLook(next, for: albumId)
+        extras.setLook(next, for: albumId, sweep: false)
     }
 
     /// a change in the middle of a drag: saved, no new undo step
     private func live(_ edit: (inout AlbumLook) -> Void) {
         var next = look
         edit(&next)
-        extras.setLook(next, for: albumId)
+        extras.setLook(next, for: albumId, sweep: false)
     }
 
     private func pushUndo() {
@@ -223,14 +267,14 @@ struct ReEditorSheet: View {
     private func undo() {
         guard let last = undoStack.popLast() else { return }
         redoStack.append(look)
-        extras.setLook(last, for: albumId)
+        extras.setLook(last, for: albumId, sweep: false)
         Haptics.tap()
     }
 
     private func redo() {
         guard let next = redoStack.popLast() else { return }
         undoStack.append(look)
-        extras.setLook(next, for: albumId)
+        extras.setLook(next, for: albumId, sweep: false)
         Haptics.tap()
     }
 
@@ -267,14 +311,14 @@ struct ReEditorSheet: View {
                 Button {
                     if let pasted = ReClipboard.paste(onto: look) {
                         pushUndo()
-                        extras.setLook(pasted, for: albumId)
+                        extras.setLook(pasted, for: albumId, sweep: false)
                     }
                 } label: { Label("Paste look", systemImage: "doc.on.clipboard") }
                 .disabled(ReClipboard.look == nil)
                 Divider()
                 Button(role: .destructive) {
                     pushUndo()
-                    extras.setLook(nil, for: albumId)
+                    extras.setLook(nil, for: albumId, sweep: false)
                 } label: { Label("Reset page", systemImage: "arrow.counterclockwise") }
             } label: {
                 Image(systemName: "ellipsis")
@@ -364,13 +408,28 @@ struct ReEditorSheet: View {
     }
 
     @ViewBuilder private var artworkTab: some View {
-        ReGroup(title: "Your artwork", hint: "A picture or a GIF in place of the album's cover") {
+        ReGroup(title: "Your artwork", hint: "A picture, a GIF, a clip from YouTube or a song's moving cover in place of the album's cover") {
             PhotosPicker(selection: $pickedArt, matching: .images) {
-                ReRow(icon: "photo", text: look.artFile == nil ? "Pick artwork" : "Change artwork")
+                ReRow(icon: "photo", text: look.artFile == nil ? "Pick a picture or GIF" : "Change picture")
             }
             .buttonStyle(Pressable(scale: 0.98))
-            if look.artFile != nil {
-                Button { apply { $0.artFile = nil; $0.artMoving = false } } label: {
+            Button { finder = .artwork } label: {
+                ReRow(icon: "play.rectangle", text: look.artVideo == nil ? "Find on YouTube" : "Change the YouTube clip")
+            }
+            .buttonStyle(Pressable(scale: 0.98))
+            Button { pickingLoop = true } label: {
+                ReRow(icon: "music.note.tv", text: look.artLoop.map { "Song loop: \($0.title)" } ?? "Song loop")
+            }
+            .buttonStyle(Pressable(scale: 0.98))
+            if look.hasOwnArt {
+                Button {
+                    apply {
+                        $0.artFile = nil
+                        $0.artMoving = false
+                        $0.artVideo = nil
+                        $0.artLoop = nil
+                    }
+                } label: {
                     ReRow(icon: "trash", text: "Use the album's cover", danger: true)
                 }
                 .buttonStyle(Pressable(scale: 0.98))
@@ -404,13 +463,27 @@ struct ReEditorSheet: View {
                             .background(Capsule().fill(on ? Color.white : Color.white.opacity(0.08)))
                     }
                     .buttonStyle(.plain)
-                    .disabled(mode == .image && look.imageFile == nil)
+                    .disabled(mode == .image && !look.hasLogo)
                 }
             }
             PhotosPicker(selection: $pickedLogo, matching: .images) {
                 ReRow(icon: "photo.badge.plus", text: look.imageFile == nil ? "Pick a logo (PNG or GIF)" : "Change logo")
             }
             .buttonStyle(Pressable(scale: 0.98))
+            Button { finder = .logo } label: {
+                ReRow(icon: "play.rectangle", text: "Find a logo on YouTube")
+            }
+            .buttonStyle(Pressable(scale: 0.98))
+            Button { finder = .cutIn } label: {
+                ReRow(icon: "rectangle.split.3x1", text: "Find a cut-in on YouTube")
+            }
+            .buttonStyle(Pressable(scale: 0.98))
+        }
+        if look.logoVideo != nil {
+            trimGroup
+        }
+        if look.mode == .image, look.hasLogo {
+            frameGroup
         }
         if look.mode != .normal {
             ReGroup(title: "Size", hint: nil) {
@@ -543,6 +616,67 @@ struct ReEditorSheet: View {
     }
 
     private func legacyKey(_ font: AlbumLook.TitleFont) -> String { font.rawValue.uppercased() }
+
+    /// the clip's length for the trim handles: what YouTube said, else a minute
+    private var clipLength: Double { look.logoLength > 1 ? look.logoLength : 60 }
+
+    private var trimGroup: some View {
+        let length = clipLength
+        let end = look.logoTrimEnd ?? length
+        return ReGroup(title: "Trim", hint: "Loop just part of the clip: \(Song.clock(look.logoTrimStart)) to \(Song.clock(end))") {
+            Text("Start").font(.inter(12, .semibold)).foregroundStyle(.white.opacity(0.6))
+            ReSlider(value: look.logoTrimStart, range: 0...length, began: pushUndo) { v in
+                live {
+                    $0.logoTrimStart = min(v, ($0.logoTrimEnd ?? length) - 0.5)
+                }
+            }
+            Text("End").font(.inter(12, .semibold)).foregroundStyle(.white.opacity(0.6))
+            ReSlider(value: end, range: 0...length, began: pushUndo) { v in
+                live {
+                    let next = max(v, $0.logoTrimStart + 0.5)
+                    $0.logoTrimEnd = next >= length - 0.1 ? nil : next
+                }
+            }
+            Button {
+                apply {
+                    $0.logoVideo = nil
+                    $0.logoTrimStart = 0
+                    $0.logoTrimEnd = nil
+                    if $0.imageFile == nil { $0.mode = .normal }
+                }
+            } label: {
+                ReRow(icon: "trash", text: "Remove the clip", danger: true)
+            }
+            .buttonStyle(Pressable(scale: 0.98))
+        }
+    }
+
+    private var frameGroup: some View {
+        ReGroup(title: "Frame", hint: "Crop the logo into a thin strip, like a game's cut-in") {
+            HStack(spacing: 6) {
+                ForEach(AlbumLook.LogoFrame.allCases, id: \.self) { f in
+                    let on = look.logoFrame == f
+                    Button { apply { $0.logoFrame = f } } label: {
+                        Text(f.label).font(.inter(13, .bold))
+                            .foregroundStyle(on ? Color.black : Color.white.opacity(0.75))
+                            .frame(maxWidth: .infinity).frame(height: 36)
+                            .background(Capsule().fill(on ? Color.white : Color.white.opacity(0.08)))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            if look.logoFrame != .none {
+                Text("Thickness").font(.inter(12, .semibold)).foregroundStyle(.white.opacity(0.6))
+                ReSlider(value: look.frameThickness, range: 0.25...1, began: pushUndo) { v in live { $0.frameThickness = v } }
+                Text("Zoom").font(.inter(12, .semibold)).foregroundStyle(.white.opacity(0.6))
+                ReSlider(value: look.frameZoom, range: 1...3, began: pushUndo) { v in live { $0.frameZoom = v } }
+                Text("Left and right").font(.inter(12, .semibold)).foregroundStyle(.white.opacity(0.6))
+                ReSlider(value: look.frameX, range: -1...1, began: pushUndo) { v in live { $0.frameX = v } }
+                Text("Up and down").font(.inter(12, .semibold)).foregroundStyle(.white.opacity(0.6))
+                ReSlider(value: look.frameY, range: -1...1, began: pushUndo) { v in live { $0.frameY = v } }
+            }
+        }
+    }
 }
 
 /// the live preview: a small album page with the artwork, the fade, the title, a song and the Play button
@@ -557,7 +691,7 @@ struct ReEditorPreview: View {
         ZStack(alignment: .bottomLeading) {
             page
             Group {
-                if look.artFile != nil {
+                if look.hasOwnArt {
                     ReArtwork(look: look)
                 } else if let cover {
                     Image(uiImage: cover).resizable().scaledToFill()

@@ -38,14 +38,30 @@ extension AlbumLook {
     }
 }
 
-/// your own artwork for the page: a still or a GIF, cropped to fill or shown whole on a soft blurred copy of itself
+/// your own artwork for the page: a still, a GIF, a YouTube clip or a song's moving cover loop, cropped to fill or shown
+/// whole on a soft blurred copy of itself
 struct ReArtwork: View {
     let look: AlbumLook
 
     private var extras: AlbumExtras { AlbumExtras.shared }
 
     var body: some View {
-        if look.artMoving, let data = extras.mediaData(look.artFile) {
+        if let id = look.artVideo {
+            if look.artFill {
+                ReClipLayer(videoId: id, fill: true)
+            } else {
+                ZStack {
+                    AsyncImage(url: ReClipStreams.still(id)) { phase in
+                        if case .success(let image) = phase { image.resizable().scaledToFill() } else { Color.black }
+                    }
+                    .scaleEffect(1.3)
+                    .blur(radius: 30)
+                    ReClipLayer(videoId: id, fill: false)
+                }
+            }
+        } else if let song = look.artLoop {
+            ReLoopArt(song: song, fill: true)
+        } else if look.artMoving, let data = extras.mediaData(look.artFile) {
             if look.artFill {
                 AnimatedPicture(data: data, key: "art-\(look.artFile ?? "")")
             } else {
@@ -139,4 +155,46 @@ struct ReDrift: ViewModifier {
 
 extension View {
     func reDrift(_ on: Bool) -> some View { modifier(ReDrift(on: on)) }
+}
+
+/// Frame: a logo (picture, GIF or clip) cropped into a thin band, straight or slanted like a game's cut-in. Zoom and
+/// the two position sliders pick which part of the logo shows through.
+struct ReCutIn<Content: View>: View {
+    let look: AlbumLook
+    let height: CGFloat
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        let band = height * min(max(look.frameThickness, 0.25), 1)
+        let zoom = min(max(look.frameZoom, 1), 3)
+        let slant = look.logoFrame == .slant
+        GeometryReader { geo in
+            let width = geo.size.width
+            content()
+                .frame(width: width, height: height)
+                .scaleEffect(zoom)
+                // -1 shows the left (or top) edge, 1 the right (or bottom)
+                .offset(x: -look.frameX * width * (zoom - 1) / 2, y: -look.frameY * height * zoom / 2)
+                .frame(width: width, height: band)
+                .clipShape(ReStripShape(slant: slant))
+        }
+        .frame(height: band)
+        .overlay(ReStripShape(slant: slant).stroke(Color.white.opacity(0.55), lineWidth: 1.5))
+    }
+}
+
+/// the cut-in's outline: a plain band, or one leaning forward
+struct ReStripShape: Shape {
+    let slant: Bool
+
+    func path(in rect: CGRect) -> Path {
+        let lean = slant ? min(rect.height * 0.7, rect.width * 0.2) : 0
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX + lean, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX - lean, y: rect.maxY))
+        path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
+        path.closeSubpath()
+        return path
+    }
 }
