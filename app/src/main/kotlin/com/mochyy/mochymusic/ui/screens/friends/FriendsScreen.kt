@@ -1221,6 +1221,7 @@ private fun FriendRow(friend: Friend, onOpen: (Friend) -> Unit) {
                 Text(name, style = Body.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                 if (friend.profile.badge == "owner") com.mochyy.mochymusic.ui.screens.profile.OwnerMark(16.dp, Modifier.padding(start = 5.dp))
             }
+            if (friend.profile.badge == "owner") com.mochyy.mochymusic.ui.screens.profile.OwnerTag(Modifier.padding(top = 3.dp, bottom = 2.dp))
             if (listening) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     EqualizerBars(Modifier.padding(end = 6.dp).size(width = 11.dp, height = 10.dp))
@@ -1598,7 +1599,7 @@ private fun FriendSheet(friendId: String, onBlend: () -> Unit, onDismiss: () -> 
             )
         }
         Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.fillMaxWidth()) {
-            Box(Modifier.weight(1f)) {
+            Column(Modifier.weight(1f)) {
                 ProfileName(
                     name = name,
                     handle = friend.profile.username,
@@ -1612,6 +1613,7 @@ private fun FriendSheet(friendId: String, onBlend: () -> Unit, onDismiss: () -> 
                     statusColor = if (status == "offline") Faint else statusColor(status),
                     colors = heroColors,
                 )
+                if (friend.profile.badge == "owner") com.mochyy.mochymusic.ui.screens.profile.OwnerTag(Modifier.padding(top = 6.dp))
             }
             // pings from just this friend on or off
             val isMuted = friendId in muted

@@ -4,7 +4,13 @@
 
 package com.mochyy.mochymusic.ui.screens.profile
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -105,4 +111,27 @@ fun OwnerMark(size: Dp, modifier: Modifier = Modifier) {
                 }
             },
     )
+}
+
+/** the title friends see by the owner's name: the seal plus "Owner of Re:Play", in a little gold pill */
+@Composable
+fun OwnerTag(modifier: Modifier = Modifier) {
+    val gold = Color(0xFFFFD36B)
+    androidx.compose.foundation.layout.Row(
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+        modifier = modifier
+            .then(Modifier.clip(androidx.compose.foundation.shape.CircleShape))
+            .background(gold.copy(alpha = 0.14f))
+            .padding(start = 4.dp, end = 9.dp, top = 3.dp, bottom = 3.dp),
+    ) {
+        OwnerMark(14.dp)
+        Spacer(Modifier.width(5.dp))
+        androidx.compose.material3.Text(
+            "Owner of Re:Play",
+            color = gold,
+            fontSize = 11.sp,
+            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+            maxLines = 1,
+        )
+    }
 }
