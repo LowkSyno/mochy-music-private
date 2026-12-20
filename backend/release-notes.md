@@ -1,10 +1,7 @@
-Act 3, Update 11: your profile is yours now 🪪✨
+Update 11.0.1: friends show up again 🟢
 
-- New Showcase tab in Edit profile: pick up to 10 favorite songs, a bio, and a profile song.
-- Profile song: choose where it starts and how long it plays (10 to 30 seconds). It plays when friends open your profile, with a mute button, and your music picks back up after.
-- Achievements: 14 medals in bronze, silver, gold and holo, earned from your listening, likes and friends.
-- Animated name colors (Sunset, Ocean, Neon, Aurora, Fire, Rainbow, Holo, Royal), each unlocked by an achievement.
-- Friend profiles now show the real ID card: it tilts, leans and flips over to show their best badges and bio.
-- Friends see your favorites, badges and name style on your profile.
+- Fixed friends always showing as offline on some Androids. Online dots, "Listening" and Play along work again, iPhone friends included.
+- Fixed "friends since" dates not showing on the same phones.
+- Everything from Update 11 is still here: profile showcase, profile song, achievements, animated names and the real ID card.
 
-Re:Play is built on top of Mochy, the open source player by realidkroo: github.com/realidkroo/mochy-music
+Re:Play started life as a fork of Mochy Music, made by realidkroo — github.com/realidkroo/mochy-music
