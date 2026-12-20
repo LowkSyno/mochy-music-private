@@ -116,21 +116,60 @@ actor YouTube {
         return connection
     }
 
-    private var region: String {
+    /// Settings → Playback → Music region: the country YouTube picks songs, charts and Home for. Auto is the phone's
+    static let regionKey = "rp.musicRegion"
+    /// Settings → Playback → Results language: English (what the app always asked for) or the phone's own
+    static let languageKey = "rp.musicLanguage"
+
+    static var phoneRegion: String {
         let code = Locale.current.region?.identifier ?? "US"
         return code.count == 2 ? code : "US"
     }
 
+    private var region: String {
+        let picked = UserDefaults.standard.string(forKey: YouTube.regionKey) ?? ""
+        return picked.count == 2 ? picked.uppercased() : YouTube.phoneRegion
+    }
+
+    private var language: String {
+        guard UserDefaults.standard.string(forKey: YouTube.languageKey) == "phone",
+              let code = Locale.current.language.languageCode?.identifier, !code.isEmpty else { return "en" }
+        return code
+    }
+
+    /// the client that last gave a working link: tried first next time, so a song doesn't wait through clients that
+    /// keep failing where you are
+    private var lastGoodClient: String?
+
+    /// Proxy → "Only for blocked songs": a second connection through the proxy, for those songs alone
+    private var standbyConnection: URLSession?
+    private var standbyStamp = ""
+
+    private var standbySession: URLSession? {
+        guard let config = AppProxy.standby else { return nil }
+        let stamp = AppProxy.stamp
+        if standbyConnection == nil || stamp != standbyStamp {
+            standbyConnection?.finishTasksAndInvalidate()
+            let setup = AppProxy.configuration(config)
+            setup.timeoutIntervalForRequest = 15
+            standbyConnection = URLSession(configuration: setup)
+            standbyStamp = stamp
+        }
+        return standbyConnection
+    }
+
     // MARK: - requests
 
-    private func post(_ endpoint: String, client: Client, body: [String: Any], signed: Bool = false) async throws -> J {
+    private func post(_ endpoint: String, client: Client, body: [String: Any], signed: Bool = false, viaProxy: Bool = false) async throws -> J {
         var context: [String: Any] = [
             "clientName": client.name,
             "clientVersion": client.version,
-            "hl": "en",
+            "hl": language,
             "gl": region,
         ]
         for (key, value) in client.extra { context[key] = value }
+        // the visitor id belongs to this phone's own address, not the proxy's
+        let visitorData = viaProxy ? nil : self.visitorData
         if let visitorData { context["visitorData"] = visitorData }
         var payload = body
         payload["context"] = ["client": context]
@@ -159,11 +198,13 @@ actor YouTube {
             request.setValue("https://music.youtube.com", forHTTPHeaderField: "X-Origin")
         }
 
-        let (data, response) = try await session.data(for: request)
+        let connection: URLSession
+        if viaProxy, let standby = standbySession { connection = standby } else { connection = session }
+        let (data, response) = try await connection.data(for: request)
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard code == 200 else { throw YouTubeError.http(code) }
         let json = J(data: data)
-        if !signed, visitorData == nil, let visitor = json["responseContext"]["visitorData"].string, !visitor.isEmpty {
+        if !signed, !viaProxy, self.visitorData == nil, let visitor = json["responseContext"]["visitorData"].string, !visitor.isEmpty {
             visitorData = visitor
         }
         return json
@@ -502,6 +543,38 @@ actor YouTube {
     static var bestQuality: Bool { UserDefaults.standard.object(forKey: bestQualityKey) as? Bool ?? true }
 
     func stream(for videoId: String, skipping: Set<String> = []) async throws -> Stream {
+        do {
+            return try await streamDirect(for: videoId, skipping: skipping)
+        } catch YouTubeError.noStream(let reason) where YouTube.isRegionBlock(reason) && AppProxy.standby != nil {
+            // blocked where you are: this one song goes through your proxy (Proxy → Only for blocked songs)
+            await AppLog.note("blocked in this country, asking through the proxy")
+            var proxied = try await streamOnce(for: videoId, skipping: [], viaProxy: true)
+            proxied.proxied = true
+            return proxied
+        }
+    }
+
+    /// "The uploader has not made this video available in your country" and friends
+    static func isRegionBlock(_ reason: String) -> Bool {
+        let text = reason.lowercased()
+        return text.contains("country") || text.contains("your region") || text.contains("not available in your")
+            || text.contains("isn't available in") || text.contains("is not available in")
+    }
+
+    /// Another upload of the same song (the artist's own channel, a Topic upload or the music video), for when the one
+    /// you picked is blocked where you are. Strict on title and artist: a different song would be worse than none.
+    func otherUpload(of song: Song) async -> Song? {
+        let query = "\(song.title) \(song.artist)"
+        var pool = (try? await search(query)) ?? []
+        pool += (try? await searchVideos(query)) ?? []
+        return pool.first { candidate in
+            candidate.id != song.id
+                && CanvasSources.sameSong(candidate.title, wanted: song.title)
+                && (song.artist.isEmpty || CanvasSources.sameArtist(candidate.artist, wanted: song.artist))
+        }
+    }
+
+    private func streamDirect(for videoId: String, skipping: Set<String>) async throws -> Stream {
         if YouTube.bestQuality, YouTubeKeychain.read() != nil,
            let stream = try? await streamOnce(for: videoId, skipping: skipping, signed: true) {
             return stream
@@ -529,10 +602,16 @@ actor YouTube {
         return text.contains("not a bot") || text.contains("confirm you")
     }
 
-    private func streamOnce(for videoId: String, skipping: Set<String>, signed: Bool = false) async throws -> Stream {
+    private func streamOnce(for videoId: String, skipping: Set<String>, signed: Bool = false, viaProxy: Bool = false) async throws -> Stream {
         var reason = "This song can't be played right now"
         var sawBotCheck = false
-        for client in Client.playback where !skipping.contains(client.tag) {
+        var sawRegionBlock = false
+        // the client that worked last time goes first
+        var order = Client.playback
+        if let good = lastGoodClient, let i = order.firstIndex(where: { $0.tag == good }), i > 0 {
+            order.insert(order.remove(at: i), at: 0)
+        }
+        for client in order where !skipping.contains(client.tag) {
             // the sign-in cookies only belong on music.youtube.com
             if signed && !client.musicOrigin { continue }
             if client.musicOrigin { await ensureVisitorId() }
@@ -541,11 +620,12 @@ actor YouTube {
                     "videoId": videoId,
                     "contentCheckOk": true,
                     "racyCheckOk": true,
-                ], signed: signed)
+                ], signed: signed, viaProxy: viaProxy)
                 let status = json["playabilityStatus"]["status"].string ?? ""
                 guard status == "OK" else {
                     reason = json["playabilityStatus"]["reason"].string ?? reason
                     if YouTube.isBotCheck(reason) { sawBotCheck = true }
+                    if YouTube.isRegionBlock(reason) { sawRegionBlock = true }
                     await AppLog.note("\(client.tag) said \(status): \(reason)")
                     continue
                 }
@@ -558,12 +638,14 @@ actor YouTube {
                 let length = YouTube.realLength(of: best, in: json)
                 // the iPhone client's direct links can be refused without extra tokens; its HLS ones play fine
                 // with a proxy on, a one-file song is wanted: only those can be sent through it
-                if client.name == "IOS", let hls, !AppProxy.isOn {
+                if client.name == "IOS", let hls, !AppProxy.isOn, !viaProxy {
                     let audioOnly = await audioPlaylist(in: hls, userAgent: client.userAgent)
+                    lastGoodClient = client.tag
                     return Stream(url: audioOnly ?? hls, userAgent: client.userAgent, client: client.tag, isHLS: true, length: length,
                                   quality: "AAC")
                 }
                 if let link = best?["url"].string, let url = URL(string: YouTube.withPlaybackNonce(link)) {
+                    if !viaProxy { lastGoodClient = client.tag }
                     return Stream(url: url, userAgent: client.userAgent, client: client.tag, length: length,
                                   quality: YouTube.qualityLabel(of: best))
                 }
@@ -579,6 +661,8 @@ actor YouTube {
             }
         }
         if sawBotCheck && !YouTube.isBotCheck(reason) { reason = "Sign in to confirm you’re not a bot" }
+        // one client saying "not in your country" is the real reason, even when a later one just failed
+        if sawRegionBlock && !YouTube.isRegionBlock(reason) { reason = "This song isn't available in your country" }
         throw YouTubeError.noStream(reason)
     }
 

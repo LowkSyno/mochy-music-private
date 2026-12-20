@@ -47,6 +47,11 @@ private struct HeroBackground: View {
                 }
             }
         }
+        // the lights spill past the card's edges before it's clipped; they must never catch a tap meant for the
+        // search field, tabs or cards around it (that's what made the Library feel dead)
+        .clipped()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
         .onAppear {
             guard !smooth else { return }
             withAnimation(.linear(duration: 9).repeatForever(autoreverses: true)) { drift = true }
@@ -58,6 +63,7 @@ private struct HeroEdge: ViewModifier {
     func body(content: Content) -> some View {
         content
             .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 30, style: .continuous)
                     .strokeBorder(LinearGradient(colors: [.white.opacity(0.28), .white.opacity(0.04), .white.opacity(0.18)],
@@ -130,6 +136,7 @@ struct SettingsHero: View {
                     .lineLimit(1)
                     .fixedSize()
                     .offset(x: 60, y: -6)
+                    .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
         }

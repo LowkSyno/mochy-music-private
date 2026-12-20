@@ -16,6 +16,9 @@ enum AppProxy {
     static let userKey = "rp.proxy.user"
     /// bumped on every change, so open connections are rebuilt without a restart
     static let versionKey = "rp.proxy.version"
+    /// "Only for blocked songs": everything goes straight out (fast), and only a song YouTube won't play in your
+    /// country is asked for, and played, through the proxy
+    static let onlyBlockedKey = "rp.proxy.onlyBlocked"
 
     enum Kind: String, CaseIterable, Identifiable {
         case http, socks
@@ -54,8 +57,50 @@ enum AppProxy {
                       password: ProxyKeychain.read() ?? "")
     }
 
-    static var isOn: Bool {
+    /// switched on with a usable address, in either mode
+    static var enabled: Bool {
         UserDefaults.standard.bool(forKey: onKey) && parse(UserDefaults.standard.string(forKey: addressKey) ?? "") != nil
+    }
+
+    static var onlyBlocked: Bool { UserDefaults.standard.object(forKey: onlyBlockedKey) as? Bool ?? true }
+
+    /// everything goes through the proxy
+    static var isOn: Bool { enabled && !onlyBlocked }
+
+    /// the proxy waiting for blocked songs only; nil when it's off or sending everything
+    static var standby: Config? { enabled && onlyBlocked ? saved() : nil }
+
+    /// what a pasted link says: "socks5://user:pass@host:1080", "http://host:8080", or just "host:port"
+    struct Link {
+        var address: String
+        var kind: Kind?
+        var user: String?
+        var password: String?
+    }
+
+    static func link(_ text: String) -> Link? {
+        let raw = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let hostPort = parse(raw) else { return nil }
+        var kind: Kind?
+        var rest = raw
+        if let scheme = raw.range(of: "://") {
+            let name = raw[..<scheme.lowerBound].lowercased()
+            if name.hasPrefix("socks") { kind = .socks } else if name.hasPrefix("http") { kind = .http }
+            rest = String(raw[scheme.upperBound...])
+        }
+        var user: String?
+        var password: String?
+        if let at = rest.lastIndex(of: "@") {
+            let login = rest[..<at]
+            if let colon = login.firstIndex(of: ":") {
+                user = String(login[..<colon]).removingPercentEncoding
+                password = String(login[login.index(after: colon)...]).removingPercentEncoding
+            } else {
+                user = String(login).removingPercentEncoding
+            }
+        }
+        let host = hostPort.host.contains(":") ? "[\(hostPort.host)]" : hostPort.host
+        return Link(address: "\(host):\(hostPort.port)", kind: kind, user: user, password: password)
     }
 
     /// what's in use now, nil when it's off
@@ -63,7 +108,7 @@ enum AppProxy {
 
     /// changes whenever the proxy does
     static var stamp: String {
-        "\(isOn)-\(UserDefaults.standard.integer(forKey: versionKey))"
+        "\(isOn)-\(onlyBlocked)-\(UserDefaults.standard.integer(forKey: versionKey))"
     }
 
     static func changed() {
@@ -105,7 +150,7 @@ enum AppProxy {
 
     /// the song for the player: through the proxy when it's on (a one-file song only), else straight from YouTube
     static func asset(for stream: Stream) -> AVURLAsset {
-        if isOn, !stream.isHLS, let config = current {
+        if isOn || stream.proxied, !stream.isHLS, let config = saved() {
             return ProxiedAudio.asset(for: stream.url, userAgent: stream.userAgent, config: config)
         }
         return AVURLAsset(url: stream.url, options: ["AVURLAssetHTTPHeaderFieldsKey": ["User-Agent": stream.userAgent]])

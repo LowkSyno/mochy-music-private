@@ -7,6 +7,8 @@ struct ProxySettingsView: View {
     @AppStorage(AppProxy.addressKey) private var address = ""
     @AppStorage(AppProxy.kindKey) private var kindName = AppProxy.Kind.http.rawValue
     @AppStorage(AppProxy.userKey) private var user = ""
+    @AppStorage(AppProxy.onlyBlockedKey) private var onlyBlocked = true
+    @State private var pasted = ""
     @State private var password = ProxyKeychain.read() ?? ""
     @State private var checking = false
     @State private var result: String?
@@ -20,10 +22,21 @@ struct ProxySettingsView: View {
 
     var body: some View {
         SettingsPage(title: "Proxy", searchable: false) {
-            SettingsGroupCard(note: "Sends YouTube through another server, for when YouTube Music isn't in your country or your network blocks it. You need your own proxy: a paid one or your own server. Search, pages and the songs all go through it, so a slow proxy means slower songs. Music videos skip it.") {
+            SettingsGroupCard(note: "Sends YouTube through another server, for when YouTube Music isn't in your country or your network blocks it. You need your own proxy: a paid one or your own server. Music videos skip it.") {
                 SettingsToggleRow(icon: "network", title: "Use a proxy",
                                   detail: valid ? nil : "Add the address first",
                                   isOn: Binding(get: { on && valid }, set: { on = $0 && valid; AppProxy.changed() }))
+            }
+            SettingsGroupCard(label: "What goes through it", note: onlyBlocked
+                ? "Fastest: everything comes straight from YouTube, and only a song that's blocked in your country goes through the proxy."
+                : "Search, Home and every song go through the proxy. Use this when YouTube Music doesn't open at all where you are. A slow proxy means slower songs.") {
+                SettingsMenuRow(icon: "arrow.triangle.branch", title: "Use it for", selection: Binding(
+                    get: { onlyBlocked },
+                    set: { onlyBlocked = $0; AppProxy.changed() }
+                ), options: [SettingsOption(label: "Blocked songs only", value: true), SettingsOption(label: "Everything", value: false)])
+            }
+            SettingsGroupCard(label: "Quick setup", note: "Paste the link your proxy gave you, like socks5://name:password@1.2.3.4:1080. The address, type and login fill in by themselves.") {
+                fieldRow("Paste a link", text: $pasted, prompt: "socks5:// or http://", keyboard: .URL)
             }
             SettingsGroupCard(label: "Server") {
                 field("Address", text: $address, prompt: "1.2.3.4:8080", keyboard: .URL)
@@ -45,6 +58,15 @@ struct ProxySettingsView: View {
                 }
                 .disabled(!valid || checking)
             }
+        }
+        .onChange(of: pasted) { _, text in
+            guard let link = AppProxy.link(text) else { return }
+            address = link.address
+            if let kind = link.kind { kindName = kind.rawValue }
+            if let name = link.user { user = name }
+            if let secret = link.password { password = secret }
+            pasted = ""
+            Haptics.tap()
         }
         .onChange(of: address) { _, _ in saved() }
         .onChange(of: kindName) { _, _ in saved() }
@@ -72,7 +94,7 @@ struct ProxySettingsView: View {
             switch outcome {
             case .success(let ms):
                 worked = true
-                result = "It works. Google answered through it in \(ms) ms."
+                result = ms < 400 ? "It works, and it's quick: \(ms) ms." : ms < 1200 ? "It works: \(ms) ms. Songs may take a moment longer to start." : "It works, but it's slow (\(ms) ms). Blocked songs only keeps the rest fast."
             case .failure(let error):
                 worked = false
                 result = "That didn't work: \(error.localizedDescription)"

@@ -472,7 +472,29 @@ final class Player {
             prefetchNext()
         } catch {
             guard !Task.isCancelled, current?.id == song.id else { return }
-            failed(song, because: error.localizedDescription)
+            let reason = error.localizedDescription
+            // blocked where you are: play another upload of the same song instead (the artist's channel, a Topic
+            // upload or the music video), before giving up on it
+            if YouTube.isRegionBlock(reason), !triedClients.contains("other-upload") {
+                triedClients.insert("other-upload")
+                AppLog.note("\(song.id) is blocked in this country, looking for another upload")
+                if let other = await YouTube.shared.otherUpload(of: song),
+                   let stream = try? await YouTube.shared.stream(for: other.id) {
+                    guard !Task.isCancelled, current?.id == song.id else { return }
+                    streams[song.id] = (stream, Date())
+                    triedClients.insert(stream.client)
+                    attach(stream, for: song)
+                    Toaster.shared.show("Played another upload", detail: "The first one is blocked where you live", icon: "globe")
+                    prefetchNext()
+                    return
+                }
+                guard !Task.isCancelled, current?.id == song.id else { return }
+                failed(song, because: AppProxy.enabled
+                    ? "Blocked where you live, and no other upload plays"
+                    : "Blocked where you live. Settings → Playback → Proxy can help")
+                return
+            }
+            failed(song, because: reason)
         }
     }
 

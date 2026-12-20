@@ -41,6 +41,7 @@ struct SettingsView: View {
         .init(title: "Import from a playlist link", group: .integrations),
         .init(title: "Sign in to Spotify", group: .integrations), .init(title: "Spotify Canvas", group: .integrations),
         .init(title: "Sign in to YouTube Music", group: .integrations), .init(title: "Best quality", group: .playback), .init(title: "Crossfade", group: .playback), .init(title: "Proxy", group: .playback),
+        .init(title: "Music region", group: .playback), .init(title: "Results language", group: .playback),
         .init(title: "Download songs I like", group: .downloads), .init(title: "Downloaded songs", group: .downloads),
         .init(title: "Shake to report a bug", group: .help), .init(title: "Report a bug", group: .help),
         .init(title: "Version", group: .about), .init(title: "Credits", group: .about), .init(title: "Mochy Music", group: .about),
@@ -798,6 +799,8 @@ struct SettingsGroupPage: View {
     @AppStorage(PlaybackPrefs.rememberQueueKey) private var rememberQueue = true
     @AppStorage(PlaybackPrefs.keepShuffleKey) private var keepShuffle = false
     @AppStorage(YouTube.bestQualityKey) private var bestQuality = true
+    @AppStorage(YouTube.regionKey) private var musicRegion = ""
+    @AppStorage(YouTube.languageKey) private var musicLanguage = ""
     @AppStorage(Crossfade.secondsKey) private var crossfadeSeconds = 0.0
     @State private var showReport = false
     @State private var pickedPhoto: PhotosPickerItem?
@@ -927,7 +930,13 @@ struct SettingsGroupPage: View {
             SettingsToggleRow(icon: "speaker.wave.2", title: "Play alongside other apps", isOn: $playAlongside)
             SettingsToggleRow(icon: "headphones", title: "Resume on Bluetooth", detail: "Earbuds or the car connect, music plays", isOn: $resumeOnBluetooth)
             SettingsToggleRow(icon: "speaker.slash", title: "Pause when muted", detail: "Volume to zero pauses, turn it up to play", isOn: $pauseWhenMuted)
-            SettingsLinkRow(icon: "network", title: "Proxy", detail: "For countries YouTube Music isn't in") { ProxySettingsView() }
+        }
+        SettingsGroupCard(label: "Where you listen", note: "Music region picks the country YouTube shows songs, charts and Home for. A song blocked where you live plays from another upload when there is one, or through your proxy if you set one up for blocked songs.") {
+            SettingsLinkRow(icon: "globe", title: "Music region", detail: MusicRegion.label(musicRegion)) { MusicRegionPage() }
+            SettingsMenuRow(icon: "character.bubble", title: "Results language", selection: $musicLanguage,
+                            options: [SettingsOption(label: "English", value: ""), SettingsOption(label: "My phone's", value: "phone")])
+            SettingsLinkRow(icon: "network", title: "Proxy",
+                            detail: AppProxy.enabled ? (AppProxy.onlyBlocked ? "On for blocked songs" : "On for everything") : "Off") { ProxySettingsView() }
         }
         SettingsGroupCard(label: "Sound", note: "Best quality picks the highest bitrate YouTube has. Signed in to YouTube Music with Premium, that's 256k instead of 128k. The badge next to the song's name shows what you really get. 8D audio takes the song slowly round your head. Best on headphones.") {
             SettingsToggleRow(icon: "waveform", title: "Best quality", detail: "Highest bitrate YouTube offers", isOn: $bestQuality)

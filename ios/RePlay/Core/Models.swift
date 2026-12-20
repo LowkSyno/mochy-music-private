@@ -136,6 +136,8 @@ struct Stream {
     var length: Double? = nil
     /// what the player's badge says about the sound: "AAC 129k", "AAC", "FLAC Lossless", …
     var quality: String? = nil
+    /// asked for through the proxy (Proxy → Only for blocked songs), so the sound has to come through it too
+    var proxied = false
 }
 
 extension Array {
