@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 
 /// Re:Wrapped: a little story of your month (or all time), tap left/right, auto moves on.
@@ -6,7 +7,7 @@ struct WrappedView: View {
     @State private var key: String? = nil   // nil = all time
     @State private var page = 0
     @State private var progress: Double = 0
-    @State private var shareImage: UIImage?
+    @State private var shareBox: ShareBox?
 
     private let pageTime: Double = 6
     private let timer = Timer.publish(every: 0.05, on: .main, in: .common).autoconnect()
@@ -73,7 +74,7 @@ struct WrappedView: View {
             progress += 0.05 / pageTime
             if progress >= 1 { go(1) }
         }
-        .sheet(item: Binding(get: { shareImage.map(ShareBox.init) }, set: { if $0 == nil { shareImage = nil } })) { box in
+        .sheet(item: $shareBox) { box in
             WrappedShareSheet(image: box.image)
         }
     }
@@ -173,7 +174,7 @@ struct WrappedView: View {
                 Button {
                     let renderer = ImageRenderer(content: WrappedCard(summary: s))
                     renderer.scale = 3
-                    shareImage = renderer.uiImage
+                    if let image = renderer.uiImage { shareBox = ShareBox(image: image) }
                 } label: {
                     Label("Share", systemImage: "square.and.arrow.up")
                         .font(.inter(.headline)).frame(maxWidth: .infinity).padding(.vertical, 14)
