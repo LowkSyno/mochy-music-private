@@ -37,6 +37,7 @@ struct SearchView: View {
                 // Mochy's top: the big title, then a round search field
                 MochyPageHeader(title: "Search")
                     .padding(.horizontal, 24)
+                    .background(alignment: .topLeading) { SearchAura().allowsHitTesting(false) }
                 searchField
                     .padding(.horizontal, 24)
                     .padding(.top, 14)
@@ -83,10 +84,13 @@ struct SearchView: View {
                         Text(chip.rawValue)
                             .font(.inter(14, .semibold))
                             .tracking(-0.3)
-                            .foregroundStyle(on ? Theme.background : Theme.ink)
+                            .foregroundStyle(on ? Color.white : Theme.ink)
                             .padding(.horizontal, 16)
                             .frame(height: 34)
-                            .background(on ? Theme.ink : Theme.ink.opacity(0.08), in: Capsule())
+                            .background {
+                                if on { Capsule().fill(Theme.gradient).shadow(color: Theme.accent.opacity(0.4), radius: 8, y: 3) }
+                                else { Capsule().fill(Theme.ink.opacity(0.08)) }
+                            }
                     }
                     .buttonStyle(Pressable(scale: 0.94))
                 }
@@ -345,7 +349,8 @@ struct SearchView: View {
     private func seeAllSongs() { filter = .songs }
 
     private func sectionTitle(_ title: String, more: (() -> Void)? = nil) -> some View {
-        HStack(alignment: .firstTextBaseline) {
+        HStack(alignment: .center, spacing: 10) {
+            Capsule().fill(Theme.gradient).frame(width: 4, height: 18)
             Text(title)
                 .font(.inter(21, .bold))
                 .tracking(-0.8)
@@ -606,6 +611,9 @@ struct SearchView: View {
     /// Mochy's search field: a plain dark pill, no icon, a touch lighter while you type
     private var searchField: some View {
         HStack(spacing: 10) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 15, weight: .bold))
+                .foregroundStyle(fieldFocused ? AnyShapeStyle(Theme.gradient) : AnyShapeStyle(Theme.muted))
             TextField("", text: $query, prompt: Text("Search songs, artists, albums…").foregroundStyle(SettingsLook.placeholder))
                 .font(.inter(15, .medium))
                 .tracking(-0.3)
@@ -632,6 +640,8 @@ struct SearchView: View {
                        ? .look(UIColor(red: 0x1E / 255, green: 0x1E / 255, blue: 0x21 / 255, alpha: 1), .white)
                        : .look(UIColor(red: 0x14 / 255, green: 0x14 / 255, blue: 0x16 / 255, alpha: 1), .white),
                    lift: fieldFocused ? 0.1 : 0.05)
+        .overlay(Capsule().strokeBorder(Theme.gradient, lineWidth: 1.5).opacity(fieldFocused ? 0.9 : 0))
+        .shadow(color: Theme.accent.opacity(fieldFocused ? 0.35 : 0), radius: 16, y: 4)
         .animation(.easeOut(duration: 0.2), value: fieldFocused)
         .contentShape(Capsule())
         .onTapGesture { fieldFocused = true }
@@ -885,5 +895,25 @@ struct TopResultCard: View {
             .contentShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
         }
         .buttonStyle(Pressable(scale: 0.98))
+    }
+}
+
+
+/// Re:Play's slow drifting glow behind the Search title
+struct SearchAura: View {
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1 / 20)) { context in
+            let t = context.date.timeIntervalSinceReferenceDate
+            ZStack {
+                Circle().fill(Theme.accent.opacity(0.35))
+                    .frame(width: 220, height: 220)
+                    .offset(x: CGFloat(cos(t / 3)) * 40 - 20, y: CGFloat(sin(t / 4)) * 20 - 40)
+                Circle().fill(Color.purple.opacity(0.25))
+                    .frame(width: 180, height: 180)
+                    .offset(x: CGFloat(sin(t / 5)) * 60 + 140, y: CGFloat(cos(t / 3)) * 18 - 50)
+            }
+            .blur(radius: 60)
+        }
+        .frame(height: 120)
     }
 }
