@@ -29,6 +29,17 @@ actor MovingCoverFiles {
         config.allowsConstrainedNetworkAccess = false
         config.allowsExpensiveNetworkAccess = false
         session = URLSession(configuration: config)
+        let cellular = URLSessionConfiguration.default
+        cellular.timeoutIntervalForRequest = 20
+        cellular.allowsConstrainedNetworkAccess = false
+        cellularSession = URLSession(configuration: cellular)
+    }
+
+    /// Settings → Lock Screen → Use mobile data: off keeps these 10-30 MB downloads to Wi-Fi
+    static let cellularKey = "rp.lockLoops.cellular"
+    private let cellularSession: URLSession
+    private var net: URLSession {
+        UserDefaults.standard.bool(forKey: Self.cellularKey) ? cellularSession : session
     }
 
     /// the cover as a video file on the phone, made once and kept; nil when it can't be made
@@ -49,7 +60,7 @@ actor MovingCoverFiles {
 
     /// a still picture, like the moving cover's first frame
     func picture(_ url: URL?) async -> UIImage? {
-        guard let url, let (data, response) = try? await session.data(from: url),
+        guard let url, let (data, response) = try? await net.data(from: url),
               (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
         return UIImage(data: data)
     }
@@ -83,7 +94,7 @@ actor MovingCoverFiles {
         var fine = true
         for piece in pieces {
             guard !Task.isCancelled,
-                  let (data, response) = try? await session.data(from: piece.url),
+                  let (data, response) = try? await net.data(from: piece.url),
                   (response as? HTTPURLResponse)?.statusCode == 200 else { fine = false; break }
             written += data.count
             guard written <= biggest, (try? handle.write(contentsOf: data)) != nil else { fine = false; break }
@@ -124,7 +135,7 @@ actor MovingCoverFiles {
     }
 
     private func text(_ url: URL) async -> String? {
-        guard let (data, response) = try? await session.data(from: url),
+        guard let (data, response) = try? await net.data(from: url),
               (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
         return String(data: data, encoding: .utf8)
     }

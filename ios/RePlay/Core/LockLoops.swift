@@ -91,6 +91,10 @@ actor LockLoops {
                 // saved now, so the Lock Screen has it straight away even when it's locked
                 if let link = apple.tall { _ = await MovingCoverFiles.shared.file(for: link) }
                 if let link = apple.square { _ = await MovingCoverFiles.shared.file(for: link) }
+                // and cut to the Lock Screen's exact shapes, so it still moves once the phone is locked
+                if let link = apple.tall ?? apple.square, existing(Self.canvasKey(link)) == nil {
+                    _ = await loop(for: song, canvas: link)
+                }
                 continue
             }
             guard !Task.isCancelled, let canvas = await CanvasSources.shared.find(for: song) else { continue }

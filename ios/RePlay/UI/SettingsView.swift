@@ -794,6 +794,7 @@ struct SettingsGroupPage: View {
     @AppStorage(Player.movingCoversKey) private var movingCovers = true
     @AppStorage(PlayerView.oneHandKey) private var oneHandPlayer = false
     @AppStorage(LockLoops.onKey) private var lockLoops = true
+    @AppStorage(MovingCoverFiles.cellularKey) private var lockCellular = false
     @AppStorage(AmbientLightView.key) private var ambientLight = true
     @AppStorage(AmbientLightView.breatheKey) private var ambientBreathe = true
     @AppStorage(AmbientLightView.dimPausedKey) private var ambientDimPaused = true
@@ -983,6 +984,8 @@ struct SettingsGroupPage: View {
             SettingsGroupCard(label: "Moving wallpaper",
                               note: "While a song plays, your Lock Screen moves with the song's real canvas: the album's moving cover, or its Spotify or Tidal canvas. A song with none keeps its still cover. Made on your iPhone while Re:Play is open, the next songs ahead of time, so they're ready once it's locked. Starts from the next song; off in Low Power Mode.") {
                 SettingsToggleRow(icon: "sparkles", title: "Moving Lock Screen", isOn: $lockLoops)
+                SettingsToggleRow(icon: "antenna.radiowaves.left.and.right", title: "Use mobile data", detail: "Apple moving covers are 10-30 MB each", isOn: $lockCellular)
+                SettingsLinkRow(icon: "stethoscope", title: "Canvas check", detail: "Why it's moving or not") { LockCanvasCheckView() }
             }
         }
         SettingsGroupCard(label: "Player", note: movingCoversNote) {
