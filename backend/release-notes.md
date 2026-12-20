@@ -1,6 +1,8 @@
-Act 2, part 6: the whole picture, and the mini bar stays put 🖼️
+Act 2, part 7: tap phones to add friends, cut-in strips, and a steadier search 📲
 
-- Artwork that isn't square (a wide banner, a tall poster, a big video) now shows in full instead of getting cropped. The page fills the space around it with a soft blurred copy so it still melts in. Want it to fill the space instead? Turn off Whole picture in the ReEditor's Artwork tab.
-- The mini player comes back whenever you pick a song from an album or list, so it can't stay hidden until you restart the app. A swipe on the player that got cut off halfway can't freeze it in place anymore either.
+- Tap to add friends: open Friends, tap Add, then "Tap phones to add me" and hold the backs of your phones together. Their Re:Play sends you a friend request right away. Needs NFC on both phones.
+- Cut-in strips for your album pages, like a game's character flash: the new Cut-in button finds one on YouTube and turns it into a thin moving strip. Frame crops any logo into a strip; pick its shape, width and zoom, and drag or pinch to choose the part that shows.
+- No green: a new Blend in option that makes a green screen see-through, so a cut-in filmed on green sits right on your artwork (Android 13 and up).
+- Search no longer crashes when a list gets the same song, artist or person twice while you scroll.
 
-Re:Play is built on top of Mochy (github.com/realidkroo/mochy-music), made by realidkroo
+Re:Play grew out of Mochy Music by realidkroo (github.com/realidkroo/mochy-music)
