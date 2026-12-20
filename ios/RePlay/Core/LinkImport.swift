@@ -75,7 +75,7 @@ enum LinkReader {
     private static let browser = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
 
     /// the most songs one import brings over
-    private static let most = 2000
+    static let most = 2000
 
     private static let spotifyPattern = #"(?:open\.spotify\.com/(?:intl-[a-zA-Z-]+/)?(?:embed/)?(?:user/[^/?#]+/)?|spotify:(?:user:[^:]+:)?)(playlist|album|track)[/:]([A-Za-z0-9]{22})"#
     private static let applePattern = #"(?:music|geo\.music|beta\.music|classical\.music|itunes)\.apple\.com/(?:([a-zA-Z]{2})/)?(playlist|album|song)/(?:[^/?#]+/)?(pl\.[A-Za-z0-9._-]+|\d+)"#
@@ -172,6 +172,10 @@ enum LinkReader {
         // guest pass its web player uses before anyone signs in, the way Android's Spotify module does it
         // Spotify locked the old guest-pass address in 2025, so the pass now comes from a hidden copy of its web player:
         // signed in when you've linked Spotify in Settings, else the same guest pass the web player starts with
+        // Spotify's own web player, the way Android reads it: the whole list, signed in or not
+        if kind == "playlist", let list = await SpotifyPages.playlist(id: id) {
+            return list
+        }
         if let token = await SpotifyLink.shared.accessToken(),
            let list = await spotifyAPI(kind: kind, id: id, token: token), !list.tracks.isEmpty {
             return list
@@ -722,6 +726,15 @@ extension LinkReader {
     // MARK: Spotify (the signed-in pass from Settings → Integrations)
 
     static func spotifyLists() async throws -> [AccountList] {
+        guard await SpotifyLink.shared.signedIn else { throw AccountImportError.signedOut("Spotify") }
+        // your library through Spotify's own web player; its public API stopped listing it
+        if let found = await SpotifyPages.library(), !found.isEmpty {
+            return [AccountList(id: "liked", name: "Liked Songs", detail: "Your likes", cover: nil, liked: true)]
+                + found.map { list in
+                    let detail = [list.count.map { "\($0) songs" }, list.owner].compactMap { $0 }.joined(separator: " · ")
+                    return AccountList(id: list.id, name: list.name, detail: detail, cover: list.cover.flatMap(URL.init(string:)))
+                }
+        }
         guard let token = await SpotifyLink.shared.accessToken() else { throw AccountImportError.signedOut("Spotify") }
         let liked = await spotifyJSON("\(spotifyAPIBase)/me/tracks?limit=1", token: token)
         if liked.code == 401 { throw AccountImportError.signedOut("Spotify") }
@@ -747,6 +760,11 @@ extension LinkReader {
     }
 
     static func spotifyRead(_ list: AccountList) async throws -> ImportedList {
+        if list.liked {
+            if let read = await SpotifyPages.liked() { return read }
+        } else if let read = await SpotifyPages.playlist(id: list.id) {
+            return read
+        }
         guard let token = await SpotifyLink.shared.accessToken() else { throw AccountImportError.signedOut("Spotify") }
         guard list.liked else {
             guard let read = await spotifyAPI(kind: "playlist", id: list.id, token: token) else {

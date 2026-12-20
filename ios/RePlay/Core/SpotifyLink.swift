@@ -242,6 +242,46 @@ enum SpotifyWeb {
         url = String(url || '');
         return url.indexOf('/api/token') >= 0 || url.indexOf('/get_access_token') >= 0;
       }
+      // the web player's own library and playlist queries (name, fingerprint, settings and headers), kept inside this
+      // hidden page so Re:Play can ask the same questions with another page number; nothing leaves the page
+      function keep(name, hash, vars, headers, base, post) {
+        if (!name || !hash) return;
+        window.__rpQ = window.__rpQ || {};
+        window.__rpQ[name] = { url: base, hash: hash, vars: vars || {}, headers: headers, post: post };
+      }
+      function headersOf(src) {
+        var h = {};
+        try {
+          if (src && typeof src.forEach === 'function') { src.forEach(function(v, k) { h[String(k).toLowerCase()] = v; }); }
+          else if (src) { for (var k in src) { h[String(k).toLowerCase()] = src[k]; } }
+        } catch (e) {}
+        return h;
+      }
+      function remember(url, init, input) {
+        try {
+          var u = new URL(url, location.href);
+          var method = String((init && init.method) || (input && input.method) || 'GET').toUpperCase();
+          var headers = headersOf((init && init.headers) || (input && input.headers));
+          var base = u.origin + u.pathname;
+          if (method === 'POST') {
+            var read = function(text) {
+              try {
+                var b = JSON.parse(text);
+                var p = b.extensions && b.extensions.persistedQuery;
+                keep(b.operationName, p && p.sha256Hash, b.variables, headers, base, true);
+              } catch (e) {}
+            };
+            if (init && typeof init.body === 'string') read(init.body);
+            else if (input && typeof input.clone === 'function') input.clone().text().then(read).catch(function() {});
+          } else {
+            var v = u.searchParams.get('variables');
+            var x = u.searchParams.get('extensions');
+            var ext = x ? JSON.parse(x) : {};
+            keep(u.searchParams.get('operationName'), ext.persistedQuery && ext.persistedQuery.sha256Hash,
+                 v ? JSON.parse(v) : {}, headers, base, false);
+          }
+        } catch (e) {}
+      }
       function post(text) {
         try {
           if (!text || String(text).charAt(0) !== '{') return;
@@ -254,6 +294,7 @@ enum SpotifyWeb {
           window.fetch = function(input, init) {
             var url = '';
             try { url = (typeof input === 'string') ? input : (input && input.url) ? input.url : String(input || ''); } catch (e) {}
+            if (url.indexOf('pathfinder') >= 0) remember(url, init, input);
             var promise = originalFetch.apply(this, arguments);
             if (wanted(url)) {
               try {
