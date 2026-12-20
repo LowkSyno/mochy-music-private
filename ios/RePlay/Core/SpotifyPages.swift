@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 import WebKit
 
 /// Reads Spotify the way its own web player does, the way Android's Spotify import does it. Spotify stopped answering
@@ -30,6 +31,7 @@ final class SpotifyPages: NSObject, WKScriptMessageHandler {
     }
 
     private var web: WKWebView?
+    static let desktopChrome = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36"
 
     // MARK: - what the import screens call
 
@@ -79,9 +81,21 @@ final class SpotifyPages: NSObject, WKScriptMessageHandler {
         }
         let web = WKWebView(frame: CGRect(x: 0, y: 0, width: 1280, height: 900),
                             configuration: SpotifyWeb.configuration(store: store, handler: self))
-        web.customUserAgent = SpotifyWeb.userAgent
+        // the same desktop Chrome on Windows that Android's import shows Spotify; it gets the full web player
+        web.customUserAgent = Self.desktopChrome
+        // iOS slows down a page that isn't on screen until it barely runs; tucked into the window, see-through and
+        // out of the way, it runs like a real web player
+        web.alpha = 0.01
+        web.isUserInteractionEnabled = false
+        let window = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows).first { $0.isKeyWindow }
+        if let window {
+            web.frame = CGRect(x: 0, y: window.bounds.height - 2, width: 1280, height: 900)
+            window.insertSubview(web, at: 0)
+        }
         self.web = web
         defer {
+            web.removeFromSuperview()
             web.stopLoading()
             web.configuration.userContentController.removeScriptMessageHandler(forName: SpotifyWeb.messageName)
             self.web = nil
