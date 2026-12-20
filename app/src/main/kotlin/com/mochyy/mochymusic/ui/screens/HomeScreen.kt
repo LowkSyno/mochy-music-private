@@ -263,7 +263,7 @@ private fun <T> HomeCardRow(
         horizontalArrangement = Arrangement.spacedBy(HomeCardSpacing),
     ) {
         itemsIndexed(
-            items = items,
+            items = items.distinctBy(key),
             key = { _, item -> key(item) },
             contentType = { _, _ -> rowKey },
         ) { index, item ->
@@ -307,7 +307,7 @@ private fun <T> HomeTrackGrid(
             .height(homeRowHeight() * rows + rowSpacing * (rows - 1)),
     ) {
         itemsIndexed(
-            items = items,
+            items = HashSet<Any>().let { seen -> items.filterIndexed { i, it -> seen.add(key(i, it)) } },
             key = key,
             contentType = { _, _ -> "home_track_grid" },
         ) { index, item ->
@@ -1539,7 +1539,7 @@ fun HomeScreen(
                 }
 
                 // nothing but bones while the launch intro plays; the rows reveal once it lands
-                if (!launchHold) homeSections.forEach { section ->
+                if (!launchHold) homeSections.distinctBy { it.id }.forEach { section ->
                     when (section) {
                         HomeSection.Pinned -> {
                             pinnedItems.takeIf { it.isNotEmpty() }?.let { items ->
