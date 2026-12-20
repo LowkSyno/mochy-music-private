@@ -947,8 +947,8 @@ struct SettingsGroupPage: View {
         }
         SettingsGroupCard(label: "Sound", note: "Best quality picks the highest bitrate YouTube has. Signed in to YouTube Music with Premium, that's 256k instead of 128k. The badge next to the song's name shows what you really get. 8D audio takes the song slowly round your head. Best on headphones.") {
             SettingsToggleRow(icon: "waveform", title: "Best quality", detail: "Highest bitrate YouTube offers", isOn: $bestQuality)
-            SettingsMenuRow(icon: "wave.3.right", title: "Crossfade", selection: $crossfadeSeconds,
-                            options: [0.0, 2, 4, 6, 8, 10, 12].map { SettingsOption(label: $0 == 0 ? "Off" : "\(Int($0)) sec", value: $0) })
+            SettingsLinkRow(icon: "wave.3.right", title: "Crossfade",
+                            detail: crossfadeSeconds == 0 ? "Off" : "\(Int(crossfadeSeconds)) sec · \(Crossfade.style.label)") { CrossfadeSettingsView() }
             SettingsToggleRow(icon: "arrow.triangle.2.circlepath", title: "8D audio", isOn: Binding(
                 get: { EightD.shared.isOn },
                 set: { EightD.shared.setOn($0) }

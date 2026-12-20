@@ -62,6 +62,7 @@ final class Player {
     /// the next song is fading in, so the volume is on its way up
     @ObservationIgnored private var fadingIn = false
     @ObservationIgnored private var crossing = false
+    @ObservationIgnored private var tempoAskedFor: String?
     @ObservationIgnored private var itemObservation: NSKeyValueObservation?
     @ObservationIgnored private var statusObservation: NSKeyValueObservation?
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
@@ -1014,7 +1015,13 @@ final class Player {
               let song = current, let stream = currentStream, let end = songEnd,
               index + 1 < queue.count || (repeatMode == .all && queue.count > 1) else { return }
         let start = end - fade
+        if (Crossfade.beatMatch || Crossfade.beatPick), position >= start - 45, tempoAskedFor != song.id {
+            tempoAskedFor = song.id
+            let ahead = [song] + Array(upNext.prefix(Crossfade.beatPick ? 5 : 1))
+            Task { for one in ahead { await Tempo.shared.lookUp(one) } }
+        }
         guard position >= start - 10, position < start - 0.5 else { return }
+        if Crossfade.beatPick, mayReorder { pickSameBeat(after: song) }
         crossfade.arm(songId: song.id, stream: stream, at: start)
         let id = song.id
         fadeBoundary = player.addBoundaryTimeObserver(forTimes: [NSValue(time: CMTime(seconds: start, preferredTimescale: 600))],
@@ -1023,6 +1030,25 @@ final class Player {
                 self?.crossfadeNow(from: id)
             }
         }
+    }
+
+    /// out of the next five songs, the one closest to this song's tempo moves up to play next
+    /// only on shuffle or radio, so albums and playlists keep their order
+    private var mayReorder: Bool { shuffled || radioOn }
+
+    private func pickSameBeat(after song: Song) {
+        guard let now = Tempo.shared.bpm(song), index + 1 < queue.count else { return }
+        func gap(_ other: Song) -> Double {
+            guard let bpm = Tempo.shared.bpm(other) else { return .infinity }
+            return min(abs(bpm - now), abs(bpm / 2 - now), abs(bpm * 2 - now))
+        }
+        let window = (index + 1)..<min(index + 6, queue.count)
+        guard let best = window.min(by: { gap(queue[$0]) < gap(queue[$1]) }), best != index + 1,
+              gap(queue[best]) + 6 < gap(queue[index + 1]) else { return }
+        let picked = queue.remove(at: best)
+        queue.insert(picked, at: index + 1)
+        save()
+        AppLog.note("beat pick moved a song up")
     }
 
     private func clearFadeBoundary() {
@@ -1034,7 +1060,11 @@ final class Player {
     private func crossfadeNow(from id: String) {
         clearFadeBoundary()
         let fade = Crossfade.seconds
-        guard current?.id == id, isPlaying, !seeking, fade > 0, crossfade.start(over: fade) else {
+        let style = Crossfade.style
+        let nextSong = index + 1 < queue.count ? queue[index + 1] : queue.first
+        let bend = Crossfade.beatMatch ? Crossfade.bend(from: current.flatMap { Tempo.shared.bpm($0) },
+                                                        to: nextSong.flatMap { Tempo.shared.bpm($0) }) : nil
+        guard current?.id == id, isPlaying, !seeking, fade > 0, crossfade.start(over: fade, style: style, bend: bend) else {
             crossfade.cancel()
             return
         }
@@ -1051,7 +1081,7 @@ final class Player {
                 try? await Task.sleep(nanoseconds: 50_000_000)
                 guard !Task.isCancelled, let self else { return }
                 let t = Double(step) / Double(steps)
-                self.player.volume = Float(sin(t * .pi / 2))
+                self.player.volume = Float(style.into(t))
             }
             self?.fadingIn = false
         }
