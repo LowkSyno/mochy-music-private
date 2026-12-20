@@ -43,6 +43,8 @@ struct PlayerView: View {
     @State private var pull: CGFloat = 0
     /// counts up to open iOS's AirPlay picker from the menu
     @State private var pickOutput = 0
+    @State private var menuOpen = false
+    @State private var menuAfter: PlayerMenuAction?
     @State private var palette = Covers.Palette.plain
 
     private var player: Player { Player.shared }
@@ -141,6 +143,14 @@ struct PlayerView: View {
         }
         .sheet(item: $songInfo) { song in
             SongInfoSheet(song: song)
+        }
+        .sheet(isPresented: $menuOpen, onDismiss: runMenuAction) {
+            if let song = player.current {
+                PlayerMenuSheet(song: song) { action in
+                    menuAfter = action
+                    menuOpen = false
+                }
+            }
         }
         .sheet(item: $artistLookup) { lookup in
             ArtistSheet(name: lookup.name)
@@ -397,13 +407,42 @@ struct PlayerView: View {
         .accessibilityLabel("Lyrics options")
     }
 
+    /// songs open the menu sheet (the glowing card and quick tiles); podcasts keep their short pop-up menu
+    @ViewBuilder
     private func menuButton(_ song: Song) -> some View {
-        Menu {
-            playerMenu(song)
-        } label: {
-            RoundIcon(systemName: "chevron.up", tint: 0.9)
+        if player.isPodcast {
+            Menu {
+                playerMenu(song)
+            } label: {
+                RoundIcon(systemName: "chevron.up", tint: 0.9)
+            }
+            .accessibilityLabel("More")
+        } else {
+            Button {
+                Haptics.tap()
+                menuOpen = true
+            } label: {
+                RoundIcon(systemName: "chevron.up", tint: 0.9)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("More")
         }
-        .accessibilityLabel("More")
+    }
+
+    /// what the menu sheet asked for, once it has closed (a page can't open while the sheet is still up)
+    private func runMenuAction() {
+        guard let action = menuAfter, let song = player.current else { return }
+        menuAfter = nil
+        switch action {
+        case .about: songInfo = song
+        case .lyricsCard: lyricCard = LyricShareRequest(song: song, line: nil)
+        case .wallpaper: wallpaper = song
+        case .karaoke: karaoke = true
+        case .wrongVideo: videoPick = song
+        case .fullVideo: landscape = true
+        case .artist: ArtistPresenter.show(named: song.artist)
+        case .wakeUp: WakeAlarmPresenter.show(song)
+        }
     }
 
     @ViewBuilder
@@ -711,7 +750,7 @@ private struct FormatBadge: View {
 }
 
 /// iOS's AirPlay picker kept out of sight; the menu's "Play on…" presses its button for you
-private struct HiddenRoutePicker: UIViewRepresentable {
+struct HiddenRoutePicker: UIViewRepresentable {
     let ask: Int
 
     final class Coordinator {

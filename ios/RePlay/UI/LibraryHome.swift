@@ -180,6 +180,8 @@ struct LibraryView: View {
             let songs = LibraryContent.songs
             let albums = LibraryContent.albums(in: songs)
             let artists = FollowedArtists.shared.artists
+            LibraryHero(songs: songs, artists: Set(songs.map(\.artist)).count, albums: albums.count)
+                .padding(.bottom, 14)
             VStack(spacing: 10) {
                 LibraryCardGrid {
                     NavigationLink {

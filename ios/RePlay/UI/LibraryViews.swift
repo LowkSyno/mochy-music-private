@@ -49,6 +49,8 @@ struct SongRow: View {
         }
         .contentShape(Rectangle())
         .onTapGesture(perform: onTap)
+        // hold and drag onto the Library tab to save it
+        .draggable(song) { SongDragPreview(song: song) }
         .contextMenu { SongMenuItems(song: song) }
         .songSwipe(song, enabled: swipe)
     }

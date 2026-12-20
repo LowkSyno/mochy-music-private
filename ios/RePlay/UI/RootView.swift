@@ -366,6 +366,8 @@ struct MochyTabBar: View {
     @State private var moving = false
     @State private var settle: Task<Void, Never>?
     @GestureState private var holding = false
+    /// a song being carried over the Library tab
+    @State private var dropOver = false
 
     private let tabs = AppTab.allCases
 
@@ -429,8 +431,37 @@ struct MochyTabBar: View {
             // squishes under a press, like Android's tabs
             .scaleEffect(pressed == item ? 0.85 : 1)
             .animation(.spring(response: 0.25, dampingFraction: 0.6), value: pressed == item)
+            // a song carried over the Library tab: it swells and glows, and says what letting go does
+            .scaleEffect(item == .library && dropOver ? 1.3 : 1)
+            .background {
+                if item == .library && dropOver {
+                    Circle().fill(Color.white.opacity(0.22)).frame(width: 48, height: 48).blur(radius: 2)
+                }
+            }
+            .overlay(alignment: .top) {
+                if item == .library && dropOver {
+                    Text("Save")
+                        .font(.inter(12, .bold))
+                        .foregroundStyle(.black)
+                        .padding(.horizontal, 10).frame(height: 24)
+                        .background(Capsule().fill(Color.white))
+                        .fixedSize()
+                        .offset(y: -40)
+                        .transition(.scale(scale: 0.6).combined(with: .opacity))
+                }
+            }
+            .animation(.spring(response: 0.3, dampingFraction: 0.65), value: dropOver)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .contentShape(Rectangle())
+            .dropDestination(for: Song.self) { songs, _ in
+                guard item == .library else { return false }
+                Haptics.tap()
+                return DragToLibrary.save(songs)
+            } isTargeted: { over in
+                guard item == .library else { return }
+                if over && !dropOver { Haptics.tick() }
+                dropOver = over
+            }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(item.title)
             .accessibilityAddTraits(.isButton)

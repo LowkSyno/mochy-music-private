@@ -26,7 +26,8 @@ struct SettingsView: View {
         .init(title: "Moving covers", group: .lockScreen), .init(title: "Music videos in the player", group: .lockScreen),
         .init(title: "Canvas", group: .lockScreen),
         .init(title: "Light & dark mode", group: .customisation), .init(title: "Match my phone", group: .customisation),
-        .init(title: "Ambient light", group: .customisation), .init(title: "Smooth mode", group: .customisation),
+        .init(title: "Ambient light", group: .customisation), .init(title: "Breathe with the music", group: .customisation),
+        .init(title: "Dim when paused", group: .customisation), .init(title: "Ambient brightness", group: .customisation), .init(title: "Smooth mode", group: .customisation),
         .init(title: "App icon", group: .customisation), .init(title: "Card finish", group: .customisation),
         .init(title: "Banner", group: .customisation), .init(title: "Gold card", group: .customisation),
         .init(title: "Play alongside other apps", group: .playback), .init(title: "Resume on Bluetooth", group: .playback),
@@ -225,6 +226,8 @@ struct SettingsView: View {
     // MARK: - the page
 
     @ViewBuilder private var home: some View {
+        SettingsHero()
+            .padding(.top, 4)
         SettingsSectionLabel(text: "Recommendations")
         recommendations
         ForEach(Self.sections) { section in
@@ -784,6 +787,9 @@ struct SettingsGroupPage: View {
     @AppStorage(Player.movingCoversKey) private var movingCovers = true
     @AppStorage(LockLoops.onKey) private var lockLoops = true
     @AppStorage(AmbientLightView.key) private var ambientLight = true
+    @AppStorage(AmbientLightView.breatheKey) private var ambientBreathe = true
+    @AppStorage(AmbientLightView.dimPausedKey) private var ambientDimPaused = true
+    @AppStorage(AmbientLightView.strengthKey) private var ambientStrength = 1.0
     @AppStorage(SmoothMode.key) private var smoothMode = false
     @AppStorage(CardFinish.key) private var cardFinish = CardFinish.graphite.rawValue
     @AppStorage(PlaybackPrefs.playAlongsideKey) private var playAlongside = false
@@ -898,6 +904,11 @@ struct SettingsGroupPage: View {
         ThemePickerCard()
         SettingsGroupCard(label: "Look", note: "Smooth mode keeps the live card finishes and moving banners still, for a smoother, cooler phone.") {
             SettingsToggleRow(icon: "light.max", title: "Ambient light", detail: "The song's colour glows behind every page", isOn: $ambientLight)
+            if ambientLight {
+                SettingsToggleRow(icon: "wind", title: "Breathe with the music", detail: "The light rises and falls slowly while a song plays", isOn: $ambientBreathe)
+                SettingsToggleRow(icon: "pause.circle", title: "Dim when paused", detail: nil, isOn: $ambientDimPaused)
+                AmbientBrightnessRow(value: $ambientStrength)
+            }
             SettingsToggleRow(icon: "tortoise", title: "Smooth mode", detail: "Fewer moving effects", isOn: $smoothMode)
         }
         SettingsGroupCard(label: "Your card") {
@@ -1112,6 +1123,47 @@ struct ReportSheet: View {
             Haptics.success()
             Toaster.shared.show("Report sent, thank you 🙏", icon: "paperplane.fill")
             dismiss()
+        }
+    }
+}
+
+/// Ambient light's brightness, soft to bright, with a little tick every 10%
+struct AmbientBrightnessRow: View {
+    @Binding var value: Double
+    @State private var lastTick = -1
+
+    var body: some View {
+        SettingsSearchable(words: ["Ambient brightness", "Brightness"]) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text("Brightness")
+                        .font(.inter(16, .semibold))
+                        .tracking(-0.3)
+                        .foregroundStyle(Theme.ink)
+                    Spacer()
+                    Text("\(Int((value * 100).rounded()))%")
+                        .font(.inter(14, .medium))
+                        .foregroundStyle(SettingsKit.detail)
+                        .monospacedDigit()
+                }
+                Slider(value: $value, in: 0.4...1.8) {
+                    Text("Brightness")
+                } minimumValueLabel: {
+                    Text("Soft").font(.inter(12, .medium)).foregroundStyle(SettingsKit.detail)
+                } maximumValueLabel: {
+                    Text("Bright").font(.inter(12, .medium)).foregroundStyle(SettingsKit.detail)
+                }
+                .tint(Theme.ink)
+                .onChange(of: value) { _, next in
+                    let tick = Int((next * 10).rounded())
+                    if tick != lastTick {
+                        lastTick = tick
+                        Haptics.tap()
+                    }
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 14)
         }
     }
 }
