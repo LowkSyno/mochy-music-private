@@ -27,6 +27,7 @@ struct HomeView: View {
                     // the rows tuck a little under the hero's black, like the Android app
                     .padding(.bottom, -7)
                 VStack(alignment: .leading, spacing: 30) {
+                    HomeReplayTop()
                     VibeBar().padding(.horizontal, Theme.inset - 12)
                     if DJ.shared.isOn {
                         DJCard().padding(.horizontal, Theme.inset - 16)
@@ -113,6 +114,8 @@ struct HomeView: View {
                 MusicListView(list: list)
                     .darkPage()
             }
+            // the mood chips under the greeting open the same mood pages Search does
+            .navigationDestination(for: BrowseTarget.self) { BrowseShelvesView(target: $0).darkPage() }
             .toolbar(.hidden, for: .navigationBar)
         }
     }
