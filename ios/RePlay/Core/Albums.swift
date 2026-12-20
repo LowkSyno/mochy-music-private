@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import SwiftUI
 import UIKit
 
 /// Everything on an album's page, read from YouTube Music's own album page.
@@ -162,7 +163,9 @@ enum AlbumParse {
 
 // MARK: - the page's extras, kept on this phone only
 
-/// How an album's title is dressed up: the normal title, a different font, or a picture.
+/// How an album's page is dressed up, like Android's AlbumLook: the title (normal, a font, or a picture), and from
+/// the ReEditor its artwork, colours, fonts and effects. Every field past the first four came with Act 2, so it's read
+/// with a default when missing: looks saved before keep working.
 struct AlbumLook: Codable, Equatable {
     enum Mode: String, Codable, CaseIterable { case normal, font, image }
     enum TitleFont: String, Codable, CaseIterable, Identifiable {
@@ -178,6 +181,17 @@ struct AlbumLook: Codable, Equatable {
             }
         }
     }
+    /// how a logo melts into the page: as it is, its black see-through, or its white see-through
+    enum LogoBlend: String, Codable, CaseIterable {
+        case none, noBlack, noWhite
+        var label: String {
+            switch self {
+            case .none: "Off"
+            case .noBlack: "No black"
+            case .noWhite: "No white"
+            }
+        }
+    }
 
     var mode: Mode = .normal
     var font: TitleFont = .display
@@ -185,6 +199,94 @@ struct AlbumLook: Codable, Equatable {
     var imageFile: String?
     /// 1 is the normal size
     var size: Double = 1
+
+    // ---- the ReEditor ----
+    /// a ReFonts key (a built-in or one added from Files) for the title; nil uses `font`
+    var titleFontKey: String?
+    /// the logo is a moving GIF
+    var logoMoving = false
+    var logoBlend: LogoBlend = .none
+    /// the page's own artwork, in place of the album's cover
+    var artFile: String?
+    var artMoving = false
+    /// the album's moving cover, when it has one and no artwork of your own is set
+    var motion = true
+    /// how far the artwork melts into the page: 0 a short fade at the bottom, 1 a long soft one
+    var blend: Double = 0.5
+    /// colours as 0xAARRGGBB, nil following the artwork: the title, the smaller text, the buttons, the lyrics, the page
+    var primary: UInt32?
+    var secondary: UInt32?
+    var tertiary: UInt32?
+    var lyrics: UInt32?
+    var background: UInt32?
+    /// ReFonts keys for the rest of the page's text and for the lyrics of its songs; nil keeps the app's
+    var bodyFont: String?
+    var lyricsFont: String?
+    // effects on the artwork
+    var vignette: Double = 0
+    var grain: Double = 0
+    var tint: UInt32?
+    var tintAmount: Double = 0.5
+    /// a slow zoom and pan over the artwork
+    var drift = false
+    /// the artwork stays put behind the whole page, the songs scrolling over it
+    var fullPage = false
+    /// the artwork crops to fill its space; off, the whole picture shows on a soft blurred copy of itself
+    var artFill = false
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = AlbumLook()
+        mode = try c.decodeIfPresent(Mode.self, forKey: .mode) ?? d.mode
+        font = try c.decodeIfPresent(TitleFont.self, forKey: .font) ?? d.font
+        imageFile = try c.decodeIfPresent(String.self, forKey: .imageFile)
+        size = try c.decodeIfPresent(Double.self, forKey: .size) ?? d.size
+        titleFontKey = try c.decodeIfPresent(String.self, forKey: .titleFontKey)
+        logoMoving = try c.decodeIfPresent(Bool.self, forKey: .logoMoving) ?? d.logoMoving
+        logoBlend = (try? c.decodeIfPresent(LogoBlend.self, forKey: .logoBlend)) ?? d.logoBlend
+        artFile = try c.decodeIfPresent(String.self, forKey: .artFile)
+        artMoving = try c.decodeIfPresent(Bool.self, forKey: .artMoving) ?? d.artMoving
+        motion = try c.decodeIfPresent(Bool.self, forKey: .motion) ?? d.motion
+        blend = try c.decodeIfPresent(Double.self, forKey: .blend) ?? d.blend
+        primary = try c.decodeIfPresent(UInt32.self, forKey: .primary)
+        secondary = try c.decodeIfPresent(UInt32.self, forKey: .secondary)
+        tertiary = try c.decodeIfPresent(UInt32.self, forKey: .tertiary)
+        lyrics = try c.decodeIfPresent(UInt32.self, forKey: .lyrics)
+        background = try c.decodeIfPresent(UInt32.self, forKey: .background)
+        bodyFont = try c.decodeIfPresent(String.self, forKey: .bodyFont)
+        lyricsFont = try c.decodeIfPresent(String.self, forKey: .lyricsFont)
+        vignette = try c.decodeIfPresent(Double.self, forKey: .vignette) ?? d.vignette
+        grain = try c.decodeIfPresent(Double.self, forKey: .grain) ?? d.grain
+        tint = try c.decodeIfPresent(UInt32.self, forKey: .tint)
+        tintAmount = try c.decodeIfPresent(Double.self, forKey: .tintAmount) ?? d.tintAmount
+        drift = try c.decodeIfPresent(Bool.self, forKey: .drift) ?? d.drift
+        fullPage = try c.decodeIfPresent(Bool.self, forKey: .fullPage) ?? d.fullPage
+        artFill = try c.decodeIfPresent(Bool.self, forKey: .artFill) ?? d.artFill
+    }
+
+    /// any effect on the artwork at all
+    var hasEffects: Bool { vignette > 0 || grain > 0 || tint != nil || drift }
+}
+
+extension Color {
+    /// a colour stored as 0xAARRGGBB, like Android keeps them
+    init(argb: UInt32) {
+        self.init(.sRGB,
+                  red: Double((argb >> 16) & 0xFF) / 255,
+                  green: Double((argb >> 8) & 0xFF) / 255,
+                  blue: Double(argb & 0xFF) / 255,
+                  opacity: Double((argb >> 24) & 0xFF) / 255)
+    }
+
+    /// this colour as 0xAARRGGBB
+    var argb: UInt32 {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        UIColor(self).getRed(&r, green: &g, blue: &b, alpha: &a)
+        func byte(_ v: CGFloat) -> UInt32 { UInt32(max(0, min(255, (v * 255).rounded()))) }
+        return byte(a) << 24 | byte(r) << 16 | byte(g) << 8 | byte(b)
+    }
 }
 
 /// Album looks and song stars, each in a small file of its own (never the library), like the Android app.
@@ -198,11 +300,14 @@ final class AlbumExtras {
     private(set) var stars: [String: Int] = [:]
     /// albums saved as a playlist from their page: album id → playlist id
     private(set) var saved: [String: String] = [:]
+    /// the songs of dressed-up albums: song id → album id, so their lyrics take the album's font and colour
+    private(set) var songAlbums: [String: String] = [:]
 
     private struct Stored: Codable {
         var looks: [String: AlbumLook] = [:]
         var stars: [String: Int] = [:]
         var saved: [String: String] = [:]
+        var songAlbums: [String: String]? = nil
     }
 
     private static var folder: URL {
@@ -216,7 +321,24 @@ final class AlbumExtras {
             looks = stored.looks
             stars = stored.stars
             saved = stored.saved
+            songAlbums = stored.songAlbums ?? [:]
         }
+    }
+
+    /// the look of the album a song belongs to, when that album was dressed up
+    func look(forSong songId: String) -> AlbumLook? {
+        songAlbums[songId].flatMap { looks[$0] }
+    }
+
+    /// remembers which songs are on a dressed-up album (called when its page loads or its look changes)
+    func remember(songs: [Song], of albumId: String) {
+        guard looks[albumId] != nil else { return }
+        var changed = false
+        for song in songs where songAlbums[song.id] != albumId {
+            songAlbums[song.id] = albumId
+            changed = true
+        }
+        if changed { save() }
     }
 
     func look(_ albumId: String) -> AlbumLook { looks[albumId] ?? AlbumLook() }
@@ -226,6 +348,9 @@ final class AlbumExtras {
         let old = looks[albumId]
         if let look, look != AlbumLook() { looks[albumId] = look } else { looks[albumId] = nil }
         if let file = old?.imageFile, file != look?.imageFile {
+            try? FileManager.default.removeItem(at: Self.folder.appendingPathComponent(file))
+        }
+        if let file = old?.artFile, file != look?.artFile, file != look?.imageFile {
             try? FileManager.default.removeItem(at: Self.folder.appendingPathComponent(file))
         }
         save()
@@ -254,6 +379,34 @@ final class AlbumExtras {
         }
     }
 
+    /// keeps a picked logo or artwork: a GIF as it is (so it keeps moving), anything else as a shrunk still.
+    /// Gives back its file name and whether it moves; nil when it couldn't be read or is too big
+    func keepMedia(_ data: Data, for albumId: String, tag: String) -> (file: String, moving: Bool)? {
+        if ProfileMedia.moves(data) {
+            guard data.count <= 20 * 1024 * 1024 else { return nil }
+            let safe = albumId.replacingOccurrences(of: "[^A-Za-z0-9_-]", with: "_", options: .regularExpression)
+            let name = "\(safe)_\(tag)_\(Int(Date().timeIntervalSince1970 * 1000)).gif"
+            do {
+                try FileManager.default.createDirectory(at: Self.folder, withIntermediateDirectories: true)
+                try data.write(to: Self.folder.appendingPathComponent(name), options: .atomic)
+                return (name, true)
+            } catch {
+                return nil
+            }
+        }
+        return keepPicture(data, for: albumId).map { ($0, false) }
+    }
+
+    /// a kept file's bytes, for a moving one
+    func mediaData(_ name: String?) -> Data? {
+        guard let name else { return nil }
+        if let kept = media[name] { return kept }
+        let data = try? Data(contentsOf: Self.folder.appendingPathComponent(name))
+        if let data { media[name] = data }
+        return data
+    }
+
+    @ObservationIgnored private var media: [String: Data] = [:]
     @ObservationIgnored private var pictures: [String: UIImage] = [:]
 
     func picture(_ name: String?) -> UIImage? {
@@ -287,7 +440,7 @@ final class AlbumExtras {
     }
 
     private func save() {
-        let stored = Stored(looks: looks, stars: stars, saved: saved)
+        let stored = Stored(looks: looks, stars: stars, saved: saved, songAlbums: songAlbums)
         guard let data = try? JSONEncoder().encode(stored) else { return }
         try? FileManager.default.createDirectory(at: Self.folder, withIntermediateDirectories: true)
         try? data.write(to: Self.file, options: .atomic)

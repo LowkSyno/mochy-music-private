@@ -39,6 +39,12 @@ struct AlbumView: View {
     private var player: Player { Player.shared }
     private var extras: AlbumExtras { AlbumExtras.shared }
 
+    private var look: AlbumLook { extras.look(list.id) }
+    /// the page's colour: the one picked in the ReEditor, or the one taken from the cover
+    private var pageTint: Color { look.backgroundColor ?? tint }
+    /// Play's colour: the ReEditor's button colour, or the cover's
+    private var buttonTint: Color? { look.tertiaryColor ?? accent }
+
     private var songs: [Song] { page?.songs ?? [] }
     /// the songs, narrowed down by the search box
     private var shown: [Song] {
@@ -86,11 +92,19 @@ struct AlbumView: View {
         .coordinateSpace(name: "albumPage")
         .scrollDismissesKeyboard(.immediately)
         .barRoom(20)
-        .background(tint.ignoresSafeArea())
+        .environment(\.albumInk, look.ink)
+        .background {
+            ZStack {
+                pageTint
+                // the artwork stays put behind the whole page, the songs scrolling over it
+                if look.fullPage { fullPageArt }
+            }
+            .ignoresSafeArea()
+        }
         .ignoresSafeArea(edges: .top)
         .overlay(alignment: .top) {
             // once the cover is gone, the songs slide under a soft fade instead of under the clock
-            LinearGradient(colors: [tint, tint.opacity(0.85), tint.opacity(0)], startPoint: .top, endPoint: .bottom)
+            LinearGradient(colors: [pageTint, pageTint.opacity(0.85), pageTint.opacity(0)], startPoint: .top, endPoint: .bottom)
                 .frame(height: 70)
                 .ignoresSafeArea(edges: .top)
                 .opacity(scrolledPast ? 1 : 0)
@@ -104,8 +118,10 @@ struct AlbumView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) { moreMenu }
         }
-        .sheet(isPresented: $customizing) {
-            AlbumCustomizeSheet(albumId: list.id, title: page?.title ?? list.title)
+        .sheet(isPresented: $customizing, onDismiss: {
+            if let page { extras.remember(songs: page.songs, of: list.id) }
+        }) {
+            ReEditorSheet(albumId: list.id, title: page?.title ?? list.title, cover: cover)
         }
         .task {
             await loadCover(Song.sized(list.artwork, 1200))
@@ -123,13 +139,13 @@ struct AlbumView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 0) {
-            AlbumTitleView(title: page?.title ?? list.title, look: extras.look(list.id))
+            AlbumTitleView(title: page?.title ?? list.title, look: look)
             creators.padding(.top, 8)
             if let about = page?.about {
                 Text(about)
-                    .font(.inter(12, .medium))
+                    .font(ReFonts.shared.font(look.bodyFont, size: 12) ?? .inter(12, .medium))
                     .lineSpacing(4)
-                    .foregroundStyle(.white.opacity(0.74))
+                    .foregroundStyle(look.secondaryColor ?? .white.opacity(0.74))
                     .lineLimit(aboutOpen ? nil : 2)
                     .padding(.top, 10)
                     .contentShape(Rectangle())
@@ -148,7 +164,7 @@ struct AlbumView: View {
         .padding(.top, 110)
         .padding(.bottom, 12)
         .frame(maxWidth: .infinity, minHeight: band * 0.975, alignment: .bottomLeading)
-        .background(alignment: .top) { backdrop }
+        .background(alignment: .top) { if !look.fullPage { backdrop } }
         .onGeometryChange(for: Bool.self) { proxy in
             proxy.frame(in: .named("albumPage")).maxY < 120
         } action: { past in
@@ -163,15 +179,9 @@ struct AlbumView: View {
             let pull = max(y, 0)
             let lifted = max(-y, 0)
             ZStack {
-                if let cover {
-                    Image(uiImage: cover).resizable().scaledToFill()
-                } else {
-                    AsyncImage(url: list.artworkURL) { phase in
-                        if case .success(let image) = phase { image.resizable().scaledToFill() } else { Color.white.opacity(0.04) }
-                    }
-                }
+                artwork
                 // the moving cover fades in over the photo once its first frame is up
-                if let motion, !reduceMotion {
+                if let motion, !reduceMotion, look.motion, look.artFile == nil {
                     LoopingVideo(url: motion, onReady: {
                         withAnimation(.easeOut(duration: 0.6)) {
                             motionReady = true
@@ -185,21 +195,59 @@ struct AlbumView: View {
                     .opacity(motionReady ? 1 : 0)
                 }
             }
+            .reDrift(look.drift)
             .frame(width: geo.size.width, height: band + pull)
+            .overlay { ReEffects(look: look) }
             .clipped()
             .overlay {
                 // a dark top for the status bar and back button, and the bottom melting into the page
                 LinearGradient(stops: [.init(color: .black.opacity(0.34), location: 0), .init(color: .clear, location: 0.24)],
                                startPoint: .top, endPoint: .bottom)
-                LinearGradient(stops: [.init(color: tint.opacity(0), location: 0.56),
-                                       .init(color: tint.opacity(0.78), location: 0.84),
-                                       .init(color: tint, location: 1)],
+                let fade = look.fadeStops
+                LinearGradient(stops: [.init(color: pageTint.opacity(0), location: fade.start),
+                                       .init(color: pageTint.opacity(0.78), location: fade.mid),
+                                       .init(color: pageTint, location: 1)],
                                startPoint: .top, endPoint: .bottom)
             }
             .opacity(1 - min(lifted / (band * 1.1), 1) * 0.6)
             .offset(y: -pull + lifted * 0.2)
         }
         .frame(height: band)
+    }
+
+    /// the album's cover, or your own artwork from the ReEditor
+    @ViewBuilder private var artwork: some View {
+        if look.artFile != nil {
+            ReArtwork(look: look)
+        } else if let cover {
+            Image(uiImage: cover).resizable().scaledToFill()
+        } else {
+            AsyncImage(url: list.artworkURL) { phase in
+                if case .success(let image) = phase { image.resizable().scaledToFill() } else { Color.white.opacity(0.04) }
+            }
+        }
+    }
+
+    /// "Full page": the artwork fills the screen behind everything, dimmed so the songs read over it
+    private var fullPageArt: some View {
+        GeometryReader { geo in
+            ZStack {
+                artwork
+                if let motion, !reduceMotion, look.motion, look.artFile == nil {
+                    LoopingVideo(url: motion, onReady: {}, onFail: {})
+                }
+            }
+            .reDrift(look.drift)
+            .frame(width: geo.size.width, height: geo.size.height)
+            .overlay { ReEffects(look: look) }
+            .clipped()
+            .overlay {
+                LinearGradient(stops: [.init(color: .black.opacity(0.3), location: 0),
+                                       .init(color: pageTint.opacity(0.35), location: 0.45),
+                                       .init(color: pageTint.opacity(0.75), location: 1)],
+                               startPoint: .top, endPoint: .bottom)
+            }
+        }
     }
 
     private var creators: some View {
@@ -222,9 +270,9 @@ struct AlbumView: View {
                 .frame(width: 16 + CGFloat(faces.count - 1) * 11, alignment: .leading)
             }
             Text(names)
-                .font(.inter(15, .bold))
-                .tracking(-0.6)
-                .foregroundStyle(.white.opacity(0.88))
+                .font(ReFonts.shared.font(look.bodyFont, size: 15) ?? .inter(15, .bold))
+                .tracking(look.bodyFont == nil ? -0.6 : 0)
+                .foregroundStyle(look.secondaryColor ?? .white.opacity(0.88))
                 .lineLimit(1)
         }
         return Group {
@@ -277,22 +325,22 @@ struct AlbumView: View {
                     Image(systemName: "play.fill").font(.system(size: 15, weight: .semibold))
                     Text("Play").font(.inter(16, .bold)).tracking(-0.6)
                 }
-                .foregroundStyle(accent == nil ? Theme.pillInk : .white)
+                .foregroundStyle(buttonTint == nil ? Theme.pillInk : .white)
                 .padding(.leading, 17)
                 .padding(.trailing, 21)
                 .frame(height: 33)
-                .background(Capsule().fill(accent ?? Theme.pillFill))
+                .background(Capsule().fill(buttonTint ?? Theme.pillFill))
             }
             .buttonStyle(Pressable())
             .disabled(songs.isEmpty)
             Spacer().frame(width: 9)
-            AlbumCircleButton(icon: "shuffle", turns: turns, ambient: accent != nil) {
+            AlbumCircleButton(icon: "shuffle", turns: turns, ambient: buttonTint != nil) {
                 withAnimation(.easeInOut(duration: 0.52)) { turns += 1 }
                 player.playAll(shown, shuffle: true)
             }
             .disabled(songs.isEmpty)
             Spacer().frame(width: 4)
-            AlbumCircleButton(icon: searching ? "xmark" : "magnifyingglass", ambient: accent != nil) {
+            AlbumCircleButton(icon: searching ? "xmark" : "magnifyingglass", ambient: buttonTint != nil) {
                 withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
                     searching.toggle()
                     if !searching { query = "" }
@@ -301,7 +349,7 @@ struct AlbumView: View {
             }
             .disabled(songs.isEmpty)
             Spacer().frame(width: 4)
-            AlbumCircleButton(icon: saved ? "bookmark.fill" : "bookmark", ambient: accent != nil) {
+            AlbumCircleButton(icon: saved ? "bookmark.fill" : "bookmark", ambient: buttonTint != nil) {
                 guard let page else { return }
                 extras.toggleSaved(page)
                 Toaster.shared.show(extras.savedPlaylist(for: page.id) != nil ? "Saved as a playlist" : "Taken out of your playlists",
@@ -310,14 +358,14 @@ struct AlbumView: View {
             .disabled(songs.isEmpty)
             Spacer(minLength: 8)
             if playingHere {
-                AlbumCircleButton(icon: "quote.bubble", ambient: accent != nil) {
+                AlbumCircleButton(icon: "quote.bubble", ambient: buttonTint != nil) {
                     player.openOnLyrics = true
                     player.showFullPlayer = true
                 }
                 .transition(.scale.combined(with: .opacity))
                 Spacer().frame(width: 4)
             }
-            AlbumCircleButton(icon: "slider.horizontal.3", ambient: accent != nil) { customizing = true }
+            AlbumCircleButton(icon: "slider.horizontal.3", ambient: buttonTint != nil) { customizing = true }
         }
         .animation(.spring(response: 0.35, dampingFraction: 0.8), value: playingHere)
     }
@@ -378,7 +426,7 @@ struct AlbumView: View {
                 Label("Play next", systemImage: "text.line.first.and.arrowtriangle.forward")
             }
             Button { customizing = true } label: {
-                Label("Customize page", systemImage: "slider.horizontal.3")
+                Label("Open the ReEditor", systemImage: "wand.and.stars")
             }
             if let url = URL(string: "https://music.youtube.com/browse/\(list.id)") {
                 ShareLink(item: url, message: Text(page?.title ?? list.title)) {
@@ -398,6 +446,8 @@ struct AlbumView: View {
         do {
             let loaded = try await YouTube.shared.albumPage(list)
             withAnimation(.easeOut(duration: 0.25)) { page = loaded }
+            // a dressed-up album's songs sing their lyrics in its font and colour
+            extras.remember(songs: loaded.songs, of: list.id)
             if cover == nil { await loadCover(loaded.coverURL) }
             if let main = loaded.mainArtist, !main.id.isEmpty, let artist = try? await YouTube.shared.artist(main.id) {
                 let more = AlbumParse.moreBy(artist, except: loaded.id)
@@ -462,30 +512,53 @@ struct AlbumView: View {
 
 // MARK: - pieces
 
-/// the album's title: plain, in a picked font, or a picked picture
+/// the album's title: plain, in a picked font (a built-in or one from Files), or a picked picture (still or moving)
 struct AlbumTitleView: View {
     let title: String
     let look: AlbumLook
 
     var body: some View {
-        switch look.mode {
-        case .normal:
-            plain
-        case .font:
-            Text(title)
-                .font(look.font.font(34 * look.size))
-                .lineSpacing(2 * look.size)
-                .lineLimit(3)
-                .minimumScaleFactor(0.5)
-        case .image:
-            if let picture = AlbumExtras.shared.picture(look.imageFile) {
-                Image(uiImage: picture)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(maxWidth: .infinity, maxHeight: 84 * look.size, alignment: .leading)
-            } else {
+        Group {
+            switch look.mode {
+            case .normal:
                 plain
+            case .font:
+                Text(title)
+                    .font(ReFonts.shared.font(look.titleFontKey, size: 34 * look.size) ?? look.font.font(34 * look.size))
+                    .lineSpacing(2 * look.size)
+                    .lineLimit(3)
+                    .minimumScaleFactor(0.5)
+            case .image:
+                logo
             }
+        }
+        .foregroundStyle(look.primaryColor ?? .white)
+    }
+
+    @ViewBuilder private var logo: some View {
+        let height = 84 * look.size
+        if look.logoMoving, let data = AlbumExtras.shared.mediaData(look.imageFile) {
+            AnimatedPicture(data: data, key: "logo-\(look.imageFile ?? "")", fill: false)
+                .frame(maxWidth: .infinity, maxHeight: height)
+                .frame(height: height)
+                .blendMode(blendMode)
+        } else if let picture = AlbumExtras.shared.picture(look.imageFile) {
+            Image(uiImage: picture)
+                .resizable()
+                .scaledToFit()
+                .frame(maxWidth: .infinity, maxHeight: height, alignment: .leading)
+                .blendMode(blendMode)
+        } else {
+            plain
+        }
+    }
+
+    /// "No black" lets the page show through a logo's black, "No white" through its white
+    private var blendMode: BlendMode {
+        switch look.logoBlend {
+        case .none: .normal
+        case .noBlack: .screen
+        case .noWhite: .multiply
         }
     }
 
@@ -558,6 +631,7 @@ struct AlbumTrackRow: View {
     var showStars = true
     let onTap: () -> Void
 
+    @Environment(\.albumInk) private var ink
     private var player: Player { Player.shared }
     private var library: Library { Library.shared }
     private var isCurrent: Bool { player.current?.id == song.id }
@@ -579,15 +653,15 @@ struct AlbumTrackRow: View {
                 }
             VStack(alignment: .leading, spacing: 2) {
                 Text(song.title)
-                    .font(.inter(14, .semibold))
-                    .tracking(-0.4)
-                    .foregroundStyle(.white)
+                    .font(ReFonts.shared.font(ink.bodyFont, size: 14) ?? .inter(14, .semibold))
+                    .tracking(ink.bodyFont == nil ? -0.4 : 0)
+                    .foregroundStyle(ink.primary ?? .white)
                     .lineLimit(1)
                 HStack(spacing: 4) {
                     DownloadBadge(id: song.id)
                     Text(subtitle)
-                        .font(.inter(11.5, .medium))
-                        .foregroundStyle(.white.opacity(0.55))
+                        .font(ReFonts.shared.font(ink.bodyFont, size: 11.5) ?? .inter(11.5, .medium))
+                        .foregroundStyle(ink.secondary ?? .white.opacity(0.55))
                         .lineLimit(1)
                 }
             }
@@ -789,173 +863,5 @@ struct FeaturedArtistBubble: View {
             guard artist.thumbnail == nil, looked == nil, !artist.id.isEmpty else { return }
             looked = try? await YouTube.shared.artist(artist.id).artist.thumbnail
         }
-    }
-}
-
-// MARK: - customize
-
-/// Customize page: the title as normal text, in a font, or as a picture (a logo), and how big
-struct AlbumCustomizeSheet: View {
-    let albumId: String
-    let title: String
-    @Environment(\.dismiss) private var dismiss
-    @State private var choosing = false
-    @State private var picked: PhotosPickerItem?
-
-    private var extras: AlbumExtras { AlbumExtras.shared }
-    private var look: AlbumLook { extras.look(albumId) }
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                Text("Customize page").font(.inter(20, .bold))
-                Text(title).font(.inter(13)).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
-                segmented.padding(.top, 16)
-                AlbumTitleView(title: title, look: look)
-                    .frame(maxWidth: .infinity, minHeight: 96, alignment: .leading)
-                    .padding(16)
-                    .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white.opacity(0.05)))
-                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.white.opacity(0.08), lineWidth: 1))
-                    .padding(.top, 14)
-                options.padding(.top, 14)
-                if look.mode != .normal {
-                    HStack {
-                        Text("Size").font(.inter(14))
-                        Spacer()
-                        Text("\(Int((look.size * 100).rounded()))%").font(.inter(13)).foregroundStyle(.white.opacity(0.6))
-                    }
-                    .padding(.top, 14)
-                    Slider(value: Binding(get: { look.size }, set: { size in update { $0.size = size } }), in: 0.6...1.6)
-                        .tint(.white)
-                }
-                HStack {
-                    Button { extras.setLook(nil, for: albumId) } label: {
-                        Text("Reset page").font(.inter(14)).foregroundStyle(.white.opacity(0.7))
-                            .padding(.horizontal, 12).padding(.vertical, 8)
-                    }
-                    Spacer()
-                    Button { dismiss() } label: {
-                        Text("Done").font(.inter(14, .semibold)).foregroundStyle(.black)
-                            .padding(.horizontal, 18).padding(.vertical, 9)
-                            .background(Capsule().fill(Color.white))
-                    }
-                    .buttonStyle(Pressable())
-                }
-                .padding(.top, 10)
-            }
-            .foregroundStyle(.white)
-            .padding(.horizontal, 20)
-            .padding(.top, 24)
-            .padding(.bottom, 24)
-        }
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
-        .presentationBackground(Color(white: 0.09))
-        .preferredColorScheme(.dark)
-        .photosPicker(isPresented: $choosing, selection: $picked, matching: .images)
-        .onChange(of: picked) { _, item in
-            guard let item else { return }
-            Task {
-                defer { picked = nil }
-                guard let data = try? await item.loadTransferable(type: Data.self),
-                      let file = extras.keepPicture(data, for: albumId) else {
-                    Toaster.shared.show("That picture didn't load", icon: "exclamationmark.circle")
-                    return
-                }
-                var next = look
-                next.mode = .image
-                next.imageFile = file
-                extras.setLook(next, for: albumId)
-            }
-        }
-    }
-
-    /// changes one thing on the look and saves it
-    private func update(_ edit: (inout AlbumLook) -> Void) {
-        var next = look
-        edit(&next)
-        extras.setLook(next, for: albumId)
-    }
-
-    private var segmented: some View {
-        HStack(spacing: 0) {
-            ForEach(AlbumLook.Mode.allCases, id: \.self) { mode in
-                let on = look.mode == mode
-                Button {
-                    if mode == .image && look.imageFile == nil {
-                        choosing = true
-                    } else {
-                        update { $0.mode = mode }
-                    }
-                } label: {
-                    Text(label(mode))
-                        .font(.inter(13, on ? .semibold : .regular))
-                        .foregroundStyle(.white.opacity(on ? 1 : 0.7))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 9)
-                        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.white.opacity(on ? 0.14 : 0)))
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .padding(3)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(0.06)))
-        .animation(.easeOut(duration: 0.2), value: look.mode)
-    }
-
-    private func label(_ mode: AlbumLook.Mode) -> String {
-        switch mode {
-        case .normal: "Default"
-        case .font: "Font"
-        case .image: "Image"
-        }
-    }
-
-    @ViewBuilder private var options: some View {
-        switch look.mode {
-        case .normal:
-            EmptyView()
-        case .font:
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(AlbumLook.TitleFont.allCases) { font in
-                        let on = look.font == font
-                        Button {
-                            update { $0.font = font }
-                        } label: {
-                            VStack(spacing: 2) {
-                                Text("Aa").font(font.font(22))
-                                Text(font.label).font(.inter(11)).foregroundStyle(.white.opacity(0.7))
-                            }
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 10)
-                            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(on ? 0.12 : 0.05)))
-                            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Color.white.opacity(on ? 0.5 : 0.08), lineWidth: 1))
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-            }
-        case .image:
-            HStack(spacing: 8) {
-                sheetPill("Change") { choosing = true }
-                sheetPill("Remove") {
-                    var next = look
-                    next.mode = .normal
-                    next.imageFile = nil
-                    extras.setLook(next, for: albumId)
-                }
-            }
-        }
-    }
-
-    private func sheetPill(_ text: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(text).font(.inter(14, .semibold)).foregroundStyle(.white)
-                .padding(.horizontal, 18).padding(.vertical, 9)
-                .background(Capsule().fill(Color.white.opacity(0.12)))
-        }
-        .buttonStyle(Pressable())
     }
 }

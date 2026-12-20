@@ -1687,6 +1687,10 @@ struct LyricsPanel: View {
     @AppStorage(LyricsFont.key) private var lyricsFont = ""
 
     private var player: Player { Player.shared }
+    /// a song from an album dressed up in the ReEditor sings in that album's lyrics font and colour
+    private var albumLook: AlbumLook? { AlbumExtras.shared.look(forSong: song.id) }
+    private var fontKey: String? { albumLook?.lyricsFont ?? (lyricsFont.isEmpty ? nil : lyricsFont) }
+    private var sung: Color { albumLook?.lyricsColor ?? .white }
 
     /// lines near the one being sung go softer, like Mochy's lyrics; ones further off are only dimmed, because a
     /// blur on every line of a long song made scrolling heavy
@@ -1712,9 +1716,9 @@ struct LyricsPanel: View {
                         VStack(alignment: .leading, spacing: 18) {
                             ForEach(lines) { line in
                                 Text(line.text.isEmpty ? "♪" : line.text)
-                                    .font(ReFonts.shared.font(lyricsFont, size: 30) ?? .inter(30, .bold))
-                                    .tracking(lyricsFont.isEmpty ? -1.2 : 0)
-                                    .foregroundStyle(line.id == active || active == nil ? Color.white : Color.white.opacity(0.3))
+                                    .font(ReFonts.shared.font(fontKey, size: 30) ?? .inter(30, .bold))
+                                    .tracking(fontKey == nil ? -1.2 : 0)
+                                    .foregroundStyle(line.id == active ? sung : (active == nil ? Color.white : Color.white.opacity(0.3)))
                                     .blur(radius: blur(for: line.id))
                                     .scaleEffect(line.id == active ? 1.0 : 0.97, anchor: .leading)
                                     .animation(.spring(response: 0.4, dampingFraction: 0.8), value: active)
