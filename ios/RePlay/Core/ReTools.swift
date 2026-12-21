@@ -59,7 +59,9 @@ extension UInt32 {
 
     static func hsb(_ h: Double, _ s: Double, _ b: Double) -> UInt32 {
         let hue = h - h.rounded(.down)
-        return Color(hue: hue, saturation: min(max(s, 0), 1), brightness: min(max(b, 0), 1)).argb
+        // spelled out: inside UInt32, a plain min or max means the smallest or biggest UInt32
+        let strength = Swift.min(Swift.max(s, 0), 1), shine = Swift.min(Swift.max(b, 0), 1)
+        return Color(hue: hue, saturation: strength, brightness: shine).argb
     }
 
     /// how bright it looks to an eye, 0 to 1

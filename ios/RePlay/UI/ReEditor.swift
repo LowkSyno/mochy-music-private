@@ -758,12 +758,16 @@ struct ReEditorSheet: View {
     }
 
     private func fingers(scale: CGFloat, frame: CGSize) -> some Gesture {
-        SimultaneousGesture(DragGesture(minimumDistance: 6), SimultaneousGesture(MagnifyGesture(), RotateGesture()))
-            .updating($touching) { _, state, _ in state = true }
+        let pinchAndTurn = SimultaneousGesture(MagnifyGesture(), RotateGesture())
+        let all = SimultaneousGesture(DragGesture(minimumDistance: 6), pinchAndTurn)
+        return all
             .onChanged { value in
-                move(by: value.first?.translation ?? .zero, zoom: value.second?.first?.magnification ?? 1,
-                     turn: value.second?.second?.rotation.degrees ?? 0, scale: scale, frame: frame)
+                let drag: CGSize = value.first?.translation ?? CGSize.zero
+                let zoom: CGFloat = value.second?.first?.magnification ?? CGFloat(1)
+                let turn: Angle = value.second?.second?.rotation ?? Angle.zero
+                move(by: drag, zoom: Double(zoom), turn: turn.degrees, scale: scale, frame: frame)
             }
+            .updating($touching) { _, state, _ in state = true }
     }
 
     private func move(by drag: CGSize, zoom: Double, turn: Double, scale: CGFloat, frame: CGSize) {
