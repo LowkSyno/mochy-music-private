@@ -44,8 +44,8 @@ struct RootView: View {
     /// the bar folded into a button beside the mini player, while you scroll down with a song on
     private var small: Bool { BarShrink.shared.small && player.current != nil }
 
-    var body: some View {
-        @Bindable var playerState = Player.shared
+    // in a few pieces: as one long chain it's more than the compiler can work out
+    private var tabs: some View {
         TabView(selection: $tab) {
             HomeView(tab: $tab)
                 .bottomBarSpace()
@@ -68,27 +68,7 @@ struct RootView: View {
         .overlay { AmbientLightView() }
         // Mochy's floating glass: the mini player riding on the tab bar
         .overlay {
-            GeometryReader { geo in
-                // one sheet of glass on iOS 26, so the mini player melts up out of the bar
-                // (spacing under the 8pt gap, so they only blend while moving, not sitting still)
-                GlassGroup(spacing: 4) {
-                    ZStack(alignment: .bottomLeading) {
-                        if player.current != nil {
-                            // sits on the bar; folded, it drops down next to the round button
-                            MiniPlayer(small: small)
-                                .padding(.leading, small ? MochyTabBar.smallSize + 8 : 0)
-                                .padding(.bottom, small ? 0 : 72)
-                                .transition(.move(edge: .bottom).combined(with: .opacity))
-                        }
-                        MochyTabBar(tab: $tab, friendsBadge: social.pendingIncoming.count, small: small)
-                    }
-                }
-                .padding(.horizontal, 22)
-                // tucked a little into the home indicator's space, like the Android bar
-                .padding(.bottom, geo.safeAreaInsets.bottom > 0 ? -8 : 12)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                .animation(.spring(response: 0.42, dampingFraction: 0.86), value: player.current == nil)
-            }
+            floatingBar
         }
         .overlay(alignment: .top) {
             ToastView()
@@ -105,6 +85,40 @@ struct RootView: View {
                 .padding(.bottom, player.current == nil ? 72 : small ? 66 : 144)
                 .animation(.spring(duration: 0.35), value: DJ.shared.caption == nil)
         }
+    }
+
+    /// Mochy's floating glass at the bottom
+    private var floatingBar: some View {
+        GeometryReader { geo in
+            // one sheet of glass on iOS 26, so the mini player melts up out of the bar
+            // (spacing under the 8pt gap, so they only blend while moving, not sitting still)
+            GlassGroup(spacing: 4) {
+                ZStack(alignment: .bottomLeading) {
+                    if player.current != nil {
+                        // sits on the bar; folded, it drops down next to the round button
+                        MiniPlayer(small: small)
+                            .padding(.leading, small ? MochyTabBar.smallSize + 8 : 0)
+                            .padding(.bottom, small ? 0 : 72)
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
+                    MochyTabBar(tab: $tab, friendsBadge: social.pendingIncoming.count, small: small)
+                }
+            }
+            .padding(.horizontal, 22)
+            // tucked a little into the home indicator's space, like the Android bar
+            .padding(.bottom, geo.safeAreaInsets.bottom > 0 ? -8 : 12)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+            .animation(.spring(response: 0.42, dampingFraction: 0.86), value: player.current == nil)
+        }
+    }
+
+    private var guessing: Binding<Bool> { Binding(get: { GuessGame.shared.presented }, set: { GuessGame.shared.presented = $0 }) }
+    private var sharing: Binding<Bool> { Binding(get: { TapShare.shared.presented }, set: { TapShare.shared.presented = $0 }) }
+
+    /// the tabs with everything that opens over them
+    private var covered: some View {
+        @Bindable var playerState = Player.shared
+        return tabs
         // full screen like the Android player; pull it down to close
         .fullScreenCover(isPresented: $playerState.showFullPlayer) {
             PlayerView()
@@ -114,11 +128,11 @@ struct RootView: View {
         .onChange(of: tab) { BarShrink.shared.grow() }
         .onChange(of: player.current == nil) { BarShrink.shared.grow() }
         .background {
-            Color.clear.fullScreenCover(isPresented: Binding(get: { GuessGame.shared.presented }, set: { GuessGame.shared.presented = $0 })) {
+            Color.clear.fullScreenCover(isPresented: guessing) {
                 GuessGameView().darkSheet()
             }
         }
-        .sheet(isPresented: Binding(get: { TapShare.shared.presented }, set: { TapShare.shared.presented = $0 })) {
+        .sheet(isPresented: sharing) {
             TapShareSheet()
         }
         .sheet(isPresented: $showReport) {
@@ -126,6 +140,10 @@ struct RootView: View {
                 .darkSheet()
         }
         .newPlaylistPrompt(host: "root")
+    }
+
+    var body: some View {
+        covered
         .onOpenURL { open($0) }
         // a liked song or playlist tapped in the home screen's search
         .onContinueUserActivity(CSSearchableItemActionType) { activity in
@@ -137,27 +155,7 @@ struct RootView: View {
             if shakeToReport && !showReport { showReport = true }
         }
         .onChange(of: QuickActions.shared.requested) { _, type in quickAction(type) }
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .background {
-                BackgroundRefresh.schedule()
-            }
-            if phase == .active {
-                BarShrink.shared.attach()
-                ProxyHub.shared.appCameForward()
-                Task { await Social.shared.appBecameActive() }
-                // the live lyrics card can only be put up while the app is on screen
-                LiveLyrics.shared.appCameForward()
-                // downloads pause in the background; pick them back up
-                Downloads.shared.resume()
-                // your taste for friends' Blends, and saved Blends mixed again once a day
-                Task {
-                    await Tastes.upload()
-                    await BlendStore.refreshSaved()
-                    // new episodes of the shows you follow (at most every 3 hours)
-                    await Podcasts.shared.refreshFollows()
-                }
-            }
-        }
+        .onChange(of: scenePhase) { _, phase in moved(to: phase) }
         .task {
             BarShrink.shared.attach()
             applyLaunchOptions()
@@ -167,6 +165,28 @@ struct RootView: View {
             await Tastes.upload()
             await BlendStore.refreshSaved()
             await Podcasts.shared.refreshFollows()
+        }
+    }
+
+    private func moved(to phase: ScenePhase) {
+        if phase == .background {
+            BackgroundRefresh.schedule()
+        }
+        if phase == .active {
+            BarShrink.shared.attach()
+            ProxyHub.shared.appCameForward()
+            Task { await Social.shared.appBecameActive() }
+            // the live lyrics card can only be put up while the app is on screen
+            LiveLyrics.shared.appCameForward()
+            // downloads pause in the background; pick them back up
+            Downloads.shared.resume()
+            // your taste for friends' Blends, and saved Blends mixed again once a day
+            Task {
+                await Tastes.upload()
+                await BlendStore.refreshSaved()
+                // new episodes of the shows you follow (at most every 3 hours)
+                await Podcasts.shared.refreshFollows()
+            }
         }
     }
 
