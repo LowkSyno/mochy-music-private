@@ -452,6 +452,12 @@ actor YouTube {
     /// YouTube Music's own search filter for its ready-made playlists
     private static let featuredFilter = "EgeKAQQoADgBagwQDhAKEAMQBRAJEAQ%3D"
 
+    /// YouTube Music's own playlists for a search, for Search's Playlists
+    func searchPlaylists(_ query: String) async throws -> [MusicList] {
+        let json = try await post("search", client: .web, body: ["query": query, "params": YouTube.featuredFilter])
+        return ArtistParse.finds(in: json).playlists
+    }
+
     /// the songs of the ready-made playlist that fits a search best ("90s hits"), for Guess the Song
     func featuredSongs(_ query: String) async -> [Song] {
         guard let json = try? await post("search", client: .web, body: ["query": query, "params": YouTube.featuredFilter]) else { return [] }

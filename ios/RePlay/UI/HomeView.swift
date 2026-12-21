@@ -6,6 +6,8 @@ struct HomeView: View {
     @State private var loading = false
     @State private var problem: String?
     @State private var scroll = HomeScroll()
+    /// how many times Home was pulled down to refresh
+    @State private var turn = 0
 
     private var library: Library { Library.shared }
     private var social: Social { Social.shared }
@@ -15,7 +17,7 @@ struct HomeView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                HomeHero(tab: $tab, shelves: shelves)
+                HomeHero(tab: $tab, shelves: shelves, turn: turn)
                     // pulled down, the cover stretches with your finger instead of leaving a gap
                     .visualEffect { content, proxy in
                         let pull = max(proxy.frame(in: .named("homeScroll")).minY, 0)
@@ -28,6 +30,11 @@ struct HomeView: View {
                         return (gone * 50).rounded() / 50
                     } action: { gone in
                         scroll.progress = gone
+                    }
+                    .onGeometryChange(for: CGFloat.self) { proxy in
+                        (max(proxy.frame(in: .named("homeScroll")).minY, 0) / 2).rounded() * 2
+                    } action: { pull in
+                        scroll.pull = pull
                     }
                     // the rows tuck a little under the hero's black, like the Android app
                     .padding(.bottom, -7)
@@ -100,14 +107,18 @@ struct HomeView: View {
                 HomeTopBar(tab: $tab, scroll: scroll)
                     .ignoresSafeArea(edges: .top)
             }
+            .overlay(alignment: .top) {
+                HomeRefreshMark(scroll: scroll)
+                    .ignoresSafeArea(edges: .top)
+            }
             .barRoom(20)
             .background(Theme.background.ignoresSafeArea())
             // drawn light while the app is (Settings -> Customisation), the cover at the top staying dark
             .lightPage()
             .refreshable {
-                Task { await ForYou.shared.refresh(force: true) }
-                Task { await WhatsHot.shared.refresh(force: true) }
-                await load()
+                // in a task of its own: iOS cancels this one as soon as the page redraws, which used to stop the
+                // refresh halfway with nothing to show for it
+                await Task { await refreshAll() }.value
             }
             .task {
                 if shelves.isEmpty { await load() }
@@ -125,6 +136,36 @@ struct HomeView: View {
             // the mood chips under the greeting open the same mood pages Search does
             .navigationDestination(for: BrowseTarget.self) { BrowseShelvesView(target: $0).darkPage() }
             .toolbar(.hidden, for: .navigationBar)
+        }
+    }
+
+    /// Pulled down: YouTube's rows, What's hot and your own rows all made again, with other songs in them.
+    private func refreshAll() async {
+        guard !scroll.refreshing else { return }
+        Haptics.thud()
+        withAnimation(.easeOut(duration: 0.2)) { scroll.refreshing = true }
+        let started = Date()
+        async let rows: Void = load()
+        async let hot: Void = WhatsHot.shared.refresh(force: true)
+        async let mine: Void = ForYou.shared.refresh(force: true)
+        _ = await (rows, hot, mine)
+        // long enough to see it happened, even on fast Wi-Fi
+        let left = 0.8 - Date().timeIntervalSince(started)
+        if left > 0 { try? await Task.sleep(for: .seconds(left)) }
+        let worked = problem == nil
+        withAnimation(.easeInOut(duration: 0.4)) {
+            if worked { turn += 1 }
+            scroll.refreshing = false
+            scroll.done = worked
+        }
+        guard worked else {
+            Toaster.shared.show("Couldn't refresh", detail: problem, icon: "wifi.exclamationmark")
+            return
+        }
+        Haptics.success()
+        Task {
+            try? await Task.sleep(for: .seconds(1))
+            withAnimation(.easeOut(duration: 0.3)) { scroll.done = false }
         }
     }
 

@@ -113,9 +113,9 @@ final class WhatsHot {
             for other in page.similar.prefix(12) where similar[other.name.lowercased()] == nil {
                 similar[other.name.lowercased()] = (page.artist.name, weight)
             }
-            for (rank, song) in page.topSongs.prefix(4).enumerated() {
+            for (rank, song) in page.topSongs.prefix(force ? 10 : 4).enumerated() {
                 let why = rank == 0 ? "\(page.artist.name)'s biggest right now" : "Big from \(page.artist.name)"
-                scored.append((Pick(song: song, kind: .top, why: why), weight * (1 - Double(rank) * 0.16), key))
+                scored.append((Pick(song: song, kind: .top, why: why), weight * max(1 - Double(rank) * 0.16, 0.3), key))
             }
             if let song = newest[index] {
                 scored.append((Pick(song: song, kind: .fresh, why: "New from \(page.artist.name)"), 0.55 + weight * 0.75, key))
@@ -130,6 +130,13 @@ final class WhatsHot {
                 scored.append((Pick(song: song, kind: .chart, why: "Charting, like \(near.like)"), 0.25 + near.weight * height * 0.7, lead))
             } else if mine.isEmpty {
                 scored.append((Pick(song: song, kind: .chart, why: "#\(rank + 1) on the charts"), height, lead))
+            }
+        }
+        // pulled down for something new: what was already on show steps back, and the rest is shaken up a little
+        if force {
+            let shownBefore = Set(picks.map(\.id))
+            for at in scored.indices {
+                scored[at].score += Double.random(in: -0.15...0.15) - (shownBefore.contains(scored[at].pick.song.id) ? 0.3 : 0)
             }
         }
         // what you had on a minute ago isn't news

@@ -56,105 +56,71 @@ final class MoodCovers {
     }
 }
 
-/// A Browse tile drawn like Mochy's: YouTube's colour fading across a dark tile, with two covers leaning on each other at the right.
+/// A Browse tile in YouTube's colour for it, made deep enough for white writing, with two covers stacked in the corner.
 struct MoodTileView: View {
     let title: String
     /// YouTube's colour for the tile, as 0xAARRGGBB
     let color: UInt32
     let covers: [URL]
-
-    @State private var textWidth: CGFloat = 0
-    @Environment(\.colorScheme) private var scheme
-
-    private static let height: CGFloat = 76
+    var height: CGFloat = 98
+    var icon: String?
 
     var body: some View {
-        let tint = RGB.moodTint(color)
-        // a white tile on a light Search, like Android's, the colour washed over it the same way
-        let base = scheme == .light ? RGB.paperTile : RGB.tile
-        let start = base.mix(tint, 0.55)
-        let end = base.mix(tint, 0.16)
-        GeometryReader { geo in
-            ZStack(alignment: .leading) {
-                LinearGradient(colors: [start.color, end.color], startPoint: .leading, endPoint: .trailing)
-                ZStack(alignment: .leading) {
-                    cover(covers[safe: 1], size: 44)
-                        .rotationEffect(.degrees(-24))
-                        .offset(x: -2, y: 2)
-                    cover(covers[safe: 0], size: 48)
-                        .rotationEffect(.degrees(-6))
-                        .offset(x: 28, y: 13)
-                }
-                .frame(width: 84, height: Self.height, alignment: .leading)
-                .padding(.trailing, 2)
-                .frame(maxWidth: .infinity, alignment: .trailing)
-                veil(width: geo.size.width, start: start, end: end)
+        let paint = Self.paint(color)
+        let art: CGFloat = height * 0.62
+        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
+        ZStack(alignment: .topLeading) {
+            LinearGradient(colors: paint, startPoint: .topLeading, endPoint: .bottomTrailing)
+            ZStack {
+                cover(covers[safe: 1], size: art * 0.9)
+                    .rotationEffect(.degrees(-10))
+                    .offset(x: -art * 0.42, y: art * 0.1)
+                cover(covers[safe: 0], size: art)
+                    .rotationEffect(.degrees(14))
+            }
+            .offset(x: art * 0.16, y: art * 0.2)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+            VStack(alignment: .leading, spacing: 6) {
+                if let icon { Image(systemName: icon).font(.system(size: 15, weight: .bold)) }
                 Text(title)
-                    .font(.inter(15, .semibold))
+                    .font(.inter(16, .bold))
                     .tracking(-0.5)
-                    .foregroundStyle(Theme.ink)
                     .lineLimit(2)
+                    .minimumScaleFactor(0.8)
                     .multilineTextAlignment(.leading)
-                    .background(
-                        GeometryReader { text in
-                            Color.clear
-                                .onAppear { textWidth = text.size.width }
-                                .onChange(of: text.size.width) { _, width in textWidth = width }
-                        }
-                    )
-                    .padding(.leading, 14)
-                    .padding(.trailing, 70)
             }
+            .foregroundStyle(.white)
+            .shadow(color: .black.opacity(0.4), radius: 5)
+            .padding(14)
         }
-        .frame(height: Self.height)
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .frame(height: height)
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(Color.white.opacity(0.1)))
     }
 
-    private func cover(_ url: URL?, size: CGFloat) -> some View {
-        RoundedRectangle(cornerRadius: 8, style: .continuous)
-            .fill(Color.look(UIColor(red: 0x1C / 255, green: 0x1C / 255, blue: 0x1F / 255, alpha: 1),
-                             UIColor(red: 0xED / 255, green: 0xED / 255, blue: 0xF1 / 255, alpha: 1)))
-            .overlay {
-                if let url {
-                    AsyncImage(url: url, transaction: Transaction(animation: .easeOut(duration: 0.25))) { phase in
-                        if case .success(let image) = phase {
-                            image.resizable().scaledToFill()
-                        }
-                    }
-                }
-            }
-            .frame(width: size, height: size)
-            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-    }
-
-    /// when a long title runs into the covers, the tile's colour washes over them behind the text
     @ViewBuilder
-    private func veil(width w: CGFloat, start: RGB, end: RGB) -> some View {
-        let textEnd = 14 + textWidth
-        let coverLeft = w - 92.5
-        if w > 1, textWidth > 0, textEnd > coverLeft - 4 {
-            let solidEnd = min(max(textEnd - 22, 0), max(w - 84, 0))
-            let maxFade = max(w - 14, solidEnd)
-            let fadeEnd = min(solidEnd + 70, maxFade)
-            let span = max(fadeEnd - solidEnd, 1)
-            let stops: [Gradient.Stop] = [.init(color: start.color, location: 0)] + (0..<8).map { i -> Gradient.Stop in
-                let u = CGFloat(i) / 7
-                let eased = u * u * u * (u * (6 * u - 15) + 10)
-                let pos = min(max((solidEnd + span * u) / w, 0), 1)
-                return .init(color: start.mix(end, pos).color.opacity(1 - eased), location: pos)
-            }
-            LinearGradient(stops: stops, startPoint: .leading, endPoint: .trailing)
-                .allowsHitTesting(false)
+    private func cover(_ url: URL?, size: CGFloat) -> some View {
+        if let url {
+            Artwork(url: url, corner: 10)
+                .frame(width: size, height: size)
+                .shadow(color: .black.opacity(0.35), radius: 6, y: 3)
         }
+    }
+
+    /// the tile's two colours, light corner first
+    private static func paint(_ argb: UInt32) -> [Color] {
+        let tint = RGB.moodTint(argb)
+        var hue: CGFloat = 0, saturation: CGFloat = 0, brightness: CGFloat = 0, alpha: CGFloat = 0
+        UIColor(red: CGFloat(tint.r), green: CGFloat(tint.g), blue: CGFloat(tint.b), alpha: 1)
+            .getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: &alpha)
+        // a grey stays grey, a colour comes out stronger than YouTube's washed one
+        let strong = Double(saturation < 0.08 ? saturation : min(max(saturation * 1.5, 0.45), 0.78))
+        return [Color(hue: Double(hue), saturation: strong, brightness: 0.62),
+                Color(hue: Double(hue), saturation: strong, brightness: 0.3)]
     }
 
     struct RGB {
         var r: Double, g: Double, b: Double
-
-        /// Mochy's tile grey, #121214
-        static let tile = RGB(r: 0x12 / 255, g: 0x12 / 255, b: 0x14 / 255)
-        /// the light tile, white
-        static let paperTile = RGB(r: 1, g: 1, b: 1)
 
         var color: Color { Color(red: r, green: g, blue: b) }
 
@@ -172,25 +138,5 @@ struct MoodTileView: View {
             }
             return RGB(r: lift(r), g: lift(g), b: lift(b))
         }
-    }
-}
-
-/// A Search section title with a thin line under it, like "Moods & moments" on Android.
-struct SearchSectionTitle: View {
-    let title: String
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(title)
-                .font(.inter(22, .bold))
-                .tracking(-0.9)
-                .foregroundStyle(Theme.ink)
-                .lineLimit(1)
-            Rectangle()
-                .fill(Color.look(UIColor(red: 0x23 / 255, green: 0x23 / 255, blue: 0x26 / 255, alpha: 1), LightUi.line))
-                .frame(height: 1)
-                .padding(.top, 12)
-        }
-        .padding(.bottom, 19)
     }
 }

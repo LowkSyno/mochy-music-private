@@ -3,8 +3,20 @@ import UIKit
 
 /// the chips under the search field
 enum SearchFilter: String, CaseIterable, Identifiable {
-    case all = "All", songs = "Songs", videos = "Videos", artists = "Artists", albums = "Albums", yours = "Yours"
+    case all = "All", songs = "Songs", videos = "Videos", artists = "Artists", albums = "Albums", playlists = "Playlists", yours = "Yours"
     var id: String { rawValue }
+
+    var icon: String {
+        switch self {
+        case .all: return "sparkles"
+        case .songs: return "music.note"
+        case .videos: return "play.rectangle.fill"
+        case .artists: return "person.fill"
+        case .albums: return "square.stack.fill"
+        case .playlists: return "music.note.list"
+        case .yours: return "heart.fill"
+        }
+    }
 }
 
 struct SearchView: View {
@@ -23,111 +35,206 @@ struct SearchView: View {
     @State private var filter: SearchFilter = .all
     @State private var videos: [Song] = []
     @State private var videosFor = ""
+    @State private var playlists: [MusicList] = []
+    @State private var playlistsFor = ""
+    /// the top artist's biggest songs, for the big card
+    @State private var topSongs: [Song] = []
     /// a pasted YouTube link, turned into its song
     @State private var linkSong: Song?
+    /// the top result's cover as light over the page
+    @State private var tint: Color?
+    @State private var scroll = SearchScroll()
+    @State private var regulars: [YourArtist] = []
+    /// pictures for your past searches
+    @State private var faces: [String: URL] = [:]
+    @State private var surprising = false
     @FocusState private var fieldFocused: Bool
 
     private var library: Library { Library.shared }
     private var player: Player { Player.shared }
     private var typedNothing: Bool { query.trimmingCharacters(in: .whitespaces).isEmpty }
+    private var folded: Bool { fieldFocused || !typedNothing }
 
     var body: some View {
         NavigationStack(path: $path) {
-            VStack(spacing: 0) {
-                // Mochy's top: the big title, then a round search field
-                MochyPageHeader(title: "Search")
-                    .padding(.horizontal, 24)
-                    .background(alignment: .topLeading) { SearchAura().allowsHitTesting(false) }
-                searchField
-                    .padding(.horizontal, 24)
-                    .padding(.top, 14)
-                    .padding(.bottom, typedNothing ? 8 : 4)
-                if typedNothing {
-                    browsePage
-                } else {
-                    filterChips
-                        .padding(.bottom, 6)
-                    resultsPage
+            page
+                .lightPage()
+                .toolbar(.hidden, for: .navigationBar)
+                .navigationTitle("Search")
+                .onChange(of: query) { _, text in typed(text) }
+                .onChange(of: filter) { _, _ in
+                    Haptics.tick()
+                    loadMore()
                 }
-            }
-            .background(Theme.background.ignoresSafeArea())
-            // drawn light while the app is (Settings -> Customisation); what it opens stays dark
-            .lightPage()
-            .toolbar(.hidden, for: .navigationBar)
-            .navigationTitle("Search")
-            .onChange(of: query) { _, text in typed(text) }
-            .onChange(of: filter) { _, picked in
-                Haptics.tick()
-                if picked == .videos || picked == .all { loadVideos() }
-            }
-            .musicDestinations()
-            .navigationDestination(for: BrowseTarget.self) { BrowseShelvesView(target: $0).darkPage() }
-            .task {
-                if query.isEmpty, let preset = UserDefaults.standard.string(forKey: "rpSearch") {
-                    query = preset
+                .musicDestinations()
+                .navigationDestination(for: BrowseTarget.self) { BrowseShelvesView(target: $0).darkPage() }
+                .task {
+                    if query.isEmpty, let preset = UserDefaults.standard.string(forKey: "rpSearch") {
+                        query = preset
+                    }
+                    await loadBrowse()
                 }
-                await loadBrowse()
+        }
+    }
+
+    /// the field lies over the page, so it stays the same field (keyboard and all) when results take over
+    private var page: some View {
+        ZStack(alignment: .top) {
+            light
+            if typedNothing {
+                browsePage.transition(.opacity)
+            } else {
+                resultsPage.transition(.opacity)
+            }
+            SearchTopBar(scroll: scroll, folded: folded, chips: !typedNothing) {
+                VStack(spacing: 10) {
+                    fieldRow
+                    if !typedNothing {
+                        SearchChips(filter: $filter)
+                            .transition(.move(edge: .top).combined(with: .opacity))
+                    }
+                }
+                .padding(.top, 6)
             }
         }
+        .animation(.easeOut(duration: 0.22), value: typedNothing)
+        .background(Theme.background.ignoresSafeArea())
+    }
+
+    /// Re:Play's glow over the title, or the top result's own colour over its results
+    private var light: some View {
+        ZStack(alignment: .top) {
+            if typedNothing {
+                SearchAura().transition(.opacity)
+            } else if let tint {
+                LinearGradient(colors: [tint.opacity(0.42), tint.opacity(0)], startPoint: .top, endPoint: .bottom)
+                    .frame(height: 520)
+                    .transition(.opacity)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .top)
+        .ignoresSafeArea(edges: .top)
+        .allowsHitTesting(false)
+        .task(id: hero?.url) {
+            let found = await CoverTint.of(hero?.url)
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.5)) { tint = found }
+        }
+    }
+
+    // MARK: - the field
+
+    private var fieldRow: some View {
+        HStack(spacing: 12) {
+            searchField
+            if folded {
+                Button("Cancel") {
+                    query = ""
+                    fieldFocused = false
+                }
+                .font(.inter(15, .semibold))
+                .foregroundStyle(Theme.ink)
+                .buttonStyle(.plain)
+                .fixedSize()
+                .transition(.move(edge: .trailing).combined(with: .opacity))
+            }
+        }
+        .padding(.horizontal, 24)
+        .animation(.spring(response: 0.38, dampingFraction: 0.85), value: folded)
+    }
+
+    private var searchField: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 16, weight: .bold))
+                .foregroundStyle(fieldFocused ? Theme.ink : Theme.muted)
+            TextField("", text: $query, prompt: Text("Songs, artists, lyrics, links…").foregroundStyle(SettingsLook.placeholder))
+                .font(.inter(16, .medium))
+                .tracking(-0.3)
+                .foregroundStyle(Theme.ink)
+                .submitLabel(.search)
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
+                .focused($fieldFocused)
+                .onSubmit { run(query) }
+            if !query.isEmpty {
+                Button {
+                    query = ""
+                    fieldFocused = true
+                } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.muted)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear")
+            } else if fieldFocused {
+                // iOS's own paste button: no "allow paste" question, handy for a YouTube link
+                PasteButton(payloadType: String.self) { strings in
+                    guard let text = strings.first else { return }
+                    Task { @MainActor in query = text.trimmingCharacters(in: .whitespacesAndNewlines) }
+                }
+                .labelStyle(.iconOnly)
+                .buttonBorderShape(.capsule)
+                .controlSize(.mini)
+                .tint(Color(white: 0.35))
+            }
+        }
+        .padding(.horizontal, 16)
+        .frame(height: 50)
+        .glassFill(Capsule(),
+                   fallback: .look(UIColor(red: 0x1A / 255, green: 0x1A / 255, blue: 0x1D / 255, alpha: 1), .white),
+                   lift: fieldFocused ? 0.12 : 0.07)
+        .overlay(SearchRing(focused: fieldFocused, busy: searching))
+        .shadow(color: Theme.accent.opacity(fieldFocused ? 0.25 : 0), radius: 16, y: 4)
+        .animation(.easeOut(duration: 0.2), value: fieldFocused)
+        .contentShape(Capsule())
+        .onTapGesture { fieldFocused = true }
     }
 
     // MARK: - results
-
-    private var filterChips: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(SearchFilter.allCases) { chip in
-                    let on = filter == chip
-                    Button {
-                        withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { filter = chip }
-                    } label: {
-                        Text(chip.rawValue)
-                            .font(.inter(14, .semibold))
-                            .tracking(-0.3)
-                            .foregroundStyle(on ? Color.white : Theme.ink)
-                            .padding(.horizontal, 16)
-                            .frame(height: 34)
-                            .background {
-                                if on { Capsule().fill(Theme.gradient).shadow(color: Theme.accent.opacity(0.4), radius: 8, y: 3) }
-                                else { Capsule().fill(Theme.ink.opacity(0.08)) }
-                            }
-                    }
-                    .buttonStyle(Pressable(scale: 0.94))
-                }
-            }
-            .padding(.horizontal, 24)
-        }
-    }
 
     private var resultsPage: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 if !suggestions.isEmpty && searched != query {
                     suggestionList
-                        .padding(.bottom, 14)
+                        .padding(.bottom, 22)
                 }
                 if let problem {
-                    Text(problem).font(.inter(14, .medium)).foregroundStyle(Theme.muted)
-                        .padding(.horizontal, 24).padding(.vertical, 10)
+                    problemCard(problem)
                 }
-                switch filter {
-                case .all: allResults
-                case .songs: songsResults
-                case .videos: videosResults
-                case .artists: artistsResults
-                case .albums: albumsResults
-                case .yours: yoursResults
+                Group {
+                    switch filter {
+                    case .all: allResults
+                    case .songs: songsResults
+                    case .videos: videosResults
+                    case .artists: artistsResults
+                    case .albums: listsResults(finds.albums, none: "No albums for this one")
+                    case .playlists: playlistsResults
+                    case .yours: yoursResults
+                    }
                 }
+                // the last search's answers step back while the next ones load
+                .opacity(searching && !results.isEmpty ? 0.55 : 1)
                 if searching && results.isEmpty && linkSong == nil {
-                    loadingRows
+                    SearchSkeleton(big: filter == .all)
                 }
                 if !searching && results.isEmpty && finds.top == nil && problem == nil && searched == query && !searched.isEmpty {
                     nothingFound
                 }
             }
+            .padding(.top, 116)
             .padding(.bottom, 30)
             .animation(.easeOut(duration: 0.25), value: searched)
+            .animation(.easeOut(duration: 0.2), value: searching)
+            .onGeometryChange(for: CGFloat.self) { proxy in
+                (min(max(-proxy.frame(in: .named("searchScroll")).minY, 0), 80)).rounded()
+            } action: { gone in
+                scroll.gone = gone
+            }
         }
+        .coordinateSpace(name: "searchScroll")
+        // each filter starts at its own top
+        .id(filter)
         .scrollIndicators(.hidden)
         .scrollDismissesKeyboard(.immediately)
         .barRoom(20)
@@ -136,101 +243,169 @@ struct SearchView: View {
     private var suggestionList: some View {
         VStack(spacing: 0) {
             ForEach(suggestions.prefix(6), id: \.self) { suggestion in
-                HStack(spacing: 14) {
-                    Image(systemName: "magnifyingglass")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(Theme.muted)
-                        .frame(width: 22)
-                    Text(suggestion)
-                        .font(.inter(15, .medium))
-                        .foregroundStyle(Theme.ink)
-                        .lineLimit(1)
-                    Spacer(minLength: 8)
+                HStack(spacing: 12) {
+                    Button {
+                        query = suggestion
+                        fieldFocused = false
+                        run(suggestion)
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "magnifyingglass")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(Theme.muted)
+                                .frame(width: 20)
+                            marked(suggestion).lineLimit(1)
+                            Spacer(minLength: 0)
+                        }
+                        .frame(height: 46)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
                     // fills the field without searching yet, like Google's arrow
                     Button {
                         query = suggestion + " "
                         fieldFocused = true
                     } label: {
                         Image(systemName: "arrow.up.left")
-                            .font(.system(size: 13, weight: .semibold))
+                            .font(.system(size: 12, weight: .bold))
                             .foregroundStyle(Theme.muted)
-                            .frame(width: 36, height: 36)
+                            .frame(width: 40, height: 46)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                }
-                .padding(.horizontal, 24)
-                .frame(height: 44)
-                .contentShape(Rectangle())
-                .onTapGesture {
-                    query = suggestion
-                    run(suggestion)
+                    .accessibilityLabel("Put \(suggestion) in the field")
                 }
             }
         }
+        .padding(.leading, 14)
+        .padding(.trailing, 4)
+        .padding(.vertical, 4)
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Theme.stroke))
+        .padding(.horizontal, 20)
+    }
+
+    /// what you've typed in grey, what it adds in bold
+    private func marked(_ suggestion: String) -> Text {
+        let start = query.trimmingCharacters(in: .whitespaces)
+        guard suggestion.lowercased().hasPrefix(start.lowercased()) else {
+            return Text(suggestion).font(.inter(15, .semibold)).foregroundStyle(Theme.ink)
+        }
+        let same = Text(String(suggestion.prefix(start.count))).font(.inter(15, .medium)).foregroundStyle(Theme.muted)
+        let more = Text(String(suggestion.dropFirst(start.count))).font(.inter(15, .bold)).foregroundStyle(Theme.ink)
+        return same + more
+    }
+
+    private func problemCard(_ text: String) -> some View {
+        VStack(spacing: 12) {
+            Image(systemName: "wifi.exclamationmark").font(.system(size: 28, weight: .semibold)).foregroundStyle(Theme.muted)
+            Text(text).font(.inter(14, .medium)).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
+            Button { run(query) } label: {
+                Text("Try again")
+                    .font(.inter(14, .bold))
+                    .foregroundStyle(Theme.onInk)
+                    .padding(.horizontal, 20)
+                    .frame(height: 40)
+                    .background(Theme.ink, in: Capsule())
+            }
+            .buttonStyle(Pressable())
+        }
+        .frame(maxWidth: .infinity)
+        .padding(20)
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .padding(.horizontal, 20)
+        .padding(.bottom, 20)
     }
 
     @ViewBuilder
     private var allResults: some View {
-        if let hero = heroCard {
-            sectionTitle("Top result")
-            hero
+        if let hero {
+            TopResultCard(hero: hero, songs: hero.artist == nil ? [] : Array(topSongs.prefix(3)),
+                          open: { openHero(hero) }, play: { playHero(hero) }, second: { secondHero(hero) },
+                          playSong: { play($0, in: topSongs) })
                 .padding(.horizontal, 20)
-                .padding(.bottom, 26)
+                .padding(.bottom, 30)
         }
         let songs = linkSong == nil ? Array(results.dropFirst(finds.top == nil ? 1 : 0)) : results
         if !songs.isEmpty {
-            sectionTitle("Songs", more: songs.count > 4 ? seeAllSongs : nil)
-            VStack(spacing: 2) {
-                ForEach(songs.prefix(4)) { song in songRow(song, in: songs) }
-            }
-            .padding(.bottom, 24)
+            SearchHeading(title: "Songs", more: { show(.songs) })
+            songPages(Array(songs.prefix(16)))
+                .padding(.bottom, 30)
         }
         if !finds.artists.isEmpty {
-            sectionTitle("Artists", more: { filter = .artists })
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(alignment: .top, spacing: 14) {
-                    ForEach(finds.artists) { artist in
-                        Button { path.append(artist) } label: { ArtistBubble(artist: artist, size: 104) }
-                            .buttonStyle(Pressable())
+            SearchHeading(title: "Artists", more: { show(.artists) })
+            sideways {
+                ForEach(finds.artists) { artist in
+                    Button { path.append(artist) } label: {
+                        SearchArtist(name: artist.name, cover: artist.artworkURL, size: 100)
                     }
+                    .buttonStyle(Pressable())
+                    .leansAway()
                 }
-                .padding(.horizontal, 24)
             }
-            .padding(.bottom, 24)
         }
         if !finds.albums.isEmpty {
-            sectionTitle("Albums", more: { filter = .albums })
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(alignment: .top, spacing: 14) {
-                    ForEach(finds.albums) { album in
-                        Button { path.append(album) } label: { ListCard(list: album) }
-                            .buttonStyle(Pressable())
-                    }
-                }
-                .padding(.horizontal, 24)
-            }
-            .padding(.bottom, 24)
+            SearchHeading(title: "Albums", more: { show(.albums) })
+            sideways { cards(finds.albums) }
         }
         if !videos.isEmpty {
-            sectionTitle("Videos", more: { filter = .videos })
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(alignment: .top, spacing: 14) {
-                    ForEach(videos.prefix(8)) { video in
-                        Button { player.play(video) } label: { videoCard(video) }
-                            .buttonStyle(Pressable())
-                    }
+            SearchHeading(title: "Videos", more: { show(.videos) })
+            sideways {
+                ForEach(videos.prefix(8)) { video in
+                    Button { play(video, in: nil) } label: { videoCard(video) }
+                        .buttonStyle(Pressable())
+                        .contextMenu { SongMenuItems(song: video) }
+                        .leansAway()
                 }
-                .padding(.horizontal, 24)
             }
-            .padding(.bottom, 24)
+        }
+        if !allPlaylists.isEmpty {
+            SearchHeading(title: "Playlists", more: { show(.playlists) })
+            sideways { cards(Array(allPlaylists.prefix(10))) }
         }
         if !mine.isEmpty {
-            sectionTitle("In your library", more: { filter = .yours })
+            SearchHeading(title: "In your library", more: { show(.yours) })
             VStack(spacing: 2) {
                 ForEach(mine.prefix(3)) { song in songRow(song, in: mine) }
             }
         }
+    }
+
+    private func show(_ picked: SearchFilter) {
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { filter = picked }
+    }
+
+    /// a row you swipe sideways
+    private func sideways<Row: View>(@ViewBuilder _ row: () -> Row) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(alignment: .top, spacing: 14) { row() }
+                .padding(.horizontal, 24)
+        }
+        .padding(.bottom, 30)
+    }
+
+    private func cards(_ lists: [MusicList]) -> some View {
+        ForEach(lists) { list in
+            Button { path.append(list) } label: { ListCard(list: list) }
+                .buttonStyle(Pressable())
+                .leansAway()
+        }
+    }
+
+    /// songs four at a time, the next four a swipe away
+    private func songPages(_ songs: [Song]) -> some View {
+        let rows = Array(repeating: GridItem(.fixed(58), spacing: 4), count: min(songs.count, 4))
+        return ScrollView(.horizontal, showsIndicators: false) {
+            LazyHGrid(rows: rows, spacing: 18) {
+                ForEach(songs) { song in
+                    SongRow(song: song, swipe: false) { play(song, in: songs) }
+                        .containerRelativeFrame(.horizontal) { width, _ in min(width, 440) * 0.84 }
+                }
+            }
+            .scrollTargetLayout()
+            .padding(.horizontal, 24)
+        }
+        .scrollTargetBehavior(.viewAligned)
     }
 
     @ViewBuilder
@@ -248,31 +423,17 @@ struct SearchView: View {
     @ViewBuilder
     private var videosResults: some View {
         if !videos.isEmpty {
-            VStack(spacing: 10) {
+            VStack(spacing: 22) {
                 ForEach(videos) { video in
-                    Button { player.play(video) } label: {
-                        HStack(spacing: 12) {
-                            Artwork(url: video.artworkSmall, corner: 10)
-                                .aspectRatio(16 / 9, contentMode: .fill)
-                                .frame(width: 136, height: 77)
-                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(video.title).font(.inter(14, .semibold)).foregroundStyle(Theme.ink).lineLimit(2)
-                                Text(video.artist).font(.inter(12, .medium)).foregroundStyle(Theme.muted).lineLimit(1)
-                            }
-                            Spacer(minLength: 0)
-                        }
-                        .padding(.horizontal, 24)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(Pressable(scale: 0.98))
-                    .contextMenu { SongMenuItems(song: video) }
+                    Button { play(video, in: nil) } label: { bigVideo(video) }
+                        .buttonStyle(Pressable(scale: 0.98))
+                        .contextMenu { SongMenuItems(song: video) }
                 }
             }
         } else if videosFor == searched && !searched.isEmpty {
             emptyFilter("No videos for this one")
-        } else {
-            loadingRows
+        } else if !(searching && results.isEmpty) {
+            SearchSkeleton()
         }
     }
 
@@ -282,26 +443,43 @@ struct SearchView: View {
             if !list.contains(where: { $0.id == artist.id }) { list.append(artist) }
         }
         if all.isEmpty {
-            emptyFilter("No artists for this one")
+            if !searching { emptyFilter("No artists for this one") }
         } else {
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 20) {
                 ForEach(all) { artist in
-                    Button { path.append(artist) } label: { ArtistBubble(artist: artist, size: 100) }
-                        .buttonStyle(Pressable())
+                    Button { path.append(artist) } label: {
+                        SearchArtist(name: artist.name, cover: artist.artworkURL, size: 96)
+                    }
+                    .buttonStyle(Pressable())
                 }
             }
-            .padding(.horizontal, 20)
+            .padding(.horizontal, 16)
+        }
+    }
+
+    /// YouTube Music's own playlists first, then the ones people made
+    private var allPlaylists: [MusicList] {
+        var seen = Set<String>()
+        return (playlists + finds.playlists).filter { seen.insert($0.id).inserted }
+    }
+
+    @ViewBuilder
+    private var playlistsResults: some View {
+        if allPlaylists.isEmpty && playlistsFor != searched {
+            if !(searching && results.isEmpty) { SearchSkeleton() }
+        } else {
+            listsResults(allPlaylists, none: "No playlists for this one")
         }
     }
 
     @ViewBuilder
-    private var albumsResults: some View {
-        if finds.albums.isEmpty {
-            emptyFilter("No albums for this one")
+    private func listsResults(_ lists: [MusicList], none: String) -> some View {
+        if lists.isEmpty {
+            if !searching { emptyFilter(none) }
         } else {
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 20) {
-                ForEach(finds.albums) { album in
-                    Button { path.append(album) } label: { ListCard(list: album) }
+                ForEach(lists) { list in
+                    Button { path.append(list) } label: { ListCard(list: list) }
                         .buttonStyle(Pressable())
                 }
             }
@@ -322,52 +500,46 @@ struct SearchView: View {
         }
     }
 
-    /// Spotify's big "Top result": the artist (or the song) on its own blurred cover, with a play button
-    private var heroCard: AnyView? {
-        if let song = linkSong {
-            return AnyView(TopResultCard(url: song.artworkLarge ?? song.artworkSmall, title: song.title, kind: "From your link",
-                                         detail: song.artist, round: false,
-                                         open: { player.play(song) }, play: { player.play(song) }))
-        }
+    // MARK: - the top result
+
+    /// the artist, or the song when no artist fits better
+    private var hero: SearchHero? {
+        if let song = linkSong { return songHero(song, kind: "From your link") }
         if let top = finds.top {
-            return AnyView(TopResultCard(url: top.artworkURL, title: top.name, kind: "Artist", detail: top.subtitle ?? "",
-                                         round: true,
-                                         open: {
-                                             Library.shared.remember(search: searched)
-                                             path.append(top)
-                                         },
-                                         play: { playArtist(top) }))
+            return SearchHero(url: top.artworkURL, title: top.name, kind: "Artist", detail: top.subtitle ?? "", artist: top)
         }
-        if let song = results.first {
-            return AnyView(TopResultCard(url: song.artworkLarge ?? song.artworkSmall, title: song.title, kind: "Song",
-                                         detail: song.artist, round: false,
-                                         open: { play(song, in: nil) }, play: { play(song, in: nil) }))
-        }
-        return nil
+        return results.first.map { songHero($0, kind: "Song") }
     }
 
-    private func seeAllSongs() { filter = .songs }
-
-    private func sectionTitle(_ title: String, more: (() -> Void)? = nil) -> some View {
-        HStack(alignment: .center, spacing: 10) {
-            Capsule().fill(Theme.gradient).frame(width: 4, height: 18)
-            Text(title)
-                .font(.inter(21, .bold))
-                .tracking(-0.8)
-                .foregroundStyle(Theme.ink)
-            Spacer()
-            if let more {
-                Button {
-                    withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { more() }
-                } label: {
-                    Text("See all").font(.inter(13, .semibold)).foregroundStyle(Theme.muted)
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .padding(.horizontal, 24)
-        .padding(.bottom, 10)
+    private func songHero(_ song: Song, kind: String) -> SearchHero {
+        let detail = [song.artist, song.durationText].filter { !$0.isEmpty }.joined(separator: " • ")
+        return SearchHero(url: song.artworkLarge ?? song.artworkSmall, title: song.title, kind: kind, detail: detail, song: song)
     }
+
+    private func openHero(_ hero: SearchHero) {
+        if let artist = hero.artist {
+            Library.shared.remember(search: searched)
+            path.append(artist)
+        } else if let song = hero.song {
+            play(song, in: nil)
+        }
+    }
+
+    private func playHero(_ hero: SearchHero) {
+        if let artist = hero.artist { playArtist(artist) } else if let song = hero.song { play(song, in: nil) }
+    }
+
+    private func secondHero(_ hero: SearchHero) {
+        if let artist = hero.artist {
+            playArtist(artist, shuffle: true)
+        } else if let song = hero.song {
+            Haptics.tap()
+            player.playNext(song)
+            Toaster.shared.show("Playing next", detail: song.title, icon: "text.line.first.and.arrowtriangle.forward")
+        }
+    }
+
+    // MARK: - rows and cards
 
     private func songRow(_ song: Song, in list: [Song]?) -> some View {
         SongRow(song: song, swipe: false) { play(song, in: list) }
@@ -377,7 +549,8 @@ struct SearchView: View {
     }
 
     private func play(_ song: Song, in list: [Song]?) {
-        Library.shared.remember(search: searched.isEmpty ? query : searched)
+        // a pasted link isn't worth keeping as a search
+        if linkSong == nil { Library.shared.remember(search: searched.isEmpty ? query : searched) }
         if let list { player.play(song, in: list) } else { player.play(song) }
     }
 
@@ -386,7 +559,7 @@ struct SearchView: View {
             Button { player.playAll(songs) } label: {
                 Label("Play", systemImage: "play.fill")
                     .font(.inter(15, .bold))
-                    .foregroundStyle(Theme.background)
+                    .foregroundStyle(Theme.onInk)
                     .frame(maxWidth: .infinity).frame(height: 46)
                     .background(Theme.ink, in: Capsule())
             }
@@ -406,60 +579,77 @@ struct SearchView: View {
 
     private func videoCard(_ video: Song) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Artwork(url: video.artworkSmall, corner: 14)
-                .aspectRatio(16 / 9, contentMode: .fill)
-                .frame(width: 220, height: 124)
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .overlay(alignment: .bottomTrailing) {
-                    Image(systemName: "play.fill")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(.white)
-                        .frame(width: 28, height: 28)
-                        .background(.black.opacity(0.55), in: Circle())
-                        .padding(8)
-                }
-            Text(video.title).font(.inter(13, .semibold)).foregroundStyle(Theme.ink).lineLimit(1)
+            videoPicture(video, corner: 18)
+                .frame(width: 236, height: 133)
+            Text(video.title).font(.inter(14, .semibold)).tracking(-0.4).foregroundStyle(Theme.ink).lineLimit(1)
             Text(video.artist).font(.inter(12, .medium)).foregroundStyle(Theme.muted).lineLimit(1)
         }
-        .frame(width: 220, alignment: .leading)
+        .frame(width: 236, alignment: .leading)
     }
 
-    private var loadingRows: some View {
-        VStack(spacing: 14) {
-            ForEach(0..<5, id: \.self) { _ in
-                HStack(spacing: 12) {
-                    RoundedRectangle(cornerRadius: 8).fill(Theme.ink.opacity(0.07)).frame(width: 50, height: 50)
-                    VStack(alignment: .leading, spacing: 7) {
-                        Capsule().fill(Theme.ink.opacity(0.07)).frame(width: 170, height: 11)
-                        Capsule().fill(Theme.ink.opacity(0.05)).frame(width: 110, height: 9)
-                    }
-                    Spacer()
+    private func bigVideo(_ video: Song) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            videoPicture(video, corner: 24)
+                .aspectRatio(16 / 9, contentMode: .fit)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(video.title).font(.inter(16, .bold)).tracking(-0.4).foregroundStyle(Theme.ink).lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                Text(video.artist).font(.inter(13, .medium)).foregroundStyle(Theme.muted).lineLimit(1)
+            }
+            .padding(.horizontal, 4)
+        }
+        .padding(.horizontal, 20)
+        .contentShape(Rectangle())
+    }
+
+    private func videoPicture(_ video: Song, corner: CGFloat) -> some View {
+        Color.clear
+            .overlay { Artwork(url: video.artworkLarge ?? video.artworkSmall, corner: 0) }
+            .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
+            .overlay(alignment: .bottomLeading) {
+                Image(systemName: "play.fill")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 32, height: 32)
+                    .background(.black.opacity(0.55), in: Circle())
+                    .padding(10)
+            }
+            .overlay(alignment: .bottomTrailing) {
+                if !video.durationText.isEmpty {
+                    Text(video.durationText)
+                        .font(.inter(11, .bold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 4)
+                        .background(.black.opacity(0.6), in: Capsule())
+                        .padding(10)
                 }
             }
-        }
-        .padding(.horizontal, 24)
-        .padding(.top, 8)
-        .transition(.opacity)
     }
 
     private func emptyFilter(_ text: String) -> some View {
-        Text(text)
-            .font(.inter(15, .medium))
-            .foregroundStyle(Theme.muted)
-            .frame(maxWidth: .infinity)
-            .padding(.top, 40)
+        VStack(spacing: 12) {
+            Image(systemName: filter.icon).font(.system(size: 30, weight: .semibold)).foregroundStyle(Theme.muted)
+            Text(text).font(.inter(15, .semibold)).foregroundStyle(Theme.muted)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.top, 70)
     }
 
     private var nothingFound: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 14) {
             Image(systemName: "waveform.badge.magnifyingglass")
-                .font(.system(size: 40))
-                .foregroundStyle(Theme.muted)
+                .font(.system(size: 36, weight: .semibold))
+                .foregroundStyle(Theme.ink)
+                .frame(width: 92, height: 92)
+                .background(Theme.surface, in: Circle())
+                .overlay(Circle().strokeBorder(Theme.stroke))
             Text("Nothing found for \"\(searched)\"")
-                .font(.inter(17, .bold))
+                .font(.inter(20, .bold))
+                .tracking(-0.6)
                 .foregroundStyle(Theme.ink)
                 .multilineTextAlignment(.center)
-            Text("Check the spelling, try fewer words, or search the lyrics you remember.")
+            Text("Check the spelling, try fewer words, or type a line of the lyrics.")
                 .font(.inter(14, .medium))
                 .foregroundStyle(Theme.muted)
                 .multilineTextAlignment(.center)
@@ -468,11 +658,15 @@ struct SearchView: View {
                     query = suggestion
                     run(suggestion)
                 } label: {
-                    Label("Try \"\(suggestion)\"", systemImage: "arrow.turn.down.right")
+                    Label(suggestion, systemImage: "arrow.turn.down.right")
                         .font(.inter(14, .semibold))
                         .foregroundStyle(Theme.ink)
+                        .lineLimit(1)
+                        .padding(.horizontal, 16)
+                        .frame(height: 40)
+                        .background(Theme.surface, in: Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(Pressable())
             }
         }
         .padding(.horizontal, 32)
@@ -482,70 +676,112 @@ struct SearchView: View {
 
     // MARK: - nothing typed
 
-    /// nothing typed yet: your last searches, the artists you play most, then Charts and every mood as Mochy tiles
+    /// nothing typed yet: your last searches, what's hot for you, the artists you play most, then every mood as a tile
     private var browsePage: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                if !library.searches.isEmpty {
-                    HStack(alignment: .firstTextBaseline) {
-                        SearchSectionTitle(title: "Recent searches")
-                        Button {
-                            withAnimation(.easeOut(duration: 0.2)) {
-                                for past in library.searches { library.forget(search: past) }
-                            }
-                        } label: {
-                            Text("Clear").font(.inter(13, .semibold)).foregroundStyle(Theme.muted)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    VStack(spacing: 8) {
-                        ForEach(Array(library.searches.prefix(5)), id: \.self) { past in
-                            recentRow(past)
-                        }
-                    }
-                    .padding(.bottom, 30)
-                }
-                let artists = Self.yourArtists()
-                if !artists.isEmpty {
-                    SearchSectionTitle(title: "Your artists")
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(alignment: .top, spacing: 14) {
-                            ForEach(artists) { artist in
-                                Button {
-                                    query = artist.name
-                                    run(artist.name)
-                                } label: {
-                                    VStack(spacing: 8) {
-                                        Artwork(url: artist.cover, corner: 0)
-                                            .frame(width: 84, height: 84)
-                                            .clipShape(Circle())
-                                        Text(artist.name)
-                                            .font(.inter(12, .semibold))
-                                            .foregroundStyle(Theme.ink)
-                                            .lineLimit(1)
-                                    }
-                                    .frame(width: 84)
-                                }
-                                .buttonStyle(Pressable())
-                            }
-                        }
-                        .padding(.horizontal, 24)
-                    }
-                    .padding(.horizontal, -24)
-                    .padding(.bottom, 30)
-                }
-                if library.searches.isEmpty && moods.isEmpty {
-                    emptyHint
-                        .padding(.top, 60)
-                }
-                BrowseGrid(sections: moods) { path.append($0) }
+            VStack(alignment: .leading, spacing: 34) {
+                if !library.searches.isEmpty { recents }
+                if !WhatsHot.shared.picks.isEmpty { spotlight }
+                if !regulars.isEmpty { yourArtists }
+                BrowseGrid(sections: moods, surprising: surprising, surprise: surprise) { path.append($0) }
             }
-            .padding(.horizontal, 24)
-            .padding(.top, 18)
+            .padding(.top, folded ? 76 : 132)
+            .animation(.spring(response: 0.4, dampingFraction: 0.86), value: folded)
+            .animation(.easeOut(duration: 0.2), value: library.searches)
+            .onGeometryChange(for: CGFloat.self) { proxy in
+                (min(max(-proxy.frame(in: .named("searchScroll")).minY, 0), 80)).rounded()
+            } action: { gone in
+                scroll.gone = gone
+            }
         }
+        .coordinateSpace(name: "searchScroll")
         .scrollIndicators(.hidden)
         .scrollDismissesKeyboard(.immediately)
         .barRoom(20)
+        .onAppear { regulars = Self.yourArtists() }
+        .task { await WhatsHot.shared.refresh() }
+        .task(id: library.searches) { faces = Self.pictures(for: Array(library.searches.prefix(8))) }
+    }
+
+    private var recents: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SearchHeading(title: "Recent", action: "Clear", more: {
+                for past in library.searches { library.forget(search: past) }
+            })
+            WrapLines(spacing: 8) {
+                ForEach(Array(library.searches.prefix(8)), id: \.self) { past in
+                    RecentChip(text: past, cover: faces[past], open: {
+                        query = past
+                        run(past)
+                    }, forget: { library.forget(search: past) })
+                }
+            }
+            .padding(.horizontal, 24)
+        }
+    }
+
+    private var spotlight: some View {
+        let picks = Array(WhatsHot.shared.picks.prefix(6))
+        return VStack(alignment: .leading, spacing: 0) {
+            SearchHeading(title: "Start here", note: WhatsHot.shared.personal ? "Hot right now, going by what you play" : "Hot right now")
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 12) {
+                    ForEach(picks) { pick in
+                        SearchSpotlight(pick: pick) { player.play(pick.song, in: picks.map(\.song)) }
+                            .containerRelativeFrame(.horizontal) { width, _ in min(width, 440) * 0.84 }
+                            .leansAway()
+                    }
+                }
+                .scrollTargetLayout()
+                .padding(.horizontal, 24)
+            }
+            .scrollTargetBehavior(.viewAligned)
+        }
+    }
+
+    private var yourArtists: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SearchHeading(title: "Your artists")
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(alignment: .top, spacing: 12) {
+                    ForEach(regulars) { artist in
+                        Button {
+                            query = artist.name
+                            run(artist.name)
+                        } label: {
+                            SearchArtist(name: artist.name, cover: artist.cover)
+                        }
+                        .buttonStyle(Pressable())
+                        .leansAway()
+                    }
+                }
+                .padding(.horizontal, 24)
+            }
+        }
+    }
+
+    /// "Surprise me": a playlist out of any mood, shuffled
+    private func surprise() {
+        guard !surprising else { return }
+        Haptics.thud()
+        surprising = true
+        Task {
+            defer { surprising = false }
+            let tiles = moods.flatMap(\.tiles).shuffled()
+            for tile in tiles.prefix(3) {
+                guard let result = try? await YouTube.shared.browse(.mood(tile)) else { continue }
+                let lists: [MusicList] = result.shelves.flatMap(\.items).compactMap { (item: ShelfItem) -> MusicList? in
+                    if case .list(let list) = item { return list }
+                    return nil
+                }
+                guard let list = lists.randomElement(),
+                      let songs = try? await YouTube.shared.songs(of: list), songs.count >= 5 else { continue }
+                player.playAll(songs, shuffle: true)
+                Toaster.shared.show(list.title, detail: "From \(tile.title)", icon: "dice.fill")
+                return
+            }
+            Toaster.shared.show("No surprise this time", detail: "Try again in a moment", icon: "dice")
+        }
     }
 
     /// the artists you play most, from your play counts, each with the cover of their song you play most
@@ -555,7 +791,18 @@ struct SearchView: View {
         var id: String { name }
     }
 
-    @MainActor private static func yourArtists() -> [YourArtist] {
+    /// a cover for each past search that's an artist you play or a song you keep
+    @MainActor private static func pictures(for searches: [String]) -> [String: URL] {
+        var artists: [String: URL] = [:]
+        for artist in yourArtists(limit: 300) { artists[artist.name.lowercased()] = artist.cover }
+        var out: [String: URL] = [:]
+        for past in searches {
+            out[past] = artists[past.lowercased()] ?? inLibrary(past, limit: 1).first?.artworkSmall
+        }
+        return out
+    }
+
+    @MainActor private static func yourArtists(limit: Int = 12) -> [YourArtist] {
         var totals: [String: (plays: Int, best: Int, cover: URL?)] = [:]
         for stat in Library.shared.plays.values {
             let name = stat.song.artist.components(separatedBy: CharacterSet(charactersIn: ",&")).first?
@@ -569,99 +816,7 @@ struct SearchView: View {
             }
             totals[name] = entry
         }
-        return totals.sorted { $0.value.plays > $1.value.plays }.prefix(10).map { YourArtist(name: $0.key, cover: $0.value.cover) }
-    }
-
-    /// one past search as a dark pill, like Android's; the cross forgets it
-    private func recentRow(_ past: String) -> some View {
-        HStack(spacing: 14) {
-            Image(systemName: "clock.arrow.circlepath")
-                .font(.system(size: 16, weight: .medium))
-                .foregroundStyle(Color.look(UIColor(red: 0x9A / 255, green: 0x9A / 255, blue: 0xA0 / 255, alpha: 1), LightUi.muted))
-            Text(past)
-                .font(.inter(15, .medium))
-                .tracking(-0.3)
-                .foregroundStyle(Theme.ink)
-                .lineLimit(1)
-            Spacer(minLength: 8)
-            Button {
-                withAnimation(.easeOut(duration: 0.2)) { library.forget(search: past) }
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Theme.muted)
-                    .frame(width: 32, height: 32)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-        }
-        .padding(.leading, 16)
-        .padding(.trailing, 8)
-        .padding(.vertical, 6)
-        .frame(minHeight: 48)
-        .glassFill(RoundedRectangle(cornerRadius: 14, style: .continuous),
-                   fallback: .look(UIColor(red: 0x12 / 255, green: 0x12 / 255, blue: 0x14 / 255, alpha: 1), .white), lift: 0.03)
-        .contentShape(Rectangle())
-        .onTapGesture {
-            query = past
-            run(past)
-        }
-    }
-
-    /// Mochy's search field: a plain dark pill, no icon, a touch lighter while you type
-    private var searchField: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 15, weight: .bold))
-                .foregroundStyle(fieldFocused ? AnyShapeStyle(Theme.gradient) : AnyShapeStyle(Theme.muted))
-            TextField("", text: $query, prompt: Text("Search songs, artists, albums…").foregroundStyle(SettingsLook.placeholder))
-                .font(.inter(15, .medium))
-                .tracking(-0.3)
-                .foregroundStyle(Theme.ink)
-                .submitLabel(.search)
-                .autocorrectionDisabled()
-                .textInputAutocapitalization(.never)
-                .focused($fieldFocused)
-                .onSubmit { run(query) }
-            if !query.isEmpty {
-                Button {
-                    query = ""
-                    fieldFocused = true
-                } label: {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.muted)
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .padding(.horizontal, 16)
-        .frame(height: 48)
-        .glassFill(Capsule(),
-                   fallback: fieldFocused
-                       ? .look(UIColor(red: 0x1E / 255, green: 0x1E / 255, blue: 0x21 / 255, alpha: 1), .white)
-                       : .look(UIColor(red: 0x14 / 255, green: 0x14 / 255, blue: 0x16 / 255, alpha: 1), .white),
-                   lift: fieldFocused ? 0.1 : 0.05)
-        .overlay(Capsule().strokeBorder(Theme.gradient, lineWidth: 1.5).opacity(fieldFocused ? 0.9 : 0))
-        .shadow(color: Theme.accent.opacity(fieldFocused ? 0.35 : 0), radius: 16, y: 4)
-        .animation(.easeOut(duration: 0.2), value: fieldFocused)
-        .contentShape(Capsule())
-        .onTapGesture { fieldFocused = true }
-    }
-
-    private var emptyHint: some View {
-        VStack(spacing: 10) {
-            Image(systemName: "waveform.and.magnifyingglass")
-                .font(.system(size: 44))
-                .foregroundStyle(Theme.gradient)
-            Text("Find anything on YouTube Music").font(.inter(.headline))
-            Text("Tap a song and a radio of similar songs keeps playing after it.")
-                .font(.inter(.subheadline))
-                .foregroundStyle(Theme.muted)
-                .multilineTextAlignment(.center)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.top, 60)
-        .listRowBackground(Color.clear)
-        .listRowSeparator(.hidden)
+        return totals.sorted { $0.value.plays > $1.value.plays }.prefix(limit).map { YourArtist(name: $0.key, cover: $0.value.cover) }
     }
 
     // searches by itself once you stop typing for a moment
@@ -674,6 +829,9 @@ struct SearchView: View {
             results = []
             videos = []
             videosFor = ""
+            playlists = []
+            playlistsFor = ""
+            topSongs = []
             filter = .all
             finds = SearchFinds()
             suggestions = []
@@ -745,17 +903,19 @@ struct SearchView: View {
             // a newer search took over; it owns the spinner from here
             guard !Task.isCancelled else { return }
             withAnimation(.easeOut(duration: 0.25)) {
+                if found.finds.top?.id != finds.top?.id { topSongs = [] }
                 results = found.songs
                 finds = found.finds
                 searched = text
             }
             warmUp(found.finds)
-            if filter == .all || filter == .videos { loadVideos() }
+            loadMore()
         } catch {
             guard !Task.isCancelled else { return }
             // one quiet retry before telling you it failed: a dropped answer on mobile data is the usual cause
             if let again = try? await YouTube.shared.searchAll(trimmed), !Task.isCancelled {
                 withAnimation(.easeOut(duration: 0.25)) {
+                    topSongs = []
                     results = again.songs
                     finds = again.finds
                     searched = text
@@ -771,6 +931,25 @@ struct SearchView: View {
         searching = false
     }
 
+    /// what the picked filter shows on top of the songs, artists and albums
+    private func loadMore() {
+        if filter == .all || filter == .videos { loadVideos() }
+        if filter == .playlists || (filter == .all && finds.playlists.isEmpty) { loadPlaylists() }
+    }
+
+    /// YouTube Music's playlists for what was searched, once per search
+    private func loadPlaylists() {
+        let text = searched.trimmingCharacters(in: .whitespaces)
+        guard !text.isEmpty, playlistsFor != searched else { return }
+        let asked = searched
+        Task {
+            let found = (try? await YouTube.shared.searchPlaylists(text)) ?? []
+            guard asked == searched else { return }
+            playlists = found
+            playlistsFor = asked
+        }
+    }
+
     /// the music videos for what was searched, once per search
     private func loadVideos() {
         let text = searched.trimmingCharacters(in: .whitespaces)
@@ -784,8 +963,8 @@ struct SearchView: View {
         }
     }
 
-    /// the artist's top songs, from the Top result's play button
-    private func playArtist(_ artist: ArtistRef) {
+    /// the artist's top songs, from the Top result's buttons
+    private func playArtist(_ artist: ArtistRef, shuffle: Bool = false) {
         Haptics.tap()
         Library.shared.remember(search: searched)
         Task {
@@ -793,7 +972,7 @@ struct SearchView: View {
                 Toaster.shared.show("Couldn't load \(artist.name)", icon: "exclamationmark.triangle")
                 return
             }
-            player.playAll(page.topSongs)
+            player.playAll(page.topSongs, shuffle: shuffle)
         }
     }
 
@@ -804,9 +983,10 @@ struct SearchView: View {
         let asked = searched
         Task {
             // only once you've stopped on these results, so typing doesn't load an artist page per letter
-            try? await Task.sleep(nanoseconds: 1_200_000_000)
+            try? await Task.sleep(nanoseconds: 700_000_000)
             guard asked == searched else { return }
             if let page = try? await YouTube.shared.artist(top.id) {
+                if asked == searched { withAnimation(.easeOut(duration: 0.3)) { topSongs = page.topSongs } }
                 AppLog.note("artist page: \(page.topSongs.count) top songs, \(page.shelves.count) shelves (\(page.shelves.map(\.title).joined(separator: ", "))), \(page.similar.count) similar, all songs \(page.allSongs != nil ? "yes" : "no"), radio \(page.radioId != nil ? "yes" : "no")")
             } else {
                 AppLog.note("artist page didn't load")
@@ -823,97 +1003,5 @@ struct SearchView: View {
             let result = (try? await YouTube.shared.browse(target)) ?? BrowseResult()
             AppLog.note("\(target.title): \(result.shelves.count) shelves (\(result.shelves.map { "\($0.title) \($0.items.count)" }.joined(separator: ", "))), artists \(result.artists.map { "\($0.title) \($0.artists.count)" }.joined(separator: ", "))")
         }
-    }
-}
-
-/// the big Top result card: the cover blurred behind, the picture, the name and a round play button
-struct TopResultCard: View {
-    let url: URL?
-    let title: String
-    let kind: String
-    let detail: String
-    let round: Bool
-    let open: () -> Void
-    let play: () -> Void
-
-    var body: some View {
-        Button(action: open) {
-            ZStack(alignment: .bottomLeading) {
-                Artwork(url: url, corner: 0)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .scaleEffect(1.6)
-                    .blur(radius: 38)
-                    .opacity(0.85)
-                    .clipped()
-                    .allowsHitTesting(false)
-                LinearGradient(colors: [.black.opacity(0.05), .black.opacity(0.7)], startPoint: .top, endPoint: .bottom)
-                    .allowsHitTesting(false)
-                HStack(alignment: .bottom, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Group {
-                            if round {
-                                Artwork(url: url, corner: 0).frame(width: 108, height: 108).clipShape(Circle())
-                            } else {
-                                Artwork(url: url, corner: 16).frame(width: 108, height: 108)
-                            }
-                        }
-                        .shadow(color: .black.opacity(0.4), radius: 16, y: 8)
-                        Text(title)
-                            .font(.inter(26, .bold))
-                            .tracking(-1)
-                            .lineLimit(2)
-                            .minimumScaleFactor(0.7)
-                        HStack(spacing: 8) {
-                            Text(kind)
-                                .font(.inter(11, .bold))
-                                .textCase(.uppercase)
-                                .padding(.horizontal, 9)
-                                .padding(.vertical, 4)
-                                .background(.white.opacity(0.2), in: Capsule())
-                            if !detail.isEmpty {
-                                Text(detail).font(.inter(13, .medium)).opacity(0.85).lineLimit(1)
-                            }
-                        }
-                    }
-                    Spacer(minLength: 0)
-                    Button(action: play) {
-                        Image(systemName: "play.fill")
-                            .font(.system(size: 22, weight: .bold))
-                            .foregroundStyle(.black)
-                            .frame(width: 56, height: 56)
-                            .background(.white, in: Circle())
-                            .shadow(color: .black.opacity(0.3), radius: 10, y: 4)
-                    }
-                    .buttonStyle(Pressable(scale: 0.9))
-                    .accessibilityLabel("Play \(title)")
-                }
-                .padding(18)
-            }
-            .foregroundStyle(.white)
-            .frame(height: 270)
-            .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
-        }
-        .buttonStyle(Pressable(scale: 0.98))
-    }
-}
-
-
-/// Re:Play's slow drifting glow behind the Search title
-struct SearchAura: View {
-    var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 20)) { context in
-            let t = context.date.timeIntervalSinceReferenceDate
-            ZStack {
-                Circle().fill(Theme.accent.opacity(0.35))
-                    .frame(width: 220, height: 220)
-                    .offset(x: CGFloat(cos(t / 3)) * 40 - 20, y: CGFloat(sin(t / 4)) * 20 - 40)
-                Circle().fill(Color.purple.opacity(0.25))
-                    .frame(width: 180, height: 180)
-                    .offset(x: CGFloat(sin(t / 5)) * 60 + 140, y: CGFloat(cos(t / 3)) * 18 - 50)
-            }
-            .blur(radius: 60)
-        }
-        .frame(height: 120)
     }
 }

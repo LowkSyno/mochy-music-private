@@ -1,29 +1,39 @@
 import SwiftUI
 
-/// Search with nothing typed: Charts and New releases, then every mood and genre as a Mochy tile with two covers.
+/// Search with nothing typed: Charts and New releases big, something random, then every mood and genre as a bright tile.
 struct BrowseGrid: View {
     let sections: [MoodSection]
+    /// true while Surprise me is looking for something
+    let surprising: Bool
+    let surprise: () -> Void
     let open: (BrowseTarget) -> Void
 
-    private let columns = [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
+    private let columns = [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
     private var covers: MoodCovers { MoodCovers.shared }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            SearchSectionTitle(title: "Charts & new music")
-            LazyVGrid(columns: columns, spacing: 10) {
-                tile(.charts, color: 0xFF4F6BED)
-                tile(.newReleases, color: 0xFFE0567F)
-            }
-            .padding(.bottom, 30)
-            ForEach(sections) { section in
-                SearchSectionTitle(title: section.title)
-                LazyVGrid(columns: columns, spacing: 10) {
-                    ForEach(section.tiles) { mood in
-                        tile(.mood(mood), color: mood.color)
+        VStack(alignment: .leading, spacing: 34) {
+            VStack(alignment: .leading, spacing: 0) {
+                SearchHeading(title: "Explore")
+                VStack(spacing: 12) {
+                    HStack(spacing: 12) {
+                        tile(.charts, color: 0xFF4F6BED, height: 132, icon: "chart.line.uptrend.xyaxis")
+                        tile(.newReleases, color: 0xFFE0567F, height: 132, icon: "sparkles")
                     }
+                    if !sections.isEmpty { surpriseBar }
                 }
-                .padding(.bottom, 30)
+                .padding(.horizontal, 24)
+            }
+            ForEach(sections) { section in
+                VStack(alignment: .leading, spacing: 0) {
+                    SearchHeading(title: section.title)
+                    LazyVGrid(columns: columns, spacing: 12) {
+                        ForEach(section.tiles) { mood in
+                            tile(.mood(mood), color: mood.color)
+                        }
+                    }
+                    .padding(.horizontal, 24)
+                }
             }
         }
         .task(id: sections.count) {
@@ -32,9 +42,35 @@ struct BrowseGrid: View {
         }
     }
 
-    private func tile(_ target: BrowseTarget, color: UInt32) -> some View {
+    private var surpriseBar: some View {
+        Button(action: surprise) {
+            HStack(spacing: 14) {
+                Image(systemName: "dice.fill")
+                    .font(.system(size: 20, weight: .bold))
+                    .symbolEffect(.pulse, isActive: surprising)
+                    .frame(width: 44, height: 44)
+                    .background(Color.white.opacity(0.2), in: Circle())
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Surprise me").font(.inter(17, .bold)).tracking(-0.5)
+                    Text(surprising ? "Finding something…" : "Plays a random playlist").font(.inter(13, .medium)).opacity(0.8)
+                }
+                Spacer(minLength: 0)
+                if surprising { ProgressView().tint(.white) } else { Image(systemName: "play.fill").font(.system(size: 15, weight: .bold)) }
+            }
+            .foregroundStyle(.white)
+            .padding(.leading, 14)
+            .padding(.trailing, 20)
+            .frame(height: 72)
+            .background(LinearGradient(colors: [Color(red: 0.42, green: 0.25, blue: 0.85), Color(red: 0.8, green: 0.3, blue: 0.5)],
+                                       startPoint: .leading, endPoint: .trailing),
+                        in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        }
+        .buttonStyle(Pressable(scale: 0.97))
+    }
+
+    private func tile(_ target: BrowseTarget, color: UInt32, height: CGFloat = 98, icon: String? = nil) -> some View {
         Button { open(target) } label: {
-            MoodTileView(title: target.title, color: color, covers: covers.covers[target] ?? [])
+            MoodTileView(title: target.title, color: color, covers: covers.covers[target] ?? [], height: height, icon: icon)
         }
         .buttonStyle(Pressable(scale: 0.96))
     }

@@ -8,6 +8,8 @@ import UIKit
 struct HomeHero: View {
     @Binding var tab: AppTab
     let shelves: [Shelf]
+    /// goes up with every pull to refresh, so the big pictures change too
+    var turn = 0
 
     @State private var page = 0
     @State private var touched = Date.distantPast
@@ -19,7 +21,8 @@ struct HomeHero: View {
     private var picks: [(label: String, item: ShelfItem)] {
         var out: [(String, ShelfItem)] = []
         for shelf in shelves {
-            guard let item = shelf.items.first else { continue }
+            guard !shelf.items.isEmpty else { continue }
+            let item = shelf.items[turn % shelf.items.count]
             out.append((shelf.title, item))
             if out.count == 3 { break }
         }
@@ -150,6 +153,56 @@ struct HomeHero: View {
 @MainActor @Observable
 final class HomeScroll {
     var progress: CGFloat = 0
+    /// how far the page is pulled down past its top, in points
+    var pull: CGFloat = 0
+    var refreshing = false
+    /// just finished, for the little tick
+    var done = false
+}
+
+/// The pull to refresh, drawn over the hero (iOS's own spinner sits hidden behind the stretched cover): a ring round
+/// Re:Play's mark that closes as you pull, spins while Home is made again, and ends on a tick.
+struct HomeRefreshMark: View {
+    let scroll: HomeScroll
+    @State private var spin = false
+
+    var body: some View {
+        let part = min(max((scroll.pull - 14) / 96, 0), 1)
+        let busy = scroll.refreshing
+        let shown = busy || scroll.done || part > 0
+        ZStack {
+            Circle().stroke(Color.white.opacity(0.2), lineWidth: 3)
+            Circle()
+                .trim(from: 0, to: scroll.done ? 1 : busy ? 0.28 : part)
+                .stroke(Color.white, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                .rotationEffect(.degrees(busy && spin ? 270 : -90))
+                .animation(busy ? .linear(duration: 0.8).repeatForever(autoreverses: false) : .easeOut(duration: 0.2), value: spin)
+            if scroll.done {
+                Image(systemName: "checkmark")
+                    .font(.system(size: 16, weight: .heavy))
+                    .transition(.scale.combined(with: .opacity))
+            } else {
+                Image("navLogo")
+                    .renderingMode(.template)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 18, height: 18)
+                    .rotationEffect(.degrees(busy ? 0 : Double(part) * 180 - 180))
+            }
+        }
+        .foregroundStyle(.white)
+        .frame(width: 38, height: 38)
+        .padding(6)
+        .background(Color.black.opacity(0.45), in: Circle())
+        .scaleEffect(busy || scroll.done ? 1 : 0.6 + 0.4 * part)
+        .opacity(busy || scroll.done ? 1 : Double(part))
+        .animation(.spring(response: 0.35, dampingFraction: 0.75), value: scroll.done)
+        .animation(.easeOut(duration: 0.25), value: shown)
+        .padding(.top, Screen.topInset + 8)
+        .onChange(of: busy) { _, now in spin = now }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
 }
 
 /// Home's top bar, pinned over the page like Android's: Re:Play's mark over the hero turns into a bold "Home" once

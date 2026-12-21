@@ -38,6 +38,7 @@ struct SearchFinds {
     var top: ArtistRef?
     var artists: [ArtistRef] = []
     var albums: [MusicList] = []
+    var playlists: [MusicList] = []
 }
 
 /// Reads YouTube Music's artist pages and the artist and album rows in search.
@@ -93,6 +94,10 @@ enum ArtistParse {
                 guard seenAlbums.insert(id).inserted else { continue }
                 finds.albums.append(MusicList(id: id, title: title, subtitle: subtitle(second, dropping: ["Album"]) ?? "",
                                               artwork: largest(row["thumbnail"])))
+            case "MUSIC_PAGE_TYPE_PLAYLIST":
+                guard seenAlbums.insert(id).inserted else { continue }
+                finds.playlists.append(MusicList(id: id, title: title, subtitle: subtitle(second, dropping: ["Playlist"]) ?? "",
+                                                 artwork: largest(row["thumbnail"])))
             default:
                 continue
             }

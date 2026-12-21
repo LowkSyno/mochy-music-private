@@ -51,7 +51,8 @@ final class ForYou {
 
     /// up to 4 songs to grow the rows from, each by a different artist: the last thing you played (so home
     /// answers what you're into right now), then what you play most lately, then recent plays and likes
-    private func seeds() -> [Song] {
+    /// `mixed` picks from the same songs in another order, for a pull to refresh
+    private func seeds(mixed: Bool = false) -> [Song] {
         let library = Library.shared
         let now = Date()
         var picked: [Song] = []
@@ -63,9 +64,8 @@ final class ForYou {
             picked.append(song)
         }
         if let last = library.recent.first { take(last) }
-        for stat in library.plays.values.sorted(by: { $0.heat(at: now) > $1.heat(at: now) }).prefix(40) {
-            take(stat.song)
-        }
+        let hottest = library.plays.values.sorted(by: { $0.heat(at: now) > $1.heat(at: now) }).prefix(40).map(\.song)
+        for song in mixed ? hottest.prefix(14).shuffled() : hottest { take(song) }
         for song in library.recent.prefix(30) { take(song) }
         for song in library.liked.prefix(30) { take(song) }
         return picked
@@ -74,12 +74,13 @@ final class ForYou {
     /// makes the rows again if what you've been playing has moved on, or they're a few hours old
     func refresh(force: Bool = false) async {
         guard !working else { return }
-        let seeds = seeds()
+        let usual = self.seeds()
+        let seeds = force ? self.seeds(mixed: true) : usual
         guard !seeds.isEmpty else {
             rows = []
             return
         }
-        let key = seeds.map(\.id).joined(separator: ",")
+        let key = usual.map(\.id).joined(separator: ",")
         let age = Date().timeIntervalSince(madeAt)
         // new seeds every song you play would mean a fetch every song, so a change waits 20 minutes
         let moved = key != madeFrom && age > 20 * 60
@@ -93,7 +94,7 @@ final class ForYou {
                 let id = seed.id
                 group.addTask { (index, (try? await YouTube.shared.radio(after: id)) ?? []) }
             }
-            for await (index, songs) in group { radios[index] = songs }
+            for await (index, songs) in group { radios[index] = force ? songs.shuffled() : songs }
         }
         // a network that's down keeps the rows you had
         guard radios.values.contains(where: { !$0.isEmpty }) else { return }
@@ -132,7 +133,7 @@ final class ForYou {
         let playedLately = Set(library.recent.prefix(80).map(\.id))
         let quiet = library.liked.filter { !playedLately.contains($0.id) }
         if quiet.count >= 5 {
-            var generator = DaySeed(day: Int(Date().timeIntervalSince1970 / 86_400))
+            var generator = DaySeed(day: force ? Int.random(in: 1...1_000_000) : Int(Date().timeIntervalSince1970 / 86_400))
             made.append(Row(kind: .forgotten, title: "Don't forget these", reason: nil, seed: nil,
                             songs: Array(quiet.shuffled(using: &generator).prefix(15))))
         }
