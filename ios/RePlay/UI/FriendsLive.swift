@@ -27,6 +27,7 @@ struct FriendsLiveCarousel: View {
                 HStack(spacing: 12) {
                     ForEach(friends) { friend in
                         FriendLiveCard(friend: friend, avatar: social.avatars[friend.id]) { open(friend) }
+                            .leansAway()
                     }
                 }
                 .padding(.horizontal, 20)

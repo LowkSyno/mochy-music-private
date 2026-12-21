@@ -255,6 +255,7 @@ final class Downloads {
                 total = Int64(range[range.index(after: slash)...])
             }
             try handle.write(contentsOf: data)
+            if session !== URLSession.shared { ProxyMeter.add(data.count) }
             offset += Int64(data.count)
             // 200 means the whole file came in one go
             if code == 200 || data.isEmpty { break }

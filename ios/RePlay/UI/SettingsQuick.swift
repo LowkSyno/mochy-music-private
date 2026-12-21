@@ -16,14 +16,13 @@ struct SettingsQuickControls: View {
                 best.toggle()
             }
             tile(icon: "network", title: "Proxy",
-                 detail: proxyReady ? (proxyOn ? AppProxy.mode.label : "Off") : "Not set up",
+                 detail: proxyReady ? ProxyHub.shared.summary : "Not set up",
                  on: proxyOn && proxyReady) {
                 guard proxyReady else {
                     Toaster.shared.show("Set up your proxy first", detail: "Audio stuff → Where you listen → Proxy", icon: "network")
                     return
                 }
-                proxyOn.toggle()
-                AppProxy.changed()
+                ProxyHub.shared.setOn(!proxyOn)
             }
             tile(icon: "music.note.list", title: "Live lyrics", detail: liveLyrics ? "On the Lock Screen" : "Off", on: liveLyrics) {
                 liveLyrics.toggle()

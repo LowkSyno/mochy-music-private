@@ -133,10 +133,23 @@ struct FriendsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 pageTitle
+                if !social.friends.isEmpty {
+                    FriendRings(friends: sortedFriends, add: { showAdd = true }, open: { opened = OpenFriend(id: $0.id) })
+                        .padding(.bottom, 24)
+                }
+                if !social.requests.isEmpty {
+                    requests
+                        .padding(.top, -20)
+                        .padding(.bottom, 24)
+                }
                 if !social.listeningNow.isEmpty {
                     FriendsLiveCarousel(friends: social.listeningNow) { opened = OpenFriend(id: $0.id) }
                         .padding(.bottom, 26)
                 }
+                FriendsTogether(canBlend: !social.friends.isEmpty) { showBlendPicker = true }
+                    .padding(.bottom, 10)
+                ListenTogetherCard()
+                    .padding(.bottom, 28)
                 if let me = social.me {
                     IDCard(me: me, avatar: social.avatars[me.id], flipped: $cardFlipped)
                         .frame(maxWidth: .infinity)
@@ -151,33 +164,36 @@ struct FriendsView: View {
                         .padding(.bottom, 18)
                     MyShowcaseStrip { showShowcase = true }
                         .padding(.horizontal, 12)
-                        .padding(.bottom, 14)
-                    CatchSongButton()
-                        .padding(.horizontal, 12)
-                        .padding(.bottom, 24)
-                    ListenTogetherCard()
-                }
-                if !social.requests.isEmpty {
-                    requests
                 }
                 FriendsSectionLabel(text: "Friends", trailing: summary)
                 if social.friends.isEmpty {
                     FriendsNotice(title: "No friends yet 👀", text: "Tap your card for your QR code, or send an invite.")
                 } else {
-                    VStack(spacing: 0) {
+                    VStack(spacing: 8) {
                         ForEach(sortedFriends) { friend in
                             FriendRowView(friend: friend, avatar: social.avatars[friend.id]) {
                                 opened = OpenFriend(id: friend.id)
                             }
+                            .background {
+                                ZStack {
+                                    FriendsLook.surface
+                                    if let song = friend.listening { RowGlow(cover: song.artworkSmall) }
+                                }
+                                .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                            }
                         }
                     }
-                    .background(FriendsLook.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                    .animation(.spring(response: 0.5, dampingFraction: 0.85), value: sortedFriends.map(\.id))
                     .padding(.horizontal, 12)
                 }
                 WeekBoardView(entries: social.board, avatars: social.avatars)
             }
             .padding(.bottom, 10)
+            .background(alignment: .top) {
+                FriendsAura(friends: social.listeningNow).offset(y: -110)
+            }
         }
+        .scrollIndicators(.hidden)
         .barRoom(20)
         .refreshable {
             await social.refreshFriends()
@@ -228,11 +244,6 @@ struct FriendsView: View {
                 }
                 Button { showStudio = true } label: {
                     Pill(title: "Edit profile", icon: "pencil")
-                }
-                if !social.friends.isEmpty {
-                    Button { showBlendPicker = true } label: {
-                        Pill(title: "Blend", icon: "circle.hexagongrid.fill")
-                    }
                 }
             }
             .buttonStyle(Pressable())
@@ -1240,36 +1251,5 @@ struct FriendsPill: View {
             .padding(.horizontal, 18)
             .frame(height: 44)
             .background(primary ? Color.white : FriendsLook.surfaceHi, in: Capsule())
-    }
-}
-
-
-/// Friends → Catch a song: opens Tap to share ready to receive from a friend nearby, an Android or a QR code
-private struct CatchSongButton: View {
-    var body: some View {
-        Button { TapShare.shared.catchSong() } label: {
-            HStack(spacing: 12) {
-                Image(systemName: "iphone.radiowaves.left.and.right")
-                    .font(.system(size: 17, weight: .bold))
-                    .foregroundStyle(.white)
-                    .frame(width: 40, height: 40)
-                    .background(Theme.gradient, in: Circle())
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Catch a song").font(.inter(15, .bold)).foregroundStyle(.white)
-                    Text("From a friend nearby, an Android tap or a QR code")
-                        .font(.inter(12, .medium))
-                        .foregroundStyle(.white.opacity(0.55))
-                        .lineLimit(1)
-                }
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(.white.opacity(0.4))
-            }
-            .padding(12)
-            .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(.white.opacity(0.08)))
-        }
-        .buttonStyle(Pressable(scale: 0.97))
     }
 }

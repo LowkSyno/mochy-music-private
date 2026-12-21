@@ -12,6 +12,8 @@ struct LoopingVideo: UIViewRepresentable {
     let url: URL
     /// tried when `url` won't play or keeps freezing
     var fallback: URL? = nil
+    /// where in the video it starts the first time round, in seconds
+    var startAt: Double = 0
     /// called once the first frame is on screen, so the video can fade in over the photo
     var onReady: () -> Void = {}
     /// called when it can't be made to play, so the page can show the photo again
@@ -21,6 +23,7 @@ struct LoopingVideo: UIViewRepresentable {
         let view = LoopingVideoView()
         view.onReady = onReady
         view.onFail = onFail
+        view.startAt = startAt
         view.start(url, fallback: fallback)
         return view
     }
@@ -46,6 +49,7 @@ final class LoopingVideoView: UIView {
 
     /// the video asked for; what's playing may be its backup
     private(set) var wanted: URL?
+    var startAt: Double = 0
     var onReady: (() -> Void)?
     var onFail: (() -> Void)?
 
@@ -149,6 +153,7 @@ final class LoopingVideoView: UIView {
         ]
         lastTime = -1
         stuckChecks = 0
+        if startAt > 0 { player.seek(to: CMTime(seconds: startAt, preferredTimescale: 600)) }
         player.play()
 
         // once a second: is it actually moving?

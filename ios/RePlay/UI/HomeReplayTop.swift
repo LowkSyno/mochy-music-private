@@ -16,19 +16,25 @@ struct HomeReplayTop: View {
         VStack(alignment: .leading, spacing: 0) {
             ReplayGreeting()
                 .padding(.horizontal, Theme.inset - 12)
+            HomePulse()
+                .padding(.top, 14)
             if let jump {
                 JumpBackInCard(song: jump)
                     .padding(.horizontal, Theme.inset - 16)
                     .padding(.top, 16)
             }
+            WhatsHotSection()
+                .padding(.top, 30)
+            HomeBento()
+                .padding(.top, 26)
             if !picks.isEmpty {
                 QuickPicksGrid(songs: picks)
                     .padding(.horizontal, Theme.inset - 16)
-                    .padding(.top, 22)
+                    .padding(.top, 28)
             }
             if !moods.isEmpty {
                 MoodChipRow(moods: moods)
-                    .padding(.top, 22)
+                    .padding(.top, 28)
             }
         }
         .task {

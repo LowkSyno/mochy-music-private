@@ -163,7 +163,8 @@ actor YouTube {
     /// what Smart proxy mode sends through the proxy: searching, and the result pages behind it
     static let proxiedEndpoints: Set<String> = ["search"]
 
-    private func post(_ endpoint: String, client: Client, body: [String: Any], signed: Bool = false, viaProxy: Bool = false) async throws -> J {
+    private func post(_ endpoint: String, client: Client, body: [String: Any], signed: Bool = false, viaProxy: Bool = false, again: Bool = false) async throws -> J {
+        let asked = viaProxy
         var context: [String: Any] = [
             "clientName": client.name,
             "clientVersion": client.version,
@@ -205,7 +206,16 @@ actor YouTube {
 
         let connection: URLSession
         if viaProxy, let standby = standbySession { connection = standby } else { connection = session }
-        let (data, response) = try await connection.data(for: request)
+        let proxied = viaProxy || AppProxy.isOn
+        let data: Data, response: URLResponse
+        do {
+            (data, response) = try await connection.data(for: request)
+        } catch let error as URLError where proxied && !again && error.code != .cancelled {
+            // the proxy may have died: when a backup takes over (or it goes straight out), the same thing is asked once more
+            guard await ProxyHub.shared.trouble() else { throw error }
+            return try await post(endpoint, client: client, body: body, signed: signed, viaProxy: asked, again: true)
+        }
+        if proxied { ProxyMeter.add(data.count) }
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard code == 200 else { throw YouTubeError.http(code) }
         let json = J(data: data)
@@ -439,6 +449,21 @@ actor YouTube {
     // MARK: - music videos (the player's Video switch)
 
     /// YouTube Music's own search filter for videos
+    /// YouTube Music's own search filter for its ready-made playlists
+    private static let featuredFilter = "EgeKAQQoADgBagwQDhAKEAMQBRAJEAQ%3D"
+
+    /// the songs of the ready-made playlist that fits a search best ("90s hits"), for Guess the Song
+    func featuredSongs(_ query: String) async -> [Song] {
+        guard let json = try? await post("search", client: .web, body: ["query": query, "params": YouTube.featuredFilter]) else { return [] }
+        let ids = json.findAll("musicResponsiveListItemRenderer")
+            .compactMap { $0["navigationEndpoint"]["browseEndpoint"]["browseId"].string }
+            .filter { $0.hasPrefix("VL") }
+        for id in ids.prefix(2) {
+            if let songs = try? await publicPlaylist(id).songs, songs.count >= 8 { return songs }
+        }
+        return []
+    }
+
     private static let videosFilter = "EgWKAQIQAWoKEAkQBRAKEAMQBA=="
 
     /// the plain lyrics on a song's Lyrics tab in YouTube Music, no timing; nil when it has none

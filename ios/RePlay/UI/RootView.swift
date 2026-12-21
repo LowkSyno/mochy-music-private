@@ -41,6 +41,8 @@ struct RootView: View {
 
     private var player: Player { Player.shared }
     private var social: Social { Social.shared }
+    /// the bar folded into a button beside the mini player, while you scroll down with a song on
+    private var small: Bool { BarShrink.shared.small && player.current != nil }
 
     var body: some View {
         @Bindable var playerState = Player.shared
@@ -70,12 +72,15 @@ struct RootView: View {
                 // one sheet of glass on iOS 26, so the mini player melts up out of the bar
                 // (spacing under the 8pt gap, so they only blend while moving, not sitting still)
                 GlassGroup(spacing: 4) {
-                    VStack(spacing: 8) {
+                    ZStack(alignment: .bottomLeading) {
                         if player.current != nil {
-                            MiniPlayer()
+                            // sits on the bar; folded, it drops down next to the round button
+                            MiniPlayer(small: small)
+                                .padding(.leading, small ? MochyTabBar.smallSize + 8 : 0)
+                                .padding(.bottom, small ? 0 : 72)
                                 .transition(.move(edge: .bottom).combined(with: .opacity))
                         }
-                        MochyTabBar(tab: $tab, friendsBadge: social.pendingIncoming.count)
+                        MochyTabBar(tab: $tab, friendsBadge: social.pendingIncoming.count, small: small)
                     }
                 }
                 .padding(.horizontal, 22)
@@ -97,7 +102,7 @@ struct RootView: View {
         // what the DJ is saying, just above the mini player
         .overlay(alignment: .bottom) {
             DJCaptionView()
-                .padding(.bottom, player.current == nil ? 72 : 144)
+                .padding(.bottom, player.current == nil ? 72 : small ? 66 : 144)
                 .animation(.spring(duration: 0.35), value: DJ.shared.caption == nil)
         }
         // full screen like the Android player; pull it down to close
@@ -105,6 +110,13 @@ struct RootView: View {
             PlayerView()
                 .presentationBackground(.clear)
                 .darkSheet()
+        }
+        .onChange(of: tab) { BarShrink.shared.grow() }
+        .onChange(of: player.current == nil) { BarShrink.shared.grow() }
+        .background {
+            Color.clear.fullScreenCover(isPresented: Binding(get: { GuessGame.shared.presented }, set: { GuessGame.shared.presented = $0 })) {
+                GuessGameView().darkSheet()
+            }
         }
         .sheet(isPresented: Binding(get: { TapShare.shared.presented }, set: { TapShare.shared.presented = $0 })) {
             TapShareSheet()
@@ -130,6 +142,8 @@ struct RootView: View {
                 BackgroundRefresh.schedule()
             }
             if phase == .active {
+                BarShrink.shared.attach()
+                ProxyHub.shared.appCameForward()
                 Task { await Social.shared.appBecameActive() }
                 // the live lyrics card can only be put up while the app is on screen
                 LiveLyrics.shared.appCameForward()
@@ -145,6 +159,7 @@ struct RootView: View {
             }
         }
         .task {
+            BarShrink.shared.attach()
             applyLaunchOptions()
             // an icon shortcut that opened the app from closed
             quickAction(QuickActions.shared.requested)
@@ -212,6 +227,18 @@ struct RootView: View {
                 if Social.shared.state != .ready { await Social.shared.start() }
                 if let problem = await ListenTogether.shared.join(code) {
                     Toaster.shared.show("Couldn't join", detail: problem, icon: "person.2.slash")
+                }
+            }
+            return
+        }
+        // replay://guess/ABC12, a Guess the Song invite
+        if url.scheme == "replay", url.host == "guess", let code = url.pathComponents.last(where: { $0 != "/" }) {
+            Task {
+                if Social.shared.state != .ready { await Social.shared.start() }
+                if let problem = await GuessGame.shared.join(code) {
+                    Toaster.shared.show("Couldn't join", detail: problem, icon: "music.note")
+                } else {
+                    GuessGame.shared.presented = true
                 }
             }
             return
@@ -360,6 +387,10 @@ struct TiltSheen<S: InsettableShape>: View {
 struct MochyTabBar: View {
     @Binding var tab: AppTab
     var friendsBadge = 0
+    /// folded into one round button showing the tab you're on; a tap opens it again
+    var small = false
+
+    static let smallSize: CGFloat = 54
 
     @State private var pill = NavPill()
     @State private var barWidth: CGFloat = 0
@@ -397,8 +428,41 @@ struct MochyTabBar: View {
         }
         .contentShape(Capsule())
         .gesture(drag)
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { barWidth = $0 }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+            // squeezed while it folds: the pill keeps its place for when it opens
+            if !small { barWidth = width }
+        }
+        .opacity(small ? 0 : 1)
+        .allowsHitTesting(!small)
+        .accessibilityHidden(small)
+        .frame(minWidth: 0, maxWidth: small ? Self.smallSize : .infinity)
+        .frame(height: small ? Self.smallSize : 64)
         .mochyGlass(Capsule())
+        .overlay {
+            if small {
+                Button {
+                    Haptics.tap()
+                    BarShrink.shared.grow()
+                } label: {
+                    Image(tab.litIcon)
+                        .renderingMode(.template)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: tab.iconSize, height: tab.iconSize)
+                        .foregroundStyle(.white)
+                        .overlay(alignment: .topTrailing) {
+                            if friendsBadge > 0 {
+                                Circle().fill(Color.white).frame(width: 8, height: 8).offset(x: 5, y: -3)
+                            }
+                        }
+                        .frame(width: Self.smallSize, height: Self.smallSize)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(Pressable(scale: 0.85))
+                .accessibilityLabel("Show all tabs")
+                .transition(.scale(scale: 0.5).combined(with: .opacity))
+            }
+        }
         .onAppear { pill.snap(to: Double(index(of: tab))) }
         .onChange(of: tab) { _, now in
             // the tab changed from somewhere else (a link, a shortcut, Home's buttons): the pill follows it over
@@ -660,6 +724,9 @@ struct SpringTrack {
 }
 
 struct MiniPlayer: View {
+    /// slimmer, beside the folded tab bar
+    var small = false
+
     private var player: Player { Player.shared }
     /// how far it's been pulled down; far enough closes the song
     @State private var pull: CGFloat = 0
@@ -667,13 +734,13 @@ struct MiniPlayer: View {
     var body: some View {
         if let song = player.current {
             HStack(spacing: 12) {
-                Artwork(url: song.artworkSmall, corner: 14)
-                    .frame(width: 48, height: 48)
+                Artwork(url: song.artworkSmall, corner: small ? 20 : 14)
+                    .frame(width: small ? 40 : 48, height: small ? 40 : 48)
                     // the music video, small, when one is playing along
                     .overlay {
                         if VideoMode.shared.isOn && VideoMode.shared.look == .playing && !player.isPodcast {
                             VideoSurface()
-                                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                .clipShape(RoundedRectangle(cornerRadius: small ? 20 : 14, style: .continuous))
                                 .allowsHitTesting(false)
                         }
                     }
@@ -702,26 +769,33 @@ struct MiniPlayer: View {
                             ProgressView().tint(.white)
                         } else {
                             Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                                .font(.system(size: 22, weight: .bold))
+                                .font(.system(size: small ? 15 : 22, weight: .bold))
                                 .contentTransition(.symbolEffect(.replace))
                         }
                     }
                     .frame(width: 36, height: 36)
+                    // folded, the button wears how far the song is
+                    .overlay {
+                        if small { MiniProgressRing().transition(.opacity) }
+                    }
                 }
                 .buttonStyle(Pressable(scale: 0.8))
-                Button {
-                    player.next()
-                } label: {
-                    Image(systemName: "forward.fill")
-                        .font(.system(size: 19, weight: .bold))
-                        .frame(width: 36, height: 36)
+                if !small {
+                    Button {
+                        player.next()
+                    } label: {
+                        Image(systemName: "forward.fill")
+                            .font(.system(size: 19, weight: .bold))
+                            .frame(width: 36, height: 36)
+                    }
+                    .buttonStyle(Pressable(scale: 0.8))
+                    .transition(.scale(scale: 0.5).combined(with: .opacity))
                 }
-                .buttonStyle(Pressable(scale: 0.8))
             }
             .foregroundStyle(.white)
-            .padding(.leading, 8)
-            .padding(.trailing, 12)
-            .frame(height: 64)
+            .padding(.leading, small ? 7 : 8)
+            .padding(.trailing, small ? 9 : 12)
+            .frame(height: small ? MochyTabBar.smallSize : 64)
             .mochyGlass(Capsule())
             .contentShape(Capsule())
             // the music video keeps playing small here once the full player is swiped away
@@ -765,6 +839,24 @@ struct MiniPlayer: View {
             )
             .accessibilityAction(named: "Close the song") { player.close() }
         }
+    }
+}
+
+/// how far the song is, round the play button; on its own so only this redraws as the song plays
+private struct MiniProgressRing: View {
+    private var player: Player { Player.shared }
+
+    var body: some View {
+        let done = player.duration > 0 ? min(max(player.position / player.duration, 0), 1) : 0
+        Circle()
+            .stroke(Color.white.opacity(0.18), lineWidth: 2.5)
+            .overlay {
+                Circle()
+                    .trim(from: 0, to: CGFloat(done))
+                    .stroke(Color.white, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+            }
+            .accessibilityHidden(true)
     }
 }
 

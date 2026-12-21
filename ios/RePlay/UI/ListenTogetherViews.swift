@@ -22,11 +22,10 @@ struct ListenTogetherCard: View {
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background {
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .fill(LinearGradient(colors: [Theme.accent.opacity(0.22), Theme.accent2.opacity(0.10)], startPoint: .topLeading, endPoint: .bottomTrailing))
+            RoundedRectangle(cornerRadius: 26, style: .continuous)
+                .fill(FriendsLook.surface)
         }
-        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(Theme.accent.opacity(0.25)))
-        .padding(.horizontal, 20)
+        .padding(.horizontal, 12)
         .alert("Join a room", isPresented: $askingCode) {
             TextField("Room code", text: $code)
                 .textInputAutocapitalization(.characters)

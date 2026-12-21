@@ -796,6 +796,7 @@ struct SettingsGroupPage: View {
     @AppStorage(LockLoops.onKey) private var lockLoops = true
     @AppStorage(MovingCoverFiles.cellularKey) private var lockCellular = false
     @AppStorage(AmbientLightView.key) private var ambientLight = true
+    @AppStorage(BarShrink.key) private var shrinkBar = true
     @AppStorage(AmbientLightView.breatheKey) private var ambientBreathe = true
     @AppStorage(AmbientLightView.dimPausedKey) private var ambientDimPaused = true
     @AppStorage(AmbientLightView.strengthKey) private var ambientStrength = 1.0
@@ -920,6 +921,7 @@ struct SettingsGroupPage: View {
                 SettingsToggleRow(icon: "pause.circle", title: "Dim when paused", detail: nil, isOn: $ambientDimPaused)
                 AmbientBrightnessRow(value: $ambientStrength)
             }
+            SettingsToggleRow(icon: "rectangle.compress.vertical", title: "Shrink the bar", detail: "It folds away while you scroll with music on", isOn: $shrinkBar)
             SettingsToggleRow(icon: "tortoise", title: "Smooth mode", detail: "Fewer moving effects", isOn: $smoothMode)
         }
         SettingsGroupCard(label: "Your card") {
@@ -944,7 +946,7 @@ struct SettingsGroupPage: View {
             SettingsMenuRow(icon: "character.bubble", title: "Results language", selection: $musicLanguage,
                             options: [SettingsOption(label: "English", value: ""), SettingsOption(label: "My phone's", value: "phone")])
             SettingsLinkRow(icon: "network", title: "Proxy",
-                            detail: AppProxy.enabled ? AppProxy.mode.short : "Off") { ProxySettingsView() }
+                            detail: ProxyHub.shared.summary) { ProxySettingsView() }
         }
         SettingsGroupCard(label: "Sound", note: "Best quality picks the highest bitrate YouTube has. Signed in to YouTube Music with Premium, that's 256k instead of 128k. The badge next to the song's name shows what you really get. 8D audio takes the song slowly round your head. Best on headphones.") {
             SettingsToggleRow(icon: "waveform", title: "Best quality", detail: "Highest bitrate YouTube offers", isOn: $bestQuality)

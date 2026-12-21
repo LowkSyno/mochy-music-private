@@ -20,7 +20,7 @@ enum AppProxy {
     /// country is asked for, and played, through the proxy
     static let onlyBlockedKey = "rp.proxy.onlyBlocked"
 
-    enum Kind: String, CaseIterable, Identifiable {
+    enum Kind: String, CaseIterable, Identifiable, Codable {
         case http, socks
         var id: String { rawValue }
         var label: String { self == .http ? "HTTP" : "SOCKS5" }
@@ -57,9 +57,13 @@ enum AppProxy {
                       password: ProxyKeychain.read() ?? "")
     }
 
-    /// switched on with a usable address, in either mode
+    /// why YouTube is going straight out although the proxy is on: "down" (none of them answers) or "limit" (this
+    /// month's data is used up); empty when nothing's wrong. ProxyHub sets it and clears it
+    static let resting = "rp.proxy.resting"
+
+    /// switched on with a usable address, in either mode, and not resting
     static var enabled: Bool {
-        UserDefaults.standard.bool(forKey: onKey) && parse(UserDefaults.standard.string(forKey: addressKey) ?? "") != nil
+        UserDefaults.standard.bool(forKey: onKey) && (UserDefaults.standard.string(forKey: resting) ?? "").isEmpty && parse(UserDefaults.standard.string(forKey: addressKey) ?? "") != nil
     }
 
     /// what goes through the proxy
@@ -162,10 +166,23 @@ enum AppProxy {
         return base
     }
 
-    /// asks Google for an empty page through `config`: how many ms it took, or why it failed
-    static func check(_ config: Config) async -> Result<Int, Error> {
+    /// the country a proxy comes out in ("US"), from Cloudflare's plain trace page; nil when it doesn't say
+    static func country(of config: Config) async -> String? {
         let setup = configuration(config, base: .ephemeral)
-        setup.timeoutIntervalForRequest = 10
+        setup.timeoutIntervalForRequest = 8
+        let session = URLSession(configuration: setup)
+        defer { session.invalidateAndCancel() }
+        guard let url = URL(string: "https://www.cloudflare.com/cdn-cgi/trace"),
+              let (data, _) = try? await session.data(from: url) else { return nil }
+        let line = String(decoding: data, as: UTF8.self).split(separator: "\n").first { $0.hasPrefix("loc=") }
+        guard let code = line?.dropFirst(4), code.count == 2 else { return nil }
+        return code.uppercased()
+    }
+
+    /// asks Google for an empty page through `config` (straight out when it's nil): how many ms it took, or why it failed
+    static func check(_ config: Config?, patience: TimeInterval = 10) async -> Result<Int, Error> {
+        let setup = configuration(config, base: .ephemeral)
+        setup.timeoutIntervalForRequest = patience
         let session = URLSession(configuration: setup)
         defer { session.invalidateAndCancel() }
         guard let url = URL(string: "https://connectivitycheck.gstatic.com/generate_204") else { return .failure(URLError(.badURL)) }
@@ -202,11 +219,12 @@ enum ProxyError: LocalizedError {
 /// the proxy's password, on this phone only
 enum ProxyKeychain {
     private static let service = "com.replay.music.proxy"
-    private static let account = "password"
+    /// the one in use; every saved proxy also keeps its own, under its id
+    static let inUse = "password"
 
     @discardableResult
-    static func save(_ value: String) -> Bool {
-        delete()
+    static func save(_ value: String, account: String = inUse) -> Bool {
+        delete(account: account)
         guard !value.isEmpty else { return true }
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
@@ -218,7 +236,7 @@ enum ProxyKeychain {
         return SecItemAdd(query as CFDictionary, nil) == errSecSuccess
     }
 
-    static func read() -> String? {
+    static func read(account: String = inUse) -> String? {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -231,7 +249,7 @@ enum ProxyKeychain {
         return String(data: data, encoding: .utf8)
     }
 
-    static func delete() {
+    static func delete(account: String = inUse) {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -331,6 +349,7 @@ final class ProxiedAudio: NSObject, AVAssetResourceLoaderDelegate {
     }
 
     fileprivate func received(_ data: Data, on task: URLSessionDataTask) {
+        ProxyMeter.add(data.count)
         running[task.taskIdentifier]?.request.dataRequest?.respond(with: data)
     }
 
@@ -339,6 +358,8 @@ final class ProxiedAudio: NSObject, AVAssetResourceLoaderDelegate {
         running[task.taskIdentifier] = nil
         if let error, (error as? URLError)?.code != .cancelled {
             entry.request.finishLoading(with: error)
+            // the player asks for the song again by itself; by then a working proxy is in use, if there is one
+            Task { @MainActor in _ = await ProxyHub.shared.trouble() }
         } else if error == nil {
             entry.request.finishLoading()
         }

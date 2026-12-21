@@ -60,6 +60,19 @@ struct HomeHero: View {
             }
         }
         .tabViewStyle(.page(indexDisplayMode: .never))
+        // which page you're on, as little bars
+        .overlay(alignment: .bottom) {
+            HStack(spacing: 5) {
+                ForEach(0..<count, id: \.self) { index in
+                    Capsule()
+                        .fill(Color.white.opacity(index == page ? 0.95 : 0.3))
+                        .frame(width: index == page ? 22 : 6, height: 5)
+                }
+            }
+            .animation(.spring(response: 0.4, dampingFraction: 0.8), value: page)
+            .padding(.bottom, 34)
+            .accessibilityHidden(true)
+        }
         // the cover stays dark with white writing on a light Home too, and fades out into the paper under it
         .darkPage()
         .containerRelativeFrame(.vertical) { height, _ in height * 0.6 }
@@ -361,6 +374,9 @@ struct HeroScrims: View {
 /// A wall of covers leaning up to the right and spilling over every edge, like the Android speed dial hero.
 struct TiltedCoverWall: View {
     let covers: [URL]
+    @AppStorage(SmoothMode.key) private var smooth = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var drifted = false
 
     var body: some View {
         GeometryReader { geo in
@@ -377,8 +393,14 @@ struct TiltedCoverWall: View {
                 }
             }
             .frame(width: side, height: side)
+            // slides slowly along its own lean and back, like a shelf going past
+            .offset(x: drifted ? -tile * 0.32 : tile * 0.32)
             .rotationEffect(.degrees(-17))
             .position(x: w * 0.56, y: h * 0.36)
+        }
+        .onAppear {
+            guard !smooth, !reduceMotion, !drifted else { return }
+            withAnimation(.easeInOut(duration: 24).repeatForever(autoreverses: true)) { drifted = true }
         }
         .clipped()
         .allowsHitTesting(false)

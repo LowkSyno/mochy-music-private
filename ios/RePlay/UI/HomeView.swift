@@ -16,6 +16,11 @@ struct HomeView: View {
         NavigationStack {
             ScrollView {
                 HomeHero(tab: $tab, shelves: shelves)
+                    // pulled down, the cover stretches with your finger instead of leaving a gap
+                    .visualEffect { content, proxy in
+                        let pull = max(proxy.frame(in: .named("homeScroll")).minY, 0)
+                        return content.scaleEffect(1 + pull / max(proxy.size.height, 1), anchor: .bottom)
+                    }
                     // how far it has scrolled away, for the top bar (rounded, so it isn't told every pixel)
                     .onGeometryChange(for: CGFloat.self) { proxy in
                         let frame = proxy.frame(in: .named("homeScroll"))
@@ -35,6 +40,7 @@ struct HomeView: View {
                     if !social.listeningNow.isEmpty {
                         friendsPlaying
                     }
+                    HomeArtistsRow()
                     if !library.recent.isEmpty {
                         songShelf(title: "Recently Played", songs: Array(library.recent.prefix(15)), playsAsList: true)
                     }
@@ -42,9 +48,6 @@ struct HomeView: View {
                         ForYouShelf(row: row)
                     }
                     PodcastHomeShelf()
-                    if !library.liked.isEmpty {
-                        likedMix
-                    }
                     // "Because you played …" rows dealt out between YouTube's own, like Spotify mixes them in
                     let because: [ForYou.Row] = forYou.rows(of: .because)
                     ForEach(Array(shelves.enumerated()), id: \.element.id) { index, shelf in
@@ -103,13 +106,18 @@ struct HomeView: View {
             .lightPage()
             .refreshable {
                 Task { await ForYou.shared.refresh(force: true) }
+                Task { await WhatsHot.shared.refresh(force: true) }
                 await load()
             }
             .task {
                 if shelves.isEmpty { await load() }
             }
             // every time you come back to Home: made again if your listening has moved on
-            .onAppear { Task { await ForYou.shared.refresh() } }
+            .onAppear {
+                Task { await ForYou.shared.refresh() }
+                Task { await WhatsHot.shared.refresh() }
+            }
+            .navigationDestination(for: ArtistRef.self) { ArtistView(artist: $0).darkPage() }
             .navigationDestination(for: MusicList.self) { list in
                 MusicListView(list: list)
                     .darkPage()
@@ -166,30 +174,6 @@ struct HomeView: View {
                 .padding(.horizontal, Theme.inset)
             }
         }
-    }
-
-    private var likedMix: some View {
-        Button {
-            player.playAll(library.liked, shuffle: true)
-        } label: {
-            HStack(spacing: 14) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.gradient)
-                    Image(systemName: "heart.fill").font(.inter(.title2)).foregroundStyle(Theme.onInk.opacity(0.8))
-                }
-                .frame(width: 58, height: 58)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Shuffle your likes").font(.inter(.headline))
-                    Text("\(library.liked.count) songs you hearted").font(.inter(.subheadline)).foregroundStyle(Theme.muted)
-                }
-                Spacer()
-                Image(systemName: "shuffle").font(.inter(.headline)).foregroundStyle(Theme.accent)
-            }
-            .padding(12)
-            .card(20)
-        }
-        .buttonStyle(Pressable(scale: 0.97))
-        .padding(.horizontal, Theme.inset - 12)
     }
 
     private func songShelf(title: String, songs: [Song], playsAsList: Bool) -> some View {
@@ -318,19 +302,19 @@ enum HomeCard {
     static let spacing: CGFloat = 15
 }
 
-/// "Recently Played  ›": Mochy's quiet section title
+/// "Recently Played": a row's title
 struct HomeSectionHeader: View {
     let title: String
 
     var body: some View {
         HStack(spacing: 10) {
             Text(title)
-                .font(.inter(16, .bold))
-                .tracking(-0.96)
-            Image(systemName: "chevron.right")
-                .font(.system(size: 13, weight: .bold))
+                .font(.inter(20, .bold))
+                .tracking(-0.7)
+                .foregroundStyle(Theme.ink)
+                .lineLimit(1)
+            Spacer(minLength: 0)
         }
-        .foregroundStyle(Theme.label)
         .padding(.horizontal, Theme.inset)
         .padding(.bottom, 2)
     }
