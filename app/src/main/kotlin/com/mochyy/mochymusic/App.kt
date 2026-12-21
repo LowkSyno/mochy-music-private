@@ -132,6 +132,7 @@ class App : Application(), SingletonImageLoader.Factory {
             }
         }
         com.mochyy.mochymusic.utils.AiMusicFilter.init(this)
+        com.mochyy.mochymusic.utils.BlockedArtists.init(this)
 
         // defer one-time db cleanup and migrations until after launch intro so frame 1 skips sqlite contention
         applicationScope.launch(Dispatchers.IO) {
@@ -429,12 +430,8 @@ class App : Application(), SingletonImageLoader.Factory {
                 settings.remove(AccountEmailKey)
                 settings.remove(AccountChannelHandleKey)
                 settings.remove(YtAccountIsPremiumKey)
-                settings.remove(LastFullSyncKey)
-                settings.remove(YtSyncHoldKey)
-                settings.remove(SelectedYtmPlaylistsKey)
-                settings.remove(YtSyncSourcesTaggedKey)
-                settings.remove(YtHistoryLastSeenKey)
             }
+            forgetYouTubeSyncState(context)
             Timber.d("forgetAccount: DataStore preferences cleared")
 
             Timber.d("forgetAccount: Clearing YouTube object auth state")
@@ -444,12 +441,6 @@ class App : Application(), SingletonImageLoader.Factory {
             CatalogBackend.authUser = null
             CatalogBackend.pageId = null
             CatalogBackend.accountIsPremium = null
-            com.mochyy.mochymusic.importer.YouTubeLikesMemory.clear(context)
-            com.mochyy.mochymusic.importer.PendingYouTubeLikes.clear(context)
-            com.mochyy.mochymusic.importer.PendingYouTubePlaylists.clear(context)
-            com.mochyy.mochymusic.importer.PlaylistAddedHere.clearAll(context)
-            com.mochyy.mochymusic.importer.SyncUndo.clear(context)
-            com.mochyy.mochymusic.playback.YouTubePlayReporter.clearSentPlays()
 
             Timber.d("forgetAccount: Clearing only YouTube/Google WebView session (preserving Spotify/Apple/Tidal)")
             withContext(Dispatchers.Main) {

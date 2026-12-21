@@ -71,6 +71,7 @@ import com.mochyy.mochymusic.ui.component.SubSettingsSearchBar
 import com.mochyy.mochymusic.ui.player.LarpLevel
 import com.mochyy.mochymusic.ui.utils.stableSystemBars
 import com.mochyy.mochymusic.utils.AiMusicFilter
+import com.mochyy.mochymusic.utils.BlockedArtists
 import com.mochyy.mochymusic.utils.ProxyHub
 import com.mochyy.mochymusic.utils.ProxyRest
 import com.mochyy.mochymusic.utils.rememberEnumPreference
@@ -372,6 +373,8 @@ private fun recommendationItems(): List<SettingsItem> {
     val overlay = LocalZoomOutOverlayState.current
     val changes by AiMusicFilter.changes.collectAsState()
     val markedCount = remember(changes) { AiMusicFilter.artists.size }
+    val blockedChanges by BlockedArtists.changes.collectAsState()
+    val blockedCount = remember(blockedChanges) { BlockedArtists.artists.size }
     val title = stringResource(R.string.settings_hide_ai_music)
     return listOf(
         SettingsItem(
@@ -396,6 +399,17 @@ private fun recommendationItems(): List<SettingsItem> {
             onClick = { overlay.showAiArtistsSheet() },
             visible = !aiFilterOff,
             isSubOption = true,
+        ),
+        linkItem(
+            key = "Blocked artists",
+            title = stringResource(R.string.blocked_artists_title),
+            value = if (blockedCount == 0) {
+                stringResource(R.string.settings_ai_artists_none)
+            } else {
+                pluralStringResource(R.plurals.settings_ai_artists_count, blockedCount, blockedCount)
+            },
+            icon = painterResource(R.drawable.block),
+            onClick = { overlay.showBlockedArtistsSheet() },
         ),
     )
 }
