@@ -329,6 +329,8 @@ struct ReEditorSheet: View {
                 .toolbar(.hidden, for: .navigationBar)
         }
         .preferredColorScheme(.dark)
+        // the app's own toasts are under this full screen page
+        .overlay(alignment: .top) { ToastView() }
         .sheet(item: $finder) { purpose in
             ReClipFinder(purpose: purpose, album: title, artist: artist) { pick in usePick(pick, for: purpose) }
         }
