@@ -156,7 +156,7 @@ enum AppProxy {
     static func configuration(_ config: Config? = current, base: URLSessionConfiguration = .default) -> URLSessionConfiguration {
         guard let config, let port = NWEndpoint.Port(rawValue: config.port) else { return base }
         let endpoint = NWEndpoint.hostPort(host: NWEndpoint.Host(config.host), port: port)
-        var proxy = config.kind == .socks
+        let proxy = config.kind == .socks
             ? ProxyConfiguration(socksv5Proxy: endpoint)
             : ProxyConfiguration(httpCONNECTProxy: endpoint)
         if !config.user.isEmpty || !config.password.isEmpty {
