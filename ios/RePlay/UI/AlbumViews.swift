@@ -64,8 +64,8 @@ struct AlbumView: View {
             VStack(alignment: .leading, spacing: 0) {
                 header
                 if let page {
-                    ForEach(shown) { song in
-                        AlbumTrackRow(song: song) { player.play(song, in: shown) }
+                    ForEach(Array(shown.enumerated()), id: \.element.id) { index, song in
+                        AlbumTrackRow(song: song, number: index + 1) { player.play(song, in: shown) }
                     }
                     if shown.isEmpty {
                         Text("No songs match")
@@ -95,7 +95,7 @@ struct AlbumView: View {
         .environment(\.albumInk, look.ink)
         .background {
             ZStack {
-                pageTint
+                RePageBack(look: look, page: pageTint)
                 // the artwork stays put behind the whole page, the songs scrolling over it
                 if look.fullPage { fullPageArt }
             }
@@ -125,10 +125,12 @@ struct AlbumView: View {
             }
             ToolbarItem(placement: .topBarTrailing) { moreMenu }
         }
-        .sheet(isPresented: $customizing, onDismiss: {
+        // full screen, so dragging on the page's copy can't pull the editor down
+        .fullScreenCover(isPresented: $customizing, onDismiss: {
             if let page { extras.remember(songs: page.songs, of: list.id) }
         }) {
-            ReEditorSheet(albumId: list.id, title: page?.title ?? list.title, cover: cover, songs: songs, artist: fallbackArtist)
+            ReEditorSheet(albumId: list.id, title: page?.title ?? list.title, cover: cover, songs: songs, artist: fallbackArtist,
+                          autoPage: tint, autoButton: accent, motion: reduceMotion ? nil : motion)
         }
         .task {
             await loadCover(Song.sized(list.artwork, 1200))
@@ -145,7 +147,7 @@ struct AlbumView: View {
     // MARK: - the top: cover, title, artists, chips and buttons
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: look.stackSide, spacing: 0) {
             AlbumTitleView(title: page?.title ?? list.title, look: look)
             creators.padding(.top, 8)
             if let about = page?.about {
@@ -154,11 +156,12 @@ struct AlbumView: View {
                     .lineSpacing(4)
                     .foregroundStyle(look.secondaryColor ?? .white.opacity(0.74))
                     .lineLimit(aboutOpen ? nil : 2)
+                    .multilineTextAlignment(look.textSide)
                     .padding(.top, 10)
                     .contentShape(Rectangle())
                     .onTapGesture { withAnimation(.easeInOut(duration: 0.25)) { aboutOpen.toggle() } }
             }
-            if let page {
+            if let page, !look.hideChips {
                 chips(page).padding(.top, 12)
             }
             buttons.padding(.top, 16)
@@ -170,8 +173,13 @@ struct AlbumView: View {
         .padding(.horizontal, albumInset)
         .padding(.top, 110)
         .padding(.bottom, 12)
-        .frame(maxWidth: .infinity, minHeight: band * 0.975, alignment: .bottomLeading)
-        .background(alignment: .top) { if !look.fullPage { backdrop } }
+        .frame(maxWidth: .infinity, minHeight: band * 0.975, alignment: Alignment(horizontal: look.stackSide, vertical: .bottom))
+        .background(alignment: .top) {
+            ZStack(alignment: .top) {
+                if !look.fullPage { backdrop }
+                if !look.stickers.isEmpty { ReStickers(stickers: look.stickers).frame(height: band) }
+            }
+        }
         .onGeometryChange(for: Bool.self) { proxy in
             proxy.frame(in: .named("albumPage")).maxY < 120
         } action: { past in
@@ -205,18 +213,17 @@ struct AlbumView: View {
             }
             .reDrift(look.drift)
             .frame(width: geo.size.width, height: band + pull)
+            .reGrade(look)
+            .rePlace(look)
             .overlay { ReEffects(look: look) }
+            .overlay { ReAirView(look: look, live: !scrolledPast) }
             .clipped()
             .overlay {
                 // a dark top for the status bar and back button, and the bottom melting into the page
                 LinearGradient(stops: [.init(color: .black.opacity(0.34), location: 0), .init(color: .clear, location: 0.24)],
                                startPoint: .top, endPoint: .bottom)
-                let fade = look.fadeStops
-                LinearGradient(stops: [.init(color: pageTint.opacity(0), location: fade.start),
-                                       .init(color: pageTint.opacity(0.78), location: fade.mid),
-                                       .init(color: pageTint, location: 1)],
-                               startPoint: .top, endPoint: .bottom)
             }
+            .reMelt(look, into: pageTint)
             .opacity(1 - min(lifted / (band * 1.1), 1) * 0.6)
             .offset(y: -pull + lifted * 0.2)
         }
@@ -247,7 +254,10 @@ struct AlbumView: View {
             }
             .reDrift(look.drift)
             .frame(width: geo.size.width, height: geo.size.height)
+            .reGrade(look)
+            .rePlace(look)
             .overlay { ReEffects(look: look) }
+            .overlay { ReAirView(look: look) }
             .clipped()
             .overlay {
                 LinearGradient(stops: [.init(color: .black.opacity(0.3), location: 0),
@@ -329,26 +339,18 @@ struct AlbumView: View {
         let saved = page.flatMap { extras.savedPlaylist(for: $0.id) } != nil
         return HStack(spacing: 0) {
             Button { player.playAll(shown) } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "play.fill").font(.system(size: 15, weight: .semibold))
-                    Text("Play").font(.inter(16, .bold)).tracking(-0.6)
-                }
-                .foregroundStyle(buttonTint == nil ? Theme.pillInk : .white)
-                .padding(.leading, 17)
-                .padding(.trailing, 21)
-                .frame(height: 33)
-                .background(Capsule().fill(buttonTint ?? Theme.pillFill))
+                RePlayLabel(look: look, auto: accent)
             }
             .buttonStyle(Pressable())
             .disabled(songs.isEmpty)
             Spacer().frame(width: 9)
-            AlbumCircleButton(icon: "shuffle", turns: turns, ambient: buttonTint != nil) {
+            AlbumCircleButton(icon: "shuffle", turns: turns, ambient: buttonTint != nil, corner: look.buttonShape.corner) {
                 withAnimation(.easeInOut(duration: 0.52)) { turns += 1 }
                 player.playAll(shown, shuffle: true)
             }
             .disabled(songs.isEmpty)
             Spacer().frame(width: 4)
-            AlbumCircleButton(icon: searching ? "xmark" : "magnifyingglass", ambient: buttonTint != nil) {
+            AlbumCircleButton(icon: searching ? "xmark" : "magnifyingglass", ambient: buttonTint != nil, corner: look.buttonShape.corner) {
                 withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
                     searching.toggle()
                     if !searching { query = "" }
@@ -357,7 +359,7 @@ struct AlbumView: View {
             }
             .disabled(songs.isEmpty)
             Spacer().frame(width: 4)
-            AlbumCircleButton(icon: saved ? "bookmark.fill" : "bookmark", ambient: buttonTint != nil) {
+            AlbumCircleButton(icon: saved ? "bookmark.fill" : "bookmark", ambient: buttonTint != nil, corner: look.buttonShape.corner) {
                 guard let page else { return }
                 extras.toggleSaved(page)
                 Toaster.shared.show(extras.savedPlaylist(for: page.id) != nil ? "Saved as a playlist" : "Taken out of your playlists",
@@ -366,14 +368,14 @@ struct AlbumView: View {
             .disabled(songs.isEmpty)
             Spacer(minLength: 8)
             if playingHere {
-                AlbumCircleButton(icon: "quote.bubble", ambient: buttonTint != nil) {
+                AlbumCircleButton(icon: "quote.bubble", ambient: buttonTint != nil, corner: look.buttonShape.corner) {
                     player.openOnLyrics = true
                     player.showFullPlayer = true
                 }
                 .transition(.scale.combined(with: .opacity))
                 Spacer().frame(width: 4)
             }
-            AlbumCircleButton(icon: "slider.horizontal.3", ambient: buttonTint != nil) { customizing = true }
+            AlbumCircleButton(icon: "slider.horizontal.3", ambient: buttonTint != nil, corner: look.buttonShape.corner) { customizing = true }
         }
         .animation(.spring(response: 0.35, dampingFraction: 0.8), value: playingHere)
     }
@@ -531,16 +533,14 @@ struct AlbumTitleView: View {
             case .normal:
                 plain
             case .font:
-                Text(title)
-                    .font(ReFonts.shared.font(look.titleFontKey, size: 34 * look.size) ?? look.font.font(34 * look.size))
-                    .lineSpacing(2 * look.size)
-                    .lineLimit(3)
-                    .minimumScaleFactor(0.5)
+                ReLetters(look: look, text: Text(title),
+                          font: ReFonts.shared.font(look.titleFontKey, size: 34 * look.size) ?? look.font.font(34 * look.size),
+                          spacing: 2 * look.size)
             case .image:
                 logo
             }
         }
-        .foregroundStyle(look.primaryColor ?? .white)
+        .rotationEffect(.degrees(look.titleTilt))
     }
 
     @ViewBuilder private var logo: some View {
@@ -566,7 +566,7 @@ struct AlbumTitleView: View {
             Image(uiImage: picture)
                 .resizable()
                 .scaledToFit()
-                .frame(maxWidth: .infinity, maxHeight: height, alignment: .leading)
+                .frame(maxWidth: .infinity, maxHeight: height, alignment: look.frameSide)
                 .blendMode(blendMode)
         } else {
             plain
@@ -583,11 +583,7 @@ struct AlbumTitleView: View {
     }
 
     private var plain: some View {
-        Text(title)
-            .font(.inter(24, .bold))
-            .tracking(-1.44)
-            .lineSpacing(4)
-            .lineLimit(3)
+        ReLetters(look: look, text: Text(title), font: .inter(24 * (look.mode == .normal ? look.size : 1), .bold), tracking: -1.44)
     }
 }
 
@@ -632,6 +628,7 @@ struct AlbumDockedTitle: View {
     private var shrunk: AlbumLook {
         var l = look
         l.size = 0.4
+        l.titleTilt = 0
         return l
     }
 }
@@ -661,6 +658,8 @@ struct AlbumCircleButton: View {
     let icon: String
     var turns: Double = 0
     var ambient = false
+    /// how round its corners are; 17 is a circle
+    var corner: CGFloat = 17
     let action: () -> Void
 
     var body: some View {
@@ -670,8 +669,8 @@ struct AlbumCircleButton: View {
                 .foregroundStyle(ambient ? Color.white : Theme.pillInk)
                 .rotationEffect(.degrees(turns * 360))
                 .frame(width: 33, height: 33)
-                .background(Circle().fill(ambient ? Color.white.opacity(0.13) : Theme.pillFill))
-                .contentShape(Circle())
+                .background(RoundedRectangle(cornerRadius: corner, style: .continuous).fill(ambient ? Color.white.opacity(0.13) : Theme.pillFill))
+                .contentShape(Rectangle())
         }
         .buttonStyle(Pressable(scale: 0.9))
     }
@@ -681,6 +680,8 @@ struct AlbumCircleButton: View {
 struct AlbumTrackRow: View {
     let song: Song
     var showStars = true
+    /// its place on the album, for the ReEditor's "Numbers"
+    var number: Int? = nil
     let onTap: () -> Void
 
     @Environment(\.albumInk) private var ink
@@ -692,17 +693,7 @@ struct AlbumTrackRow: View {
     var body: some View {
         let isLiked = library.isLiked(song)
         HStack(spacing: 12) {
-            Artwork(url: song.artworkSmall, corner: 9)
-                .frame(width: 39, height: 39)
-                .overlay {
-                    if isCurrent {
-                        ZStack {
-                            Color.black.opacity(0.45)
-                            EqualizerBars(color: .white, animating: player.isPlaying)
-                        }
-                        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-                    }
-                }
+            front
             VStack(alignment: .leading, spacing: 2) {
                 Text(song.title)
                     .font(ReFonts.shared.font(ink.bodyFont, size: 14) ?? .inter(14, .semibold))
@@ -718,11 +709,11 @@ struct AlbumTrackRow: View {
                 }
             }
             Spacer(minLength: 4)
-            if showStars { AlbumStars(songId: song.id) }
+            if showStars, !ink.hideStars { AlbumStars(songId: song.id) }
             Button { library.toggleLike(song) } label: {
                 Image(systemName: isLiked ? "heart.fill" : "heart")
                     .font(.system(size: 18, weight: .medium))
-                    .foregroundStyle(isLiked ? Self.liked : Color.white.opacity(0.8))
+                    .foregroundStyle(isLiked ? Self.liked : (ink.primary ?? .white).opacity(0.8))
                     .contentTransition(.symbolEffect(.replace))
                     .frame(width: 40, height: 44)
                     .contentShape(Rectangle())
@@ -733,18 +724,60 @@ struct AlbumTrackRow: View {
             } label: {
                 Image(systemName: "ellipsis")
                     .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.7))
+                    .foregroundStyle((ink.primary ?? .white).opacity(0.7))
                     .frame(width: 30, height: 44)
                     .contentShape(Rectangle())
             }
         }
         .padding(.leading, albumInset)
         .padding(.trailing, 16)
-        .padding(.vertical, 1)
+        .padding(.vertical, ink.rows == .cards ? 7 : 1)
+        .background {
+            if ink.rows == .cards {
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .fill((ink.primary ?? .white).opacity(isCurrent ? 0.16 : 0.07))
+                    .padding(.leading, albumInset - 12)
+                    .padding(.trailing, 12)
+                    .padding(.vertical, 3)
+            }
+        }
         .contentShape(Rectangle())
         .onTapGesture(perform: onTap)
         .contextMenu { SongMenuItems(song: song) }
         .songSwipe(song)
+    }
+
+    /// what the row starts with: the cover, its number, or nothing (the bars still show while it plays)
+    @ViewBuilder private var front: some View {
+        switch ink.rows {
+        case .covers, .cards:
+            Artwork(url: song.artworkSmall, corner: 9)
+                .frame(width: 39, height: 39)
+                .overlay {
+                    if isCurrent {
+                        ZStack {
+                            Color.black.opacity(0.45)
+                            EqualizerBars(color: .white, animating: player.isPlaying)
+                        }
+                        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    }
+                }
+        case .numbers:
+            Group {
+                if isCurrent {
+                    EqualizerBars(color: ink.primary ?? .white, animating: player.isPlaying)
+                } else {
+                    Text(number.map(String.init) ?? "")
+                        .font(ReFonts.shared.font(ink.bodyFont, size: 20) ?? .inter(20, .black))
+                        .foregroundStyle((ink.primary ?? .white).opacity(0.45))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                }
+            }
+            .frame(width: 32, height: 39)
+        case .words:
+            if isCurrent { EqualizerBars(color: ink.primary ?? .white, animating: player.isPlaying).frame(width: 22, height: 39) }
+        }
     }
 
     private var subtitle: String {

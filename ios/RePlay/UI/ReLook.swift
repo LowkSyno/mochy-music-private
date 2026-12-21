@@ -9,6 +9,8 @@ struct AlbumInk {
     var primary: Color?
     var secondary: Color?
     var bodyFont: String?
+    var rows: AlbumLook.RowStyle = .covers
+    var hideStars = false
 }
 
 private struct AlbumInkKey: EnvironmentKey {
@@ -29,7 +31,7 @@ extension AlbumLook {
     var lyricsColor: Color? { lyrics.map { Color(argb: $0) } }
     var backgroundColor: Color? { background.map { Color(argb: $0) } }
     var tintColor: Color? { tint.map { Color(argb: $0) } }
-    var ink: AlbumInk { AlbumInk(primary: primaryColor, secondary: secondaryColor, bodyFont: bodyFont) }
+    var ink: AlbumInk { AlbumInk(primary: primaryColor, secondary: secondaryColor, bodyFont: bodyFont, rows: rowStyle, hideStars: hideStars) }
 
     /// the page's bottom fade: where it starts and how long it is, from `blend`
     var fadeStops: (start: Double, mid: Double) {

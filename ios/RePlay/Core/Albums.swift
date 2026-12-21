@@ -262,6 +262,120 @@ struct AlbumLook: Codable, Equatable {
     var frameX: Double = 0
     var frameY: Double = 0
 
+    // ---- ReEditor 2.0 (iPhone) ----
+    /// how the title's letters are filled
+    enum TitleFill: String, Codable, CaseIterable {
+        case plain, gradient, outline, shine
+        var label: String {
+            switch self {
+            case .plain: "Plain"
+            case .gradient: "Fade"
+            case .outline: "Outline"
+            case .shine: "Shine"
+            }
+        }
+    }
+    enum Side: String, Codable, CaseIterable { case left, middle, right }
+    /// what falls or floats over the artwork
+    enum Air: String, Codable, CaseIterable {
+        case none, snow, rain, embers, stars, dust, bubbles, petals
+        var label: String {
+            switch self {
+            case .none: "Off"
+            case .snow: "Snow"
+            case .rain: "Rain"
+            case .embers: "Embers"
+            case .stars: "Stars"
+            case .dust: "Dust"
+            case .bubbles: "Bubbles"
+            case .petals: "Petals"
+            }
+        }
+        var icon: String {
+            switch self {
+            case .none: "circle.slash"
+            case .snow: "snowflake"
+            case .rain: "cloud.rain.fill"
+            case .embers: "flame.fill"
+            case .stars: "sparkles"
+            case .dust: "aqi.medium"
+            case .bubbles: "bubbles.and.sparkles.fill"
+            case .petals: "leaf.fill"
+            }
+        }
+    }
+    enum ButtonShape: String, Codable, CaseIterable {
+        case pill, soft, square
+        var corner: CGFloat {
+            switch self {
+            case .pill: 17
+            case .soft: 10
+            case .square: 3
+            }
+        }
+        var label: String {
+            switch self {
+            case .pill: "Round"
+            case .soft: "Soft"
+            case .square: "Sharp"
+            }
+        }
+    }
+    enum ButtonFill: String, Codable, CaseIterable {
+        case solid, glass, line
+        var label: String {
+            switch self {
+            case .solid: "Solid"
+            case .glass: "Glass"
+            case .line: "Outline"
+            }
+        }
+    }
+    enum RowStyle: String, Codable, CaseIterable {
+        case covers, numbers, words, cards
+        var label: String {
+            switch self {
+            case .covers: "Covers"
+            case .numbers: "Numbers"
+            case .words: "Words"
+            case .cards: "Cards"
+            }
+        }
+    }
+
+    /// where the artwork sits: zoomed in, and moved by a part of its frame (-0.5 to 0.5)
+    var artZoom: Double = 1
+    var artX: Double = 0
+    var artY: Double = 0
+    // the artwork's light and colour, all 0 when untouched (-1 to 1; blur 0 to 1)
+    var light: Double = 0
+    var contrast: Double = 0
+    var saturation: Double = 0
+    var warmth: Double = 0
+    var blur: Double = 0
+    /// two colours in place of the artwork's own: one for the dark parts, one for the bright ones
+    var duoDark: UInt32?
+    var duoLight: UInt32?
+    var air: Air = .none
+    var airAmount: Double = 0.5
+    /// the page fades into this further down, and `aura` lets slow light in the page's colours move behind the songs
+    var background2: UInt32?
+    var aura = false
+    var titleFill: TitleFill = .plain
+    /// the second colour of a faded title
+    var titleColor2: UInt32?
+    var titleSide: Side = .left
+    var titleCaps = false
+    var titleSpacing: Double = 0
+    var titleGlow: Double = 0
+    var titleTilt: Double = 0
+    var buttonShape: ButtonShape = .pill
+    var buttonFill: ButtonFill = .solid
+    var rowStyle: RowStyle = .covers
+    var hideStars = false
+    var hideChips = false
+    var stickers: [ReSticker] = []
+
     init() {}
 
     init(from decoder: Decoder) throws {
@@ -303,6 +417,38 @@ struct AlbumLook: Codable, Equatable {
         frameZoom = try c.decodeIfPresent(Double.self, forKey: .frameZoom) ?? d.frameZoom
         frameX = try c.decodeIfPresent(Double.self, forKey: .frameX) ?? d.frameX
         frameY = try c.decodeIfPresent(Double.self, forKey: .frameY) ?? d.frameY
+
+        func read<T: Decodable>(_ key: CodingKeys, _ usual: T) -> T {
+            guard let found = try? c.decodeIfPresent(T.self, forKey: key) else { return usual }
+            return found
+        }
+        artZoom = read(.artZoom, d.artZoom)
+        artX = read(.artX, d.artX)
+        artY = read(.artY, d.artY)
+        light = read(.light, d.light)
+        contrast = read(.contrast, d.contrast)
+        saturation = read(.saturation, d.saturation)
+        warmth = read(.warmth, d.warmth)
+        blur = read(.blur, d.blur)
+        duoDark = try? c.decodeIfPresent(UInt32.self, forKey: .duoDark)
+        duoLight = try? c.decodeIfPresent(UInt32.self, forKey: .duoLight)
+        air = read(.air, d.air)
+        airAmount = read(.airAmount, d.airAmount)
+        background2 = try? c.decodeIfPresent(UInt32.self, forKey: .background2)
+        aura = read(.aura, d.aura)
+        titleFill = read(.titleFill, d.titleFill)
+        titleColor2 = try? c.decodeIfPresent(UInt32.self, forKey: .titleColor2)
+        titleSide = read(.titleSide, d.titleSide)
+        titleCaps = read(.titleCaps, d.titleCaps)
+        titleSpacing = read(.titleSpacing, d.titleSpacing)
+        titleGlow = read(.titleGlow, d.titleGlow)
+        titleTilt = read(.titleTilt, d.titleTilt)
+        buttonShape = read(.buttonShape, d.buttonShape)
+        buttonFill = read(.buttonFill, d.buttonFill)
+        rowStyle = read(.rowStyle, d.rowStyle)
+        hideStars = read(.hideStars, d.hideStars)
+        hideChips = read(.hideChips, d.hideChips)
+        stickers = read(.stickers, d.stickers)
     }
 
     /// any effect on the artwork at all
@@ -311,6 +457,65 @@ struct AlbumLook: Codable, Equatable {
     var hasOwnArt: Bool { artFile != nil || artVideo != nil || artLoop != nil }
     /// a logo to show: a picture, a GIF or a YouTube clip
     var hasLogo: Bool { imageFile != nil || logoVideo != nil }
+    /// the artwork's light or colours were changed
+    var isGraded: Bool {
+        light != 0 || contrast != 0 || saturation != 0 || warmth != 0 || blur > 0 || (duoDark != nil && duoLight != nil)
+    }
+    /// something other than one flat colour behind the songs, so the artwork has to melt into it see-through
+    var livePage: Bool { background2 != nil || aura }
+
+    /// this page dressed in another look's colours, fonts and effects, keeping its own logo, artwork and stickers
+    func dressed(in c: AlbumLook) -> AlbumLook {
+        var n = c
+        n.imageFile = imageFile
+        n.logoMoving = logoMoving
+        n.logoBlend = logoBlend
+        n.logoVideo = logoVideo
+        n.logoTrimStart = logoTrimStart
+        n.logoTrimEnd = logoTrimEnd
+        n.logoLength = logoLength
+        n.logoFrame = logoFrame
+        n.frameThickness = frameThickness
+        n.frameZoom = frameZoom
+        n.frameX = frameX
+        n.frameY = frameY
+        n.artFile = artFile
+        n.artMoving = artMoving
+        n.artVideo = artVideo
+        n.artLoop = artLoop
+        n.motion = motion
+        n.artZoom = artZoom
+        n.artX = artX
+        n.artY = artY
+        n.stickers = stickers
+        if mode == .image {
+            n.mode = .image
+            n.font = font
+            n.titleFontKey = titleFontKey
+            n.size = size
+        } else if c.mode == .image {
+            n.mode = .normal
+            n.size = 1
+        }
+        return n
+    }
+}
+
+/// something stuck on the artwork: words, a symbol, or a picture. Where it sits is a part of the artwork's width and
+/// height, so it's in the same place on every iPhone.
+struct ReSticker: Codable, Equatable, Identifiable {
+    enum Kind: String, Codable { case words, symbol, picture }
+    var id = UUID().uuidString
+    var kind: Kind
+    /// the words, the symbol's name, or the picture's file name
+    var value: String
+    var font: String?
+    var color: UInt32 = 0xFFFF_FFFF
+    var x: Double = 0.5
+    var y: Double = 0.4
+    var scale: Double = 1
+    var angle: Double = 0
+    var glow = false
 }
 
 extension Color {
@@ -412,6 +617,7 @@ final class AlbumExtras {
         for look in looks.values {
             if let file = look.imageFile { used.insert(file) }
             if let file = look.artFile { used.insert(file) }
+            for sticker in look.stickers where sticker.kind == .picture { used.insert(sticker.value) }
         }
         let names = (try? FileManager.default.contentsOfDirectory(atPath: Self.folder.path)) ?? []
         for name in names where name.hasPrefix(safe + "_") && !used.contains(name)
