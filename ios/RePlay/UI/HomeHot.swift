@@ -127,7 +127,9 @@ struct WhatsHotSection: View {
                     }
                 }
                 .padding(.horizontal, Theme.inset - 16)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                // the two of them are wider than a phone. minWidth 0 is what lets this be cut off at the edge: without
+                // it the row took all it wanted, and pushed the whole of Home out over both sides of the screen
+                .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
                 .clipped()
                 .accessibilityLabel("Finding what's hot")
             } else {

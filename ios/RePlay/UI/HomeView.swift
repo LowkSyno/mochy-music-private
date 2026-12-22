@@ -103,7 +103,7 @@ struct HomeView: View {
                     AppLog.note("home: rows \(Int(width)) wide on a \(Int(screen)) screen\(width > screen + 1 ? ", TOO WIDE" : "")")
                 }
                 // never wider than the screen: one row that is would push the whole page out over both edges
-                .containerRelativeFrame(.horizontal, alignment: .leading)
+                .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
             }
             .scrollIndicators(.hidden)
             .coordinateSpace(name: "homeScroll")

@@ -86,6 +86,10 @@ final class WhatsHot {
         guard force || picks.isEmpty || age > 4 * 3600 || (from != madeFrom && age > 1800) else { return }
         working = true
         defer { working = false }
+        #if DEBUG && targetEnvironment(simulator)
+        // the first screenshot of Home shows it still loading, the later ones loaded
+        if picks.isEmpty, UserDefaults.standard.string(forKey: "rpTab") == "home" { try? await Task.sleep(for: .seconds(16)) }
+        #endif
 
         async let charting = charts()
         var pages: [Int: ArtistPage] = [:]
