@@ -21,7 +21,7 @@ struct WelcomeView: View {
     @State private var importing: ImportEntry?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// how long the playlists it brought over are, counted from the library itself
+    /// how many playlists were brought over, counted from the library itself
     private var brought: Int { Library.shared.playlists.filter { $0.importedFrom != nil }.count }
 
     var body: some View {
@@ -50,6 +50,9 @@ struct WelcomeView: View {
         }
         .foregroundStyle(.white)
         .darkPage()
+        // VoiceOver stays on this screen instead of wandering into the app behind it
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(.isModal)
         .sheet(item: $importing) { entry in
             PlaylistImportSheet(entry: entry).darkSheet()
         }

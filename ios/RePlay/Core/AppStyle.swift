@@ -133,7 +133,7 @@ enum FirstOpen {
 /// What the build's screenshots show, never on a phone. They're always the same seven pages; with this on, the Library
 /// one is taken in the Simple look, and the Friends and Search ones make way for the two halves of the welcome screen.
 enum ShotPlan {
-    static let on = true
+    static let on = false
 
     enum Welcome { case style, playlists }
 
