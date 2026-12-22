@@ -141,14 +141,6 @@ struct PlayerView: View {
             canvasSpot = nil
             return
         }
-        #if DEBUG && targetEnvironment(simulator)
-        // the build's pictures can't sign in to Spotify for a tall canvas, so they show Apple's on the whole page
-        if ShotPlan.on {
-            page = .main
-            canvasSpot = .page(link)
-            return
-        }
-        #endif
         if let square = player.movingCoverSquare {
             canvasSpot = .cover(square)
             return
