@@ -101,6 +101,20 @@ internal fun PlaylistStylePreview(style: PlaylistStyle, coverRadius: Dp) {
             Spacer(Modifier.height(10.dp))
             TitleBars(Modifier.padding(start = 12.dp))
         }
+        // the cover on top sinking into one colour, round buttons and a big round play under the title
+        PlaylistStyle.SIMPLE -> Column(Modifier.fillMaxSize().background(SoftArtFill)) {
+            Box(Modifier.fillMaxWidth().height(74.dp).background(ArtFill))
+            Spacer(Modifier.height(8.dp))
+            Column(Modifier.padding(horizontal = 12.dp)) {
+                TitleBars(Modifier)
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                    repeat(2) { Box(Modifier.size(13.dp).background(BoneDim, CircleShape)) }
+                    Spacer(Modifier.weight(1f))
+                    Box(Modifier.size(20.dp).background(Bone, CircleShape))
+                }
+            }
+        }
         PlaylistStyle.MINIMAL -> Column(Modifier.fillMaxSize().padding(start = 12.dp, end = 12.dp, top = 16.dp)) {
             Bar(56.dp, 7.dp)
             Spacer(Modifier.height(5.dp))
@@ -174,22 +188,26 @@ internal fun PlayerStylePreview(style: PlayerStyle) {
                 Bar(44.dp, 5.dp, BoneDim)
             }
         }
-        // a square cover with room round it, the title and the bar under it, a round play button
+        // a big cover on one colour, the title, plain buttons and the bar under them
         PlayerStyle.PLAIN -> Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.fillMaxSize().background(SoftArtFill).padding(top = 16.dp),
+            modifier = Modifier.fillMaxSize().background(SoftArtFill).padding(top = 12.dp),
         ) {
-            Box(Modifier.size(78.dp).clip(RoundedCornerShape(5.dp)).background(ArtFill))
-            Spacer(Modifier.height(10.dp))
-            Column(Modifier.width(78.dp)) {
-                Bar(50.dp, 6.dp)
+            Box(Modifier.size(96.dp).clip(RoundedCornerShape(8.dp)).background(ArtFill))
+            Spacer(Modifier.height(9.dp))
+            Column(Modifier.width(92.dp)) {
+                Bar(54.dp, 6.dp)
                 Spacer(Modifier.height(4.dp))
-                Bar(32.dp, 4.dp, BoneDim)
-                Spacer(Modifier.height(8.dp))
-                Bar(78.dp, 2.5.dp, Bone)
+                Bar(34.dp, 4.dp, BoneDim)
             }
-            Spacer(Modifier.height(10.dp))
-            Box(Modifier.size(20.dp).background(Bone, CircleShape))
+            Spacer(Modifier.height(9.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(9.dp).background(BoneDim, CircleShape))
+                Box(Modifier.size(15.dp).background(Bone, CircleShape))
+                Box(Modifier.size(9.dp).background(BoneDim, CircleShape))
+            }
+            Spacer(Modifier.height(8.dp))
+            Bar(92.dp, 2.5.dp, Bone)
         }
         PlayerStyle.LYRICS -> Column(
             verticalArrangement = Arrangement.spacedBy(7.dp),
@@ -238,7 +256,7 @@ internal fun HomeStylePreview(style: HomeStyle, coverRadius: Dp) {
             }
         }
         HomeStyle.SIMPLE -> Column(Modifier.fillMaxSize().padding(start = 10.dp, end = 10.dp, top = 16.dp)) {
-            Bar(62.dp, 6.dp)
+            Bar(40.dp, 8.dp)
             Spacer(Modifier.height(9.dp))
             repeat(3) {
                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {

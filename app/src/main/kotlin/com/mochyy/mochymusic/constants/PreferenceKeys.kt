@@ -78,6 +78,8 @@ enum class PlaylistStyle(val displayName: String) {
     FLOW("Flow"),
     CLASSIC("Classic"),
     MINIMAL("Minimal"),
+    // the cover melting into one colour, words tinted by it, round buttons and a big round play
+    SIMPLE("Simple"),
 }
 
 val PlaylistStyleKey = stringPreferencesKey("playlistStyle")

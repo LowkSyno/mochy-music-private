@@ -59,7 +59,9 @@ import com.mochyy.mochymusic.ui.theme.subheadingTextStyle
 import coil3.compose.AsyncImage
 
 // spacing and type straight from the Figma home frames (13:11 / 14:212)
-val HomeContentInset = 36.dp
+val HomeContentInset: Dp get() = if (simpleHomeSides) 20.dp else 36.dp
+/** the simple home is drawn closer to the screen's edges */
+internal var simpleHomeSides by androidx.compose.runtime.mutableStateOf(false)
 val HomeCardSpacing = 15.dp
 
 private val HomeTracking = (-0.06).em
@@ -168,8 +170,9 @@ fun HomeSectionTitle(
             }
             Text(
                 text = title,
-                style = HomeLabelStyle,
-                color = SectionLabelColor,
+                // the simple home names its rows in plain bold
+                style = if (simpleHomeSides) HomeLabelStyle.copy(fontSize = 21.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.4).sp) else HomeLabelStyle,
+                color = if (simpleHomeSides) Ink else SectionLabelColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -535,6 +538,8 @@ fun HomeSectionBones(modifier: Modifier = Modifier) {
 }
 
 private val HopInCardBg = Color(0xFF1A1A1C)
+// see-through, so the page's own colour stays in it
+private val PlainTileBg = Color.White.copy(alpha = 0.085f)
 val HopInCardHeight = 60.dp
 
 private val PlainTileHeight = 52.dp
@@ -557,7 +562,9 @@ fun HomeHopInCard(
     plain: Boolean = false,
 ) {
     val haptics = LocalMochyHaptics.current
-    val radius = if (plain) 6.dp else (HomeCardCornerRadius * 0.65f).coerceIn(0.dp, 18.dp)
+    // the plain tile's picture runs right up to its edges
+    val pictureShape: Shape = if (plain) androidx.compose.ui.graphics.RectangleShape else RoundedCornerShape((HomeCardCornerRadius * 0.65f).coerceIn(0.dp, 18.dp))
+    val radius = if (plain) 9.dp else (HomeCardCornerRadius * 0.65f).coerceIn(0.dp, 18.dp)
     val shape = RoundedCornerShape(radius)
     val height = if (plain) PlainTileHeight else HopInCardHeight
 
@@ -566,7 +573,7 @@ fun HomeHopInCard(
         modifier = modifier
             .height(height)
             .clip(shape)
-            .lookFill(LookTheme.cardFill(com.mochyy.mochymusic.ui.theme.themed(HopInCardBg, Color.White)), shape)
+            .lookFill(LookTheme.cardFill(com.mochyy.mochymusic.ui.theme.themed(if (plain) PlainTileBg else HopInCardBg, Color.White)), shape)
             .combinedClickable(
                 onClick = {
                     haptics.play(HapticCue.TAP)
@@ -582,17 +589,17 @@ fun HomeHopInCard(
             modifier = Modifier
                 .size(height)
                 .homeSharedElement(sharedElementKey, coverUrl = thumbnailUrl)
-                .clip(shape)
+                .clip(pictureShape)
                 .background(BoneColor),
         ) {
             if (cover != null) {
-                cover(height, shape)
+                cover(height, pictureShape)
             } else {
                 ItemThumbnail(
                     thumbnailUrl = thumbnailUrl,
                     isActive = isActive,
                     isPlaying = isPlaying,
-                    shape = shape,
+                    shape = pictureShape,
                     modifier = Modifier.fillMaxSize(),
                 )
             }

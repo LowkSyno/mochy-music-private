@@ -735,22 +735,27 @@ internal fun MoodTile(
     modifier: Modifier = Modifier,
     height: Dp = 98.dp,
     icon: Int? = null,
-    /** the simple look's: one flat colour, small corners and a single cover */
+    /** the simple look's: one flat colour with a picture sunk into it, and the name at its foot */
     plain: Boolean = false,
 ) {
+    if (plain) {
+        PlainMoodTile(title, stripeColor, covers.firstOrNull { it != null }, onClick, modifier.height(height))
+        return
+    }
     val paint = remember(stripeColor) { tilePaint(stripeColor) }
     val press = remember { MutableInteractionSource() }
-    val shape = RoundedCornerShape(if (plain) 8.dp else 22.dp)
+    val shape = RoundedCornerShape(22.dp)
     val art = height * 0.62f
     Box(
         modifier
             .pressBounce(press, pressedScale = 0.96f)
             .height(height)
             .clip(shape)
-            .then(if (plain) Modifier.background(paint[0]) else Modifier.background(Brush.linearGradient(paint)).border(1.dp, Color.White.copy(alpha = 0.1f), shape))
+            .background(Brush.linearGradient(paint))
+            .border(1.dp, Color.White.copy(alpha = 0.1f), shape)
             .clickable(interactionSource = press, indication = null, onClick = onClick),
     ) {
-        if (!plain) TileCover(covers.getOrNull(1), art * 0.9f, -10f, Modifier.align(Alignment.BottomEnd).offset(x = -(art * 0.3f), y = art * 0.28f))
+        TileCover(covers.getOrNull(1), art * 0.9f, -10f, Modifier.align(Alignment.BottomEnd).offset(x = -(art * 0.3f), y = art * 0.28f))
         TileCover(covers.getOrNull(0), art, 14f, Modifier.align(Alignment.BottomEnd).offset(x = art * 0.16f, y = art * 0.2f))
         Column(Modifier.padding(14.dp).padding(end = art * 0.35f)) {
             if (icon != null) Icon(painterResource(icon), null, tint = Color.White, modifier = Modifier.padding(bottom = 6.dp).size(18.dp))
@@ -770,6 +775,65 @@ internal fun MoodTile(
             )
         }
     }
+}
+
+// the picture in greys under the tile's colour, so every tile is one colour whatever its cover looks like
+private val GreyPicture = androidx.compose.ui.graphics.ColorFilter.colorMatrix(androidx.compose.ui.graphics.ColorMatrix().apply { setToSaturation(0f) })
+
+@Composable
+private fun PlainMoodTile(title: String, stripeColor: Long, cover: String?, onClick: () -> Unit, modifier: Modifier) {
+    val paint = remember(stripeColor) { flatPaint(stripeColor) }
+    val press = remember { MutableInteractionSource() }
+    Box(
+        modifier
+            .pressBounce(press, pressedScale = 0.97f)
+            .clip(PlainTileShape)
+            .background(paint)
+            .clickable(interactionSource = press, indication = null, onClick = onClick),
+    ) {
+        if (cover != null) AsyncImage(
+            model = cover.resize(256, 256),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            colorFilter = GreyPicture,
+            alpha = 0.42f,
+            modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().aspectRatio(1f),
+        )
+        Box(
+            Modifier.matchParentSize().drawBehind {
+                // in from the left, where the picture starts, and up from the foot, where the name is
+                val from = (size.width - size.height).coerceAtLeast(0f)
+                drawRect(Brush.horizontalGradient(0f to paint, 0.5f to paint.copy(alpha = 0.35f), 1f to paint.copy(alpha = 0f), startX = from, endX = size.width))
+                drawRect(Brush.verticalGradient(0.35f to paint.copy(alpha = 0f), 1f to paint.copy(alpha = 0.92f)))
+            },
+        )
+        Text(
+            title,
+            style = androidx.compose.ui.text.TextStyle(
+                color = Color.White,
+                fontFamily = InterFontFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 16.sp,
+                lineHeight = 19.sp,
+                letterSpacing = (-0.5).sp,
+            ),
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.align(Alignment.BottomStart).padding(12.dp),
+        )
+    }
+}
+
+private val PlainTileShape = RoundedCornerShape(12.dp)
+
+/** youtube's colour for a tile, calm but clearly itself, and dark enough for white words */
+private fun flatPaint(stripe: Long): Color {
+    val hsv = FloatArray(3)
+    android.graphics.Color.colorToHSV(stripe.toInt() or 0xFF000000.toInt(), hsv)
+    val strong = if (hsv[1] < 0.08f) hsv[1] else hsv[1].coerceIn(0.42f, 0.66f)
+    // yellow and green look lighter than the rest at the same strength
+    val light = if (strong < 0.2f) 0.36f else if (hsv[0] in 40f..170f) 0.47f else 0.56f
+    return Color(android.graphics.Color.HSVToColor(floatArrayOf(hsv[0], strong, light)))
 }
 
 @Composable

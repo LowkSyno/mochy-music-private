@@ -41,10 +41,13 @@ val Ink: Color
     @Composable @ReadOnlyComposable
     get() = if (LocalLightUi.current) LightUi.Ink else Color.White
 
+/** the simple look's own dark for the page being drawn (see CalmPage); null keeps it black */
+val LocalCalmPaper = androidx.compose.runtime.compositionLocalOf<Color?> { null }
+
 /** a page's own background: black on mochy's dark, silver paper on its light */
 val Paper: Color
     @Composable @ReadOnlyComposable
-    get() = if (LocalLightUi.current) LightUi.Paper else Color.Black
+    get() = if (LocalLightUi.current) LightUi.Paper else LocalCalmPaper.current ?: Color.Black
 
 /** true while drawing light */
 val isLightUi: Boolean

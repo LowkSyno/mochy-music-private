@@ -123,6 +123,13 @@ class App : Application(), SingletonImageLoader.Factory {
                 reportException(e)
             }
         }
+        if (isMainProcess(this)) applicationScope.launch(Dispatchers.IO) {
+            try {
+                com.mochyy.mochymusic.ui.utils.AppLook.moveOn(this@App)
+            } catch (e: Exception) {
+                reportException(e)
+            }
+        }
         com.mochyy.mochymusic.utils.AiMusicFilter.init(this)
 
         // defer one-time db cleanup and migrations until after launch intro so frame 1 skips sqlite contention

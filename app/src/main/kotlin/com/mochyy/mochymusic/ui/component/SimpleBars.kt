@@ -2,15 +2,23 @@
 
 package com.mochyy.mochymusic.ui.component
 
+import androidx.annotation.DrawableRes
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -19,17 +27,24 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -42,35 +57,65 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.mochyy.mochymusic.LocalGlassState
 import com.mochyy.mochymusic.R
 import com.mochyy.mochymusic.ui.screens.Screens
-import com.mochyy.mochymusic.ui.theme.InterFontFamily
 import com.mochyy.mochymusic.ui.theme.LookShapes
 
-/** the simple look's tabs, above the phone's own bar: the capsule and a little air under it */
-internal val SimpleNavBarHeight = 64.dp
-/** between the tabs and the mini player over them */
+/** the simple look's tabs, a small capsule over the right end of the mini player */
+internal val SimpleNavBarHeight = 52.dp
+/** between the tabs and the mini player under them */
 internal val SimpleBarsGap = 8.dp
+/** the air under whichever is lowest, above the phone's own bar */
+internal val SimpleBarsFoot = 8.dp
 
-private val CapsuleHeight = 60.dp
 private val BarSide = 16.dp
+private val TabWidth = 48.dp
 /** the lit tab's own capsule sits this far inside the bar */
 private val LitInset = 4.dp
 
-/** the simple look's mini player: a glass capsule as wide as the tabs under it */
-internal val SimpleMiniPill = MiniPillFrame(start = BarSide, end = BarSide, merged = false, withPrevious = false, height = 54.dp, corner = 27.dp, artInset = 11.dp)
+/** the simple look's mini player: a glass capsule along the bottom of the screen */
+internal val SimpleMiniPill = MiniPillFrame(start = BarSide, end = BarSide, merged = false, withPrevious = false, height = 60.dp, corner = 30.dp, artInset = 12.dp)
 
-/** the tabs with their names in one glass capsule, and search in a round one of its own beside it; it never folds away */
+/** a page's way back and its menu, down by the tabs where a thumb is */
+@Stable
+internal class SimpleBarPage(val onBack: () -> Unit, val onBackLong: () -> Unit, val onMore: (() -> Unit)?)
+
+/** where the page on screen hands them over */
+@Stable
+internal class SimpleBarSlot {
+    var page by mutableStateOf<SimpleBarPage?>(null)
+}
+
+/** null while the simple bars aren't the ones showing, so a page keeps its own buttons */
+internal val LocalSimpleBarSlot = compositionLocalOf<SimpleBarSlot?> { null }
+
+/** gives this page's back and menu to the simple bars while [on]; true when they took them, so the page leaves its own out */
+@Composable
+internal fun handToSimpleBars(on: Boolean, onBack: () -> Unit, onBackLong: () -> Unit, onMore: (() -> Unit)?): Boolean {
+    val slot = LocalSimpleBarSlot.current ?: return false
+    val back by rememberUpdatedState(onBack)
+    val backLong by rememberUpdatedState(onBackLong)
+    val more by rememberUpdatedState(onMore)
+    val hasMore = onMore != null
+    DisposableEffect(slot, on, hasMore) {
+        val page = if (on) SimpleBarPage({ back() }, { backLong() }, if (hasMore) ({ more?.invoke() }) else null) else null
+        if (page != null) slot.page = page
+        // the next page may have handed its own over already
+        onDispose { if (page != null && slot.page === page) slot.page = null }
+    }
+    return on
+}
+
+/** the tabs as icons in one small glass capsule at the right, and an open page's back and menu at the left */
 @Composable
 internal fun SimpleNavBar(
     navigationItems: List<Screens>,
@@ -78,52 +123,116 @@ internal fun SimpleNavBar(
     onItemClick: (Screens, Boolean) -> Unit,
     onSearchDoubleTap: (() -> Unit)?,
     modifier: Modifier = Modifier,
+    page: SimpleBarPage? = null,
+    /** the mini player is under them; without it they come down to its place */
+    overPlayer: Boolean = true,
+    playerProgress: () -> Float = { 0f },
     pureBlack: Boolean = false,
     /** the player is over the app, so the glass can rest */
     obscured: () -> Boolean = { false },
 ) {
-    val tabs = remember(navigationItems) { navigationItems.filter { it != Screens.Search } }
-    val search = navigationItems.firstOrNull { it == Screens.Search }
+    // settings is behind the picture at the top of home, search ends the row before friends
+    val tabs = remember(navigationItems) {
+        listOf(Screens.Home, Screens.Library, Screens.Search, Screens.Friends).filter { it in navigationItems }
+    }
     val lit = tabs.indexOfFirst { it.route == selectedTabRoute }
-    // it stays where it was while search is lit, so it fades there instead of running off
+    // it stays where it was while no tab is lit, so it fades there instead of running off
     val lastLit = remember { intArrayOf(lit.coerceAtLeast(0)) }
     if (lit >= 0) lastLit[0] = lit
-    val at = animateFloatAsState(lastLit[0].toFloat(), spring(dampingRatio = 0.8f, stiffness = 420f), label = "simpleLitAt")
+    // the two ends move at their own pace, so it stretches on its way and gathers up again
+    val quick = animateFloatAsState(lastLit[0].toFloat(), spring(dampingRatio = 0.82f, stiffness = 620f), label = "simpleLitQuick")
+    val slow = animateFloatAsState(lastLit[0].toFloat(), spring(dampingRatio = 0.86f, stiffness = 260f), label = "simpleLitSlow")
     val shown = animateFloatAsState(if (lit >= 0) 1f else 0f, tween(180), label = "simpleLitShown")
-    Box(modifier, contentAlignment = Alignment.TopCenter) {
+    val lift = animateDpAsState(if (overPlayer) SimpleMiniPill.height + SimpleBarsGap else 0.dp, spring(dampingRatio = 0.86f, stiffness = 380f), label = "simpleBarsLift")
+    Box(modifier, contentAlignment = Alignment.BottomCenter) {
         Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier
                 .fillMaxWidth()
                 .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Horizontal))
-                .padding(top = SimpleBarsGap)
                 .padding(horizontal = BarSide)
-                .height(CapsuleHeight)
-                .selectableGroup(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                .offset { IntOffset(0, -lift.value.roundToPx()) }
+                // gone before the opening player is a third of the way up
+                .graphicsLayer { alpha = (1f - playerProgress().coerceIn(0f, 1f) / 0.3f).coerceIn(0f, 1f) }
+                .height(SimpleNavBarHeight),
         ) {
-            if (tabs.isNotEmpty()) GlassCapsule(pureBlack, obscured, Modifier.weight(1f).fillMaxHeight()) {
+            // the last page's buttons stay drawn while they leave
+            val kept = remember { arrayOfNulls<SimpleBarPage>(1) }
+            if (page != null) kept[0] = page
+            val drawn = page ?: kept[0]
+            PageButton(page != null, R.drawable.arrow_back, stringResource(R.string.back_button_desc), pureBlack, obscured, { drawn?.onBack?.invoke() }, { drawn?.onBackLong?.invoke() })
+            PageButton(page?.onMore != null, R.drawable.more_horiz, stringResource(R.string.options), pureBlack, obscured, { drawn?.onMore?.invoke() })
+            Spacer(Modifier.weight(1f))
+            if (tabs.isNotEmpty()) GlassCapsule(pureBlack, obscured, Modifier.fillMaxHeight()) {
                 Row(
                     Modifier
-                        .fillMaxSize()
+                        .fillMaxHeight()
                         .padding(horizontal = LitInset)
+                        .selectableGroup()
                         .drawBehind {
                             val slot = size.width / tabs.size
                             val inset = LitInset.toPx()
                             val tall = size.height - inset * 2f
+                            val from = minOf(quick.value, slow.value)
+                            val to = maxOf(quick.value, slow.value)
                             drawRoundRect(
-                                ChromeHighlightColor,
-                                topLeft = Offset(at.value * slot, inset),
-                                size = Size(slot, tall),
+                                LitFill,
+                                topLeft = Offset(from * slot, inset),
+                                size = Size((to - from + 1f) * slot, tall),
                                 cornerRadius = CornerRadius(if (LookShapes.square) 0f else tall / 2f),
                                 alpha = shown.value,
                             )
                         },
                 ) {
-                    tabs.forEach { screen -> SimpleNavTab(screen, screen.route == selectedTabRoute, onItemClick, null, Modifier.weight(1f)) }
+                    tabs.forEach { screen ->
+                        SimpleNavTab(screen, screen.route == selectedTabRoute, onItemClick, onSearchDoubleTap.takeIf { screen == Screens.Search }, Modifier.width(TabWidth))
+                    }
                 }
             }
-            if (search != null) GlassCapsule(pureBlack, obscured, Modifier.size(CapsuleHeight)) {
-                SimpleNavTab(search, search.route == selectedTabRoute, onItemClick, onSearchDoubleTap, Modifier.fillMaxSize(), named = false)
+        }
+    }
+}
+
+// darker than the glass, like a dent in it
+private val LitFill = Color.Black.copy(alpha = 0.34f)
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun PageButton(
+    shown: Boolean,
+    @DrawableRes icon: Int,
+    label: String,
+    pureBlack: Boolean,
+    obscured: () -> Boolean,
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
+) {
+    AnimatedVisibility(
+        shown,
+        enter = fadeIn(tween(160)) + scaleIn(spring(dampingRatio = 0.7f, stiffness = 420f), initialScale = 0.6f),
+        exit = fadeOut(tween(140)) + scaleOut(tween(160), targetScale = 0.7f),
+    ) {
+        val press = remember { MutableInteractionSource() }
+        val haptics = LocalMochyHaptics.current
+        GlassCapsule(pureBlack, obscured, Modifier.pressBounce(press, pressedScale = 0.92f).size(SimpleNavBarHeight)) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .combinedClickable(
+                        interactionSource = press,
+                        indication = RemoteFocus,
+                        role = Role.Button,
+                        onLongClick = onLongClick,
+                        onClick = {
+                            haptics.play(HapticCue.TAP)
+                            onClick()
+                        },
+                    )
+                    .semantics { contentDescription = label },
+            ) {
+                Icon(painterResource(icon), null, tint = Color.White, modifier = Modifier.size(22.dp))
             }
         }
     }
@@ -146,14 +255,14 @@ private fun GlassCapsule(pureBlack: Boolean, obscured: () -> Boolean, modifier: 
             state = LocalGlassState.current ?: remember { GlassState() },
             pureBlack = pureBlack,
             accentWash = rememberChromeAccentWash(),
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.matchParentSize(),
             obscured = obscured,
         )
         content()
     }
 }
 
-/** an icon over its name, or the icon alone, which then says its name to a screen reader */
+/** the icon alone; a screen reader still hears its name */
 @Composable
 private fun SimpleNavTab(
     screen: Screens,
@@ -161,7 +270,6 @@ private fun SimpleNavTab(
     onItemClick: (Screens, Boolean) -> Unit,
     onDoubleTap: (() -> Unit)?,
     modifier: Modifier,
-    named: Boolean = true,
 ) {
     val haptics = LocalMochyHaptics.current
     val viewConfiguration = LocalViewConfiguration.current
@@ -170,45 +278,27 @@ private fun SimpleNavTab(
     val lit by animateFloatAsState(if (isSelected) 1f else 0f, tween(150), label = "simpleTab")
     val outline = coil3.compose.rememberAsyncImagePainter(model = screen.iconIdInactive)
     val filled = coil3.compose.rememberAsyncImagePainter(model = screen.iconIdActive)
-    // the short name, so it fits whole beside three others on a narrow phone
     val name = stringResource(if (screen == Screens.Library) R.string.filter_library else screen.titleId)
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
+    Box(
+        contentAlignment = Alignment.Center,
         modifier = modifier
             .fillMaxHeight()
-            // a round button of its own lights up whole
-            .then(if (named) Modifier else Modifier.drawBehind { drawRect(ChromeHighlightColor, alpha = lit) })
-            .pressBounce(press, pressedScale = 0.92f)
+            .pressBounce(press, pressedScale = 0.9f)
             .clickable(interactionSource = press, indication = RemoteFocus, role = Role.Tab) {
                 tabTapped(lastTap, viewConfiguration.doubleTapTimeoutMillis, onDoubleTap, haptics) { onItemClick(screen, isSelected) }
             }
             .semantics {
                 selected = isSelected
-                if (!named) contentDescription = name
+                contentDescription = name
             },
     ) {
-        val glyph = if (named) 22.dp else 24.dp
         val icons: @Composable () -> Unit = {
             Box(contentAlignment = Alignment.Center) {
-                Icon(outline, null, tint = Color.White, modifier = Modifier.size(glyph).graphicsLayer { alpha = 0.78f * (1f - lit) })
-                Icon(filled, null, tint = Color.White, modifier = Modifier.size(glyph).graphicsLayer { alpha = lit })
+                Icon(outline, null, tint = Color.White, modifier = Modifier.size(22.dp).graphicsLayer { alpha = 0.72f * (1f - lit) })
+                Icon(filled, null, tint = Color.White, modifier = Modifier.size(22.dp).graphicsLayer { alpha = lit })
             }
         }
         // still where a dragged song is dropped, and still a badge while songs download
         if (screen == Screens.Library) Box(Modifier.libraryDrop()) { LibraryDownloadIcon(icons) } else icons()
-        if (named) {
-            Spacer(Modifier.height(3.dp))
-            Text(
-                name,
-                color = Color.White.copy(alpha = 0.78f + 0.22f * lit),
-                fontFamily = InterFontFamily,
-                fontSize = 10.sp,
-                lineHeight = 12.sp,
-                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
     }
 }

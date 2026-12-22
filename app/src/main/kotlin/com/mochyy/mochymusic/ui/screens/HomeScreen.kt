@@ -226,11 +226,16 @@ sealed class HomeSection(val id: String) {
 
     data class HomePageSection(val index: Int, val title: String) : HomeSection("home_page_section_${index}_$title")
 
-    /** the rows made to be looked at, left out of the simple home */
+    /** the rows made to be looked at, left out of the simple home's first page */
     val isShow: Boolean
         get() = this == WhatsHot || this == QuickTiles || this == YourArtists || this == FromTheCommunity ||
             this == LiveShows || this == MusicVideos || this == AllTimeHits
 }
+
+/** the simple home's three pages: what's yours, what's new, and radio from what you play */
+private const val SimpleForYou = 0
+private const val SimpleNew = 1
+private const val SimpleStations = 2
 
 /** the re:play style's quick picks: up to six of your things, never the song on the big card again */
 @Composable
@@ -251,6 +256,70 @@ private fun rememberReplayPicks(
         .distinctBy { "${it.javaClass.simpleName}_${it.id}" }
         .filterNot { it is Song && it.id == onCard }
         .take(count)
+}
+
+/** what plays an artist's station, or the nearest thing to one */
+private val ArtistItem.station get() = radioEndpoint ?: shuffleEndpoint ?: playEndpoint
+
+/** the simple home's stations: one for each artist you play most, and one for each of your songs, none by the same artist twice */
+private fun LazyListScope.simpleStations(
+    artists: List<ArtistItem>,
+    songs: List<Song>,
+    cardWidth: Dp,
+    revealSeen: RevealSeenState,
+    onArtist: (ArtistItem) -> Unit,
+    onArtistMenu: (CatalogItem) -> Unit,
+    onSong: (Song) -> Unit,
+    onSongMenu: (Song) -> Unit,
+) {
+    val played = artists.filter { it.station != null }
+    val from = songs.distinctBy { it.artists.firstOrNull()?.id ?: it.id }.take(12)
+    if (played.isNotEmpty()) homeItem("simple_artist_stations", revealSeen, "cardRow") {
+        Column(Modifier.padding(bottom = 34.dp)) {
+            HomeSectionTitle(title = stringResource(R.string.simple_stations_artists))
+            HomeCardRow("simple_artist_stations", played, revealSeen, key = { it.id }) { artist ->
+                com.mochyy.mochymusic.ui.component.SimpleTallCard(
+                    title = artist.title,
+                    subtitle = stringResource(R.string.simple_station),
+                    thumbnailUrl = artist.thumbnail,
+                    width = cardWidth,
+                    onClick = { onArtist(artist) },
+                    onLongClick = { onArtistMenu(artist) },
+                )
+            }
+        }
+    }
+    if (from.isNotEmpty()) homeItem("simple_song_stations", revealSeen, "cardRow") {
+        Column(Modifier.padding(bottom = 34.dp)) {
+            HomeSectionTitle(title = stringResource(R.string.simple_stations_songs))
+            HomeCardRow("simple_song_stations", from, revealSeen, key = { it.id }) { song ->
+                com.mochyy.mochymusic.ui.component.SimpleTallCard(
+                    title = song.song.title,
+                    subtitle = song.artists.joinToString(", ") { it.name },
+                    thumbnailUrl = song.song.thumbnailUrl,
+                    width = cardWidth,
+                    onClick = { onSong(song) },
+                    onLongClick = { onSongMenu(song) },
+                )
+            }
+        }
+    }
+    if (played.isEmpty() && from.isEmpty()) {
+        item(key = "simple_no_stations", contentType = "simpleNote") { SimpleHomeNote(stringResource(R.string.simple_home_no_stations)) }
+    }
+}
+
+/** a quiet line where rows would be */
+@Composable
+private fun SimpleHomeNote(text: String) {
+    Text(
+        text,
+        fontFamily = InterFontFamily,
+        fontSize = 14.sp,
+        lineHeight = 19.sp,
+        color = Ink.copy(alpha = 0.55f),
+        modifier = Modifier.padding(horizontal = HomeContentInset, vertical = 10.dp),
+    )
 }
 
 /** the simple home's tiles, in full rows */
@@ -868,6 +937,9 @@ fun HomeScreen(
         backStackEntry?.savedStateHandle?.getStateFlow("scrollToTop", false)
     }?.collectAsState()
 
+    // which of the simple home's pages is open
+    var simplePage by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableIntStateOf(SimpleForYou) }
+
     LaunchedEffect(scrollToTop?.value) {
         if (scrollToTop?.value == true) {
             lazylistState.animateScrollToItem(0)
@@ -880,7 +952,8 @@ fun HomeScreen(
         snapshotFlow {
             val layoutInfo = lazylistState.layoutInfo
             val lastVisibleIndex = layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
-            homePage?.continuation?.takeIf { lastVisibleIndex >= layoutInfo.totalItemsCount - 3 }
+            // the stations are a short page of their own, the end of it isn't the end of the feed
+            homePage?.continuation?.takeIf { lastVisibleIndex >= layoutInfo.totalItemsCount - 3 && simplePage != SimpleStations }
         }
             .distinctUntilChanged()
             .collect { continuation ->
@@ -1063,6 +1136,22 @@ fun HomeScreen(
         }
     }
 
+    val openYtItem: (CatalogItem) -> Unit = { item ->
+        when (item) {
+            is SongItem -> playerConnection.playQueue(
+                YouTubeQueue.forSong(item.endpoint, item.toMediaMetadata())
+            )
+            is AlbumItem -> navController.navigate("album/${item.id}")
+            is ArtistItem -> navController.navigate("artist/${item.id}")
+            is PlaylistItem -> when {
+                item.id == "liked" -> navController.navigate("auto_playlist/liked")
+                // a pinned library playlist keeps its local id but has no author
+                item.author?.name == "Local Playlist" || item.id.startsWith("LP") -> navController.navigate("local_playlist/${item.id}")
+                else -> navController.navigate("online_playlist/${item.id}")
+            }
+        }
+    }
+
     val ytItemCard: @Composable (CatalogItem) -> Unit = { item ->
         val activeMeta = mediaMetadataState.value
         HomeCoverCard(
@@ -1085,21 +1174,7 @@ fun HomeScreen(
             modifier = Modifier.combinedClickable(
                 interactionSource = null,
                 indication = HomeCardHighlight,
-                onClick = {
-                    when (item) {
-                        is SongItem -> playerConnection.playQueue(
-                            YouTubeQueue.forSong(item.endpoint, item.toMediaMetadata())
-                        )
-                        is AlbumItem -> navController.navigate("album/${item.id}")
-                        is ArtistItem -> navController.navigate("artist/${item.id}")
-                        is PlaylistItem -> when {
-                            item.id == "liked" -> navController.navigate("auto_playlist/liked")
-                            // a pinned library playlist keeps its local id but has no author
-                            item.author?.name == "Local Playlist" || item.id.startsWith("LP") -> navController.navigate("local_playlist/${item.id}")
-                            else -> navController.navigate("online_playlist/${item.id}")
-                        }
-                    }
-                },
+                onClick = { openYtItem(item) },
                 onLongClick = { showYtItemMenu(item) }
             ),
         )
@@ -1279,8 +1354,18 @@ fun HomeScreen(
             }
             if (showHits && !insertedHits) list.add(HomeSection.AllTimeHits)
 
-            // the simple home leaves out the big cards, tiles and video rows
-            if (homeStyle == HomeStyle.SIMPLE) list.removeAll { it.isShow }
+            // the simple home splits the rows over its pages, and its stations are drawn on their own
+            if (homeStyle == HomeStyle.SIMPLE) {
+                val fresh = categories.filter { it.kind == HomeCategory.Kind.NewFromArtists || it.kind == HomeCategory.Kind.NewGenre }.map { it.id }
+                when (simplePage) {
+                    SimpleNew -> list.retainAll {
+                        (it is HomeSection.Category && it.categoryId in fresh) ||
+                            (it.isShow && it != HomeSection.QuickTiles && it != HomeSection.YourArtists)
+                    }
+                    SimpleStations -> list.clear()
+                    else -> list.removeAll { it.isShow }
+                }
+            }
 
             applyHomeLayout(list, homeSectionOrder, homeHiddenSections)
         }
@@ -1313,13 +1398,14 @@ fun HomeScreen(
     }
 
     val whatsHotTitle = stringResource(R.string.home_whats_hot)
+    (homeStyle == HomeStyle.SIMPLE).let { if (com.mochyy.mochymusic.ui.component.simpleHomeSides != it) com.mochyy.mochymusic.ui.component.simpleHomeSides = it }
     val windowWidthDp = with(LocalDensity.current) { androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width.toDp() }
     MaterialTheme(
         colorScheme = MaterialTheme.colorScheme,
         shapes = MaterialTheme.shapes,
         typography = homeTypography,
     ) {
-    Box(modifier = Modifier.fillMaxSize()) {
+    com.mochyy.mochymusic.ui.component.CalmPage(on = homeStyle == HomeStyle.SIMPLE) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -1343,6 +1429,30 @@ fun HomeScreen(
             val videoCardWidth = minOf(maxWidth * 0.78f, 340.dp)
             val videoRowCard: @Composable (HomeVideo) -> Unit = { video -> videoCard(video, videoCardWidth) }
             val hopInColumns = if (maxWidth >= 600.dp) 3 else 2
+            val tallCardWidth = minOf(maxWidth * 0.53f, 240.dp)
+            // a row of playlists stands tall on the simple home, with the names over the pictures
+            val tallYtCard: @Composable (CatalogItem) -> Unit = { item ->
+                com.mochyy.mochymusic.ui.component.SimpleTallCard(
+                    title = item.title,
+                    subtitle = when (item) {
+                        is SongItem -> item.artists.joinToString(", ") { it.name }
+                        is AlbumItem -> item.artists?.joinToString(", ") { it.name }
+                        is PlaylistItem -> item.author?.name ?: item.songCountText
+                        is ArtistItem -> null
+                    },
+                    thumbnailUrl = item.thumbnail,
+                    width = tallCardWidth,
+                    onClick = { openYtItem(item) },
+                    onLongClick = { showYtItemMenu(item) },
+                    modifier = when (item) {
+                        is PlaylistItem -> Modifier.containerTransformSource("playlist-${item.id}", coverUrl = item.thumbnail)
+                        is AlbumItem -> Modifier.containerTransformSource("album-${item.id}", coverUrl = item.thumbnail)
+                        else -> Modifier
+                    },
+                )
+            }
+            fun cardFor(items: List<CatalogItem>): @Composable (CatalogItem) -> Unit =
+                if (homeStyle == HomeStyle.SIMPLE && items.count { it is PlaylistItem } * 2 > items.size) tallYtCard else ytItemCard
 
             val hopInCard: @Composable (LocalItem, Modifier) -> Unit = { localItem, cardModifier ->
                 val (onClick, onLongClick) = when (localItem) {
@@ -1509,11 +1619,21 @@ fun HomeScreen(
                                 if (launchHold || (isFirstLoad && tiles.isEmpty())) {
                                     BonesHost { HomeCompactTopBones(isHopIn = true) }
                                 } else {
-                                    SimpleGreeting()
-                                    HomeTileGrid(tiles, hopInColumns, rows = 4, gap = 8.dp, tile = hopInCard)
+                                    HomeTileGrid(tiles, hopInColumns, rows = 4, gap = 7.dp, tile = hopInCard)
                                 }
-                                Spacer(Modifier.height(30.dp))
                             }
+                        }
+                        if (!launchHold) item(key = "simple_pages", contentType = "simplePages") {
+                            com.mochyy.mochymusic.ui.component.SimpleSwitch(
+                                options = listOf(
+                                    stringResource(R.string.simple_home_for_you),
+                                    stringResource(R.string.simple_home_new),
+                                    stringResource(R.string.simple_home_stations),
+                                ),
+                                picked = simplePage,
+                                onPick = { simplePage = it },
+                                modifier = Modifier.padding(start = HomeContentInset, bottom = 26.dp),
+                            )
                         }
                     }
                     HomeStyle.LISTEN_NOW -> {
@@ -1618,7 +1738,25 @@ fun HomeScreen(
 
                 fun section(section: HomeSection) {
                     when (section) {
-                        HomeSection.WhatsHot -> homeItem("whats_hot", revealSeen, "whatsHot") {
+                        // the simple home shows the same picks as plain tall cards
+                        HomeSection.WhatsHot -> if (homeStyle == HomeStyle.SIMPLE) homeItem("whats_hot_simple", revealSeen, "cardRow") {
+                            val picks = hot?.picks.orEmpty()
+                            if (picks.isNotEmpty()) Column(Modifier.padding(bottom = 34.dp)) {
+                                HomeSectionTitle(title = whatsHotTitle)
+                                HomeCardRow("whats_hot_simple", picks, revealSeen, key = { it.song.id }) { pick ->
+                                    com.mochyy.mochymusic.ui.component.SimpleTallCard(
+                                        title = pick.song.title,
+                                        subtitle = pick.why,
+                                        thumbnailUrl = pick.song.thumbnail,
+                                        width = tallCardWidth,
+                                        onClick = {
+                                            playerConnection.playQueue(ListQueue(title = whatsHotTitle, items = picks.map { it.song.toMediaItem() }, startIndex = picks.indexOf(pick)))
+                                        },
+                                        onLongClick = { showYtItemMenu(pick.song) },
+                                    )
+                                }
+                            }
+                        } else homeItem("whats_hot", revealSeen, "whatsHot") {
                             WhatsHotSection(
                                 shelf = hot,
                                 currentId = { mediaMetadataState.value?.id },
@@ -1660,7 +1798,7 @@ fun HomeScreen(
                                     HomeSectionTitle(title = stringResource(R.string.library_pinned))
                                 }
                                 homeItem("pinned_list", revealSeen, "cardRow") {
-                                    HomeCardRow("pinned", items, revealSeen, key = { it.id }, content = ytItemCard)
+                                    HomeCardRow("pinned", items, revealSeen, key = { it.id }, content = cardFor(items))
                                 }
                             }
                         }
@@ -1815,7 +1953,7 @@ fun HomeScreen(
                                     )
                                 }
                                 homeItem("${section.id}_list", revealSeen, "cardRow") {
-                                    HomeCardRow(section.id, category.items, revealSeen, key = { it.id }, content = ytItemCard)
+                                    HomeCardRow(section.id, category.items, revealSeen, key = { it.id }, content = cardFor(category.items))
                                 }
                             }
                         }
@@ -1999,7 +2137,7 @@ fun HomeScreen(
                                             content = videoRowCard,
                                         )
                                     } else {
-                                        HomeCardRow("home_section_${section.id}", sectionData.items, revealSeen, key = { it.id }, content = ytItemCard)
+                                        HomeCardRow("home_section_${section.id}", sectionData.items, revealSeen, key = { it.id }, content = cardFor(sectionData.items))
                                     }
                                 }
                             }
@@ -2032,13 +2170,28 @@ fun HomeScreen(
                     HomeVibes(navController, showGreeting = homeStyle != HomeStyle.REPLAY)
                 }
 
+                if (!launchHold && homeStyle == HomeStyle.SIMPLE && simplePage == SimpleStations) simpleStations(
+                    artists = hot?.stars.orEmpty().map { it.artist },
+                    songs = mostPlayedSongsForHome.orEmpty() + recentHistorySongs.orEmpty(),
+                    cardWidth = tallCardWidth,
+                    revealSeen = revealSeen,
+                    onArtist = { artist -> artist.station?.let { playerConnection.playQueue(YouTubeQueue(it)) } },
+                    onArtistMenu = showYtItemMenu,
+                    onSong = { song -> playerConnection.playQueue(YouTubeQueue.radio(song.toMediaMetadata())) },
+                    onSongMenu = { song -> showSongMenu(song) },
+                )
+                if (!launchHold && !isFirstLoad && homeStyle == HomeStyle.SIMPLE && simplePage == SimpleNew && shownSections.isEmpty()) {
+                    item(key = "simple_nothing_new", contentType = "simpleNote") { SimpleHomeNote(stringResource(R.string.simple_home_nothing_new)) }
+                }
+
+                val firstPage = homeStyle != HomeStyle.SIMPLE || simplePage == SimpleForYou
                 // what friends are playing right now; takes no room when nobody is
-                if (!launchHold) item(key = "friends_playing", contentType = "friendsRow") {
+                if (!launchHold && firstPage) item(key = "friends_playing", contentType = "friendsRow") {
                     com.mochyy.mochymusic.ui.screens.friends.FriendsPlayingRow(navController)
                 }
 
                 // podcasts you're halfway through and new episodes from shows you follow; takes no room until there are some
-                if (!launchHold) item(key = "podcasts_home", contentType = "podcastRows") {
+                if (!launchHold && firstPage) item(key = "podcasts_home", contentType = "podcastRows") {
                     com.mochyy.mochymusic.ui.screens.podcast.PodcastHomeRows(navController)
                 }
 
@@ -2046,7 +2199,7 @@ fun HomeScreen(
                 shownSections.drop(leading.size).forEach { section(it) }
 
                 // only while something is really on its way, a page token alone used to leave these bones up forever when the next page couldn't load
-                if (launchHold || (isFirstLoad && speedDialItems.isEmpty() && keepListening.isNullOrEmpty()) || isLoadingMore) {
+                if (launchHold || (isFirstLoad && speedDialItems.isEmpty() && keepListening.isNullOrEmpty()) || (isLoadingMore && firstPage)) {
                     item(key = "loading_bones", contentType = "bones") {
                         BonesHost(
                             modifier = Modifier
@@ -2130,7 +2283,7 @@ fun HomeScreen(
                             top = WindowInsets.stableSystemBars.asPaddingValues().calculateTopPadding() + 14.dp,
                             bottom = 16.dp,
                             start = HomeContentInset,
-                            end = 30.dp
+                            end = if (homeStyle == HomeStyle.SIMPLE) HomeContentInset else 30.dp
                         ),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
@@ -2141,7 +2294,8 @@ fun HomeScreen(
                     LaunchedEffect(heroUnderBar) { com.mochyy.mochymusic.ui.theme.LightPages.heroUnderStatusBar = heroUnderBar }
                     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { com.mochyy.mochymusic.ui.theme.LightPages.heroUnderStatusBar = false } }
                     val topBarProgressState = animateFloatAsState(
-                        targetValue = if (isScrolled) 1f else 0f,
+                        // the simple home has no hero to hide its name behind, so it's up from the start
+                        targetValue = if (isScrolled || (homeStyle == HomeStyle.SIMPLE && !launchHold)) 1f else 0f,
                         animationSpec = com.mochyy.mochymusic.ui.utils.MochyMotion.Header,
                         label = "topBarProgress"
                     )

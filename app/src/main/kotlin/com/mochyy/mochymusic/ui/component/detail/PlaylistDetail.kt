@@ -172,9 +172,12 @@ import java.util.concurrent.ConcurrentHashMap
 import com.mochyy.mochymusic.ui.utils.stableStatusBars
 import com.mochyy.mochymusic.ui.utils.stableStatusBarsPadding
 import com.mochyy.mochymusic.ui.component.RemoteFocus
+import com.mochyy.mochymusic.ui.component.handToSimpleBars
 
 // geometry and type from the figma playlist frames, internal so the album, artist and generated pages lien up on the same inset and type
-internal val PlaylistInset = 36.dp
+internal val PlaylistInset: Dp get() = if (simplePages) 20.dp else 36.dp
+/** the simple pages are drawn closer to the screen's edges, with a little more cover on each song */
+internal var simplePages by mutableStateOf(false)
 internal val PlaylistTracking = (-0.06).em
 internal val PillContent = Color(0xFF2F2F2F)
 internal val PillFill = Color.White.copy(alpha = 0.64f)
@@ -367,7 +370,10 @@ fun PlaylistDetailScaffold(
     val coverUrl = handedCover ?: coverUrl
     val playlistStyle by rememberEnumPreference(PlaylistStyleKey, defaultValue = PlaylistStyle.FLOW)
     val customDetailLayout = LookTheme.detailLayout != ThemeDetailLayout.Mochy
-    val effectiveShowCover = !customDetailLayout && showCover && (roundCapsule || playlistStyle == PlaylistStyle.FLOW)
+    // the simple style: the flow page with its words tinted by the cover, and back and the menu down in the simple bars
+    val simpleStyle = !customDetailLayout && playlistStyle == PlaylistStyle.SIMPLE
+    if (simplePages != simpleStyle) simplePages = simpleStyle
+    val effectiveShowCover = !customDetailLayout && showCover && (roundCapsule || playlistStyle == PlaylistStyle.FLOW || simpleStyle)
     val effectiveRoundCapsule = !customDetailLayout && (roundCapsule || (showCover && playlistStyle == PlaylistStyle.MINIMAL))
     val classicBackdrop = !customDetailLayout && showCover && !roundCapsule && playlistStyle == PlaylistStyle.CLASSIC
     val framedCover: (@Composable (Modifier) -> Unit)? = remember(cover, coverUrl) {
@@ -458,9 +464,14 @@ fun PlaylistDetailScaffold(
     // the title rides in the bar only while the normal bar shows; searching or picking songs, it stays in the header
     val titleDock = remember { TitleDock() }
     val docking = titleDockArt != null && topBarOverride == null && modeBar == null
+    // a mode's own row has its own way out, so the bars only take the usual buttons
+    val handed = handToSimpleBars(simpleStyle && topBarOverride == null && modeBar == null, onBackClick, onBackLongClick, onMoreClick)
+    val tinted = if (simpleStyle && LookTheme.ink == null) themeColor?.let { com.mochyy.mochymusic.ui.component.calmInk(it) } else null
     CompositionLocalProvider(
         LocalPlaylistFramedCover provides framedCover,
         LocalTitleDock provides if (docking) titleDock else null,
+        LocalDetailInk provides (LocalDetailInk.current ?: tinted),
+        LocalDetailMuted provides (LocalDetailMuted.current ?: tinted?.copy(alpha = 0.6f)),
     ) {
     Box(
         modifier = Modifier
@@ -525,7 +536,8 @@ fun PlaylistDetailScaffold(
                 PlaylistCoverBackdrop(
                     coverUrl = coverUrl,
                     cover = cover,
-                    coverBlend = coverBlend,
+                    // the simple page's words sit on the picture's lower half, so it melts away from higher up
+                    coverBlend = coverBlend ?: if (simpleStyle) 0.6f else null,
                     coverFx = coverFx,
                     coverHeight = coverHeight,
                     scrollProgress = { maxOf(scrollProgress.value, searchSoftness.value) },
@@ -595,6 +607,8 @@ fun PlaylistDetailScaffold(
                 roundCapsule = effectiveRoundCapsule,
                 mode = modeBar,
                 barArt = barArt,
+                handed = handed,
+                short = handed && !docking && barArt == null,
             )
         }
 
@@ -941,6 +955,10 @@ internal fun PlaylistTopBar(
     roundCapsule: Boolean = false,
     mode: PlaylistModeBar? = null,
     barArt: (@Composable () -> Unit)? = null,
+    /** back and the menu are in the simple bars, so they aren't here */
+    handed: Boolean = false,
+    /** nothing docks up here either, so the frost only covers the status bar's edge */
+    short: Boolean = false,
 ) {
     val showChrome by remember { derivedStateOf { morph() > 0.01f } }
     val statusBarTop = WindowInsets.stableStatusBars.asPaddingValues().calculateTopPadding()
@@ -963,7 +981,7 @@ internal fun PlaylistTopBar(
                 steps = 3,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(statusBarTop + 96.dp)
+                    .height(statusBarTop + if (short) 36.dp else 96.dp)
                     .graphicsLayer {
                         alpha = morph().coerceIn(0f, 1f)
                         compositingStrategy = CompositingStrategy.ModulateAlpha
@@ -1010,6 +1028,7 @@ internal fun PlaylistTopBar(
                     onMiniCoverClick = onMiniCoverClick,
                     roundCapsule = roundCapsule,
                     barArt = barArt,
+                    handed = handed,
                 )
             }
         }
@@ -1031,12 +1050,13 @@ private fun PlaylistNormalBarRow(
     onMiniCoverClick: () -> Unit,
     roundCapsule: Boolean,
     barArt: (@Composable () -> Unit)? = null,
+    handed: Boolean = false,
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier,
     ) {
-        BackPill(
+        if (!handed) BackPill(
             morph = morph,
             glassState = glassState,
             coverUrl = coverUrl,
@@ -1052,7 +1072,7 @@ private fun PlaylistNormalBarRow(
         } else {
             Spacer(Modifier.weight(1f))
         }
-        if (onMoreClick != null) {
+        if (onMoreClick != null && !handed) {
             val btnBorder = LookTheme.border
             val btnInk = LookTheme.ink ?: Color.White
             Box(
@@ -1292,6 +1312,7 @@ fun PlaylistHeader(
     val useTerminal = !sideBySide && LookTheme.detailLayout == ThemeDetailLayout.Terminal
     val useMinimal = compact || LookTheme.detailLayout == ThemeDetailLayout.Compact || (!sideBySide && !useTerminal && playlistStyle == PlaylistStyle.MINIMAL)
     val useClassic = !sideBySide && !compact && !useTerminal && !useMinimal && playlistStyle == PlaylistStyle.CLASSIC
+    val useSimple = !useTerminal && LookTheme.detailLayout == ThemeDetailLayout.Mochy && playlistStyle == PlaylistStyle.SIMPLE
     val titleInk = LocalDetailInk.current ?: LookTheme.ink ?: Color.White
     val statsInk = LocalDetailMuted.current ?: LookTheme.muted ?: Color.White.copy(alpha = 0.62f)
 
@@ -1383,7 +1404,7 @@ fun PlaylistHeader(
                 } else {
                     Text(
                         text = title,
-                        style = if (useMinimal) PlaylistCompactTitleStyle else PlaylistTitleStyle,
+                        style = if (useMinimal || useSimple) PlaylistCompactTitleStyle else PlaylistTitleStyle,
                         color = titleInk,
                         textAlign = side.text,
                         maxLines = 2,
@@ -1415,7 +1436,9 @@ fun PlaylistHeader(
                 }
             }
             Spacer(Modifier.height(16.dp))
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            if (useSimple) {
+                SimpleHeaderActions(titleInk, pageLook != null, isPlaying, onPlayClick, onShuffleClick, isSaved, onSaveClick, onSearchClick, actionsEnd)
+            } else Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 PlayPill(isPlaying = isPlaying, onClick = onPlayClick)
                 Spacer(Modifier.width(9.dp))
                 CircleAction(
@@ -1450,6 +1473,10 @@ fun PlaylistHeader(
                 Spacer(Modifier.height(12.dp))
                 sortControl()
             }
+            if (useSimple) {
+                Spacer(Modifier.height(if (sortControl != null) 8.dp else 16.dp))
+                Box(Modifier.fillMaxWidth().height(1.dp).background(titleInk.copy(alpha = 0.12f)))
+            }
         }
         if (below != null) {
             Spacer(Modifier.height(4.dp))
@@ -1481,6 +1508,68 @@ fun PlaylistHeader(
         }
     }
 }
+
+/** the simple page's buttons: the quiet round ones at the left, shuffle and a big round play at the right */
+@Composable
+private fun SimpleHeaderActions(
+    ink: Color,
+    // a page dressed in the ReEditor keeps the play button it was given there
+    dressed: Boolean,
+    isPlaying: Boolean,
+    onPlayClick: () -> Unit,
+    onShuffleClick: () -> Unit,
+    isSaved: Boolean?,
+    onSaveClick: () -> Unit,
+    onSearchClick: (() -> Unit)?,
+    actionsEnd: (@Composable () -> Unit)?,
+) {
+    // see-through, so the page's colour is in them too
+    CompositionLocalProvider(LocalDetailPlayTint provides (LocalDetailPlayTint.current ?: ink), LocalCircleActionSize provides 40.dp) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            if (isSaved != null) CircleAction(
+                icon = if (isSaved) R.drawable.library_add_check else R.drawable.library_add,
+                contentDescription = stringResource(if (isSaved) R.string.pc_in_library else R.string.add_to_library),
+                onClick = onSaveClick,
+                animateIcon = true,
+            )
+            if (onSearchClick != null) CircleAction(R.drawable.search_outline, stringResource(R.string.search_this_list), onSearchClick)
+            actionsEnd?.invoke()
+            Spacer(Modifier.weight(1f))
+            CircleAction(R.drawable.shuffle, stringResource(R.string.shuffle), onShuffleClick, spinOnClick = true, bare = true)
+            if (dressed) PlayPill(isPlaying, onPlayClick) else RoundPlay(ink, isPlaying, onPlayClick)
+        }
+    }
+}
+
+@Composable
+private fun RoundPlay(ink: Color, isPlaying: Boolean, onClick: () -> Unit) {
+    val haptics = com.mochyy.mochymusic.ui.component.LocalMochyHaptics.current
+    val press = remember { MutableInteractionSource() }
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .pressBounce(press)
+            .size(56.dp)
+            .clip(CircleShape)
+            .background(ink)
+            .clickable(interactionSource = press, indication = RemoteFocus, role = Role.Button) {
+                haptics.play(if (isPlaying) com.mochyy.mochymusic.ui.component.HapticCue.PAUSE else com.mochyy.mochymusic.ui.component.HapticCue.PLAY)
+                onClick()
+            },
+    ) {
+        AnimatedContent(isPlaying, transitionSpec = { glyphSwap() }, label = "roundPlayGlyph") { playing ->
+            Icon(
+                painterResource(if (playing) R.drawable.ic_untitled_pause else R.drawable.ic_untitled_play),
+                contentDescription = stringResource(if (playing) R.string.pause else R.string.play),
+                tint = if (ink.luminance() > 0.45f) Color(0xFF17141A) else Color.White,
+                modifier = Modifier.size(24.dp),
+            )
+        }
+    }
+}
+
+/** how big a page's round buttons are */
+private val LocalCircleActionSize = androidx.compose.runtime.compositionLocalOf { 33.dp }
 
 /** where a compact header's title starts: under the status bar and the back button's row */
 @Composable
@@ -1632,7 +1721,11 @@ internal fun CircleAction(
     onClick: () -> Unit,
     spinOnClick: Boolean = false,
     animateIcon: Boolean = false,
+    /** the icon alone, a little bigger, with nothing behind it */
+    bare: Boolean = false,
 ) {
+    val size = LocalCircleActionSize.current
+    val glyph = if (bare) 24.dp else if (size > 33.dp) 20.dp else 17.dp
     val haptics = com.mochyy.mochymusic.ui.component.LocalMochyHaptics.current
     val interaction = remember { MutableInteractionSource() }
     val spin = if (spinOnClick) remember { Animatable(0f) } else null
@@ -1647,9 +1740,9 @@ internal fun CircleAction(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .pressBounce(interaction)
-            .size(33.dp)
+            .size(size)
             .clip(shape)
-            .lookFill(fill, shape)
+            .then(if (bare) Modifier else Modifier.lookFill(fill, shape))
             .clickable(interactionSource = interaction, indication = RemoteFocus) {
                 haptics.play(if (spin != null) com.mochyy.mochymusic.ui.component.HapticCue.CONFIRM else com.mochyy.mochymusic.ui.component.HapticCue.TAP)
                 if (spin != null && scope != null) {
@@ -1672,7 +1765,7 @@ internal fun CircleAction(
                     contentDescription = contentDescription,
                     tint = contentTint,
                     modifier = Modifier
-                        .size(17.dp)
+                        .size(glyph)
                         .then(if (spin != null) Modifier.graphicsLayer { rotationZ = spin.value * 360f } else Modifier),
                 )
             }
@@ -1682,7 +1775,7 @@ internal fun CircleAction(
                 contentDescription = contentDescription,
                 tint = contentTint,
                 modifier = Modifier
-                    .size(17.dp)
+                    .size(glyph)
                     .then(if (spin != null) Modifier.graphicsLayer { rotationZ = spin.value * 360f } else Modifier),
             )
         }
@@ -1934,7 +2027,7 @@ fun PlaylistTrackRow(
         if (rows == RowStyle.COVERS || rows == RowStyle.CARDS) {
             Box(
                 modifier = Modifier
-                    .size(39.dp)
+                    .size(if (simplePages) 46.dp else 39.dp)
                     .then(coverModifier)
                     .background(BoneColor, coverShape)
             ) {

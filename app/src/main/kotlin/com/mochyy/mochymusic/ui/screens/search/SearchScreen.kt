@@ -281,11 +281,7 @@ fun SearchScreen(
     val showAura by remember { derivedStateOf { progressProvider() < 0.98f } }
     var looking by remember { mutableStateOf(false) }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(SearchColors.page(pureBlack))
-    ) {
+    com.mochyy.mochymusic.ui.component.CalmPage(on = plain, modifier = Modifier.background(SearchColors.page(pureBlack))) {
 
         Box(
             modifier = Modifier
@@ -307,6 +303,7 @@ fun SearchScreen(
                         navController = navController,
                         activeServiceName = activeServiceName,
                         onSearch = commit,
+                        showPast = !plain,
                         plain = plain,
                     )
                 }
@@ -403,7 +400,9 @@ fun SearchScreen(
                     popupSheets = menuState,
                     showEditHome = false,
                 )
-                SearchAvatar(
+                // the simple look keeps your past searches behind a button here; the picture is on home and in the library
+                if (plain) RoundHistory(enabled = !active) { active = true }
+                else SearchAvatar(
                     imageUrl = profilePicStr.ifBlank { null },
                     onClick = openPopup,
                     modifier = anchorMod,
@@ -519,6 +518,9 @@ private fun SearchBrowseContent(
         .asPaddingValues()
         .calculateBottomPadding()
 
+    // the simple look's chips: everything, or one of the sections
+    var kind by rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
+
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
@@ -528,6 +530,17 @@ private fun SearchBrowseContent(
         ),
     ) {
         val list = sections
+        if (plain && list != null && list.size > 1) {
+            item(key = "kinds") {
+                com.mochyy.mochymusic.ui.component.SimpleChips(
+                    options = listOf(stringResource(R.string.simple_search_all) to list.sumOf { it.items.size }) + list.map { it.title to it.items.size },
+                    picked = kind.coerceAtMost(list.size),
+                    onPick = { kind = it },
+                    sides = SearchHorizontalPadding,
+                    modifier = Modifier.padding(bottom = 24.dp),
+                )
+            }
+        }
         if (showPast && past.isNotEmpty()) {
             item(key = "past") {
                 Column(Modifier.animateItem().padding(bottom = 32.dp)) {
@@ -567,7 +580,7 @@ private fun SearchBrowseContent(
                 }
             }
         }
-        if (catalogAvailable && activeServiceName == null) {
+        if (catalogAvailable && activeServiceName == null && kind == 0) {
             item(key = "explore") {
                 Column(Modifier.padding(horizontal = SearchHorizontalPadding).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     // the heading keeps its own sides
@@ -645,6 +658,7 @@ private fun SearchBrowseContent(
             }
         } else {
             list.forEachIndexed { sectionIndex, section ->
+                if (kind in 1..list.size && kind != sectionIndex + 1) return@forEachIndexed
                 item(key = "header_${sectionIndex}_${section.title}") {
                     SearchHeading(section.title)
                 }
@@ -694,6 +708,26 @@ private fun SearchBrowseContent(
                 item(key = "gap_${sectionIndex}") { Spacer(modifier = Modifier.height(22.dp)) }
             }
         }
+    }
+}
+
+/** opens the field, where your past searches are */
+@Composable
+private fun RoundHistory(enabled: Boolean, onClick: () -> Unit) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(36.dp)
+            .clip(CircleShape)
+            .background(SearchColors.TileHigh)
+            .clickable(enabled = enabled, onClick = onClick),
+    ) {
+        Icon(
+            painterResource(R.drawable.history),
+            contentDescription = stringResource(R.string.search_recent),
+            tint = SearchColors.Primary,
+            modifier = Modifier.size(19.dp),
+        )
     }
 }
 

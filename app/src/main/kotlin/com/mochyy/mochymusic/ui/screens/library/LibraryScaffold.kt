@@ -63,7 +63,8 @@ fun LibraryScaffold(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(SearchColors.page(pureBlack)),
+            // the simple library's page has drawn its own colour already
+            .then(if (com.mochyy.mochymusic.ui.theme.LocalCalmPaper.current != null) Modifier else Modifier.background(SearchColors.page(pureBlack))),
     ) {
         // only the list is recorded, the top bar draws this recording as its glass so recording the bar too made the node draw itself and crashed natively when a scroll settled with the title collapsed, and it's recorded while scrolling so the blur stays up
         Box(

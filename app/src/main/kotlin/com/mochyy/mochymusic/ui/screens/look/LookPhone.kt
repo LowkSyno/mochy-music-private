@@ -163,39 +163,43 @@ private fun DrawScope.replayHome(u: Float, t: Float) {
 }
 
 private fun DrawScope.simpleHome(u: Float) {
-    drawRect(Color(0xFF121212))
-    box(u, 7f, 19f, 46f, 5.6f, 2f, Bone)
-    drawCircle(BoneDim, 4.4f * u, Offset(88f * u, 21.8f * u))
+    drawRect(Brush.verticalGradient(listOf(Color(0xFF2A1D31), Color(0xFF1C1321), Color(0xFF150E19))))
+    // its name and your picture, then your things in two columns
+    box(u, 7f, 17.5f, 27f, 7.6f, 3f, Bone)
+    drawCircle(BoneDim, 4.8f * u, Offset(88f * u, 21.4f * u))
     repeat(4) { row ->
         repeat(2) { column ->
-            val x = 7f + column * 44f
-            val y = 31f + row * 15f
-            box(u, x, y, 42f, 13f, 2f, Color(0xFF2A2A2A))
-            cover(u, x, y, 13f, 2f, row * 2 + column)
+            val x = 7f + column * 43.8f
+            val y = 31f + row * 14.6f
+            box(u, x, y, 42.2f, 13f, 2.6f, Color.White.copy(alpha = 0.09f))
+            cover(u, x, y, 13f, 2.6f, row * 2 + column)
             box(u, x + 16f, y + 5.2f, 20f - (row + column) % 3 * 4f, 2.6f, 1.3f, Bone)
         }
     }
-    listOf(97f, 147f).forEachIndexed { row, y ->
-        box(u, 7f, y, 40f - row * 8f, 4.6f, 1.6f, Bone)
-        repeat(3) {
-            cover(u, 7f + it * 36f, y + 9f, 32f, 2f, it + row * 3 + 1)
-            box(u, 7f + it * 36f, y + 43.5f, 22f, 2f, 1f, BoneDim)
-        }
+    // for you, new, stations
+    box(u, 7f, 92.5f, 52f, 9f, 4.5f, Color.White.copy(alpha = 0.09f))
+    box(u, 7.8f, 93.3f, 17f, 7.4f, 3.7f, Bone)
+    box(u, 28.5f, 96f, 9f, 2f, 1f, BoneDim)
+    box(u, 42f, 96f, 13f, 2f, 1f, BoneDim)
+    box(u, 7f, 107.5f, 44f, 4.8f, 1.8f, Bone)
+    // tall cards that are all picture
+    listOf(1, 4).forEachIndexed { i, kind ->
+        val x = 7f + i * 51f
+        val (a, b) = Covers[kind]
+        box(u, x, 116f, 48f, 60f, 5f, Brush.linearGradient(listOf(a, b), Offset(x * u, 116f * u), Offset((x + 48f) * u, 176f * u)))
+        drawCircle(Color.White.copy(alpha = 0.22f), 10f * u, Offset((x + 28f) * u, 134f * u))
+        box(u, x + 5f, 150f, 28f, 4f, 1.6f, Bone)
+        box(u, x + 5f, 156.5f, 20f, 2.2f, 1.1f, BoneDim)
     }
-    drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.7f)), 146f * u, 200f * u), Offset(0f, 146f * u), Size(size.width, size.height))
-    // the mini player's capsule over the tabs', and search in a round one of its own
-    box(u, 5f, 163f, 90f, 14f, 7f, Glass)
-    cover(u, 9f, 165.2f, 9.6f, 2.4f, 3)
-    box(u, 22f, 167f, 28f, 2.6f, 1.3f, Bone)
-    box(u, 22f, 171.4f, 17f, 2.1f, 1.05f, BoneDim)
-    drawCircle(Bone, 2.4f * u, Offset(86f * u, 170f * u))
-    box(u, 5f, 180f, 72f, 15.5f, 7.75f, Glass)
-    box(u, 6f, 181f, 17.5f, 13.5f, 6.75f, Color.White.copy(alpha = 0.16f))
-    repeat(4) {
-        val x = 14.75f + it * 17.5f
-        drawCircle(if (it == 0) Bone else BoneDim, 2.3f * u, Offset(x * u, 185.8f * u))
-        box(u, x - 4f, 190.2f, 8f, 1.6f, 0.8f, if (it == 0) Bone else BoneDim)
-    }
-    drawCircle(Glass, 7.75f * u, Offset(87.25f * u, 187.75f * u))
-    drawCircle(BoneDim, 2.8f * u, Offset(86.8f * u, 187.2f * u), style = androidx.compose.ui.graphics.drawscope.Stroke(1.1f * u))
+    drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color(0xE6150E19)), 146f * u, 192f * u), Offset(0f, 146f * u), Size(size.width, size.height))
+    // the tabs' small capsule over the right end of the mini player
+    box(u, 45f, 164.5f, 50f, 13.5f, 6.75f, Glass)
+    box(u, 46f, 165.5f, 12f, 11.5f, 5.75f, Color.Black.copy(alpha = 0.4f))
+    repeat(4) { drawCircle(if (it == 0) Bone else BoneDim, 2.3f * u, Offset((52f + it * 12f) * u, 171.25f * u)) }
+    box(u, 5f, 180.5f, 90f, 14.5f, 7.25f, Glass)
+    cover(u, 8.6f, 182.9f, 9.7f, 2.4f, 3)
+    box(u, 21.5f, 184.9f, 28f, 2.6f, 1.3f, Bone)
+    box(u, 21.5f, 189.2f, 17f, 2.1f, 1.05f, BoneDim)
+    drawCircle(Bone, 2.5f * u, Offset(78f * u, 187.7f * u))
+    drawCircle(BoneDim, 2.5f * u, Offset(87.5f * u, 187.7f * u))
 }

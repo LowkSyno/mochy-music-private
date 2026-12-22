@@ -23,6 +23,7 @@ import com.mochyy.mochymusic.constants.SimpleSearchKey
 import com.mochyy.mochymusic.constants.SmoothModeKey
 import com.mochyy.mochymusic.utils.dataStore
 import com.mochyy.mochymusic.utils.rememberPreference
+import kotlinx.coroutines.flow.first
 
 /**
  * The app's two looks: Re:Play's own, and a simple one. Each part of the app is switched by itself.
@@ -44,7 +45,7 @@ object AppLook {
     private val styled: Map<Area, Pair<Preferences.Key<String>, String>> = mapOf(
         Area.HOME to Pair(HomeStyleKey, HomeStyle.SIMPLE.name),
         Area.PLAYER to Pair(PlayerStyleKey, PlayerStyle.PLAIN.name),
-        Area.PAGES to Pair(PlaylistStyleKey, PlaylistStyle.CLASSIC.name),
+        Area.PAGES to Pair(PlaylistStyleKey, PlaylistStyle.SIMPLE.name),
     )
 
     // the parts that are simple or not
@@ -102,6 +103,17 @@ object AppLook {
         else prefs[AppLookBackupKey] = backup.entries.joinToString("\n") { "${it.key}=${it.value}" }
     }
 
+    /** the simple pages used to be the Classic style: a phone that went simple back then moves on to the simple one */
+    suspend fun moveOn(context: Context) {
+        val prefs = context.dataStore.data.first()
+        if (!wentSimpleAsClassic(prefs)) return
+        context.dataStore.edit { if (wentSimpleAsClassic(it)) it[PlaylistStyleKey] = PlaylistStyle.SIMPLE.name }
+    }
+
+    // Classic picked by hand leaves nothing in the backup, so that one stays as it is
+    internal fun wentSimpleAsClassic(prefs: Preferences): Boolean =
+        prefs[PlaylistStyleKey] == PlaylistStyle.CLASSIC.name && Area.PAGES.name in backup(prefs)
+
     // what each simple part was before, a line each: HOME=LISTEN_NOW
     private fun backup(prefs: Preferences): MutableMap<String, String> =
         prefs[AppLookBackupKey].orEmpty().lines().filter { '=' in it }
@@ -124,7 +136,7 @@ fun rememberSimpleAreas(): Set<AppLook.Area> {
         if (bars) add(AppLook.Area.BARS)
         if (search) add(AppLook.Area.SEARCH)
         if (library) add(AppLook.Area.LIBRARY)
-        if (pages == PlaylistStyle.CLASSIC.name) add(AppLook.Area.PAGES)
+        if (pages == PlaylistStyle.SIMPLE.name) add(AppLook.Area.PAGES)
         if (effects) add(AppLook.Area.EFFECTS)
     }
 }

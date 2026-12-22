@@ -59,7 +59,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -91,13 +90,16 @@ import kotlinx.coroutines.launch
 
 // ---- Simple ------------------------------------------------------------------------------
 //
-// a plain player: one colour from the cover sinking to near black, a square cover, the title with its heart, the seek bar,
-// the five usual buttons, and a last row for lyrics, devices, share and the queue. a song's animated cover plays too: a tall
-// one fills the page with the still cover small beside the title, any other plays in the cover's place
+// a plain player: one flat colour from the cover, the cover itself nearly as wide as the screen, the title with its heart,
+// the five usual buttons with nothing behind them, the seek bar under those, and a last row for devices, lyrics, the queue
+// and the menu. a song's animated cover plays too: a tall one fills the page with the still cover small beside the title,
+// any other plays in the cover's place
 
 private val Side = 24.dp
-private val PlainBottom = Color(0xFF121212)
-private val CoverShape = RoundedCornerShape(8.dp)
+/** the cover keeps closer to the edges than the words do */
+private val CoverSide = 14.dp
+private val CoverShape = RoundedCornerShape(16.dp)
+private val SmallCoverShape = RoundedCornerShape(8.dp)
 private val SmallCover = 48.dp
 
 // a video narrower than this is made for a whole phone screen, not for a square
@@ -207,7 +209,9 @@ internal fun SimplePlayerStyle(actions: StyleActions, modifier: Modifier, previe
         background = {
             Box(
                 Modifier.fillMaxSize().drawBehind {
-                    drawRect(Brush.verticalGradient(0f to top, 0.78f to PlainBottom, 1f to PlainBottom))
+                    // flat, with only enough shade at the foot to rest the buttons on
+                    drawRect(top)
+                    drawRect(Brush.verticalGradient(0.45f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.28f)))
                 },
             )
         },
@@ -218,78 +222,76 @@ internal fun SimplePlayerStyle(actions: StyleActions, modifier: Modifier, previe
         val overVideo = pageCanvas?.ready == true
         if (pageCanvas != null) PageCanvas(pageCanvas, carousel)
         val insets = styleInsets(landscape)
-        val button = 40.dp
-        val headerTop = insets.top + if (landscape) 10.dp else 18.dp
+        val gripTop = insets.top + if (landscape) 4.dp else 10.dp
+        val foot = insets.bottom + 10.dp
+        val end = if (landscape) insets.end + Side else insets.end + Side - LastRowInset
         if (landscape) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(start = insets.start + Side, end = insets.end + Side, top = headerTop, bottom = insets.bottom + 14.dp),
+                    .padding(start = insets.start + Side, end = insets.end + Side, top = gripTop + 10.dp, bottom = foot),
             ) {
                 Box(Modifier.fillMaxHeight(), contentAlignment = Alignment.Center) {
                     Cover(carousel, track, coverCanvas, Modifier.fillMaxHeight(0.92f).aspectRatio(1f))
                 }
                 Spacer(Modifier.width(32.dp))
                 Column(Modifier.weight(1f)) {
-                    Spacer(Modifier.height(button))
                     Spacer(Modifier.weight(1f))
                     TitleRow(carousel, track, tones, r, preview, smallCover = false, Modifier)
-                    Controls(preview, shown, r, tones, actions, side = 0.dp)
+                    Transport(preview, r, tones, side = 0.dp)
+                    SeekRow(preview, shown, tones, side = 0.dp)
                     Spacer(Modifier.weight(1f))
+                    LastRow(preview, tones, actions, side = 0.dp)
                 }
             }
         } else {
+            // the cover takes what the rest leaves it, up to the page's width, and a taller page shares its spare room out between them all
             Column(
-                Modifier
+                verticalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
                     .fillMaxSize()
-                    .padding(start = insets.start, end = insets.end, top = headerTop + button, bottom = insets.bottom + 14.dp),
+                    .padding(start = insets.start, end = insets.end, top = gripTop + 18.dp, bottom = foot),
             ) {
+                Spacer(Modifier)
                 BoxWithConstraints(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = Side, vertical = 16.dp),
+                    contentAlignment = Alignment.TopCenter,
+                    modifier = Modifier.weight(1f, fill = false).fillMaxWidth().padding(horizontal = CoverSide),
                 ) {
-                    // as wide as the page, unless a short screen leaves less room than that
                     Cover(
                         carousel, track, coverCanvas,
                         Modifier.size(minOf(maxWidth, maxHeight, 520.dp)).graphicsLayer { alpha = 1f - (pageCanvas?.shown(carousel) ?: 0f) },
                     )
                 }
-                TitleRow(carousel, track, tones, r, preview, smallCover = overVideo, Modifier.padding(horizontal = Side))
-                Controls(preview, shown, r, tones, actions, side = Side)
+                TitleRow(carousel, track, tones, r, preview, smallCover = overVideo, Modifier.padding(horizontal = Side).padding(top = 14.dp))
+                Box(Modifier.padding(vertical = 8.dp)) { Transport(preview, r, tones, side = Side) }
+                Column { SeekRow(preview, shown, tones, side = Side) }
+                LastRow(preview, tones, actions, side = Side)
             }
         }
 
-        // the way down, and what it's playing from
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
+        // the way down: a small grip over the cover, for a tap or a screen reader; pulling the page down works too
+        val closeLabel = stringResource(R.string.close)
+        Box(
+            contentAlignment = Alignment.TopCenter,
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = insets.start + 14.dp, end = insets.end + 14.dp, top = headerTop)
-                .height(button),
+                .align(Alignment.TopCenter)
+                .padding(top = (gripTop - 8.dp).coerceAtLeast(0.dp))
+                .size(width = 96.dp, height = 26.dp)
+                .clickable(interactionSource = null, indication = null, enabled = !preview, role = Role.Button, onClick = actions.onClose)
+                .semantics { contentDescription = closeLabel },
         ) {
-            PlainButton(R.drawable.expand_more, stringResource(R.string.close), button, 28.dp, tones.ink, enabled = !preview, onClick = actions.onClose)
-            Text(
-                text = track.album,
-                color = tones.ink,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
-            )
-            // the menu's button lies over this end
-            Spacer(Modifier.width(button))
+            Box(Modifier.padding(top = 8.dp).size(width = 36.dp, height = 4.dp).background(tones.ink.copy(alpha = 0.34f), CircleShape))
         }
         StyleMenu(
             open = menuOpen, onOpenChange = setMenuOpen,
-            // no filled circle behind it: it's one more plain button of the header
+            // no filled circle behind it: it's the last button of the last row
             tones = tones, buttonTones = tones.copy(chip = Color.Transparent), actions = actions,
-            atBottom = false,
-            end = 14.dp + insets.end, edge = headerTop,
-            buttonSize = button,
+            atBottom = true,
+            end = end, edge = foot,
+            buttonSize = LastButton,
             queue = true,
+            chevron = null,
         )
     }
 }
@@ -303,7 +305,7 @@ private fun Cover(carousel: SongCarousel?, track: StyleTrack, canvas: SimpleCanv
             modifier = Modifier.fillMaxSize(),
             parallax = 0f,
             cardShape = { CoverShape },
-            cardGap = Side,
+            cardGap = CoverSide,
         ) { url, pictureModifier -> Still(url, pictureModifier) }
         // the animated cover lies over its own song's still one and slides along with it
         if (canvas != null) CanvasVideo(
@@ -311,7 +313,7 @@ private fun Cover(carousel: SongCarousel?, track: StyleTrack, canvas: SimpleCanv
             Modifier.fillMaxSize().graphicsLayer {
                 val offset = canvas.offset(carousel)
                 alpha = if (offset == null || abs(offset) >= 1f) 0f else canvas.fade.value
-                translationX = (offset ?: 0f) * (size.width + Side.toPx())
+                translationX = (offset ?: 0f) * (size.width + CoverSide.toPx())
                 shape = CoverShape
                 clip = true
             },
@@ -321,8 +323,8 @@ private fun Cover(carousel: SongCarousel?, track: StyleTrack, canvas: SimpleCanv
 
 // still a square of its own while the cover loads, or when the song has none
 @Composable
-private fun Still(url: String?, modifier: Modifier) {
-    Box(modifier.clip(CoverShape).background(Color.White.copy(alpha = 0.08f)), contentAlignment = Alignment.Center) {
+private fun Still(url: String?, modifier: Modifier, small: Boolean = false) {
+    Box(modifier.clip(if (small) SmallCoverShape else CoverShape).background(Color.White.copy(alpha = 0.08f)), contentAlignment = Alignment.Center) {
         Icon(painterResource(R.drawable.music_note), null, tint = Color.White.copy(alpha = 0.3f), modifier = Modifier.fillMaxSize(0.28f))
         if (url != null) AsyncImage(url, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
     }
@@ -332,7 +334,7 @@ private fun Still(url: String?, modifier: Modifier) {
 private fun TitleRow(carousel: SongCarousel?, track: StyleTrack, tones: StyleTones, r: Responsive, preview: Boolean, smallCover: Boolean, modifier: Modifier) {
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         AnimatedVisibility(smallCover, enter = fadeIn(tween(CanvasFadeMs)) + expandHorizontally(tween(CanvasFadeMs)), exit = fadeOut(tween(200)) + shrinkHorizontally(tween(200))) {
-            Still(track.artwork, Modifier.padding(end = 12.dp).size(SmallCover))
+            Still(track.artwork, Modifier.padding(end = 12.dp).size(SmallCover), small = true)
         }
         Box(Modifier.weight(1f)) {
             StyleSongs(carousel, track, StyleLyrics(null, emptyList())) { song, slotModifier ->
@@ -354,54 +356,50 @@ private fun TitleRow(carousel: SongCarousel?, track: StyleTrack, tones: StyleTon
         Spacer(Modifier.width(12.dp))
         PlainButton(
             if (liked) R.drawable.favorite else R.drawable.favorite_border,
-            stringResource(R.string.action_like), 44.dp, 26.dp, tones.ink, enabled = !preview, on = liked,
+            stringResource(R.string.action_like), 40.dp, 21.dp, tones.ink, enabled = !preview, on = liked, round = true,
         ) { connection?.toggleLike() }
     }
 }
 
+/** a last row button's touch area, and how far its icon sits inside it */
+private val LastButton = 44.dp
+private val LastRowInset = 11.dp
+
+/** the five usual buttons, just their shapes */
 @Composable
-private fun Controls(preview: Boolean, shown: Boolean, r: Responsive, tones: StyleTones, actions: StyleActions, side: Dp) {
-    if (preview) {
-        // a card shows the bar still
-        Box(Modifier.padding(horizontal = side, vertical = 18.dp).fillMaxWidth().height(3.dp).background(tones.ink.copy(alpha = 0.3f), CircleShape)) {
-            Box(Modifier.fillMaxWidth(0.35f).fillMaxHeight().background(tones.ink, CircleShape))
-        }
-    } else {
-        Spacer(Modifier.height(6.dp))
-        PlayerProgressSlider(active = shown, horizontalPadding = side, modifier = Modifier.fillMaxWidth())
-    }
+private fun Transport(preview: Boolean, r: Responsive, tones: StyleTones, side: Dp) {
     val connection = LocalPlayerConnection.current
     val transport = connection?.uiState?.transportState?.collectAsState()?.value
     val scope = rememberCoroutineScope()
     val previous = remember { SkipCycleState() }
     val next = remember { SkipCycleState() }
     val live = !preview && connection != null
-    val play = r.dp(0.165f, 56.dp, 72.dp)
-    val skip = play * 0.42f
+    val play = r.dp(0.19f, 60.dp, 80.dp)
+    val skip = play * 0.46f
     Row(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
-        // the outer glyphs line up with the cover's edges, not their touch areas
+        // the outer icons line up with the words' edges, not their touch areas
         modifier = Modifier.fillMaxWidth().padding(horizontal = (side - 10.dp).coerceAtLeast(0.dp)),
     ) {
         PlainButton(R.drawable.shuffle, stringResource(R.string.shuffle), 44.dp, 22.dp, tones.ink, enabled = live, dim = transport?.shuffleModeEnabled != true, dot = transport?.shuffleModeEnabled == true) {
             connection?.toggleShuffle()
         }
-        RoundPress(stringResource(R.string.previous), 52.dp, enabled = live && transport?.canSkipPrevious == true, onClick = {
+        RoundPress(stringResource(R.string.previous), 60.dp, enabled = live && transport?.canSkipPrevious == true, onClick = {
             scope.launch { previous.step() }
             connection?.seekToPrevious()
         }) { AnimatedSkipGlyph(cycle = previous, backwards = true, color = tones.ink, width = skip) }
         RoundPress(
             stringResource(if (transport?.isPlaying == true) R.string.pause else R.string.play), play,
-            enabled = live, filled = true,
+            enabled = live,
             onClick = {
                 if (transport?.playbackState == Player.STATE_ENDED) {
                     connection?.player?.seekTo(0, 0)
                     connection?.player?.playWhenReady = true
                 } else connection?.togglePlayPause()
             },
-        ) { AnimatedPlayGlyph(playing = transport?.isPlaying == true, color = Color(0xFF101010), height = play * 0.4f) }
-        RoundPress(stringResource(R.string.next), 52.dp, enabled = live && transport?.canSkipNext == true, onClick = {
+        ) { AnimatedPlayGlyph(playing = transport?.isPlaying == true, color = tones.ink, height = play * 0.62f) }
+        RoundPress(stringResource(R.string.next), 60.dp, enabled = live && transport?.canSkipNext == true, onClick = {
             scope.launch { next.step() }
             connection?.seekToNext()
         }) { AnimatedSkipGlyph(cycle = next, backwards = false, color = tones.ink, width = skip) }
@@ -412,18 +410,36 @@ private fun Controls(preview: Boolean, shown: Boolean, r: Responsive, tones: Sty
             dim = repeat == Player.REPEAT_MODE_OFF, dot = repeat != Player.REPEAT_MODE_OFF,
         ) { connection?.toggleRepeat() }
     }
-    Spacer(Modifier.height(10.dp))
+}
+
+/** the times, and the bar under them */
+@Composable
+private fun SeekRow(preview: Boolean, shown: Boolean, tones: StyleTones, side: Dp) {
+    if (preview) {
+        // a card shows the bar still
+        Box(Modifier.padding(horizontal = side, vertical = 18.dp).fillMaxWidth().height(3.dp).background(tones.ink.copy(alpha = 0.3f), CircleShape)) {
+            Box(Modifier.fillMaxWidth(0.35f).fillMaxHeight().background(tones.ink, CircleShape))
+        }
+    } else {
+        PlayerProgressSlider(active = shown, horizontalPadding = side, timesOnTop = true, modifier = Modifier.fillMaxWidth())
+    }
+}
+
+/** devices at the left, then lyrics, the queue and room for the menu, whose button lies over this end */
+@Composable
+private fun LastRow(preview: Boolean, tones: StyleTones, actions: StyleActions, side: Dp) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = (side - 10.dp).coerceAtLeast(0.dp)),
+        modifier = Modifier.fillMaxWidth().height(LastButton).padding(start = (side - LastRowInset).coerceAtLeast(0.dp), end = if (side > LastRowInset) side - LastRowInset else 0.dp),
     ) {
-        PlainButton(R.drawable.cast, stringResource(R.string.devices_title), 44.dp, 20.dp, tones.inkSoft, enabled = !preview) { actions.onOpenSheet?.invoke(SheetKind.Devices) }
+        PlainButton(R.drawable.cast, stringResource(R.string.devices_title), LastButton, 21.dp, tones.inkSoft, enabled = !preview) { actions.onOpenSheet?.invoke(SheetKind.Devices) }
         Spacer(Modifier.weight(1f))
-        PlainButton(R.drawable.lyrics, stringResource(R.string.lyrics), 44.dp, 20.dp, tones.inkSoft, enabled = !preview) { actions.onLyrics?.invoke() }
-        Spacer(Modifier.width(6.dp))
-        PlainButton(R.drawable.share, stringResource(R.string.share), 44.dp, 20.dp, tones.inkSoft, enabled = !preview) { actions.onOpenSheet?.invoke(SheetKind.Share) }
-        Spacer(Modifier.width(6.dp))
-        PlainButton(R.drawable.queue_music, stringResource(R.string.queue), 44.dp, 22.dp, tones.inkSoft, enabled = !preview) { actions.onQueue?.invoke() }
+        PlainButton(R.drawable.share, stringResource(R.string.share), LastButton, 20.dp, tones.inkSoft, enabled = !preview) { actions.onOpenSheet?.invoke(SheetKind.Share) }
+        Spacer(Modifier.width(4.dp))
+        PlainButton(R.drawable.lyrics, stringResource(R.string.lyrics), LastButton, 21.dp, tones.inkSoft, enabled = !preview) { actions.onLyrics?.invoke() }
+        Spacer(Modifier.width(4.dp))
+        PlainButton(R.drawable.queue_music, stringResource(R.string.queue), LastButton, 23.dp, tones.inkSoft, enabled = !preview) { actions.onQueue?.invoke() }
+        Spacer(Modifier.width(4.dp + LastButton))
     }
 }
 
@@ -439,10 +455,12 @@ private fun PlainButton(
     on: Boolean = false,
     dim: Boolean = false,
     dot: Boolean = false,
+    /** on a quiet circle of its own */
+    round: Boolean = false,
     onClick: () -> Unit,
 ) {
     val pop by animateFloatAsState(if (on) 1.08f else 1f, spring(dampingRatio = 0.4f, stiffness = 600f), label = "plainPop")
-    RoundPress(label, size, enabled, onClick = onClick) {
+    RoundPress(label, size, enabled, fill = if (round) tint.copy(alpha = 0.13f) else null, onClick = onClick) {
         Icon(
             painterResource(icon), contentDescription = null, tint = tint,
             modifier = Modifier.size(glyph).graphicsLayer {
@@ -460,7 +478,7 @@ private fun RoundPress(
     label: String,
     size: Dp,
     enabled: Boolean,
-    filled: Boolean = false,
+    fill: Color? = null,
     onClick: () -> Unit,
     content: @Composable BoxScope.() -> Unit,
 ) {
@@ -472,7 +490,7 @@ private fun RoundPress(
             .size(size)
             .pressBounce(press, pressedScale = 0.9f)
             .clip(CircleShape)
-            .then(if (filled) Modifier.background(Color.White) else Modifier)
+            .then(if (fill != null) Modifier.background(fill) else Modifier)
             .clickable(interactionSource = press, indication = RemoteFocus, enabled = enabled, role = Role.Button) {
                 haptics.play(HapticCue.TAP)
                 onClick()

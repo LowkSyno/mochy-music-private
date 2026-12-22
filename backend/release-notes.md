@@ -1,8 +1,11 @@
-Update 15.3: Simple gets moving
+Update 15.4: Simple, but chill
 
-- Animated covers now play in the Simple player. Tall ones fill the whole screen with the cover tucked beside the title, square ones play right inside the cover.
-- No animated cover for a song? You still get the normal cover, and nothing plays while you're on the lyrics.
-- New Simple tab bar: named tabs in one glass bar, Search in its own round button, and a matching mini player floating above.
-- By default animated covers only load on Wi-Fi. You can change that in Settings, Now playing.
+- Simple mode has a whole new look: one calm colour behind everything, fewer boxes, bigger covers.
+- Home: your things in small tiles up top, then For you, New and Stations. Stations start a radio from the artists and songs you play most.
+- The mini player now sits along the very bottom, with a small bar of icons over it. On albums, playlists and artists, back is right there too, so you can reach it with one thumb.
+- Search: flat colour tiles, chips to jump between moods and genres, and your past searches one tap away.
+- Albums and playlists: the cover melts into its own colour, with round buttons and a big round play.
+- Player: a bigger cover, plain buttons, and the seek bar under them. Animated covers still play.
+- Already on Simple? You get all of this without changing anything. The Re:Play look stays exactly as it was.
 
-Re:Play wouldn't be here without realidkroo, whose open source app Mochy Music it's made from: github.com/realidkroo/mochy-music
+Big love to realidkroo: Re:Play is made from Mochy Music, their open source app. Check it out at github.com/realidkroo/mochy-music

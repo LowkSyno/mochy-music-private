@@ -123,14 +123,19 @@ val SearchTopClearance = 18.dp
 
 // search, library and the settings header share these, each one turned over while the page is drawn light (ThemedUi), and as made everywhere else
 object SearchColors {
-    val Field: Color @Composable @ReadOnlyComposable get() = LookTheme.cardFill(themed(Color(0xFF141416), Color.White))
-    val FieldFocused: Color @Composable @ReadOnlyComposable get() = LookTheme.cardFill(themed(Color(0xFF1E1E21), Color.White))
-    val Tile: Color @Composable @ReadOnlyComposable get() = LookTheme.cardFill(themed(Color(0xFF121214), Color.White))
-    val TileHigh: Color @Composable @ReadOnlyComposable get() = LookTheme.cardFill(themed(Color(0xFF1C1C1F), Color(0xFFEDEDF1)))
+    val Field: Color @Composable @ReadOnlyComposable get() = LookTheme.cardFill(themed(onCalm(0.07f) ?: Color(0xFF141416), Color.White))
+    val FieldFocused: Color @Composable @ReadOnlyComposable get() = LookTheme.cardFill(themed(onCalm(0.11f) ?: Color(0xFF1E1E21), Color.White))
+    val Tile: Color @Composable @ReadOnlyComposable get() = LookTheme.cardFill(themed(onCalm(0.07f) ?: Color(0xFF121214), Color.White))
+    val TileHigh: Color @Composable @ReadOnlyComposable get() = LookTheme.cardFill(themed(onCalm(0.12f) ?: Color(0xFF1C1C1F), Color(0xFFEDEDF1)))
     val Divider: Color @Composable @ReadOnlyComposable get() = LookTheme.line ?: themed(Color(0xFF232326), Color(0xFFDCDCE1))
     val Primary: Color @Composable @ReadOnlyComposable get() = LookTheme.ink ?: themed(Color.White, LightUi.Ink)
     val Secondary: Color @Composable @ReadOnlyComposable get() = LookTheme.muted ?: themed(Color(0xFF9A9AA0), LightUi.Muted)
     val Placeholder: Color @Composable @ReadOnlyComposable get() = LookTheme.muted ?: themed(Color(0xFF77777D), Color(0xFF9A9AA2))
+
+    // on the simple look's coloured page the greys are see-through, so its colour stays in them
+    @Composable
+    @ReadOnlyComposable
+    private fun onCalm(alpha: Float): Color? = com.mochyy.mochymusic.ui.theme.LocalCalmPaper.current?.let { Color.White.copy(alpha = alpha) }
 
     @Composable
     @ReadOnlyComposable
@@ -492,9 +497,9 @@ fun SearchField(
         }
     }
 
-    // squarer and without the light round its edge in the simple look
+    // a hairline instead of the light round its edge in the simple look
     val (plain) = com.mochyy.mochymusic.utils.rememberPreference(com.mochyy.mochymusic.constants.SimpleSearchKey, defaultValue = false)
-    val fieldShape = if (plain) RoundedCornerShape(10.dp) else RoundedCornerShape(50)
+    val fieldShape = RoundedCornerShape(50)
     val pillBackground by animateColorAsState(
         targetValue = if (focused) SearchColors.FieldFocused else SearchColors.Field,
         animationSpec = tween(220),
@@ -507,6 +512,7 @@ fun SearchField(
             .then(if (plain) Modifier else Modifier.searchRing(focused, busy))
             .clip(fieldShape)
             .background(pillBackground)
+            .then(if (plain) Modifier.border(1.dp, Ink.copy(alpha = if (focused) 0.24f else 0.12f), fieldShape) else Modifier)
             .then(
                 if (readOnlyClick != null) {
                     Modifier.clickable(

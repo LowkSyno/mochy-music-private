@@ -738,6 +738,8 @@ internal fun ArtistTopBar(
     val density = LocalDensity.current
     val showChrome by remember { derivedStateOf { morph() > 0.01f } }
     val statusBarTop = WindowInsets.stableStatusBars.asPaddingValues().calculateTopPadding()
+    // with the simple bars on, back is down there with the tabs
+    val handed = com.mochyy.mochymusic.ui.component.handToSimpleBars(true, onBackClick, onBackLongClick, null)
 
     Box(modifier = Modifier.fillMaxWidth()) {
         if (showChrome) {
@@ -763,7 +765,7 @@ internal fun ArtistTopBar(
                 .height(47.dp)
                 .padding(start = 26.dp, end = 28.dp)
         ) {
-            Box(
+            if (!handed) Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .size(30.dp)
@@ -789,7 +791,7 @@ internal fun ArtistTopBar(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
                     .weight(1f)
-                    .padding(start = 12.dp, end = 12.dp)
+                    .padding(start = if (handed) 0.dp else 12.dp, end = 12.dp)
                     .graphicsLayer {
                         val m = morph()
                         alpha = m.coerceIn(0f, 1f)

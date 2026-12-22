@@ -503,10 +503,13 @@ fun NavGraphBuilder.navigationBuilder(
         val useDarkTheme = ForceDarkTheme
         CompositionLocalProvider(LocalNavAnimatedContentScope provides this) {
             com.mochyy.mochymusic.ui.theme.ThemedPage {
-                com.mochyy.mochymusic.ui.screens.library.LibraryHomeScreen(
-                    navController = navController,
-                    pureBlack = remember(pureBlackEnabled, useDarkTheme) { pureBlackEnabled && useDarkTheme },
-                )
+                val (simpleLibrary) = rememberPreference(com.mochyy.mochymusic.constants.SimpleLibraryKey, defaultValue = false)
+                com.mochyy.mochymusic.ui.component.CalmPage(on = simpleLibrary) {
+                    com.mochyy.mochymusic.ui.screens.library.LibraryHomeScreen(
+                        navController = navController,
+                        pureBlack = remember(pureBlackEnabled, useDarkTheme) { pureBlackEnabled && useDarkTheme },
+                    )
+                }
             }
         }
     }
@@ -1053,7 +1056,10 @@ fun NavGraphBuilder.navigationBuilder(
         },
     ) {
         CompositionLocalProvider(LocalNavAnimatedContentScope provides this) {
-            com.mochyy.mochymusic.ui.theme.ThemedPage { OnlineSearchResult(navController) }
+            val (simpleSearch) = rememberPreference(com.mochyy.mochymusic.constants.SimpleSearchKey, defaultValue = false)
+            com.mochyy.mochymusic.ui.theme.ThemedPage {
+                com.mochyy.mochymusic.ui.component.CalmPage(on = simpleSearch) { OnlineSearchResult(navController) }
+            }
         }
     }
 
@@ -1247,12 +1253,15 @@ fun NavGraphBuilder.navigationBuilder(
     ) {
         val pureBlackEnabled by rememberPreference(PureBlackKey, defaultValue = false)
         val useDarkTheme = ForceDarkTheme
-        GenreScreen(
-            navController = navController,
-            pureBlack = remember(pureBlackEnabled, useDarkTheme) {
-                pureBlackEnabled && useDarkTheme
-            },
-        )
+        val (simpleSearch) = rememberPreference(com.mochyy.mochymusic.constants.SimpleSearchKey, defaultValue = false)
+        com.mochyy.mochymusic.ui.component.CalmPage(on = simpleSearch) {
+            GenreScreen(
+                navController = navController,
+                pureBlack = remember(pureBlackEnabled, useDarkTheme) {
+                    pureBlackEnabled && useDarkTheme
+                },
+            )
+        }
     }
 
     composable(

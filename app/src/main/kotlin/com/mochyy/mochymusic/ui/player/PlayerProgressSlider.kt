@@ -93,6 +93,8 @@ fun PlayerProgressSlider(
     endTimeModifier: Modifier = Modifier,
     /** Horizontal inset for the track and timestamps; defaults to portrait's [PlayerHorizontalPadding]. */
     horizontalPadding: androidx.compose.ui.unit.Dp = PlayerHorizontalPadding,
+    /** the times over the bar instead of under it */
+    timesOnTop: Boolean = false,
 ) {
     val playerConnection = LocalPlayerConnection.current ?: return
     val haptics = com.mochyy.mochymusic.ui.component.LocalMochyHaptics.current
@@ -250,78 +252,88 @@ fun PlayerProgressSlider(
     )
     val timeColor = remember(expand) { ColorProducer { Color.White.copy(alpha = TimeRestAlpha + (1f - TimeRestAlpha) * expand.value) } }
 
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(28.dp)
-    ) {
-        Slider(
-            state = sliderState,
-            interactionSource = trackInteractionSource,
-            thumb = { Spacer(modifier = Modifier.size(0.dp)) },
-            track = {
-                com.mochyy.mochymusic.ui.component.SeekBarTrack(
-                    style = seekBarStyle,
-                    fractionProvider = { fill.fraction },
-                    activeColor = barActiveColor,
-                    inactiveColor = Color.White.copy(alpha = 0.24f),
-                    animateWave = transportState.isPlaying,
-                    active = held,
-                    loading = showBuffering,
-                    clockRunning = active,
-                    expandProvider = { expand.value },
-                )
-            },
-            modifier = Modifier
+    val bar = @Composable {
+        Row(
+            modifier = modifier
                 .fillMaxWidth()
                 .height(28.dp)
-                .padding(horizontal = horizontalPadding)
-                .onSizeChanged { fill.widthPx = it.width.toFloat() }
-                .then(onSeekBarPlaced?.let { Modifier.onGloballyPositioned(it) } ?: Modifier)
-                // outside the failure overlay's offscreen layer, which cut the stretched ends off at the bar's own edges
-                .seekStretch(stretch, draggedState, stretchSettle, stretchScope, haptics)
-                .then(seekBarModifier)
-                .streamFailureOverlay(failureProgress)
-        )
-    }
-
-    Row(
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = horizontalPadding + 4.dp)
-    ) {
-        val timeStyle = MaterialTheme.typography.labelMedium
-        val restColor = Color.White.copy(alpha = TimeRestAlpha)
-        AnimatedContent(
-            targetState = if (failureLabel != null) FailureKey else if (showLoading) LoadingKey else null,
-            transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(160)) },
-            label = "seekTimeLoading",
-            modifier = Modifier.timeLift(expand, pivotX = 0f) { minOf(stretch.floatValue, 0f) },
-        ) { state ->
-            if (state == LoadingKey) {
-                LoadingLabel(style = timeStyle, color = restColor)
-            } else if (state == FailureKey) {
-                Text(
-                    text = failureLabel ?: stringResource(R.string.error_title),
-                    style = timeStyle,
-                    color = StreamFailureRed,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            } else {
-                TimeText(text = elapsedText, style = timeStyle, color = timeColor)
-            }
+        ) {
+            Slider(
+                state = sliderState,
+                interactionSource = trackInteractionSource,
+                thumb = { Spacer(modifier = Modifier.size(0.dp)) },
+                track = {
+                    com.mochyy.mochymusic.ui.component.SeekBarTrack(
+                        style = seekBarStyle,
+                        fractionProvider = { fill.fraction },
+                        activeColor = barActiveColor,
+                        inactiveColor = Color.White.copy(alpha = 0.24f),
+                        animateWave = transportState.isPlaying,
+                        active = held,
+                        loading = showBuffering,
+                        clockRunning = active,
+                        expandProvider = { expand.value },
+                    )
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(28.dp)
+                    .padding(horizontal = horizontalPadding)
+                    .onSizeChanged { fill.widthPx = it.width.toFloat() }
+                    .then(onSeekBarPlaced?.let { Modifier.onGloballyPositioned(it) } ?: Modifier)
+                    // outside the failure overlay's offscreen layer, which cut the stretched ends off at the bar's own edges
+                    .seekStretch(stretch, draggedState, stretchSettle, stretchScope, haptics)
+                    .then(seekBarModifier)
+                    .streamFailureOverlay(failureProgress)
+            )
         }
-        TimeText(
-            text = endText,
-            style = timeStyle,
-            color = timeColor,
-            modifier = (onEndTimePlaced?.let { Modifier.onGloballyPositioned(it) } ?: Modifier)
-                .then(endTimeModifier)
-                .timeLift(expand, pivotX = 1f) { maxOf(stretch.floatValue, 0f) },
-        )
+    }
+    val times = @Composable {
+        Row(
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = horizontalPadding + 4.dp)
+        ) {
+            val timeStyle = MaterialTheme.typography.labelMedium
+            val restColor = Color.White.copy(alpha = TimeRestAlpha)
+            AnimatedContent(
+                targetState = if (failureLabel != null) FailureKey else if (showLoading) LoadingKey else null,
+                transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(160)) },
+                label = "seekTimeLoading",
+                modifier = Modifier.timeLift(expand, pivotX = 0f) { minOf(stretch.floatValue, 0f) },
+            ) { state ->
+                if (state == LoadingKey) {
+                    LoadingLabel(style = timeStyle, color = restColor)
+                } else if (state == FailureKey) {
+                    Text(
+                        text = failureLabel ?: stringResource(R.string.error_title),
+                        style = timeStyle,
+                        color = StreamFailureRed,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                } else {
+                    TimeText(text = elapsedText, style = timeStyle, color = timeColor)
+                }
+            }
+            TimeText(
+                text = endText,
+                style = timeStyle,
+                color = timeColor,
+                modifier = (onEndTimePlaced?.let { Modifier.onGloballyPositioned(it) } ?: Modifier)
+                    .then(endTimeModifier)
+                    .timeLift(expand, pivotX = 1f) { maxOf(stretch.floatValue, 0f) },
+            )
+        }
+    }
+    if (timesOnTop) {
+        times()
+        bar()
+    } else {
+        bar()
+        times()
     }
 }
 

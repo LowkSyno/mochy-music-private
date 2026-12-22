@@ -800,7 +800,7 @@ class MainActivity : ComponentActivity() {
                 // a look can bring its own pill, slimmer or wider than mochy's, and everything that leaves room for the mini player follows it
                 val moduleMiniPill = com.mochyy.mochymusic.modules.skin.ActiveSkin.mini?.skin?.miniPill
                 val chromeScrollCollapse = remember { com.mochyy.mochymusic.ui.component.ChromeScrollCollapseState() }
-                // the simple look's bars: named tabs in a glass capsule with search beside it and a mini player over them, unless a look brought its own
+                // the simple look's bars: the mini player along the very bottom and a small capsule of tabs over its right end, unless a look brought its own
                 val (simpleBarsOn) = rememberPreference(com.mochyy.mochymusic.constants.SimpleBarsKey, defaultValue = false)
                 val simpleBars = simpleBarsOn && wideBar == null && com.mochyy.mochymusic.modules.skin.ActiveSkin.bar == null &&
                     com.mochyy.mochymusic.modules.skin.ActiveSkin.mini == null
@@ -826,7 +826,7 @@ class MainActivity : ComponentActivity() {
                 // the row the tabs take along the bottom: the wide bar's shrinks with a short screen
                 val navRowHeight = wideBar?.rowHeight ?: NavigationBarHeight
                 val navPadding = when {
-                    simpleBars -> com.mochyy.mochymusic.ui.component.SimpleNavBarHeight + com.mochyy.mochymusic.ui.component.SimpleBarsGap
+                    simpleBars -> com.mochyy.mochymusic.ui.component.SimpleBarsFoot + com.mochyy.mochymusic.ui.component.SimpleNavBarHeight + com.mochyy.mochymusic.ui.component.SimpleBarsGap
                     slimNav && wideBar == null -> SlimNavBarHeight
                     else -> navRowHeight
                 }
@@ -836,6 +836,9 @@ class MainActivity : ComponentActivity() {
                     collapsedBound = if (wideBar != null) {
                         // level with the tabs, in the same pill
                         bottomInset + navPadding - wideBar.pillGap
+                    } else if (simpleBars) {
+                        // the tabs are over it, not under it
+                        bottomInset + com.mochyy.mochymusic.ui.component.SimpleBarsFoot + phoneMiniHeight
                     } else {
                         bottomInset + navPadding + phoneMiniHeight
                     },
@@ -865,14 +868,17 @@ class MainActivity : ComponentActivity() {
                     derivedStateOf { playerBottomSheetState.progress >= 0.65f }
                 }
                 val sharedBarRow = wideBar != null
+                // the tabs' share of the room pages leave at the bottom
+                val tabsRoom = if (simpleBars) navPadding else navRowHeight
+                val simpleBarSlot = remember { com.mochyy.mochymusic.ui.component.SimpleBarSlot() }
                 val playerAwareWindowInsets = remember(
                     bottomInset,
-                    navRowHeight,
+                    tabsRoom,
                     playerBottomSheetState.isDismissed,
                     sharedBarRow,
                     phoneMiniHeight,
                 ) {
-                    var bottom = bottomInset + navRowHeight
+                    var bottom = bottomInset + tabsRoom
                     // in the wide bar the mini player shares the tabs' row, so it takes no room of its own
                     if (!playerBottomSheetState.isDismissed && !sharedBarRow) bottom += phoneMiniHeight
                     windowsInsets
@@ -1082,6 +1088,7 @@ class MainActivity : ComponentActivity() {
                         ?: if (pureBlack) Color.White else contentColorFor(MaterialTheme.colorScheme.surface)),
                     com.mochyy.mochymusic.ui.component.LocalPlayerBottomSheetState provides playerBottomSheetState,
                     com.mochyy.mochymusic.ui.component.LocalChromeScrollCollapse provides chromeScrollCollapse,
+                    com.mochyy.mochymusic.ui.component.LocalSimpleBarSlot provides simpleBarSlot.takeIf { simpleBars },
 
                     LocalPlayerConnection provides playerConnection,
                     LocalGlassState provides glassState,
@@ -1343,6 +1350,31 @@ class MainActivity : ComponentActivity() {
                                             )
                                         }
 
+                                        // under the player, which grows up over them from its place below
+                                        if (simpleBars) com.mochyy.mochymusic.ui.utils.OwnScope {
+                                            val backStack by navController.currentBackStack.collectAsState()
+                                            val selectedTabRoute by remember(navigationItems) {
+                                                derivedStateOf { com.mochyy.mochymusic.ui.component.owningTab(backStack, navigationItems) }
+                                            }
+                                            com.mochyy.mochymusic.ui.component.SimpleNavBar(
+                                                navigationItems = navigationItems,
+                                                selectedTabRoute = selectedTabRoute,
+                                                onItemClick = onNavItemClick,
+                                                onSearchDoubleTap = onSearchDoubleTap,
+                                                page = simpleBarSlot.page,
+                                                overPlayer = !playerBottomSheetState.isDismissed,
+                                                playerProgress = { playerBottomSheetState.progress },
+                                                pureBlack = pureBlack,
+                                                obscured = chromeObscured,
+                                                modifier = Modifier
+                                                    .align(Alignment.BottomCenter)
+                                                    .launchRise(order = 3)
+                                                    .fillMaxWidth()
+                                                    .height(bottomInset + navPadding + phoneMiniHeight)
+                                                    .padding(bottom = bottomInset + com.mochyy.mochymusic.ui.component.SimpleBarsFoot),
+                                            )
+                                        }
+
                                         // folding into a module bar, the bar's capsule takes this pill's exact place on the fold's first frame and reshapes from there, so this one steps aside instead of fading
                                         val foldsMini = wideBar == null && chromeScrollCollapse.mergesMini
                                         CompositionLocalProvider(com.mochyy.mochymusic.ui.component.LocalMiniPillFrame provides miniPill) {
@@ -1386,7 +1418,7 @@ class MainActivity : ComponentActivity() {
                                                 shown = !playerBottomSheetState.isDismissed,
                                                 modifier = barMotion.fillMaxWidth(),
                                             )
-                                        } else {
+                                        } else if (!simpleBars) {
                                             // isolate nav route reads here so switching tabs only recomposes the bar, never the player sheet
                                             com.mochyy.mochymusic.ui.utils.OwnScope {
                                                 val navEntry by navController.currentBackStackEntryAsState()
@@ -1397,15 +1429,7 @@ class MainActivity : ComponentActivity() {
                                                 }
                                                 val currentModulePage = navEntry?.takeIf { it.destination.route == com.mochyy.mochymusic.ui.screens.settings.modules.ModulePageRoutePattern }
                                                     ?.arguments?.let { "${it.getString("id")}/${it.getString("page")}" }
-                                                if (simpleBars) com.mochyy.mochymusic.ui.component.SimpleNavBar(
-                                                    navigationItems = navigationItems,
-                                                    selectedTabRoute = selectedTabRoute,
-                                                    onItemClick = onNavItemClick,
-                                                    onSearchDoubleTap = onSearchDoubleTap,
-                                                    modifier = barMotion.fillMaxWidth(),
-                                                    pureBlack = pureBlack,
-                                                    obscured = chromeObscured,
-                                                ) else AppNavigationBar(
+                                                AppNavigationBar(
                                                     navigationItems = navigationItems,
                                                     currentRoute = currentRoute,
                                                     selectedTabRoute = selectedTabRoute,
