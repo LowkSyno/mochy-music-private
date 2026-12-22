@@ -1,0 +1,80 @@
+2026-12-22 18:57:30.162 Df RePlay[12747:9c29] [com.replay.music:app] got a visitor id
+2026-12-22 18:57:30.227 Df RePlay[12747:9c29] [com.replay.music:app] VISIONOS said LOGIN_REQUIRED: Sign in to confirm you’re not a bot
+2026-12-22 18:57:30.311 Df RePlay[12747:9c29] [com.replay.music:app] IOS_MUSIC said LOGIN_REQUIRED: Please sign in
+2026-12-22 18:57:30.407 Df RePlay[12747:9c29] [com.replay.music:app] ANDROID_VR said LOGIN_REQUIRED: Sign in to confirm you’re not a bot
+2026-12-22 18:57:30.408 Df RePlay[12747:9c29] [com.replay.music:app] gave up on RmYCOm4ehKs (2 in a row): Sign in to confirm you’re not a bot
+2026-12-22 18:57:30.408 Df RePlay[12747:9c29] [com.replay.music:app] toast: Couldn't play Save Your Tears Sign in to confirm you’re not a bot
+2026-12-22 18:57:30.467 Df RePlay[12747:9c29] [com.replay.music:app] VISIONOS said LOGIN_REQUIRED: Sign in to confirm you’re not a bot
+2026-12-22 18:57:30.570 Df RePlay[12747:9c29] [com.replay.music:app] IOS said LOGIN_REQUIRED: Sign in to confirm you’re not a bot
+2026-12-22 18:57:30.664 Df RePlay[12747:9c29] [com.replay.music:app] IOS_MUSIC said LOGIN_REQUIRED: Please sign in
+2026-12-22 18:57:30.747 Df RePlay[12747:9c29] [com.replay.music:app] ANDROID_VR said LOGIN_REQUIRED: Sign in to confirm you’re not a bot
+2026-12-22 18:57:30.749 Df RePlay[12747:9c29] [com.replay.music:app] bot check hit, getting a fresh visitor id
+2026-12-22 18:57:31.380 Df RePlay[12747:9c29] [com.replay.music:app] got a visitor id
+2026-12-22 18:57:31.446 Df RePlay[12747:9c29] [com.replay.music:app] VISIONOS_0_1 said UNPLAYABLE: Sign in to confirm you’re not a bot
+2026-12-22 18:57:31.530 Df RePlay[12747:9c29] [com.replay.music:app] VISIONOS said LOGIN_REQUIRED: Sign in to confirm you’re not a bot
+2026-12-22 18:57:31.618 Df RePlay[12747:9c29] [com.replay.music:app] IOS said LOGIN_REQUIRED: Sign in to confirm you’re not a bot
+2026-12-22 18:57:31.703 Df RePlay[12747:9c29] [com.replay.music:app] IOS_MUSIC said LOGIN_REQUIRED: Please sign in
+2026-12-22 18:57:31.771 Df RePlay[12747:9c29] [com.replay.music:app] ANDROID_VR said LOGIN_REQUIRED: Sign in to confirm you’re not a bot
+2026-12-22 18:57:32.050 Df RePlay[12747:9c29] [com.replay.music:app] play WMK3JXG3Fx0 via ANDROID_VR
+2026-12-22 18:57:32.246 Df RePlay[12747:9c29] [com.replay.music:app] lyrics from BetterLyrics
+2026-12-22 18:57:32.418 Df RePlay[12747:9c29] [com.replay.music:app] VISIONOS_0_1 said UNPLAYABLE: Sign in to confirm you’re not a bot
+2026-12-22 18:57:32.565 Df RePlay[12747:9c29] [com.replay.music:app] VISIONOS said LOGIN_REQUIRED: Sign in to confirm you’re not a bot
+2026-12-22 18:57:32.568 Df RePlay[12747:9c29] [com.replay.music:app] Apple art: moving cover: square no, tall no
+2026-12-22 18:57:32.816 Df RePlay[12747:9c29] [com.replay.music:app] IOS said LOGIN_REQUIRED: Sign in to confirm you’re not a bot
+2026-12-22 18:57:32.875 Df RePlay[12747:9c29] [com.replay.music:app] VISIONOS_0_1 said UNPLAYABLE: Sign in to confirm you’re not a bot
+2026-12-22 18:57:32.938 Df RePlay[12747:9c29] [com.replay.music:app] IOS_MUSIC said LOGIN_REQUIRED: Please sign in
+2026-12-22 18:57:32.992 Df RePlay[12747:9c29] [com.replay.music:app] link refused for WMK3JXG3Fx0: Cannot Open
+2026-12-22 18:57:33.011 Df RePlay[12747:9c29] [com.replay.music:app] VISIONOS said LOGIN_REQUIRED: Sign in to confirm you’re not a bot
+2026-12-22 18:57:33.053 Df RePlay[12747:9c29] [com.replay.music:app] ANDROID_VR said LOGIN_REQUIRED: Sign in to confirm you’re not a bot
+2026-12-22 18:57:33.076 Df RePlay[12747:9c29] [com.replay.music:app] canvas: none
+2026-12-22 18:57:33.098 Df RePlay[12747:9c29] [com.replay.music:app] VISIONOS_0_1 said UNPLAYABLE: Sign in to confirm you’re not a bot
+2026-12-22 18:57:33.108 Df RePlay[12747:9c29] [com.replay.music:app] IOS said LOGIN_REQUIRED: Sign in to confirm you’re not a bot
+2026-12-22 18:57:33.168 Df RePlay[12747:9c29] [com.replay.music:app] VISIONOS said LOGIN_REQUIRED: Sign in to confirm you’re not a bot
+2026-12-22 18:57:33.188 Df RePlay[12747:9c29] [com.replay.music:app] IOS_MUSIC said LOGIN_REQUIRED: Please sign in
+2026-12-22 18:57:33.225 Df RePlay[12747:9c29] [com.replay.music:app] video wouldn't load
+2026-12-22 18:57:33.245 Df RePlay[12747:9c29] [com.replay.music:app] IOS said LOGIN_REQUIRED: Sign in to confirm you’re not a bot
+2026-12-22 18:57:33.263 Df RePlay[12747:9c29] [com.replay.music:app] ANDROID_VR said LOGIN_REQUIRED: Sign in to confirm you’re not a bot
+2026-12-22 18:57:33.321 Df RePlay[12747:9c29] [com.replay.music:app] IOS_MUSIC said LOGIN_REQUIRED: Please sign in
+2026-12-22 18:57:33.360 Df RePlay[12747:9c29] [com.replay.music:app] Apple art: moving cover: no matching album
+2026-12-22 18:57:33.664 Df RePlay[12747:9c29] [com.replay.music:app] canvas: none
+2026-12-22 18:57:33.888 Df RePlay[12747:9c29] [com.replay.music:app] Apple art: moving cover: square no, tall no
+2026-12-22 18:57:34.422 Df RePlay[12747:9c29] [com.replay.music:app] canvas: none
+2026-12-22 18:57:34.653 Df RePlay[12747:9c29] [com.replay.music:app] Apple art: moving cover: square no, tall no
+2026-12-22 18:57:34.670 Df RePlay[12747:9c29] [com.replay.music:app] VISIONOS said LOGIN_REQUIRED: Sign in to confirm you’re not a bot
+2026-12-22 18:57:34.758 Df RePlay[12747:9c29] [com.replay.music:app] canvas: none
+2026-12-22 18:57:34.762 Df RePlay[12747:9c29] [com.replay.music:app] IOS said LOGIN_REQUIRED: Sign in to confirm you’re not a bot
+2026-12-22 18:57:34.851 Df RePlay[12747:9c29] [com.replay.music:app] IOS_MUSIC said LOGIN_REQUIRED: Please sign in
+2026-12-22 18:57:34.933 Df RePlay[12747:9c29] [com.replay.music:app] ANDROID_VR said LOGIN_REQUIRED: Sign in to confirm you’re not a bot
+2026-12-22 18:57:34.934 Df RePlay[12747:9c29] [com.replay.music:app] bot check hit, getting a fresh visitor id
+2026-12-22 18:57:35.183 Df RePlay[12747:9c29] [com.replay.music:app] got a visitor id
+2026-12-22 18:57:35.264 Df RePlay[12747:9c29] [com.replay.music:app] VISIONOS_0_1 said UNPLAYABLE: Sign in to confirm you’re not a bot
+2026-12-22 18:57:35.346 Df RePlay[12747:9c29] [com.replay.music:app] VISIONOS said LOGIN_REQUIRED: Sign in to confirm you’re not a bot
+2026-12-22 18:57:35.424 Df RePlay[12747:9c29] [com.replay.music:app] IOS said LOGIN_REQUIRED: Sign in to confirm you’re not a bot
+2026-12-22 18:57:35.519 Df RePlay[12747:9c29] [com.replay.music:app] IOS_MUSIC said LOGIN_REQUIRED: Please sign in
+2026-12-22 18:57:35.564 Df RePlay[12747:9c29] [com.replay.music:app] VISIONOS said LOGIN_REQUIRED: Sign in to confirm you’re not a bot
+2026-12-22 18:57:35.591 Df RePlay[12747:9c29] [com.replay.music:app] ANDROID_VR said LOGIN_REQUIRED: Sign in to confirm you’re not a bot
+2026-12-22 18:57:35.685 Df RePlay[12747:9c29] [com.replay.music:app] IOS said LOGIN_REQUIRED: Sign in to confirm you’re not a bot
+2026-12-22 18:57:35.774 Df RePlay[12747:9c29] [com.replay.music:app] IOS_MUSIC said LOGIN_REQUIRED: Please sign in
+2026-12-22 18:57:35.774 Df RePlay[12747:9c29] [com.replay.music:app] bot check hit, getting a fresh visitor id
+2026-12-22 18:57:37.109 Df RePlay[12747:9c29] [com.replay.music:app] got a visitor id
+2026-12-22 18:57:37.174 Df RePlay[12747:9c29] [com.replay.music:app] VISIONOS_0_1 said UNPLAYABLE: Sign in to confirm you’re not a bot
+2026-12-22 18:57:37.229 Df RePlay[12747:9c29] [com.replay.music:app] VISIONOS said LOGIN_REQUIRED: Sign in to confirm you’re not a bot
+2026-12-22 18:57:37.307 Df RePlay[12747:9c29] [com.replay.music:app] IOS said LOGIN_REQUIRED: Sign in to confirm you’re not a bot
+2026-12-22 18:57:37.376 Df RePlay[12747:9c29] [com.replay.music:app] IOS_MUSIC said LOGIN_REQUIRED: Please sign in
+2026-12-22 18:57:37.455 Df RePlay[12747:9c29] [com.replay.music:app] ANDROID_VR said LOGIN_REQUIRED: Sign in to confirm you’re not a bot
+2026-12-22 18:57:37.714 Df RePlay[12747:9c29] [com.replay.music:app] VISIONOS said LOGIN_REQUIRED: Sign in to confirm you’re not a bot
+2026-12-22 18:57:37.785 Df RePlay[12747:9c29] [com.replay.music:app] IOS said LOGIN_REQUIRED: Sign in to confirm you’re not a bot
+2026-12-22 18:57:37.843 Df RePlay[12747:9c29] [com.replay.music:app] VISIONOS_0_1 said UNPLAYABLE: Sign in to confirm you’re not a bot
+2026-12-22 18:57:37.859 Df RePlay[12747:9c29] [com.replay.music:app] IOS_MUSIC said LOGIN_REQUIRED: Please sign in
+2026-12-22 18:57:37.902 Df RePlay[12747:9c29] [com.replay.music:app] VISIONOS said LOGIN_REQUIRED: Sign in to confirm you’re not a bot
+2026-12-22 18:57:37.936 Df RePlay[12747:9c29] [com.replay.music:app] ANDROID_VR said LOGIN_REQUIRED: Sign in to confirm you’re not a bot
+2026-12-22 18:57:37.937 Df RePlay[12747:9c29] [com.replay.music:app] bot check hit, getting a fresh visitor id
+2026-12-22 18:57:37.972 Df RePlay[12747:9c29] [com.replay.music:app] IOS said LOGIN_REQUIRED: Sign in to confirm you’re not a bot
+2026-12-22 18:57:38.080 Df RePlay[12747:9c29] [com.replay.music:app] IOS_MUSIC said LOGIN_REQUIRED: Please sign in
+2026-12-22 18:57:38.081 Df RePlay[12747:9c29] [com.replay.music:app] gave up on WMK3JXG3Fx0 (3 in a row): Sign in to confirm you’re not a bot
+2026-12-22 18:57:38.081 Df RePlay[12747:9c29] [com.replay.music:app] toast: Songs won't play right now YouTube is turning them away. Try again in a minute.
+2026-12-22 18:57:40.047 Df RePlay[12747:9c29] [com.replay.music:app] VISIONOS_0_1 said UNPLAYABLE: Sign in to confirm you’re not a bot
+2026-12-22 18:57:40.119 Df RePlay[12747:9c29] [com.replay.music:app] VISIONOS said LOGIN_REQUIRED: Sign in to confirm you’re not a bot
+2026-12-22 18:57:40.205 Df RePlay[12747:9c29] [com.replay.music:app] IOS said LOGIN_REQUIRED: Sign in to confirm you’re not a bot
+2026-12-22 18:57:40.315 Df RePlay[12747:9c29] [com.replay.music:app] IOS_MUSIC said LOGIN_REQUIRED: Please sign in
+2026-12-22 18:57:40.416 Df RePlay[12747:9c29] [com.replay.music:app] ANDROID_VR said LOGIN_REQUIRED: Sign in to confirm you’re not a bot
