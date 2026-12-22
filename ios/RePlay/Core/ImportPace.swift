@@ -68,7 +68,7 @@ actor ImportPace {
         failedInRow = 0
         gap = min(max(gap * 2, 0.25), 1.5)
         restUntil = Date().addingTimeInterval(Double(rest))
-        AppLog.note("import: resting \(rest) s")
+        await AppLog.note("import: resting \(rest) s")
         await ImportRest.shared.show(rest)
     }
 }
