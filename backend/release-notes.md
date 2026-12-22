@@ -1,10 +1,13 @@
-Update 15.4.1: Simple, dialled in
+Update 15.4.2: One door each
 
-- Simple mode got another pass: a richer colour behind every page, tighter tiles, bigger picture cards and a row of stations right on Home.
-- The icon bar is now just Home, Library and Search. Friends moved into the menu behind your profile picture, along with Settings.
-- Songs go soft behind the bars as you scroll.
-- Search tiles are bright and two-tone, and each section shows a few with a See all for the rest.
-- Albums and playlists: the cover takes up more of the screen, and the bar's icons pick up its colour.
+- In Simple mode, the menu behind your profile picture had Friends and Socials opening the same page. Now it's Settings and Socials, and your friends are under Socials.
+
+New since 15.4:
+
+- A richer colour behind every Simple page, tighter tiles, bigger picture cards and a row of stations on Home.
+- The icon bar is just Home, Library and Search, and songs go soft behind it as you scroll.
+- Search tiles are bright and two-tone, with a See all for each section.
+- Album and playlist covers take up more of the screen.
 - The page behind your profile picture is now called the Re:Play page.
 
-Same as ever, none of it happens without Mochy Music, the open source app by realidkroo that Re:Play is forked from: github.com/realidkroo/mochy-music
+Re:Play runs on the work of realidkroo, who made Mochy Music and shares its source with everyone: github.com/realidkroo/mochy-music

@@ -142,7 +142,7 @@ internal fun SimpleNavBar(
     /** the player is over the app, so the glass can rest */
     obscured: () -> Boolean = { false },
 ) {
-    // friends and settings are behind the picture at the top of home and the library
+    // friends (as socials) and settings are behind the picture at the top of home and the library
     val tabs = remember(navigationItems) {
         listOf(Screens.Home, Screens.Library, Screens.Search).filter { it in navigationItems }
     }

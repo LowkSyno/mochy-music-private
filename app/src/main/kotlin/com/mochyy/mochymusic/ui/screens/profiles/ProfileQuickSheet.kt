@@ -426,14 +426,14 @@ fun ProfileQuickPopupHost(controller: ProfileQuickPopupController) {
                     )
                 }
 
-                // the simple bars have no tab for your friends, so they're in here
-                if (com.mochyy.mochymusic.ui.component.LocalSimpleBarSlot.current != null) PopupActionRow(
-                    iconRes = R.drawable.group_outlined,
-                    label = stringResource(Screens.Friends.titleId),
+                // the simple bars have no settings tab, so home's menu has it too; library and search have it above already. friends are under socials
+                if (showEditHome && com.mochyy.mochymusic.ui.component.LocalSimpleBarSlot.current != null) PopupActionRow(
+                    iconRes = R.drawable.settings,
+                    label = stringResource(R.string.settings),
                     enabled = switchingId == null && !controller.isClosing,
                     onClick = {
                         controller.dismiss()
-                        navController.navigateToTab(Screens.Friends.route)
+                        navController.navigate(SettingsListRoute)
                     },
                 )
 
