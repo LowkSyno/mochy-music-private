@@ -131,6 +131,7 @@ fun ModuleStoreScreen(navController: NavController, post: String, viewModel: Mod
     // the page takes its colour from the banner or icon, like an added module's own page
     val art = remember(module?.banner, module?.icon) { listOfNotNull(module?.banner ?: module?.icon) }
     val scroll = rememberScrollState()
+    com.mochyy.mochymusic.ui.component.RingFollows(scroll)
     val bannerPx = with(LocalDensity.current) { StoreBannerHeight.toPx() }
     var removing by remember { mutableStateOf(false) }
 

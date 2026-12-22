@@ -159,6 +159,7 @@ fun LibrarySongsScreen(
 
     var query by remember { mutableStateOf(TextFieldValue()) }
     val listState = rememberLazyListState()
+    com.mochyy.mochymusic.ui.component.RingFollows(listState)
     val glide = rememberIndexGlide(listState, landing = indexLandingUnderBar())
     // stage track rows and index rail by one frame so opening all songs paints the header immediately
     var tracksReady by rememberSaveable { mutableStateOf(false) }

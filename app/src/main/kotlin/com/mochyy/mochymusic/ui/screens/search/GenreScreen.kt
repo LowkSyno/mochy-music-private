@@ -92,6 +92,7 @@ fun GenreScreen(
     val playerConnection = LocalPlayerConnection.current
 
     val listState = rememberLazyListState()
+    com.mochyy.mochymusic.ui.component.RingFollows(listState)
     val glassState = remember { GlassState() }
     val density = LocalDensity.current
     val statusBar = WindowInsets.stableStatusBars.asPaddingValues().calculateTopPadding()

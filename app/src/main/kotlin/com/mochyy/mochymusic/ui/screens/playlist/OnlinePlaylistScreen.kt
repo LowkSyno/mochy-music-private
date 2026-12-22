@@ -153,6 +153,7 @@ fun OnlinePlaylistScreen(
     val isLoadingMore by viewModel.isLoadingMore.collectAsState()
 
     val lazyListState = rememberLazyListState()
+    com.mochyy.mochymusic.ui.component.RingFollows(lazyListState)
     val snackbarHostState = remember { SnackbarHostState() }
     val revealSeen = rememberRevealSeenState()
 

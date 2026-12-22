@@ -230,6 +230,8 @@ class App : Application(), SingletonImageLoader.Factory {
 
     // one shared datastore collector replaces nine separate background coroutines watching the same preferences flow
     private fun observeSettingsChanges() {
+        AppProxy.takeOverDefaults()
+        if (isMainProcess(this)) com.mochyy.mochymusic.utils.ProxyHub.start(this, applicationScope)
         applicationScope.launch(Dispatchers.IO) {
             var initialized = false
             var lastOffline: Boolean? = null
@@ -332,7 +334,7 @@ class App : Application(), SingletonImageLoader.Factory {
                 val proxyConfig = AppProxy.configFrom(prefs)
                 if (!initialized || proxyConfig != lastProxy) {
                     lastProxy = proxyConfig
-                    if (AppProxy.apply(proxyConfig) && CatalogBackend.cookie == null) CatalogBackend.clearGuestSession()
+                    AppProxy.apply(proxyConfig)
                 }
 
                 val ipVersion = prefs[IpVersionKey]

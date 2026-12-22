@@ -137,6 +137,18 @@ val ProxyUrlKey = stringPreferencesKey("proxyUrl")
 val ProxyTypeKey = stringPreferencesKey("proxyType")
 val ProxyUsernameKey = stringPreferencesKey("proxyUsername")
 val ProxyPasswordKey = stringPreferencesKey("proxyPassword")
+/** every saved proxy with its login, sealed like the password; the keys above always hold the one in use */
+val ProxyListKey = stringPreferencesKey("proxyList")
+val ProxyActiveKey = stringPreferencesKey("proxyActive")
+/** another saved proxy takes over when the one in use stops answering */
+val ProxyFailoverKey = booleanPreferencesKey("proxyFailover")
+/** with none answering, go straight out until one does */
+val ProxyDirectWhenDownKey = booleanPreferencesKey("proxyDirectWhenDown")
+/** covers load straight, which saves the proxy's data */
+val ProxyCoversDirectKey = booleanPreferencesKey("proxyCoversDirect")
+/** this month's limit in GB, 0 for none */
+val ProxyLimitGbKey = intPreferencesKey("proxyLimitGb")
+val ProxyStopAtLimitKey = booleanPreferencesKey("proxyStopAtLimit")
 val YtmSyncKey = booleanPreferencesKey("ytmSync")
 val SelectedYtmPlaylistsKey = stringPreferencesKey("selectedYtmPlaylists")
 

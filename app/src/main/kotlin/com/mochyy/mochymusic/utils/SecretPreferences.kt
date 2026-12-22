@@ -19,6 +19,7 @@ import com.mochyy.mochymusic.constants.ListenBrainzTokenKey
 import com.mochyy.mochymusic.constants.MonochromePlaybackApiTokenKey
 import com.mochyy.mochymusic.constants.MonochromeTurnstileJwtKey
 import com.mochyy.mochymusic.constants.OpenRouterApiKey
+import com.mochyy.mochymusic.constants.ProxyListKey
 import com.mochyy.mochymusic.constants.ProxyPasswordKey
 import com.mochyy.mochymusic.constants.TurnstileBypassTokenKey
 import com.mochyy.mochymusic.constants.VisitorDataKey
@@ -102,6 +103,7 @@ class SecretPreferences(private val raw: DataStore<Preferences>) : DataStore<Pre
             MonochromeTurnstileJwtKey,
             TurnstileBypassTokenKey,
             ProxyPasswordKey,
+            ProxyListKey,
         )
 
         private fun registerGuard(plain: Preferences) {

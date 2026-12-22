@@ -308,6 +308,7 @@ fun AutoPlaylistScreen(
     val featuredArtists = content?.featuredArtists.orEmpty()
 
     val state = rememberLazyListState()
+    com.mochyy.mochymusic.ui.component.RingFollows(state)
     // each new search shows its matches from the first, not from wherever the last one was scrolled (#128)
     LaunchedEffect(query.text) {
         if (isSearching) state.scrollToItem(0)

@@ -237,6 +237,7 @@ fun ArtistScreen(
         similar = stringResource(R.string.artist_similar),
     )
     val lazyListState = rememberLazyListState()
+    com.mochyy.mochymusic.ui.component.RingFollows(lazyListState)
     val revealSeen = rememberRevealSeenState()
     // on its side the banner is the whole screen, the name block sitting at its foot just over the bottom bar
     val landscape = com.mochyy.mochymusic.ui.utils.isLandscapeLayout()

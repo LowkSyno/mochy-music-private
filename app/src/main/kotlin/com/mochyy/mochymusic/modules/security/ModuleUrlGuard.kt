@@ -219,12 +219,20 @@ internal object ModuleUrlGuard {
             if (resolved.isEmpty() || !resolved.all { it.isLoopbackAddress }) throw UnknownHostException("lol blocked address for $hostname")
             return@Dns resolved
         }
+        // the person's own proxy, which can be a box at home: the only name looked up here for a request that goes through it
+        if (hostname == com.mochyy.mochymusic.utils.AppProxy.current?.address?.hostString) return@Dns Dns.SYSTEM.lookup(hostname)
         if (!isSafeHostName(hostname, reach = reach)) throw UnknownHostException("lol blocked host: $hostname")
         val resolved = Dns.SYSTEM.lookup(hostname)
         if (resolved.isEmpty() || resolved.any { isBlockedAddress(it, reach) }) {
             throw UnknownHostException("lol blocked address for $hostname")
         }
         resolved
+    }
+
+    private fun pointsInside(host: String, reach: Reach): Boolean {
+        if (reach is Reach.ThisPhone && isLoopbackName(host)) return false
+        // a name this network can't look up at all is what a proxy is for
+        return runCatching { Dns.SYSTEM.lookup(host) }.getOrDefault(emptyList()).any { isBlockedAddress(it, reach) }
     }
 
     fun buildSandboxedClient(base: OkHttpClient): OkHttpClient = base.newBuilder()
@@ -308,6 +316,8 @@ internal object ModuleUrlGuard {
                 ModuleTraffic.record(moduleId, parsed.host, 403)
                 return lolResponse()
             }
+            // through a proxy the name is looked up over there, so the check on where it points has to happen here
+            if (com.mochyy.mochymusic.utils.AppProxy.current != null && pointsInside(parsed.host, reach)) return lolResponse()
             if (ModuleTraffic.cooling(moduleId, parsed.host)) return HttpResponse(429, ByteArray(0), emptyMap())
 
             val bodiless = currentMethod == "GET" || currentMethod == "HEAD"

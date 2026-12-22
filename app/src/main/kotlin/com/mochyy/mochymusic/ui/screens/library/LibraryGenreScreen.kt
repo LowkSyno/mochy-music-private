@@ -60,6 +60,7 @@ fun LibraryGenreScreen(navController: NavController) {
     val title = viewModel.name
     var query by remember { mutableStateOf(TextFieldValue()) }
     val listState = rememberLazyListState()
+    com.mochyy.mochymusic.ui.component.RingFollows(listState)
     val totalSeconds = remember(songs) { songs.sumOf { it.song.duration.coerceAtLeast(0) } }
     val shown = remember(songs, query.text) {
         val q = query.text.trim()

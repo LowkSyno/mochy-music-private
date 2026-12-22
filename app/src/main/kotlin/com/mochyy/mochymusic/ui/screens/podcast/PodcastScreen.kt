@@ -153,6 +153,7 @@ fun PodcastScreen(
     val show = page?.show?.copy(id = showId)
     val tints = rememberCoverTints(show?.thumbnail)
     val listState = rememberLazyListState()
+    com.mochyy.mochymusic.ui.component.RingFollows(listState)
 
     LaunchedEffect(listState, continuation) {
         snapshotFlow {

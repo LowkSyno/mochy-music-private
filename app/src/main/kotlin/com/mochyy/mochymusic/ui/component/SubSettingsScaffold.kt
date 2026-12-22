@@ -116,6 +116,7 @@ fun SubSettingsScaffold(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val scrollState = rememberScrollState()
+    com.mochyy.mochymusic.ui.component.RingFollows(scrollState)
     val glassState = remember { GlassState() }
     val obscured = com.mochyy.mochymusic.LocalAppContentObscured.current
 
@@ -175,6 +176,7 @@ fun LazySubSettingsScaffold(
     content: LazyListScope.() -> Unit,
 ) {
     val listState = rememberLazyListState()
+    com.mochyy.mochymusic.ui.component.RingFollows(listState)
     val glassState = remember { GlassState() }
     val obscured = com.mochyy.mochymusic.LocalAppContentObscured.current
     val collapse = com.mochyy.mochymusic.ui.screens.search.rememberCollapseProgress(listState)

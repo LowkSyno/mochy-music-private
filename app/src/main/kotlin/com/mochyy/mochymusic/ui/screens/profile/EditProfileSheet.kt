@@ -349,7 +349,7 @@ private fun ProfileStudio(currentName: String, currentPhoto: Any?, profileId: St
                             Text("Pick a finish, it changes on the card above right away", color = Onb.Muted, fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp))
                             CardFinishPicker()
                         }
-                        StudioTab.Showcase -> ShowcaseEditor()
+                        StudioTab.Showcase -> ShowcaseEditor(shownName)
                         StudioTab.Account -> {
                             StudioGroup(stringResource(R.string.profile_username_label), null) {
                                 OnbTextField(value = name, onValueChange = { name = it.take(32) }, placeholder = stringResource(R.string.profile_username_placeholder))

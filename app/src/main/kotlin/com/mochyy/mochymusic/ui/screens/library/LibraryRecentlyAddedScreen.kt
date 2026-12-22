@@ -141,6 +141,7 @@ fun LibraryRecentlyAddedScreen(
 
     var query by remember { mutableStateOf(TextFieldValue()) }
     val listState = rememberLazyListState()
+    com.mochyy.mochymusic.ui.component.RingFollows(listState)
     val rows by produceState<List<AddedRow>?>(null, songs, query.text) {
         value = withContext(Dispatchers.Default) { addedRows(songs, query.text, resources) }
     }

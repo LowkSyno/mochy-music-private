@@ -2,6 +2,7 @@
 
 package com.mochyy.mochymusic.modules
 
+import com.mochyy.mochymusic.utils.followAppProxy
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
@@ -191,6 +192,8 @@ class ModuleRegistry @Inject constructor(
         OkHttpClient.Builder()
             .dispatcher(com.mochyy.mochymusic.utils.AppProxy.dispatcher)
             .connectionPool(com.mochyy.mochymusic.utils.AppProxy.connectionPool)
+            // the module api promises mochy's own proxy
+            .followAppProxy()
             .connectTimeout(12, TimeUnit.SECONDS)
             .readTimeout(20, TimeUnit.SECONDS)
             .build()

@@ -4,15 +4,19 @@
  */
 package com.mochyy.mochymusic.ui.screens.profile
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -20,10 +24,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -31,15 +34,18 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -63,6 +69,11 @@ import com.mochyy.mochymusic.social.Social
 import com.mochyy.mochymusic.social.SocialBadgeKey
 import com.mochyy.mochymusic.social.SocialShowcaseKey
 import com.mochyy.mochymusic.social.StyledName
+import com.mochyy.mochymusic.ui.component.HapticCue
+import com.mochyy.mochymusic.ui.component.LocalMochyHaptics
+import com.mochyy.mochymusic.ui.component.RemoteFocus
+import com.mochyy.mochymusic.ui.component.TopToaster
+import com.mochyy.mochymusic.ui.component.pressBounce
 import com.mochyy.mochymusic.ui.screens.recap.RecapSnippetPlayer
 import com.mochyy.mochymusic.ui.screens.setup.onboarding.OnbTextField
 import com.mochyy.mochymusic.ui.theme.CircleShape
@@ -74,7 +85,6 @@ import kotlinx.coroutines.withContext
 
 private val Muted = Color.White.copy(alpha = 0.6f)
 
-private fun Modifier.graphicsLayerAlpha(a: Float) = this.alpha(a)
 private val Tile = Color.White.copy(alpha = 0.07f)
 private val Label = androidx.compose.ui.text.TextStyle(
     fontSize = 11.sp,
@@ -83,13 +93,13 @@ private val Label = androidx.compose.ui.text.TextStyle(
     color = Color.White.copy(alpha = 0.55f),
 )
 
-/** your numbers for achievements, read from this phone's history */
+/** your numbers for achievements, read from this phone's history; null until they're read */
 @Composable
-internal fun rememberProfileStats(curated: Boolean): ProfileStats {
+internal fun rememberProfileStats(curated: Boolean): ProfileStats? {
     val database = LocalDatabase.current
     val (badge) = rememberPreference(SocialBadgeKey, "")
     val friendList by Social.friends.collectAsState()
-    val stats by produceState(ProfileStats(), database, badge, friendList.size, curated) {
+    val stats by produceState<ProfileStats?>(null, database, badge, friendList.size, curated) {
         value = withContext(Dispatchers.IO) {
             runCatching {
                 val now = System.currentTimeMillis()
@@ -129,168 +139,348 @@ internal fun TitleChip(achievement: com.mochyy.mochymusic.social.Achievement, mo
 
 // ---- the editor tab ------------------------------------------------------------------------------------------------
 
-/** the Showcase tab in edit profile: badges, name style, profile song, favorites and a bio */
+private enum class ShowcasePart(val label: String, val icon: Int) {
+    Favorites("Favorites", R.drawable.heart),
+    Song("Profile song", R.drawable.music_note),
+    Trophies("Trophies", R.drawable.crown),
+    Name("Name", R.drawable.sparks),
+    Bio("Bio", R.drawable.edit),
+}
+
+/** the Showcase tab in edit profile: a live preview, then one part at a time instead of one long list */
 @Composable
-internal fun ShowcaseEditor() {
-    val database = LocalDatabase.current
+internal fun ShowcaseEditor(name: String = "You") {
     var wire by rememberPreference(SocialShowcaseKey, "")
     val showcase = remember(wire) { Showcase.decode(wire) ?: Showcase() }
     val curated = showcase.favorites.size >= 5 && showcase.anthem != null
     val stats = rememberProfileStats(curated)
-    val earned = remember(stats) { Achievements.earned(stats) }
+    // until the numbers are in, what you had stands: starting from zero sent friends an empty case each time this opened
+    val earned = remember(stats, showcase.badges) { stats?.let(Achievements::earned) ?: showcase.badges }
     fun save(next: Showcase) {
         wire = next.copy(badges = earned).encode()
     }
     // keep the earned badges current so friends see new ones without you touching anything
     LaunchedEffect(earned) { if (earned != showcase.badges) save(showcase) }
 
-    val top by produceState(emptyList<ShowcaseSong>(), database) {
+    var part by remember { mutableStateOf(ShowcasePart.Favorites) }
+    val haptics = LocalMochyHaptics.current
+    Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        ShowcasePreview(name, showcase)
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ShowcasePart.entries.forEach { p ->
+                val on = p == part
+                Row(
+                    Modifier
+                        .height(42.dp)
+                        .clip(CircleShape)
+                        .background(if (on) Color.White else Tile)
+                        .clickable {
+                            haptics.play(HapticCue.TICK)
+                            part = p
+                        }
+                        .padding(horizontal = 15.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val ink = if (on) Color.Black else Color.White
+                    Icon(painterResource(p.icon), contentDescription = null, tint = ink, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(7.dp))
+                    Text(p.label, color = ink, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                }
+            }
+        }
+        when (part) {
+            ShowcasePart.Favorites -> FavoritesPart(showcase, ::save)
+            ShowcasePart.Song -> SongPart(showcase, ::save)
+            ShowcasePart.Trophies -> TrophiesPart(showcase, earned, stats ?: ProfileStats(), ::save)
+            ShowcasePart.Name -> NamePart(name, showcase, earned, ::save)
+            ShowcasePart.Bio -> BioPart(showcase, ::save)
+        }
+    }
+}
+
+/** what friends get to see, changing as you change it */
+@Composable
+private fun ShowcasePreview(name: String, showcase: Showcase) {
+    val style = NameStyle.of(showcase.nameStyle)
+    val glow = if (style == NameStyle.CLASSIC) listOf(Color(0xFF6A5CFF), Color(0xFF00B8FF)) else style.colors
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(28.dp))
+            .background(Color(0xFF101014))
+            .background(Brush.linearGradient(listOf(glow[0].copy(alpha = 0.34f), glow[1].copy(alpha = 0.1f), Color.Transparent)))
+            .border(1.dp, Color.White.copy(alpha = 0.1f), RoundedCornerShape(28.dp))
+            .padding(18.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text("HOW FRIENDS SEE IT", style = Label.copy(fontSize = 10.sp))
+        if (showcase.favorites.isNotEmpty()) {
+            Box(Modifier.fillMaxWidth().height(132.dp)) { CoverFan(showcase.favorites) }
+        } else Spacer(Modifier.height(14.dp))
+        StyledName(name, style, fontSize = 30.sp)
+        showcase.pinned.firstOrNull()?.let { Achievements.byId(it) }?.let { TitleChip(it, Modifier.padding(top = 6.dp)) }
+        showcase.bio?.let { Text(it, color = Color.White.copy(alpha = 0.75f), fontSize = 13.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 8.dp)) }
+        showcase.anthem?.let {
+            Row(
+                Modifier.padding(top = 12.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.1f)).padding(start = 5.dp, end = 13.dp, top = 5.dp, bottom = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                AsyncImage(it.art, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.size(26.dp).clip(CircleShape).background(Tile))
+                Spacer(Modifier.width(8.dp))
+                Icon(painterResource(R.drawable.music_note), contentDescription = null, tint = Color.White, modifier = Modifier.size(13.dp))
+                Spacer(Modifier.width(4.dp))
+                Text(it.title, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        val best = showcase.badges.mapNotNull { Achievements.byId(it) }.sortedByDescending { it.tier.ordinal }.take(6)
+        if (best.isNotEmpty()) Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            best.forEach { Medallion(it, true, size = 34.dp) }
+        }
+    }
+}
+
+@Composable
+private fun PartTitle(title: String, note: String) {
+    Column(Modifier.padding(start = 4.dp)) {
+        Text(title, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Black, letterSpacing = (-0.5).sp)
+        Text(note, color = Muted, fontSize = 13.sp)
+    }
+}
+
+/** ten spots in your order: tap one to move it or take it out, and pick more below */
+@Composable
+private fun FavoritesPart(showcase: Showcase, save: (Showcase) -> Unit) {
+    val songs = showcase.favorites
+    val haptics = LocalMochyHaptics.current
+    var picked by remember { mutableStateOf<String?>(null) }
+    val at = songs.indexOfFirst { it.id == picked }
+    fun move(by: Int) {
+        val to = at + by
+        if (at < 0 || to !in songs.indices) return
+        haptics.play(HapticCue.TICK)
+        save(showcase.copy(favorites = songs.toMutableList().apply { add(to, removeAt(at)) }))
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        PartTitle("Favorites", "Your top ${Showcase.MAX_FAVORITES}, number one shows the biggest")
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            (0 until Showcase.MAX_FAVORITES).chunked(5).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    row.forEach { i -> Spot(i, songs.getOrNull(i), i == at) { picked = if (it == picked) null else it } }
+                }
+            }
+        }
+        AnimatedVisibility(at >= 0) {
+            val song = songs.getOrNull(at) ?: return@AnimatedVisibility
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Tile).padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("${at + 1}. ${song.title}", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(song.artist, color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                RoundTool(R.drawable.arrow_back, "Move up", at > 0) { move(-1) }
+                RoundTool(R.drawable.arrow_forward, "Move down", at < songs.lastIndex) { move(1) }
+                RoundTool(R.drawable.close, "Take out", true) {
+                    haptics.play(HapticCue.TICK)
+                    picked = null
+                    save(showcase.copy(favorites = songs - song))
+                }
+            }
+        }
+        SongPicker(chosen = { id -> songs.any { it.id == id } }) { song ->
+            when {
+                songs.any { it.id == song.id } -> save(showcase.copy(favorites = songs.filterNot { it.id == song.id }))
+                songs.size >= Showcase.MAX_FAVORITES -> TopToaster.show("That's all ${Showcase.MAX_FAVORITES}, take one out first", iconRes = R.drawable.heart)
+                else -> save(showcase.copy(favorites = songs + song))
+            }
+        }
+    }
+}
+
+@Composable
+private fun RowScope.Spot(index: Int, song: ShowcaseSong?, on: Boolean, onPick: (String) -> Unit) {
+    val shape = RoundedCornerShape(16.dp)
+    Box(
+        Modifier
+            .weight(1f)
+            .aspectRatio(1f)
+            .clip(shape)
+            .background(Tile)
+            .then(if (on) Modifier.border(2.5.dp, Color.White, shape) else Modifier)
+            .clickable(enabled = song != null) { song?.let { onPick(it.id) } },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (song == null) {
+            Text("${index + 1}", color = Color.White.copy(alpha = 0.25f), fontSize = 20.sp, fontWeight = FontWeight.Black)
+        } else {
+            AsyncImage(song.art, contentDescription = song.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.65f)))))
+            Text("${index + 1}", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Black, modifier = Modifier.align(Alignment.BottomStart).padding(start = 7.dp, bottom = 3.dp))
+        }
+    }
+}
+
+@Composable
+private fun RoundTool(icon: Int, label: String, enabled: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier.size(44.dp).clip(CircleShape).clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { Icon(painterResource(icon), contentDescription = label, tint = Color.White.copy(alpha = if (enabled) 1f else 0.25f), modifier = Modifier.size(19.dp)) }
+}
+
+/** your top songs as covers, or anything in your library that matches what you type */
+@Composable
+private fun SongPicker(chosen: (String) -> Boolean, onPick: (ShowcaseSong) -> Unit) {
+    val database = LocalDatabase.current
+    val haptics = LocalMochyHaptics.current
+    var query by remember { mutableStateOf("") }
+    val found by produceState<List<ShowcaseSong>?>(null, database, query.trim()) {
+        val text = query.trim()
+        if (text.isNotEmpty()) delay(200)
         value = withContext(Dispatchers.IO) {
             runCatching {
-                database.mostPlayedSongs(fromTimeStamp = 0L, limit = 40).first().map {
+                (if (text.isEmpty()) database.mostPlayedSongs(fromTimeStamp = 0L, limit = 30) else database.searchSongs(text, 30)).first().map {
                     ShowcaseSong(it.id, it.title, it.artists.joinToString(", ") { a -> a.name }, it.thumbnailUrl)
                 }
             }.getOrDefault(emptyList())
         }
     }
-
-    Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
-        // achievements
-        Column {
-            Text("ACHIEVEMENTS · ${earned.size}/${Achievements.all.size}", style = Label, modifier = Modifier.padding(start = 4.dp, bottom = 10.dp))
-            AchievementGrid(earned.toSet(), stats)
-        }
-
-        // title
-        Column {
-            Text("TITLE", style = Label, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp))
-            Text("Shows under your name. Pick any achievement you've earned", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp, bottom = 10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.horizontalScroll(rememberScrollState())) {
-                Chip("None", showcase.pinned.isEmpty()) { save(showcase.copy(pinned = emptyList())) }
-                earned.mapNotNull { Achievements.byId(it) }.forEach { a ->
-                    val on = showcase.pinned.firstOrNull() == a.id
-                    Box(Modifier.clip(CircleShape).clickable { save(showcase.copy(pinned = listOf(a.id))) }.graphicsLayerAlpha(if (on) 1f else 0.55f)) {
-                        TitleChip(a)
-                    }
-                }
-            }
-        }
-
-        // name style
-        Column {
-            Text("NAME STYLE", style = Label, modifier = Modifier.padding(start = 4.dp, bottom = 10.dp))
-            val picked = NameStyle.of(showcase.nameStyle)
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                NameStyle.entries.forEach { style ->
-                    val open = style.unlocked(earned)
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(Tile)
-                            .then(if (style == picked) Modifier.border(1.5.dp, Color.White.copy(alpha = 0.7f), RoundedCornerShape(16.dp)) else Modifier)
-                            .clickable(enabled = open) { save(showcase.copy(nameStyle = style.name)) }
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        OnbTextField(value = query, onValueChange = { query = it }, placeholder = "Search your library")
+        Text(if (query.isBlank()) "YOUR TOP SONGS" else "IN YOUR LIBRARY", style = Label, modifier = Modifier.padding(start = 4.dp))
+        val songs = found ?: return@Column
+        if (songs.isEmpty()) Text(if (query.isBlank()) "Play some songs first and they'll show up here" else "Nothing in your library matches that", color = Muted, fontSize = 14.sp, modifier = Modifier.padding(start = 4.dp))
+        songs.chunked(3).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                row.forEach { song ->
+                    val on = chosen(song.id)
+                    val press = remember { MutableInteractionSource() }
+                    Column(
+                        Modifier.weight(1f).pressBounce(press, pressedScale = 0.95f).selectable(on, interactionSource = press, indication = RemoteFocus) {
+                            haptics.play(if (on) HapticCue.TICK else HapticCue.CONFIRM)
+                            onPick(song)
+                        },
                     ) {
-                        Column(Modifier.weight(1f)) {
-                            StyledName(style.label, if (open) style else NameStyle.CLASSIC, fontSize = 20.sp)
-                            if (!open) {
-                                val need = style.unlock?.let { Achievements.byId(it) }
-                                Text("Unlock: ${need?.how ?: "?"}", color = Muted, fontSize = 12.sp)
+                        val shape = RoundedCornerShape(18.dp)
+                        Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(shape).background(Tile).then(if (on) Modifier.border(2.5.dp, Color.White, shape) else Modifier)) {
+                            AsyncImage(song.art, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().alpha(if (on) 0.55f else 1f))
+                            if (on) Box(Modifier.align(Alignment.Center).size(34.dp).clip(CircleShape).background(Color.White), contentAlignment = Alignment.Center) {
+                                Icon(painterResource(R.drawable.check), contentDescription = null, tint = Color.Black, modifier = Modifier.size(19.dp))
                             }
                         }
-                        Icon(
-                            painterResource(if (!open) R.drawable.lock else if (style == picked) R.drawable.check else R.drawable.add),
-                            contentDescription = null,
-                            tint = if (open) Color.White else Muted,
-                            modifier = Modifier.size(18.dp),
-                        )
+                        Text(song.title, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp, start = 2.dp))
+                        Text(song.artist, color = Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 2.dp))
                     }
                 }
+                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
+    }
+}
 
-        // profile song
-        Column {
-            Text("PROFILE SONG", style = Label, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp))
-            Text("Plays a short clip when friends open your profile", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp, bottom = 10.dp))
-            val anthem = showcase.anthem
-            if (anthem != null) {
-                SongRow(anthem, trailing = R.drawable.close) { save(showcase.copy(anthem = null)) }
-                Spacer(Modifier.height(10.dp))
-                var start by remember(anthem.id) { mutableFloatStateOf(showcase.anthemStart.toFloat()) }
-                Text("Starts at ${start.toInt() / 60}:${(start.toInt() % 60).toString().padStart(2, '0')}", color = Color.White, fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp))
-                Slider(
-                    value = start,
-                    onValueChange = { start = it },
-                    onValueChangeFinished = { save(showcase.copy(anthemStart = start.toInt())) },
-                    valueRange = 0f..240f,
-                    colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Color.White, inactiveTrackColor = Color.White.copy(alpha = 0.2f)),
-                )
+@Composable
+private fun SongPart(showcase: Showcase, save: (Showcase) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        PartTitle("Profile song", "Plays a short clip when friends open your profile")
+        val anthem = showcase.anthem
+        if (anthem != null) {
+            AnthemClip(anthem, showcase.anthemStart, showcase.anthemLength, "${anthem.id}${showcase.anthemStart}/${showcase.anthemLength}", autoPlay = false, note = "Tap to hear the clip")
+            var start by remember(anthem.id, showcase.anthemStart) { mutableIntStateOf(showcase.anthemStart) }
+            ClipRuler(start, showcase.anthemLength, max = 240, onMove = { start = it }, onDone = { if (start != showcase.anthemStart) save(showcase.copy(anthemStart = start)) })
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+                listOf(10, 15, 20, 30).forEach { len ->
+                    Chip("${len}s", showcase.anthemLength == len) { save(showcase.copy(anthemLength = len)) }
+                }
+                Chip("Take it off", false) { save(showcase.copy(anthem = null)) }
+            }
+        }
+        SongPicker(chosen = { it == anthem?.id }) { song -> if (song.id != anthem?.id) save(showcase.copy(anthem = song)) }
+    }
+}
+
+@Composable
+private fun TrophiesPart(showcase: Showcase, earned: List<String>, stats: ProfileStats, save: (Showcase) -> Unit) {
+    val haptics = LocalMochyHaptics.current
+    val title = showcase.pinned.firstOrNull()
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        PartTitle("Trophies", "${earned.size} of ${Achievements.all.size} earned. Wear one as the title under your name")
+        TrophyCase(earned.toSet(), stats, start = title) { a ->
+            val on = a.id == title
+            Chip(if (on) "Wearing it" else "Wear as title", on) {
+                haptics.play(HapticCue.CONFIRM)
+                save(showcase.copy(pinned = if (on) emptyList() else listOf(a.id)))
+            }
+        }
+    }
+}
+
+/** your own name in every style, two to a row */
+@Composable
+private fun NamePart(name: String, showcase: Showcase, earned: List<String>, save: (Showcase) -> Unit) {
+    val haptics = LocalMochyHaptics.current
+    val picked = NameStyle.of(showcase.nameStyle)
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        PartTitle("Name style", "Each one comes with a trophy")
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            NameStyle.entries.chunked(2).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(10, 15, 20, 30).forEach { len ->
-                        Chip("${len}s", showcase.anthemLength == len) { save(showcase.copy(anthemLength = len)) }
-                    }
-                }
-                Spacer(Modifier.height(10.dp))
-                AnthemPreview(showcase)
-            } else {
-                Text("Pick one from your top songs below 👇", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp))
-            }
-        }
-
-        // favorites
-        Column {
-            Text("FAVORITES · ${showcase.favorites.size}/${Showcase.MAX_FAVORITES}", style = Label, modifier = Modifier.padding(start = 4.dp, bottom = 10.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                showcase.favorites.forEach { song ->
-                    SongRow(song, trailing = R.drawable.close) { save(showcase.copy(favorites = showcase.favorites - song)) }
-                }
-            }
-        }
-
-        // bio
-        Column {
-            Text("BIO", style = Label, modifier = Modifier.padding(start = 4.dp, bottom = 10.dp))
-            var bio by remember { mutableStateOf(showcase.bio.orEmpty()) }
-            LaunchedEffect(bio) {
-                delay(800)
-                if (bio.trim() != showcase.bio.orEmpty()) save(showcase.copy(bio = bio))
-            }
-            OnbTextField(value = bio, onValueChange = { bio = it.take(120) }, placeholder = "A line about you")
-        }
-
-        // picker
-        if (top.isNotEmpty()) Column {
-            Text("YOUR TOP SONGS", style = Label, modifier = Modifier.padding(start = 4.dp, bottom = 10.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                top.forEach { song ->
-                    val isFav = showcase.favorites.any { it.id == song.id }
-                    val isAnthem = showcase.anthem?.id == song.id
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.weight(1f)) {
-                            SongRow(song, trailing = if (isFav) R.drawable.check else R.drawable.add) {
-                                val next = if (isFav) showcase.favorites.filterNot { it.id == song.id }
-                                else (showcase.favorites + song).take(Showcase.MAX_FAVORITES)
-                                save(showcase.copy(favorites = next))
+                    row.forEach { style ->
+                        val open = style.unlocked(earned)
+                        val on = style == picked
+                        val shape = RoundedCornerShape(20.dp)
+                        Column(
+                            Modifier
+                                .weight(1f)
+                                .height(98.dp)
+                                .clip(shape)
+                                .background(Tile)
+                                .then(if (on) Modifier.border(2.dp, Color.White, shape) else Modifier)
+                                .selectable(on, enabled = open) {
+                                    haptics.play(HapticCue.CONFIRM)
+                                    save(showcase.copy(nameStyle = style.name))
+                                }
+                                .padding(13.dp),
+                        ) {
+                            StyledName(name, style, fontSize = 21.sp, modifier = Modifier.alpha(if (open) 1f else 0.4f))
+                            Spacer(Modifier.weight(1f))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (!open || on) {
+                                    Icon(painterResource(if (on) R.drawable.check else R.drawable.lock), contentDescription = null, tint = if (on) Color.White else Muted, modifier = Modifier.size(13.dp))
+                                    Spacer(Modifier.width(5.dp))
+                                }
+                                Text(
+                                    if (open) style.label else style.unlock?.let { Achievements.byId(it) }?.how ?: style.label,
+                                    color = if (open) Color.White else Muted, fontSize = 12.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                )
                             }
                         }
-                        Spacer(Modifier.width(6.dp))
-                        Box(
-                            Modifier
-                                .size(40.dp)
-                                .clip(CircleShape)
-                                .background(if (isAnthem) Color.White else Tile)
-                                .clickable { save(showcase.copy(anthem = song)) },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(painterResource(R.drawable.music_note), contentDescription = "Set as profile song", tint = if (isAnthem) Color.Black else Color.White, modifier = Modifier.size(18.dp))
-                        }
                     }
+                    if (row.size == 1) Spacer(Modifier.weight(1f))
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun BioPart(showcase: Showcase, save: (Showcase) -> Unit) {
+    var bio by remember { mutableStateOf(showcase.bio.orEmpty()) }
+    val now by rememberUpdatedState(showcase)
+    val keep by rememberUpdatedState(save)
+    fun store() {
+        if (bio.trim() != now.bio.orEmpty()) keep(now.copy(bio = bio))
+    }
+    LaunchedEffect(bio) {
+        delay(800)
+        store()
+    }
+    // leaving before the wait is over still keeps what you typed
+    DisposableEffect(Unit) { onDispose { store() } }
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        PartTitle("Bio", "A line under your name")
+        OnbTextField(value = bio, onValueChange = { bio = it.take(120) }, placeholder = "A line about you")
+        Text("${bio.length}/120", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(start = 4.dp))
     }
 }
 
@@ -300,84 +490,40 @@ private fun Chip(text: String, on: Boolean, onClick: () -> Unit) {
         text,
         color = if (on) Color.Black else Color.White,
         fontSize = 13.sp,
-        fontWeight = FontWeight.SemiBold,
+        fontWeight = FontWeight.Bold,
+        maxLines = 1,
         modifier = Modifier
             .clip(CircleShape)
-            .background(if (on) Color.White else Tile)
+            .background(if (on) Color.White else Color.White.copy(alpha = 0.12f))
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 7.dp),
+            .padding(horizontal = 15.dp, vertical = 9.dp),
     )
-}
-
-@Composable
-private fun SongRow(song: ShowcaseSong, trailing: Int? = null, onClick: () -> Unit) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(Tile)
-            .clickable(onClick = onClick)
-            .padding(8.dp),
-    ) {
-        AsyncImage(
-            model = song.art,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.size(42.dp).clip(RoundedCornerShape(9.dp)).background(Tile),
-        )
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Text(song.title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (song.artist.isNotBlank()) Text(song.artist, color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        if (trailing != null) Icon(painterResource(trailing), contentDescription = null, tint = Color.White, modifier = Modifier.padding(horizontal = 6.dp).size(18.dp))
-    }
-}
-
-/** every achievement as a medal, earned ones shining, the rest locked with a progress bar */
-@Composable
-internal fun AchievementGrid(earned: Set<String>, stats: ProfileStats?, only: List<String>? = null) {
-    val list = only?.mapNotNull { Achievements.byId(it) } ?: Achievements.all
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        list.chunked(4).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                row.forEach { a ->
-                    val got = a.id in earned
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
-                        Medallion(a, got, size = 58.dp)
-                        Text(a.title, color = if (got) Color.White else Muted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp))
-                        if (!got && stats != null) {
-                            Box(Modifier.padding(top = 4.dp).width(44.dp).height(3.dp).clip(CircleShape).background(Tile)) {
-                                Box(Modifier.fillMaxWidth(a.progress(stats)).height(3.dp).background(a.tier.colors[1]))
-                            }
-                        } else {
-                            Text(a.tier.label, color = a.tier.colors[1], fontSize = 10.sp)
-                        }
-                    }
-                }
-                repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
-            }
-        }
-    }
 }
 
 // ---- the friend profile --------------------------------------------------------------------------------------------
 
-/** favorites and badges on a friend's profile */
+/** favorites and trophies on a friend's profile */
 @Composable
 internal fun ShowcaseSections(showcase: Showcase, owner: String, onPlay: (List<ShowcaseSong>, Int) -> Unit) {
-    if (showcase.badges.isNotEmpty()) {
-        Text("${owner.uppercase()}'S ACHIEVEMENTS", style = Label, modifier = Modifier.padding(start = 14.dp, top = 18.dp, bottom = 10.dp))
-        Box(Modifier.padding(horizontal = 8.dp)) { AchievementGrid(showcase.badges.toSet(), null, only = showcase.badges) }
-    }
-    if (showcase.favorites.isNotEmpty()) {
-        Text("${owner.uppercase()}'S FAVORITES", style = Label, modifier = Modifier.padding(start = 14.dp, top = 18.dp, bottom = 10.dp))
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(horizontal = 6.dp)) {
-            showcase.favorites.forEachIndexed { i, song ->
-                SongRow(song, trailing = R.drawable.play) { onPlay(showcase.favorites, i) }
+    val songs = showcase.favorites
+    if (songs.isNotEmpty()) {
+        Row(Modifier.fillMaxWidth().padding(start = 10.dp, top = 24.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("$owner's favorites", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Black, letterSpacing = (-0.5).sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(if (songs.size == 1) "The one song" else "${songs.size} songs, in order", color = Muted, fontSize = 13.sp)
             }
+            Spacer(Modifier.width(10.dp))
+            Chip("Play all", true) { onPlay(songs, 0) }
         }
+        FavoritesWall(songs) { onPlay(songs, it) }
+    }
+    val earned = showcase.badges.filter { Achievements.byId(it) != null }.toSet()
+    if (earned.isNotEmpty()) {
+        Column(Modifier.padding(start = 10.dp, top = 24.dp, bottom = 12.dp)) {
+            Text("$owner's trophies", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Black, letterSpacing = (-0.5).sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("${earned.size} of ${Achievements.all.size} earned", color = Muted, fontSize = 13.sp)
+        }
+        TrophyCase(earned, stats = null, start = showcase.pinned.firstOrNull())
     }
 }
 
@@ -415,60 +561,38 @@ internal fun AnthemPlayer(showcase: Showcase?, key: String) {
     AnthemClip(anthem, showcase.anthemStart, showcase.anthemLength, key, autoPlay = true)
 }
 
+/** the clip on its record: tap to stop it or to hear it again */
 @Composable
-private fun AnthemPreview(showcase: Showcase) {
-    val anthem = showcase.anthem ?: return
-    var playing by remember { mutableStateOf(false) }
-    if (playing) {
-        AnthemClip(anthem, showcase.anthemStart, showcase.anthemLength, "${anthem.id}${showcase.anthemStart}${showcase.anthemLength}", autoPlay = true, onDone = { playing = false })
-    } else {
-        Chip("Preview clip", false) { playing = true }
-    }
-}
-
-@Composable
-private fun AnthemClip(song: ShowcaseSong, startS: Int, lengthS: Int, key: String, autoPlay: Boolean, onDone: () -> Unit = {}) {
+private fun AnthemClip(song: ShowcaseSong, startS: Int, lengthS: Int, key: String, autoPlay: Boolean, note: String = "Profile song") {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val database = LocalDatabase.current
     val playerConnection = LocalPlayerConnection.current
     val songSource = remember(playerConnection) { playerConnection?.service?.shareDataSourceFactory() }
     val clip = remember(key) { RecapSnippetPlayer(context, scope, database, songSource) }
-    var muted by remember(key) { mutableStateOf(!autoPlay) }
-    var done by remember(key) { mutableStateOf(false) }
+    var playing by remember(key) { mutableStateOf(autoPlay) }
+    val progress = remember(key) { mutableFloatStateOf(0f) }
     DisposableEffect(clip) { onDispose { clip.release() } }
-    DisposableEffect(playerConnection, key, muted, done) {
+    DisposableEffect(playerConnection, key, playing) {
         val player = playerConnection?.player
-        val wasPlaying = !muted && !done && player?.isPlaying == true
-        if (!muted && !done) player?.pause()
+        val wasPlaying = playing && player?.isPlaying == true
+        if (playing) player?.pause()
         onDispose { if (wasPlaying) player.play() }
     }
-    LaunchedEffect(key, muted) {
-        if (muted || done) {
+    LaunchedEffect(key, playing) {
+        progress.floatValue = 0f
+        if (!playing) {
             clip.stop()
             return@LaunchedEffect
         }
         clip.play(song.id, startMs = startS * 1000L, fadeInMs = 900L)
-        delay(lengthS * 1000L)
+        repeat(100) {
+            delay(lengthS * 10L)
+            progress.floatValue = (it + 1) / 100f
+        }
         clip.stop(fadeOutMs = 1200L)
         delay(1200L)
-        done = true
-        onDone()
+        playing = false
     }
-    if (done) return
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .padding(top = 10.dp)
-            .clip(CircleShape)
-            .background(Color.White.copy(alpha = 0.1f))
-            .clickable { muted = !muted }
-            .padding(start = 6.dp, end = 14.dp, top = 6.dp, bottom = 6.dp),
-    ) {
-        AsyncImage(model = song.art, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.size(28.dp).clip(CircleShape))
-        Spacer(Modifier.width(8.dp))
-        Text("♪ ${song.title}", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-        Spacer(Modifier.width(8.dp))
-        Icon(painterResource(if (muted) R.drawable.volume_off else R.drawable.volume_up), contentDescription = if (muted) "Play" else "Mute", tint = Color.White, modifier = Modifier.size(18.dp))
-    }
+    RecordCard(song, note, playing, { progress.floatValue }, { playing = !playing }, Modifier.padding(top = if (autoPlay) 12.dp else 0.dp))
 }

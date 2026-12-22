@@ -810,7 +810,7 @@ class MainActivity : ComponentActivity() {
                         withPrevious = false,
                         // with the bar folded it slides down beside the round button, 8dp apart like they were stacked
                         fold = { if (chromeScrollCollapse.follows) chromeScrollCollapse.fold.value else 0f },
-                        foldStart = com.mochyy.mochymusic.ui.component.NavBarHeight + 8.dp,
+                        foldStart = com.mochyy.mochymusic.ui.component.FoldedNavSize + 8.dp,
                         foldDrop = MiniPlayerHeight + 8.dp,
                     )
                 }

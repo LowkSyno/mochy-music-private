@@ -214,6 +214,7 @@ fun FriendsScreen(navController: NavController, onClose: (() -> Unit)? = null) {
     }
 
     val listState = rememberLazyListState()
+    com.mochyy.mochymusic.ui.component.RingFollows(listState)
     val scope = rememberCoroutineScope()
     val friends by Social.friends.collectAsState()
     var openFriend by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }

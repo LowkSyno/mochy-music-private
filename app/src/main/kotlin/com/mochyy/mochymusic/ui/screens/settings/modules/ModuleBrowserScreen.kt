@@ -121,6 +121,7 @@ fun ModuleBrowserScreen(
     val act = rememberStoreAdd(viewModel, modules, navController)
     val open = remember(navController) { { module: FeedModule -> navController.navigate(moduleStoreRoute(module.id)) } }
     val list = rememberLazyListState()
+    com.mochyy.mochymusic.ui.component.RingFollows(list)
     // the top picks' row keeps its place here, so the glow knows which pick is in front
     val picks = rememberLazyListState()
     val glass = remember { GlassState() }

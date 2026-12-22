@@ -154,6 +154,7 @@ fun ArtistItemsScreen(
     val gridMode = isGrid ?: (kind == ItemsKind.Albums || kind == ItemsKind.Playlists || kind == ItemsKind.Artists)
 
     val lazyListState = rememberLazyListState()
+    com.mochyy.mochymusic.ui.component.RingFollows(lazyListState)
     val glide = rememberIndexGlide(lazyListState, landing = indexLandingUnderBar())
     val revealSeen = rememberRevealSeenState()
     val screenWidth = LocalConfiguration.current.screenWidthDp.dp

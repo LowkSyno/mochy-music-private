@@ -484,6 +484,7 @@ fun ProfileScreen(navController: NavController) {
     }
 
     val scrollState = rememberScrollState()
+    com.mochyy.mochymusic.ui.component.RingFollows(scrollState)
     val glassState = remember { GlassState() }
     val bottomBarInset = LocalPlayerAwareWindowInsets.current.asPaddingValues().calculateBottomPadding()
 

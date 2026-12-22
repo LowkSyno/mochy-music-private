@@ -170,7 +170,9 @@ fun SearchScreen(
     var active by rememberSaveable { mutableStateOf(false) }
 
     val browseListState = rememberLazyListState()
+    com.mochyy.mochymusic.ui.component.RingFollows(browseListState)
     val activeListState = rememberLazyListState()
+    com.mochyy.mochymusic.ui.component.RingFollows(activeListState)
     val glassState = remember { GlassState() }
 
     val collapse = rememberCollapseProgress(browseListState)

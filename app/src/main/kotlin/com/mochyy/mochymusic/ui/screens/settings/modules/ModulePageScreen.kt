@@ -313,6 +313,7 @@ internal fun ModulePage(
                 else -> insets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom).add(statusTop)
             }
             val listState = rememberLazyListState()
+            com.mochyy.mochymusic.ui.component.RingFollows(listState)
             val scrollCollapse = com.mochyy.mochymusic.ui.component.LocalChromeScrollCollapse.current
             androidx.compose.runtime.LaunchedEffect(listState, scrollCollapse) {
                 if (scrollCollapse == null) return@LaunchedEffect

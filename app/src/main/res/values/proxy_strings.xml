@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="proxy_first_name">My proxy</string>
+    <string name="proxy_toast_switched">Your proxy stopped answering, switched to %1$s</string>
+    <string name="proxy_toast_direct">Your proxy isn\'t answering, playing directly until it\'s back</string>
+    <string name="proxy_toast_back">%1$s is back</string>
+    <string name="proxy_toast_used_up">This month\'s proxy data is used up</string>
+    <string name="proxy_toast_nearly">80%% of this month\'s proxy data is used</string>
+    <string name="proxy_toast_add_first">Add a proxy first</string>
+
+    <string name="proxy_hero_none">No proxy yet</string>
+    <string name="proxy_hero_off">Proxy is off</string>
+    <string name="proxy_hero_direct">Playing directly</string>
+    <string name="proxy_hero_limit">Limit reached</string>
+    <string name="proxy_hero_off_note">Everything goes straight to YouTube</string>
+    <string name="proxy_hero_direct_note">None of your proxies answer. Trying again every minute</string>
+    <string name="proxy_hero_limit_note">This month\'s data is used up</string>
+    <string name="proxy_stop_you">You</string>
+    <string name="proxy_stop_youtube">YouTube</string>
+    <string name="proxy_switch">Turn the proxy on or off</string>
+
+    <string name="proxy_mood_unknown">Not tested</string>
+    <string name="proxy_mood_checking">Testing</string>
+    <string name="proxy_mood_ms">%1$d ms</string>
+    <string name="proxy_mood_down">No answer</string>
+
+    <string name="proxy_yours">Your proxies</string>
+    <string name="proxy_test_all">Test all</string>
+    <string name="proxy_in_use">In use</string>
+    <string name="proxy_add_first">Add your first proxy</string>
+    <string name="proxy_add_more">Add another</string>
+    <string name="proxy_add_note">You need your own: a paid one or a server you run. Free ones from lists are slow, and whoever runs them can see where you connect.</string>
+    <string name="proxy_menu_change">Change</string>
+    <string name="proxy_menu_test">Test</string>
+    <string name="proxy_menu_remove">Remove</string>
+    <string name="proxy_menu_more">More for %1$s</string>
+    <string name="proxy_remove_title">Remove %1$s?</string>
+
+    <string name="proxy_what">What goes through it</string>
+    <string name="proxy_what_all">Everything</string>
+    <string name="proxy_what_all_note">Songs, searches and covers. For when YouTube doesn\'t open at all.</string>
+    <string name="proxy_what_covers">Everything but covers</string>
+    <string name="proxy_what_covers_note">Uses less data. Covers load straight from Google.</string>
+    <string name="proxy_http_login_note">With an HTTP proxy that has a login, some searches can still go around it. If yours offers SOCKS5, pick that.</string>
+
+    <string name="proxy_when_down">When one stops working</string>
+    <string name="proxy_failover">Switch to a backup</string>
+    <string name="proxy_failover_note">The quickest one that answers</string>
+    <string name="proxy_failover_need">Add a second proxy for this</string>
+    <string name="proxy_direct">Play directly if none answer</string>
+    <string name="proxy_direct_note">YouTube sees your own connection until one is back</string>
+
+    <string name="proxy_data">Data</string>
+    <string name="proxy_data_month">this month</string>
+    <string name="proxy_data_of">of %1$d GB this month</string>
+    <string name="proxy_data_limit">Monthly limit</string>
+    <string name="proxy_data_none">None</string>
+    <string name="proxy_data_gb">%1$d GB</string>
+    <string name="proxy_data_stop">Stop at the limit</string>
+    <string name="proxy_data_stop_note">Plays directly until next month</string>
+    <string name="proxy_data_reset">Start the count again</string>
+    <string name="proxy_data_note">Counted on this phone. Your provider\'s own number can be a little higher.</string>
+
+    <string name="proxy_edit_add">Add a proxy</string>
+    <string name="proxy_edit_change">Change proxy</string>
+    <string name="proxy_edit_paste">Paste a link</string>
+    <string name="proxy_edit_paste_note">Like socks5://name:password@1.2.3.4:1080, or host:port:name:password. It fills in the rest.</string>
+    <string name="proxy_edit_name">Name</string>
+    <string name="proxy_edit_address">Address:port</string>
+    <string name="proxy_edit_user">Username, if it has one</string>
+    <string name="proxy_edit_password">Password, if it has one</string>
+    <string name="proxy_edit_safe">The login is locked away on this phone and never goes into a backup.</string>
+    <string name="proxy_edit_works">It works, %1$d ms</string>
+    <string name="proxy_edit_works_from">It works from %1$s, %2$d ms</string>
+    <string name="proxy_edit_number">Proxy %1$d</string>
+    <string name="proxy_edit_save">Save</string>
+</resources>

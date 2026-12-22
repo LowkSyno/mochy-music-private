@@ -130,6 +130,7 @@ fun SectionDetailScreen(
 
     var query by remember { mutableStateOf(TextFieldValue()) }
     val lazyListState = rememberLazyListState()
+    com.mochyy.mochymusic.ui.component.RingFollows(lazyListState)
     val revealSeen = rememberRevealSeenState()
 
     // the playable part of the section, in order, as one queue: local songs or YouTube songs

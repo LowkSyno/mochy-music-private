@@ -45,6 +45,8 @@ class ChromeScrollCollapseState {
     /** it came to rest the other way round */
     var onTurned: () -> Unit = {}
     var densityPx: Float = 3f
+    /** how far down the page being scrolled is, 0 at its top to 1 at its end; null on a page that doesn't say */
+    var pagePart: (() -> Float)? by mutableStateOf(null)
 
     // how far the page has been scrolled toward the fold, with a little slack at both ends so a small wobble moves nothing
     private var pull = 0f

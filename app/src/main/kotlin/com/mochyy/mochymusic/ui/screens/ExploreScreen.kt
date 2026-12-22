@@ -97,6 +97,7 @@ fun ExploreScreen(
 
     val coroutineScope = rememberCoroutineScope()
     val scrollState = rememberScrollState()
+    com.mochyy.mochymusic.ui.component.RingFollows(scrollState)
 
     val backStackEntry by navController.currentBackStackEntryAsState()
     val scrollToTop by backStackEntry?.savedStateHandle

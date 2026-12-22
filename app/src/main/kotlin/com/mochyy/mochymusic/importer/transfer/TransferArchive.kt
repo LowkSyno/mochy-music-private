@@ -43,6 +43,8 @@ import com.mochyy.mochymusic.constants.MonochromePlaybackApiTokenKey
 import com.mochyy.mochymusic.constants.MonochromeTurnstileJwtExpiryKey
 import com.mochyy.mochymusic.constants.MonochromeTurnstileJwtKey
 import com.mochyy.mochymusic.constants.OpenRouterApiKey
+import com.mochyy.mochymusic.constants.ProxyActiveKey
+import com.mochyy.mochymusic.constants.ProxyListKey
 import com.mochyy.mochymusic.constants.ProxyPasswordKey
 import com.mochyy.mochymusic.constants.ProxyUsernameKey
 import com.mochyy.mochymusic.constants.TurnstileBypassTokenKey
@@ -97,7 +99,7 @@ internal object TransferArchive {
         LibreFmSessionKey, LibreFmUsernameKey, EnableLibreFmScrobblingKey,
         ListenBrainzTokenKey, ListenBrainzUsernameKey, EnableListenBrainzScrobblingKey,
         MonochromePlaybackApiTokenKey, MonochromeTurnstileJwtKey, MonochromeTurnstileJwtExpiryKey, TurnstileBypassTokenKey,
-        OpenRouterApiKey, DeeplApiKey, ProxyUsernameKey, ProxyPasswordKey,
+        OpenRouterApiKey, DeeplApiKey, ProxyUsernameKey, ProxyPasswordKey, ProxyListKey, ProxyActiveKey,
     ).map { it.name }.toSet()
 
     // what stays behind in the files folder: the streaming cache, settings (sent as json), caches, crash notes, the saved queue, folder picks android won't hand over, and code modules, which only run signed with this app's own key; module files, module data and packs travel

@@ -61,6 +61,7 @@ fun ArtistAlbumsScreen(
     val artist by viewModel.artist.collectAsState()
     val albums by viewModel.albums.collectAsState()
     val lazyListState = rememberLazyListState()
+    com.mochyy.mochymusic.ui.component.RingFollows(lazyListState)
     val glide = rememberIndexGlide(lazyListState, landing = indexLandingUnderBar())
     val revealSeen = rememberRevealSeenState()
     var isGrid by rememberSaveable { mutableStateOf(true) }

@@ -215,6 +215,7 @@ fun <T> LibraryCollectionPage(
     var query by remember { mutableStateOf(TextFieldValue()) }
     val searchFocus = remember { FocusRequester() }
     val listState = rememberLazyListState()
+    com.mochyy.mochymusic.ui.component.RingFollows(listState)
     val scope = rememberCoroutineScope()
     // a letter picked on the rail glides in just under the collapsed bar instead of hiding behind it
     val glide = rememberIndexGlide(listState, landing = indexLandingUnderBar())

@@ -48,8 +48,6 @@ import com.mochyy.mochymusic.constants.LinkResolversKey
 import com.mochyy.mochymusic.constants.LocalSongAutoMetadataKey
 import com.mochyy.mochymusic.constants.OfflineModeKey
 import com.mochyy.mochymusic.constants.PauseSearchHistoryKey
-import com.mochyy.mochymusic.constants.ProxyEnabledKey
-import com.mochyy.mochymusic.constants.ProxyUrlKey
 import com.mochyy.mochymusic.constants.SYSTEM_DEFAULT
 import com.mochyy.mochymusic.constants.ShareToStreamingAppsKey
 import com.mochyy.mochymusic.constants.YtReportPlaysKey
@@ -74,7 +72,8 @@ import com.mochyy.mochymusic.ui.component.SubSettingsSearchBar
 import com.mochyy.mochymusic.ui.player.LarpLevel
 import com.mochyy.mochymusic.ui.utils.stableSystemBars
 import com.mochyy.mochymusic.utils.AiMusicFilter
-import com.mochyy.mochymusic.utils.AppProxy
+import com.mochyy.mochymusic.utils.ProxyHub
+import com.mochyy.mochymusic.utils.ProxyRest
 import com.mochyy.mochymusic.utils.rememberEnumPreference
 import com.mochyy.mochymusic.utils.rememberPreference
 import kotlinx.coroutines.CancellationException
@@ -297,8 +296,7 @@ private fun networkItems(navController: NavController): List<SettingsItem> {
     val (offlineMode, onOfflineModeChange) = rememberPreference(OfflineModeKey, defaultValue = false)
     val (dataSaver, onDataSaverChange) = rememberPreference(DataSaverKey, defaultValue = false)
     val (dataSaverMobileOnly, onDataSaverMobileOnlyChange) = rememberPreference(DataSaverMobileOnlyKey, defaultValue = true)
-    val (proxyOn) = rememberPreference(ProxyEnabledKey, defaultValue = false)
-    val (proxyAddress) = rememberPreference(ProxyUrlKey, defaultValue = "")
+    val proxies by ProxyHub.state.collectAsState()
     return listOf(
         switchItem(
             key = "Offline mode",
@@ -326,10 +324,11 @@ private fun networkItems(navController: NavController): List<SettingsItem> {
         linkItem(
             key = "Proxy",
             title = stringResource(R.string.proxy),
-            value = if (proxyOn && AppProxy.parseAddress(proxyAddress) != null) {
-                stringResource(R.string.proxy_status_on, proxyAddress)
-            } else {
-                stringResource(R.string.proxy_status_off)
+            value = when {
+                !proxies.on -> stringResource(R.string.proxy_status_off)
+                proxies.rest == ProxyRest.Down -> stringResource(R.string.proxy_hero_direct)
+                proxies.rest == ProxyRest.Limit -> stringResource(R.string.proxy_hero_limit)
+                else -> stringResource(R.string.proxy_status_on, proxies.active?.name.orEmpty())
             },
             icon = painterResource(R.drawable.wifi_proxy),
             onClick = { navController.navigate(ProxySettingsRoute) },

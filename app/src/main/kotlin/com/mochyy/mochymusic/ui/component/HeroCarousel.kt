@@ -30,6 +30,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
@@ -78,6 +79,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import com.mochyy.mochymusic.extensions.toMediaItem
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
@@ -99,6 +101,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
 import coil3.compose.AsyncImage
 import coil3.imageLoader
@@ -165,7 +168,7 @@ const val HeroHeightFraction = 0.6f
 private const val LandscapeHeroHeightFraction = 0.86f
 
 // on its side the title and the pill sit lower in the taller hero, just over the first row
-private val LandscapeHeroTextBottom = 46.dp
+private val LandscapeHeroTextBottom = 62.dp
 
 // an upright tablet: each card takes this share of the hero's width, the next one peeking in after a gap
 private const val PeekPageShare = 0.8f
@@ -204,11 +207,21 @@ private object PeekPageSize : androidx.compose.foundation.pager.PageSize {
 // the first section starts inside the hero's faded out bottom, wich puts its title 61dp below the play pill like the figma
 private val HeroSectionTuck = 7.dp
 
+// where a hero's words end; the marks that show which card you're on sit in the room under them
+internal val HeroTextBottom = 86.dp
+private val HeroMarksBelow = 22.dp
+
+// a song's title is the big line, with its artist under it
+private val HeroSongTitleStyle: androidx.compose.ui.text.TextStyle
+    get() = HomeTitleStyle.copy(fontSize = 34.sp, lineHeight = 37.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold)
+
 private val HeroSlideEasing = CubicBezierEasing(0.32f, 0f, 0.15f, 1f)
 private const val HeroSlideMillis = 1150
 private const val HeroAdvanceMillis = 5500L
 private val HeroPillContent = Color(0xFF2F2F2F)
 private val HeroPillFill = Color.White.copy(alpha = 0.64f)
+private val HeroPillHeight = 33.dp
+internal val HeroPillTall = 46.dp
 private val HeroLabelColor = Color.White.copy(alpha = 0.69f)
 
 // once the hero scrolls away its video holds still and the carousel stops turning, so the scroll blur only sees a still frame
@@ -659,6 +672,8 @@ private fun HeroPager(
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
+    val haptics = LocalMochyHaptics.current
+    val queued = stringResource(R.string.hero_plays_next)
     val scope = rememberCoroutineScope()
     val isPlaying by playerConnection.isPlaying.collectAsState()
     val nowPlaying by playerConnection.mediaMetadata.collectAsState()
@@ -762,6 +777,9 @@ private fun HeroPager(
     val obscured = com.mochyy.mochymusic.LocalAppContentObscured.current
     val heroHeld = remember(obscured, navSettledState) { { !navSettledState.value || obscured.value } }
 
+    // how much of this card's time is up, for its mark
+    val waited = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    val (stillMarks) = rememberPreference(com.mochyy.mochymusic.constants.SmoothModeKey, defaultValue = false)
     val dragging by pagerState.interactionSource.collectIsDraggedAsState()
     val heroLifecycle = LocalLifecycleOwner.current.lifecycle
 
@@ -770,7 +788,8 @@ private fun HeroPager(
             !heroHeld() && heroScrollProgressProvider() <= HeroStillFrom
         }
         val latestItems by androidx.compose.runtime.rememberUpdatedState(items)
-        LaunchedEffect(pagerState, items.size, dragging, gacha.phase, heroLifecycle) {
+        LaunchedEffect(pagerState, items.size, dragging, gacha.phase, heroLifecycle, stillMarks) {
+            waited.floatValue = if (stillMarks) 1f else 0f
             if (dragging) return@LaunchedEffect
             // paused while backgrounded so the hero stops waking every 5.5 s and prefetching 1200 px covers
             heroLifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
@@ -780,13 +799,25 @@ private fun HeroPager(
                     val onGacha = latestItems[pagerState.currentPage.mod(latestItems.size)] is GachaItem
                     // the gacha card waits for you, twice as long while idle, and once it has rolled it stays until you swipe on
                     if (onGacha && gacha.phase != GachaPhase.Idle) return@repeatOnLifecycle
-                    delay(if (onGacha) HeroAdvanceMillis * 2 else HeroAdvanceMillis)
+                    val wait = if (onGacha) HeroAdvanceMillis * 2 else HeroAdvanceMillis
+                    // the mark fills in small steps rather than every frame, so a resting hero stays cheap
+                    if (stillMarks) {
+                        waited.floatValue = 1f
+                        delay(wait)
+                    } else {
+                        repeat(HeroMarkSteps) {
+                            waited.floatValue = it / HeroMarkSteps.toFloat()
+                            delay(wait / HeroMarkSteps)
+                        }
+                        waited.floatValue = 1f
+                    }
                     // scrolled away there's nothing to show the next card to, and mid transition or under the player nobody's looking either
                     if (!canAdvance()) continue
                     pagerState.animateScrollToPage(
                         pagerState.currentPage + 1,
                         animationSpec = tween(HeroSlideMillis, easing = HeroSlideEasing),
                     )
+                    waited.floatValue = 0f
                 }
             }
         }
@@ -833,6 +864,7 @@ private fun HeroPager(
     val peek = isWideLayout() && !isLandscapeWindow() && !isSingleItem
 
     // the hero animates nearly all the time, bounded so it only repaints the hero instead of the whole screen and every glass surface sampling it
+    Box(Modifier.fillMaxSize()) {
     Box(modifier = Modifier.fillMaxSize().damageBoundary()) {
         androidx.compose.runtime.CompositionLocalProvider(LocalHeroPeek provides peek) {
         HorizontalPager(
@@ -899,11 +931,129 @@ private fun HeroPager(
                             item.onPlay(playerConnection, navController)
                         }
                     },
+                    onPlayNext = item.song()?.let { song ->
+                        {
+                            haptics.play(HapticCue.CONFIRM)
+                            playerConnection.playNext(song.toMediaItem())
+                            TopToaster.show(queued, iconRes = R.drawable.playlist_play)
+                        }
+                    },
+                    comingUp = remember(items, page) {
+                        if (isSingleItem) emptyList() else (1..items.size - 1).mapNotNull { items[(page + it).mod(items.size)].thumbnailUrl }.take(2)
+                    },
+                    onSkip = {
+                        haptics.play(HapticCue.SKIP)
+                        scope.launch { pagerState.animateScrollToPage(page + 1, animationSpec = tween(HeroSlideMillis / 2, easing = HeroSlideEasing)) }
+                    },
                 )
             }
         }
         }
     }
+        // beside the pager and not in it, so a mark filling up repaints the marks and not the cover under them
+        if (!isSingleItem && !isTvLayout()) HeroMarks(
+            count = items.size,
+            position = { pagerState.currentPage.mod(items.size) + pagerState.currentPageOffsetFraction },
+            filled = { waited.floatValue },
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(
+                    start = HomeContentInset,
+                    bottom = (if (isWideLayout() && isLandscapeWindow()) LandscapeHeroTextBottom else HeroTextBottom) - HeroMarksBelow,
+                ),
+        )
+    }
+}
+
+private const val HeroMarkSteps = 40
+
+/** one dot a card; the one you're on is a bar that fills while its time runs, and it stretches across as you swipe */
+@Composable
+internal fun HeroMarks(count: Int, position: () -> Float, filled: () -> Float, modifier: Modifier = Modifier) {
+    val dot = 5.dp
+    val gap = 6.dp
+    val bar = 26.dp
+    Canvas(modifier.size(width = (dot + gap) * (count - 1) + bar, height = dot).damageBoundary()) {
+        val at = position()
+        val corner = CornerRadius(size.height / 2f)
+        var x = 0f
+        repeat(count) { i ->
+            // the last card's neighbour is the first one again
+            val away = kotlin.math.abs(at - i).let { minOf(it, count - it) }
+            val on = (1f - away).coerceIn(0f, 1f)
+            val width = dot.toPx() + (bar - dot).toPx() * on
+            drawRoundRect(Color.White.copy(alpha = 0.34f), Offset(x, 0f), Size(width, size.height), corner)
+            // under half the way it's empty, so a card you swipe to starts its own time
+            if (on > 0.5f) {
+                val full = (size.height + (width - size.height) * filled()).coerceAtMost(width)
+                drawRoundRect(Color.White.copy(alpha = (on - 0.5f) * 2f), Offset(x, 0f), Size(full, size.height), corner)
+            }
+            x += width + gap.toPx()
+        }
+    }
+}
+
+/** a round see-through button beside the pill */
+@Composable
+internal fun HeroRoundButton(icon: Int, description: String, onClick: () -> Unit) {
+    val press = remember { MutableInteractionSource() }
+    Box(
+        Modifier
+            .padding(start = 10.dp)
+            .pressBounce(press, pressedScale = 0.88f)
+            .size(HeroPillTall)
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.2f))
+            .clickable(interactionSource = press, indication = RemoteFocus, onClickLabel = description, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(painterResource(icon), contentDescription = description, tint = Color.White, modifier = Modifier.size(22.dp))
+    }
+}
+
+/** the next cards' covers, fanned out like a hand of cards: tap to go there */
+@Composable
+internal fun HeroComingUp(covers: List<String>, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val press = remember { MutableInteractionSource() }
+    val label = stringResource(R.string.hero_next_card)
+    Box(
+        modifier
+            .pressBounce(press, pressedScale = 0.9f)
+            .size(width = 72.dp, height = 52.dp)
+            .clickable(interactionSource = press, indication = RemoteFocus, onClickLabel = label, onClick = onClick),
+    ) {
+        covers.withIndex().reversed().forEach { (i, url) ->
+            val shape = RoundedCornerShape(12.dp)
+            AsyncImage(
+                model = url.resize(160, 160),
+                contentDescription = if (i == 0) label else null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .align(if (i == 0) Alignment.CenterStart else Alignment.CenterEnd)
+                    .graphicsLayer {
+                        rotationZ = if (i == 0) -5f else 9f
+                        val part = if (i == 0) 1f else 0.86f
+                        scaleX = part
+                        scaleY = part
+                        alpha = if (i == 0) 1f else 0.75f
+                    }
+                    .lookCover()
+                    .size(46.dp)
+                    .clip(shape)
+                    .background(BoneColor)
+                    .border(1.5.dp, Color.White.copy(alpha = 0.85f), shape),
+            )
+        }
+    }
+}
+
+/** the song a card stands for, or null when it opens a page */
+private fun HeroCarouselItem.song(): MediaMetadata? = when (this) {
+    is KeepListeningItem -> item
+    is ListeningPickItem -> item
+    is DiscoverItem -> (item.recommendation as? SongItem)?.toMediaMetadata()
+    is RelatedPickItem -> (recommendation as? SongItem)?.toMediaMetadata()
+    else -> null
 }
 
 /** signed distance of [page] from the settled position: 0 on screen, +1 one page to the right */
@@ -922,6 +1072,11 @@ private fun HeroPage(
     edgeBlur: Boolean,
     heroScrollProgressProvider: () -> Float,
     onPrimaryClick: () -> Unit,
+    /** null on cards that open a page */
+    onPlayNext: (() -> Unit)?,
+    /** the covers of the next cards */
+    comingUp: List<String>,
+    onSkip: () -> Unit,
 ) {
     val peek = LocalHeroPeek.current
     val tv = isTvLayout()
@@ -946,7 +1101,9 @@ private fun HeroPage(
         ) {
             HeroText(
                 label = item.label(isThisPlaying),
-                title = if (item.subText.isNotEmpty()) "${item.mainText} - ${item.subText}" else item.mainText,
+                title = if (tv && item.subText.isNotEmpty()) "${item.mainText} - ${item.subText}" else item.mainText,
+                byline = if (tv) "" else item.subText,
+                beside = { if (!tv && onPlayNext != null) HeroRoundButton(R.drawable.playlist_play, stringResource(R.string.play_next), onPlayNext) },
                 pill = when {
                     item.opensPage -> HeroPillKind.View
                     isThisPlaying -> HeroPillKind.Pause
@@ -958,6 +1115,13 @@ private fun HeroPage(
                     .align(Alignment.BottomStart)
                     .then(if (tv) Modifier.padding(end = heroHeight() * TvCoverFraction + TvCoverEndInset) else Modifier)
             )
+            if (!tv && !peek && comingUp.isNotEmpty()) {
+                HeroComingUp(
+                    covers = comingUp,
+                    onClick = onSkip,
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(end = HomeContentInset - 4.dp, bottom = HeroTextBottom - 3.dp),
+                )
+            }
         }
     }
 }
@@ -1277,9 +1441,12 @@ internal fun HeroText(
     onPillClick: () -> Unit,
     modifier: Modifier = Modifier,
     pillEnabled: Boolean = true,
-    titleStyle: androidx.compose.ui.text.TextStyle = HomeTitleStyle,
+    titleStyle: androidx.compose.ui.text.TextStyle = if (isTvLayout()) HomeTitleStyle else HeroSongTitleStyle,
+    /** the artist, in a line of its own */
+    byline: String = "",
+    beside: @Composable () -> Unit = {},
 ) {
-    val bottom = if (isWideLayout() && isLandscapeWindow() && !isTvLayout()) LandscapeHeroTextBottom else 64.dp
+    val bottom = if (isWideLayout() && isLandscapeWindow() && !isTvLayout()) LandscapeHeroTextBottom else HeroTextBottom
     Column(
         modifier = modifier.padding(start = HomeContentInset, end = HomeContentInset, bottom = bottom)
     ) {
@@ -1297,8 +1464,21 @@ internal fun HeroText(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        Spacer(Modifier.height(11.dp))
-        HeroPill(kind = pill, onClick = onPillClick, enabled = pillEnabled)
+        if (byline.isNotEmpty()) {
+            Spacer(Modifier.height(3.dp))
+            Text(
+                text = byline,
+                style = HomeLabelStyle,
+                color = Color.White.copy(alpha = 0.78f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.height(16.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            HeroPill(kind = pill, onClick = onPillClick, enabled = pillEnabled, height = if (isTvLayout()) HeroPillHeight else HeroPillTall)
+            beside()
+        }
     }
 }
 
@@ -1346,15 +1526,19 @@ internal fun HeroPill(
     kind: HeroPillKind,
     onClick: () -> Unit,
     enabled: Boolean = true,
+    height: androidx.compose.ui.unit.Dp = HeroPillHeight,
 ) {
     val haptics = LocalMochyHaptics.current
     val interaction = remember { MutableInteractionSource() }
+    // the hero's own pill is taller and solid, so it's the first thing you reach for
+    val tall = height > HeroPillHeight
+    val room = if (tall) 5.dp else 0.dp
     Box(
         modifier = Modifier
             .pressBounce(interaction)
-            .height(33.dp)
+            .height(height)
             .clip(RoundedCornerShape(50))
-            .background(HeroPillFill)
+            .background(if (tall) Color.White else HeroPillFill)
             .clickable(interactionSource = interaction, indication = RemoteFocus, enabled = enabled) {
                 val cue = when (kind) {
                     HeroPillKind.Play -> HapticCue.PLAY
@@ -1374,14 +1558,14 @@ internal fun HeroPill(
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
-                    .height(33.dp)
+                    .height(height)
                     .padding(
-                        start = when (current) {
+                        start = room + when (current) {
                             HeroPillKind.Play, HeroPillKind.Pause -> 21.dp
                             HeroPillKind.View, HeroPillKind.Summon, HeroPillKind.Share, HeroPillKind.Join, HeroPillKind.Switch -> 17.dp
                             HeroPillKind.Roll, HeroPillKind.Rolling, HeroPillKind.Random, HeroPillKind.Picking -> 11.dp
                         },
-                        end = if (current.hasDie) 13.dp else 17.dp,
+                        end = room + if (current.hasDie) 13.dp else 17.dp,
                     )
             ) {
                 when (current) {
@@ -1480,7 +1664,7 @@ private fun QuietHero(modifier: Modifier = Modifier) {
         Column(
             modifier = Modifier
                 .align(Alignment.BottomStart)
-                .padding(start = HomeContentInset, end = HomeContentInset, bottom = 64.dp)
+                .padding(start = HomeContentInset, end = HomeContentInset, bottom = HeroTextBottom)
         ) {
             Text(text = stringResource(R.string.pc_hero_nothing_yet), style = HomeLabelStyle, color = com.mochyy.mochymusic.ui.theme.Ink.copy(alpha = 0.69f), maxLines = 1)
             Text(
@@ -1507,7 +1691,7 @@ private fun HeroBones() {
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
-                    .padding(start = HomeContentInset, bottom = 64.dp)
+                    .padding(start = HomeContentInset, bottom = HeroTextBottom)
             ) {
                 Bone(width = 72.dp, height = 14.dp)
                 Spacer(Modifier.height(8.dp))

@@ -90,6 +90,7 @@ fun LocalSearchScreen(
     val result by viewModel.result.collectAsState()
 
     val lazyListState = rememberLazyListState()
+    com.mochyy.mochymusic.ui.component.RingFollows(lazyListState)
 
     // only hide the keyboard when the user actually scrolls, not when search matches arrive and shift the list
     LaunchedEffect(Unit) {

@@ -49,6 +49,7 @@ import kotlinx.coroutines.flow.filter
 fun SocialPeopleScreen(navController: NavController, viewModel: SocialPeopleViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsState()
     val list = rememberLazyListState()
+    com.mochyy.mochymusic.ui.component.RingFollows(list)
     // the next fifty load a few rows before the end, so scrolling never stops at a spinner
     LaunchedEffect(list) {
         snapshotFlow { list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }

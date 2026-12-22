@@ -170,12 +170,12 @@ internal fun RewrapHeroPage(
                 .matchParentSize()
                 .pageTextDrift(pageOffset, peek),
         ) {
-            Column(Modifier.align(Alignment.BottomStart).padding(start = HomeContentInset, end = HomeContentInset, bottom = 64.dp)) {
+            Column(Modifier.align(Alignment.BottomStart).padding(start = HomeContentInset, end = HomeContentInset, bottom = HeroTextBottom)) {
                 Text(text = stringResource(R.string.rw_hero_title), style = HomeTitleStyle, color = Color.White, maxLines = 2)
                 Spacer(Modifier.height(11.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                    HeroPill(kind = HeroPillKind.View, onClick = onView)
-                    HeroPill(kind = HeroPillKind.Share, onClick = { onShare(item.card) })
+                    HeroPill(kind = HeroPillKind.View, onClick = onView, height = HeroPillTall)
+                    HeroPill(kind = HeroPillKind.Share, onClick = { onShare(item.card) }, height = HeroPillTall)
                 }
             }
         }

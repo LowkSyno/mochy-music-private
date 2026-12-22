@@ -114,6 +114,7 @@ fun OnlineSearchScreen(
     val recentSearches by remember { RecentSearches.items(context) }.collectAsState()
 
     val lazyListState = rememberLazyListState()
+    com.mochyy.mochymusic.ui.component.RingFollows(lazyListState)
 
     // only hide the keyboard when the user actually scrolls, not when suggestions arrive and shift the list
     LaunchedEffect(Unit) {

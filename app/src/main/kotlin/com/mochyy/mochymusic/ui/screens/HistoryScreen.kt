@@ -79,6 +79,7 @@ fun HistoryScreen(
     val title = stringResource(R.string.history)
     var query by remember { mutableStateOf(TextFieldValue()) }
     val lazyListState = rememberLazyListState()
+    com.mochyy.mochymusic.ui.component.RingFollows(lazyListState)
     val revealSeen = rememberRevealSeenState()
 
     // the whole history in the order it's shown, which is what a tap plays from

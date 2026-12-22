@@ -143,6 +143,7 @@ private fun MochySettingsPage(navController: NavController, pane: SettingsPane?)
     }
     val selected = pane?.selectedRoute
     val listState = rememberLazyListState()
+    com.mochyy.mochymusic.ui.component.RingFollows(listState)
     val glassState = remember { GlassState() }
     val obscured = com.mochyy.mochymusic.LocalAppContentObscured.current
 

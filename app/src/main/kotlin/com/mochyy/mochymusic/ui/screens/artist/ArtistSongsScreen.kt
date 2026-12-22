@@ -70,6 +70,7 @@ fun ArtistSongsScreen(
     val artist by viewModel.artist.collectAsState()
     val songs by viewModel.songs.collectAsState()
     val lazyListState = rememberLazyListState()
+    com.mochyy.mochymusic.ui.component.RingFollows(lazyListState)
     val revealSeen = rememberRevealSeenState()
 
     val artistId = artist?.artist?.id

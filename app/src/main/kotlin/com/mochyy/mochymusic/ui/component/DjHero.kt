@@ -152,7 +152,7 @@ internal fun DjHeroPage(
             Box(
                 Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(end = HomeContentInset, bottom = 64.dp)
+                    .padding(end = HomeContentInset, bottom = HeroTextBottom + 1.dp)
                     .pressBounce(tuneInteraction, pressedScale = 0.88f)
                     .size(44.dp)
                     .clip(androidx.compose.foundation.shape.CircleShape)

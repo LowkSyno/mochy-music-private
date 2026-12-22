@@ -229,6 +229,7 @@ private fun PhoneProfile(
     val avatarSize = if (maxWidth < 360.dp) 104.dp else 120.dp
     val statWidth = if (maxWidth < 360.dp) 140.dp else 156.dp
     val listState = rememberLazyListState()
+    com.mochyy.mochymusic.ui.component.RingFollows(listState)
     val bannerPx = with(LocalDensity.current) { bannerHeight.toPx().coerceAtLeast(1f) }
     LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottom + 24.dp)) {
         item(key = "header", contentType = "header") {

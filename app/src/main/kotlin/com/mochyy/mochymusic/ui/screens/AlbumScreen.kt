@@ -186,6 +186,7 @@ fun AlbumScreen(
     }.collectAsState(initial = null)
 
     val lazyListState = rememberLazyListState()
+    com.mochyy.mochymusic.ui.component.RingFollows(lazyListState)
     val revealSeen = rememberRevealSeenState()
     var tracksReady by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) {

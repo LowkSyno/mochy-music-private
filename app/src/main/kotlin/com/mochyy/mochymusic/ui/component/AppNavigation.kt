@@ -22,7 +22,6 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -49,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.size
 import com.mochyy.mochymusic.LocalGlassState
@@ -174,6 +174,8 @@ class TabOwnership(private val navigationItems: List<Screens>) {
 
 /** The bar itself, a stadium the mini player's 64dp matches. */
 internal val NavBarHeight = 64.dp
+/** the round button the bar folds into */
+internal val FoldedNavSize = 54.dp
 internal val NavBarShape by squarable { RoundedCornerShape(50) }
 
 /** How bright an unlit tab's icon is. */
@@ -231,12 +233,11 @@ fun AppNavigationBar(
     val chrome = LocalChromeScrollCollapse.current?.takeIf { it.follows }
     val fold: () -> Float = remember(chrome) { { chrome?.fold?.value ?: 0f } }
     val folded by remember(chrome) { derivedStateOf { fold() > 0.5f } }
-    val foldedPx = with(density) { NavBarHeight.toPx() }
+    val foldedPx = with(density) { FoldedNavSize.toPx() }
     val fullWidth = remember { IntArray(1) }
     val rowPaddingPx = with(density) { NavRowPadding.toPx() }
     // the lens has no place on a bar that's folding
     val foldingPill = remember(glassPill, fold) { { bar: Size -> if (fold() > 0.01f) null else glassPill(bar) } }
-    val songDone = rememberSongDone(folded)
 
     Box(modifier = modifier) {
         Box(
@@ -249,6 +250,8 @@ fun AppNavigationBar(
         Box(
             modifier = Modifier
                 .height(NavBarHeight)
+                // slimmer than the mini player beside it, on the same middle line
+                .wrapContentHeight(Alignment.CenterVertically)
                 .foldInto(fold, foldedPx, fullWidth)
                 .press3D(maxTilt = 4f, pressedScale = 0.985f)
                 .then(if (moduleGlass?.shadow == false) Modifier else Modifier.dropShadow(NavBarShape, ChromeShadow))
@@ -256,7 +259,7 @@ fun AppNavigationBar(
                 .drawWithContent {
                     drawContent()
                     if (moduleGlass?.outline != false) drawChromeOutline(Offset.Zero, size, cornerRadius = size.height / 2f)
-                    drawSongRing(fold(), songDone)
+                    drawScrollRing(fold()) { chrome?.pagePart?.invoke() }
                 }
         ) {
             FrostedChromeGlass(
@@ -314,30 +317,18 @@ fun AppNavigationBar(
     }
 }
 
-/** how far the song is, 0 to 1, moving only while [watching] */
-@Composable
-private fun rememberSongDone(watching: Boolean): () -> Float {
-    val connection = com.mochyy.mochymusic.LocalPlayerConnection.current
-    val done = remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(connection, watching) {
-        if (!watching || connection == null) return@LaunchedEffect
-        connection.progressState.collect { now ->
-            done.floatValue = if (now.duration > 0) (now.position.toFloat() / now.duration).coerceIn(0f, 1f) else 0f
-        }
-    }
-    return remember { { done.floatValue } }
-}
-
-// the song's progress round the folded button, coming in as the fold lands
-private fun DrawScope.drawSongRing(fold: Float, done: () -> Float) {
+// how far down the page you are, round the folded button: it fills as you scroll and closes, a little bolder, at the very end
+private fun DrawScope.drawScrollRing(fold: Float, part: () -> Float?) {
     val shown = ((fold - 0.75f) / 0.25f).coerceIn(0f, 1f)
     if (shown <= 0f) return
-    val line = 2.dp.toPx()
+    val done = part() ?: return
+    val full = ((done - 0.97f) / 0.03f).coerceIn(0f, 1f)
+    val line = (2.25f + 0.75f * full).dp.toPx()
     val inset = 3.dp.toPx() + line / 2f
     val box = Size(size.width - inset * 2f, size.height - inset * 2f)
     val style = Stroke(line, cap = StrokeCap.Round)
-    drawArc(Color.White, 0f, 360f, false, Offset(inset, inset), box, alpha = 0.12f * shown, style = style)
-    drawArc(Color.White, -90f, 360f * done(), false, Offset(inset, inset), box, alpha = 0.9f * shown, style = style)
+    drawArc(Color.White, 0f, 360f, false, Offset(inset, inset), box, alpha = 0.14f * shown, style = style)
+    if (done > 0.002f) drawArc(Color.White, -90f, 360f * done, false, Offset(inset, inset), box, alpha = (0.9f + 0.1f * full) * shown, style = style)
 }
 
 // a tab's tap, or with a double tap handler a second tap close behind the first, the first still goes to the tab at once and the second runs the double tap handler instead

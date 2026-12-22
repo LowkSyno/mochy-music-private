@@ -160,6 +160,7 @@ fun StatsScreen(navController: NavController) {
     val allOpen = CardKeys.all { expanded[it] == true }
 
     val listState = rememberLazyListState()
+    com.mochyy.mochymusic.ui.component.RingFollows(listState)
     val glassState = remember { GlassState() }
     val topInset = WindowInsets.stableSystemBars.asPaddingValues().calculateTopPadding()
     val collapse by remember {

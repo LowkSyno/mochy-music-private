@@ -173,6 +173,7 @@ internal fun SimilarPage(
     val bandHeight = (LocalConfiguration.current.screenHeightDp * 0.42f).dp
     val bandHeightPx = with(LocalDensity.current) { bandHeight.toPx() }
     val listState = rememberLazyListState()
+    com.mochyy.mochymusic.ui.component.RingFollows(listState)
     val revealSeen = rememberRevealSeenState()
     val collapsed by remember(listState, bandHeightPx) {
         derivedStateOf {

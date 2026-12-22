@@ -118,6 +118,7 @@ fun CachePlaylistScreen(
 
     var query by remember { mutableStateOf(TextFieldValue()) }
     val lazyListState = rememberLazyListState()
+    com.mochyy.mochymusic.ui.component.RingFollows(lazyListState)
     val revealSeen = rememberRevealSeenState()
 
     val filteredSongs = remember(sortedSongs, query.text) {

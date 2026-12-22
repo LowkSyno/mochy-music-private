@@ -90,6 +90,7 @@ fun TopPlaylistScreen(
 
     var query by remember { mutableStateOf(TextFieldValue()) }
     val lazyListState = rememberLazyListState()
+    com.mochyy.mochymusic.ui.component.RingFollows(lazyListState)
     val revealSeen = rememberRevealSeenState()
 
     var inSelectMode by rememberSaveable { mutableStateOf(false) }

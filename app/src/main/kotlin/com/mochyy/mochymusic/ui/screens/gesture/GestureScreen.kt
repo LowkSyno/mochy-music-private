@@ -186,6 +186,7 @@ fun CustomisationScreen(navController: NavController) {
         w > h && w >= 600.dp
     }
     val listState = rememberLazyListState()
+    com.mochyy.mochymusic.ui.component.RingFollows(listState)
     val settingsScroll = remember(listState, statusTop) { SettingsScroll(state = null, clearTop = statusTop + 16.dp, lazyState = listState) }
 
     // scroll straight to a highlighted section if it lives below the fold in the lazy list
