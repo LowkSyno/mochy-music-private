@@ -13,7 +13,7 @@
     <string name="look_area_player">Player</string>
     <string name="look_area_player_note">A big cover on one colour, all the buttons in view</string>
     <string name="look_area_bars">Tabs and mini player</string>
-    <string name="look_area_bars_note">The mini player along the bottom and a small bar of icons over it</string>
+    <string name="look_area_bars_note">The mini player along the bottom with Home, Library and Search over it</string>
     <string name="look_area_search">Search</string>
     <string name="look_area_search_note">Flat colour tiles, with your past searches one tap away</string>
     <string name="look_area_library">Library</string>
@@ -40,4 +40,7 @@
     <string name="simple_home_nothing_new">Nothing new right now. Pull down to look again.</string>
     <string name="simple_home_no_stations">Play a few songs and your stations show up here.</string>
     <string name="simple_search_all">All</string>
+    <string name="simple_stations_for_you">Stations for you</string>
+    <!-- how many there are, then the words that open them all -->
+    <string name="simple_see_all">%1$d See all</string>
 </resources>

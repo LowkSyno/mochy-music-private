@@ -4,6 +4,7 @@ package com.mochyy.mochymusic.ui.component
 
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -63,31 +64,39 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.mochyy.mochymusic.LocalGlassState
 import com.mochyy.mochymusic.R
 import com.mochyy.mochymusic.ui.screens.Screens
 import com.mochyy.mochymusic.ui.theme.LookShapes
+import com.mochyy.mochymusic.ui.theme.LookTheme
 
 /** the simple look's tabs, a small capsule over the right end of the mini player */
-internal val SimpleNavBarHeight = 52.dp
+internal val SimpleNavBarHeight = 48.dp
 /** between the tabs and the mini player under them */
-internal val SimpleBarsGap = 8.dp
+internal val SimpleBarsGap = 11.dp
 /** the air under whichever is lowest, above the phone's own bar */
 internal val SimpleBarsFoot = 8.dp
 
-private val BarSide = 16.dp
-private val TabWidth = 48.dp
+private val BarSide = 20.dp
+private val TabWidth = 54.dp
 /** the lit tab's own capsule sits this far inside the bar */
 private val LitInset = 4.dp
 
 /** the simple look's mini player: a glass capsule along the bottom of the screen */
-internal val SimpleMiniPill = MiniPillFrame(start = BarSide, end = BarSide, merged = false, withPrevious = false, height = 60.dp, corner = 30.dp, artInset = 12.dp)
+internal val SimpleMiniPill = MiniPillFrame(start = BarSide, end = BarSide, merged = false, withPrevious = false, height = 58.dp, corner = 29.dp, artInset = 18.dp)
 
 /** a page's way back and its menu, down by the tabs where a thumb is */
 @Stable
-internal class SimpleBarPage(val onBack: () -> Unit, val onBackLong: () -> Unit, val onMore: (() -> Unit)?)
+internal class SimpleBarPage(
+    val onBack: () -> Unit,
+    val onBackLong: () -> Unit,
+    val onMore: (() -> Unit)?,
+    /** what the page writes in, for the icons to match */
+    val ink: Color?,
+)
 
 /** where the page on screen hands them over */
 @Stable
@@ -100,14 +109,14 @@ internal val LocalSimpleBarSlot = compositionLocalOf<SimpleBarSlot?> { null }
 
 /** gives this page's back and menu to the simple bars while [on]; true when they took them, so the page leaves its own out */
 @Composable
-internal fun handToSimpleBars(on: Boolean, onBack: () -> Unit, onBackLong: () -> Unit, onMore: (() -> Unit)?): Boolean {
+internal fun handToSimpleBars(on: Boolean, onBack: () -> Unit, onBackLong: () -> Unit, onMore: (() -> Unit)?, ink: Color? = null): Boolean {
     val slot = LocalSimpleBarSlot.current ?: return false
     val back by rememberUpdatedState(onBack)
     val backLong by rememberUpdatedState(onBackLong)
     val more by rememberUpdatedState(onMore)
     val hasMore = onMore != null
-    DisposableEffect(slot, on, hasMore) {
-        val page = if (on) SimpleBarPage({ back() }, { backLong() }, if (hasMore) ({ more?.invoke() }) else null) else null
+    DisposableEffect(slot, on, hasMore, ink) {
+        val page = if (on) SimpleBarPage({ back() }, { backLong() }, if (hasMore) ({ more?.invoke() }) else null, ink) else null
         if (page != null) slot.page = page
         // the next page may have handed its own over already
         onDispose { if (page != null && slot.page === page) slot.page = null }
@@ -128,12 +137,14 @@ internal fun SimpleNavBar(
     overPlayer: Boolean = true,
     playerProgress: () -> Float = { 0f },
     pureBlack: Boolean = false,
+    /** the room under the lowest of them, which the soft edge fills too */
+    foot: Dp = 0.dp,
     /** the player is over the app, so the glass can rest */
     obscured: () -> Boolean = { false },
 ) {
-    // settings is behind the picture at the top of home, search ends the row before friends
+    // friends and settings are behind the picture at the top of home and the library
     val tabs = remember(navigationItems) {
-        listOf(Screens.Home, Screens.Library, Screens.Search, Screens.Friends).filter { it in navigationItems }
+        listOf(Screens.Home, Screens.Library, Screens.Search).filter { it in navigationItems }
     }
     val lit = tabs.indexOfFirst { it.route == selectedTabRoute }
     // it stays where it was while no tab is lit, so it fades there instead of running off
@@ -144,12 +155,27 @@ internal fun SimpleNavBar(
     val slow = animateFloatAsState(lastLit[0].toFloat(), spring(dampingRatio = 0.86f, stiffness = 260f), label = "simpleLitSlow")
     val shown = animateFloatAsState(if (lit >= 0) 1f else 0f, tween(180), label = "simpleLitShown")
     val lift = animateDpAsState(if (overPlayer) SimpleMiniPill.height + SimpleBarsGap else 0.dp, spring(dampingRatio = 0.86f, stiffness = 380f), label = "simpleBarsLift")
+    val ink by animateColorAsState(page?.ink ?: Color.White, tween(400), label = "simpleBarsInk")
+    val glass = LocalGlassState.current
     Box(modifier, contentAlignment = Alignment.BottomCenter) {
+        // what scrolls by goes soft under the bars; a flat strip with an edge isn't that, so without the fading blur there's none
+        if (glass != null && !LookTheme.noBlur && rememberProgressiveBlur()) ProgressiveGlassBackground(
+            state = glass,
+            maxBlurRadius = { 26f },
+            direction = BlurDirection.TopToBottom,
+            steps = 3,
+            obscured = obscured,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(foot + (if (overPlayer) SimpleMiniPill.height + SimpleBarsGap else 0.dp) + SimpleNavBarHeight + 18.dp)
+                .graphicsLayer { alpha = (1f - playerProgress().coerceIn(0f, 1f) / 0.3f).coerceIn(0f, 1f) },
+        )
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier
                 .fillMaxWidth()
+                .padding(bottom = foot)
                 .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Horizontal))
                 .padding(horizontal = BarSide)
                 .offset { IntOffset(0, -lift.value.roundToPx()) }
@@ -161,8 +187,8 @@ internal fun SimpleNavBar(
             val kept = remember { arrayOfNulls<SimpleBarPage>(1) }
             if (page != null) kept[0] = page
             val drawn = page ?: kept[0]
-            PageButton(page != null, R.drawable.arrow_back, stringResource(R.string.back_button_desc), pureBlack, obscured, { drawn?.onBack?.invoke() }, { drawn?.onBackLong?.invoke() })
-            PageButton(page?.onMore != null, R.drawable.more_horiz, stringResource(R.string.options), pureBlack, obscured, { drawn?.onMore?.invoke() })
+            PageButton(page != null, R.drawable.arrow_back_ios, stringResource(R.string.back_button_desc), ink, pureBlack, obscured, { drawn?.onBack?.invoke() }, { drawn?.onBackLong?.invoke() })
+            PageButton(page?.onMore != null, R.drawable.more_horiz, stringResource(R.string.options), ink, pureBlack, obscured, { drawn?.onMore?.invoke() })
             Spacer(Modifier.weight(1f))
             if (tabs.isNotEmpty()) GlassCapsule(pureBlack, obscured, Modifier.fillMaxHeight()) {
                 Row(
@@ -186,7 +212,7 @@ internal fun SimpleNavBar(
                         },
                 ) {
                     tabs.forEach { screen ->
-                        SimpleNavTab(screen, screen.route == selectedTabRoute, onItemClick, onSearchDoubleTap.takeIf { screen == Screens.Search }, Modifier.width(TabWidth))
+                        SimpleNavTab(screen, screen.route == selectedTabRoute, ink, onItemClick, onSearchDoubleTap.takeIf { screen == Screens.Search }, Modifier.width(TabWidth))
                     }
                 }
             }
@@ -203,6 +229,7 @@ private fun PageButton(
     shown: Boolean,
     @DrawableRes icon: Int,
     label: String,
+    ink: Color,
     pureBlack: Boolean,
     obscured: () -> Boolean,
     onClick: () -> Unit,
@@ -232,7 +259,7 @@ private fun PageButton(
                     )
                     .semantics { contentDescription = label },
             ) {
-                Icon(painterResource(icon), null, tint = Color.White, modifier = Modifier.size(22.dp))
+                Icon(painterResource(icon), null, tint = ink, modifier = Modifier.size(20.dp))
             }
         }
     }
@@ -267,6 +294,7 @@ private fun GlassCapsule(pureBlack: Boolean, obscured: () -> Boolean, modifier: 
 private fun SimpleNavTab(
     screen: Screens,
     isSelected: Boolean,
+    ink: Color,
     onItemClick: (Screens, Boolean) -> Unit,
     onDoubleTap: (() -> Unit)?,
     modifier: Modifier,
@@ -294,8 +322,8 @@ private fun SimpleNavTab(
     ) {
         val icons: @Composable () -> Unit = {
             Box(contentAlignment = Alignment.Center) {
-                Icon(outline, null, tint = Color.White, modifier = Modifier.size(22.dp).graphicsLayer { alpha = 0.72f * (1f - lit) })
-                Icon(filled, null, tint = Color.White, modifier = Modifier.size(22.dp).graphicsLayer { alpha = lit })
+                Icon(outline, null, tint = ink, modifier = Modifier.size(23.dp).graphicsLayer { alpha = 0.5f * (1f - lit) })
+                Icon(filled, null, tint = ink, modifier = Modifier.size(23.dp).graphicsLayer { alpha = lit })
             }
         }
         // still where a dragged song is dropped, and still a badge while songs download

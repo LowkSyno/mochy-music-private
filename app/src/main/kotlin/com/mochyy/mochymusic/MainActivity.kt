@@ -870,6 +870,13 @@ class MainActivity : ComponentActivity() {
                 val sharedBarRow = wideBar != null
                 // the tabs' share of the room pages leave at the bottom
                 val tabsRoom = if (simpleBars) navPadding else navRowHeight
+                // the simple styles sit closer to the screen's edges, known here so every page agrees from the first one on
+                val (pagesStyle) = com.mochyy.mochymusic.utils.rememberEnumPreference(com.mochyy.mochymusic.constants.PlaylistStyleKey, com.mochyy.mochymusic.constants.PlaylistStyle.FLOW)
+                val (simpleSearchOn) = rememberPreference(com.mochyy.mochymusic.constants.SimpleSearchKey, defaultValue = false)
+                androidx.compose.runtime.SideEffect {
+                    com.mochyy.mochymusic.ui.component.detail.simplePages = pagesStyle == com.mochyy.mochymusic.constants.PlaylistStyle.SIMPLE
+                    com.mochyy.mochymusic.ui.screens.search.simpleSearchSides = simpleSearchOn
+                }
                 val simpleBarSlot = remember { com.mochyy.mochymusic.ui.component.SimpleBarSlot() }
                 val playerAwareWindowInsets = remember(
                     bottomInset,
@@ -1370,8 +1377,8 @@ class MainActivity : ComponentActivity() {
                                                     .align(Alignment.BottomCenter)
                                                     .launchRise(order = 3)
                                                     .fillMaxWidth()
-                                                    .height(bottomInset + navPadding + phoneMiniHeight)
-                                                    .padding(bottom = bottomInset + com.mochyy.mochymusic.ui.component.SimpleBarsFoot),
+                                                    .height(bottomInset + navPadding + phoneMiniHeight + 18.dp),
+                                                foot = bottomInset + com.mochyy.mochymusic.ui.component.SimpleBarsFoot,
                                             )
                                         }
 

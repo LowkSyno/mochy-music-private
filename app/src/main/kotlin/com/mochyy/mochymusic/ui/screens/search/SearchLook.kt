@@ -220,7 +220,8 @@ internal fun SearchHeading(title: String, modifier: Modifier = Modifier, note: S
         modifier = modifier.fillMaxWidth().padding(horizontal = SearchHorizontalPadding).padding(bottom = 14.dp),
     ) {
         Column(Modifier.weight(1f).semantics(mergeDescendants = true) { heading() }) {
-            Words(title, 22.sp, FontWeight.Bold, SearchColors.Primary, tracking = (-0.9).sp)
+            if (simpleSearchSides) Words(title, 20.sp, FontWeight.SemiBold, SearchColors.Primary, tracking = (-0.1).sp)
+            else Words(title, 22.sp, FontWeight.Bold, SearchColors.Primary, tracking = (-0.9).sp)
             if (note != null) Words(note, 13.sp, FontWeight.Medium, SearchColors.Secondary, Modifier.padding(top = 2.dp))
         }
         if (onAction != null) {
@@ -777,12 +778,26 @@ internal fun MoodTile(
     }
 }
 
-// the picture in greys under the tile's colour, so every tile is one colour whatever its cover looks like
-private val GreyPicture = androidx.compose.ui.graphics.ColorFilter.colorMatrix(androidx.compose.ui.graphics.ColorMatrix().apply { setToSaturation(0f) })
+/** a picture in one colour: its dark parts stay dark and its light parts become [paint] */
+private fun inOneColour(paint: Color): androidx.compose.ui.graphics.ColorFilter {
+    // a little over full, so a mid-grey picture still reaches the colour
+    val r = 0.299f * 1.6f; val g = 0.587f * 1.6f; val b = 0.114f * 1.6f
+    return androidx.compose.ui.graphics.ColorFilter.colorMatrix(
+        androidx.compose.ui.graphics.ColorMatrix(
+            floatArrayOf(
+                r * paint.red, g * paint.red, b * paint.red, 0f, 14f * paint.red,
+                r * paint.green, g * paint.green, b * paint.green, 0f, 14f * paint.green,
+                r * paint.blue, g * paint.blue, b * paint.blue, 0f, 14f * paint.blue,
+                0f, 0f, 0f, 1f, 0f,
+            ),
+        ),
+    )
+}
 
 @Composable
 private fun PlainMoodTile(title: String, stripeColor: Long, cover: String?, onClick: () -> Unit, modifier: Modifier) {
     val paint = remember(stripeColor) { flatPaint(stripeColor) }
+    val filter = remember(paint) { inOneColour(paint) }
     val press = remember { MutableInteractionSource() }
     Box(
         modifier
@@ -792,47 +807,45 @@ private fun PlainMoodTile(title: String, stripeColor: Long, cover: String?, onCl
             .clickable(interactionSource = press, indication = null, onClick = onClick),
     ) {
         if (cover != null) AsyncImage(
-            model = cover.resize(256, 256),
+            model = cover.resize(400, 400),
             contentDescription = null,
             contentScale = ContentScale.Crop,
-            colorFilter = GreyPicture,
-            alpha = 0.42f,
-            modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().aspectRatio(1f),
+            colorFilter = filter,
+            modifier = Modifier.matchParentSize(),
         )
+        // a shade for the name at the foot, and a hairline round it all
         Box(
-            Modifier.matchParentSize().drawBehind {
-                // in from the left, where the picture starts, and up from the foot, where the name is
-                val from = (size.width - size.height).coerceAtLeast(0f)
-                drawRect(Brush.horizontalGradient(0f to paint, 0.5f to paint.copy(alpha = 0.35f), 1f to paint.copy(alpha = 0f), startX = from, endX = size.width))
-                drawRect(Brush.verticalGradient(0.35f to paint.copy(alpha = 0f), 1f to paint.copy(alpha = 0.92f)))
-            },
+            Modifier
+                .matchParentSize()
+                .drawBehind { drawRect(Brush.verticalGradient(0.5f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.32f))) }
+                .border(1.dp, Color.White.copy(alpha = 0.16f), PlainTileShape),
         )
         Text(
             title,
             style = androidx.compose.ui.text.TextStyle(
                 color = Color.White,
                 fontFamily = InterFontFamily,
-                fontWeight = FontWeight.Bold,
-                fontSize = 16.sp,
-                lineHeight = 19.sp,
-                letterSpacing = (-0.5).sp,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 15.sp,
+                lineHeight = 18.sp,
+                letterSpacing = 0.sp,
             ),
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.align(Alignment.BottomStart).padding(12.dp),
+            modifier = Modifier.align(Alignment.BottomStart).padding(horizontal = 9.dp, vertical = 8.dp),
         )
     }
 }
 
-private val PlainTileShape = RoundedCornerShape(12.dp)
+private val PlainTileShape = RoundedCornerShape(10.dp)
 
-/** youtube's colour for a tile, calm but clearly itself, and dark enough for white words */
+/** youtube's colour for a tile, turned up until it's bright and plainly itself */
 private fun flatPaint(stripe: Long): Color {
     val hsv = FloatArray(3)
     android.graphics.Color.colorToHSV(stripe.toInt() or 0xFF000000.toInt(), hsv)
-    val strong = if (hsv[1] < 0.08f) hsv[1] else hsv[1].coerceIn(0.42f, 0.66f)
+    val strong = if (hsv[1] < 0.08f) hsv[1] else hsv[1].coerceIn(0.74f, 0.94f)
     // yellow and green look lighter than the rest at the same strength
-    val light = if (strong < 0.2f) 0.36f else if (hsv[0] in 40f..170f) 0.47f else 0.56f
+    val light = if (strong < 0.2f) 0.5f else if (hsv[0] in 40f..170f) 0.68f else 0.8f
     return Color(android.graphics.Color.HSVToColor(floatArrayOf(hsv[0], strong, light)))
 }
 

@@ -292,7 +292,10 @@ internal val LocalPlaylistFramedCover = staticCompositionLocalOf<(@Composable (M
 
 /** the cover band at the top of a playlist, shared by the header item and the backdrop behind it */
 @Composable
-fun playlistCoverHeight(): Dp = (LocalConfiguration.current.screenHeightDp * 0.6f).dp
+fun playlistCoverHeight(
+    /** the simple page gives the picture more of the screen, with its words low down */
+    tall: Boolean = simplePages,
+): Dp = (LocalConfiguration.current.screenHeightDp * if (tall) 0.74f else 0.6f).dp
 
 // shell every playlist screen sits in, it grows out of the tapped home card, takes its colour from the cover's bottom, draws the cover behind the list and runs the top bar with a small cover that springs out of the back button
 @Composable
@@ -465,8 +468,8 @@ fun PlaylistDetailScaffold(
     val titleDock = remember { TitleDock() }
     val docking = titleDockArt != null && topBarOverride == null && modeBar == null
     // a mode's own row has its own way out, so the bars only take the usual buttons
-    val handed = handToSimpleBars(simpleStyle && topBarOverride == null && modeBar == null, onBackClick, onBackLongClick, onMoreClick)
     val tinted = if (simpleStyle && LookTheme.ink == null) themeColor?.let { com.mochyy.mochymusic.ui.component.calmInk(it) } else null
+    val handed = handToSimpleBars(simpleStyle && topBarOverride == null && modeBar == null, onBackClick, onBackLongClick, onMoreClick, tinted)
     CompositionLocalProvider(
         LocalPlaylistFramedCover provides framedCover,
         LocalTitleDock provides if (docking) titleDock else null,
@@ -1404,18 +1407,23 @@ fun PlaylistHeader(
                 } else {
                     Text(
                         text = title,
-                        style = if (useMinimal || useSimple) PlaylistCompactTitleStyle else PlaylistTitleStyle,
+                        style = if (useSimple) PlaylistCompactTitleStyle.copy(fontSize = 34.sp, lineHeight = 38.sp, letterSpacing = (-0.015).em) else if (useMinimal) PlaylistCompactTitleStyle else PlaylistTitleStyle,
                         color = titleInk,
                         textAlign = side.text,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+                // the simple page says what it is before who made it
+                if (useSimple && !description.isNullOrBlank()) {
+                    Spacer(Modifier.height(8.dp))
+                    PlaylistDescription(description)
+                }
                 if (creators.isNotEmpty()) {
-                    Spacer(Modifier.height(3.dp))
+                    Spacer(Modifier.height(if (useSimple) 8.dp else 3.dp))
                     CreatorRow(creators, onCreatorClick)
                 }
-                if (!description.isNullOrBlank()) {
+                if (!useSimple && !description.isNullOrBlank()) {
                     Spacer(Modifier.height(5.dp))
                     PlaylistDescription(description)
                 }
@@ -1524,7 +1532,7 @@ private fun SimpleHeaderActions(
     actionsEnd: (@Composable () -> Unit)?,
 ) {
     // see-through, so the page's colour is in them too
-    CompositionLocalProvider(LocalDetailPlayTint provides (LocalDetailPlayTint.current ?: ink), LocalCircleActionSize provides 40.dp) {
+    CompositionLocalProvider(LocalDetailPlayTint provides (LocalDetailPlayTint.current ?: ink), LocalCircleActionSize provides 34.dp) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
             if (isSaved != null) CircleAction(
                 icon = if (isSaved) R.drawable.library_add_check else R.drawable.library_add,
@@ -1532,6 +1540,7 @@ private fun SimpleHeaderActions(
                 onClick = onSaveClick,
                 animateIcon = true,
             )
+            if (isSaved != null && (onSearchClick != null || actionsEnd != null)) Box(Modifier.size(1.dp, 18.dp).background(ink.copy(alpha = 0.22f)))
             if (onSearchClick != null) CircleAction(R.drawable.search_outline, stringResource(R.string.search_this_list), onSearchClick)
             actionsEnd?.invoke()
             Spacer(Modifier.weight(1f))
@@ -1549,7 +1558,7 @@ private fun RoundPlay(ink: Color, isPlaying: Boolean, onClick: () -> Unit) {
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .pressBounce(press)
-            .size(56.dp)
+            .size(48.dp)
             .clip(CircleShape)
             .background(ink)
             .clickable(interactionSource = press, indication = RemoteFocus, role = Role.Button) {
@@ -1561,8 +1570,8 @@ private fun RoundPlay(ink: Color, isPlaying: Boolean, onClick: () -> Unit) {
             Icon(
                 painterResource(if (playing) R.drawable.ic_untitled_pause else R.drawable.ic_untitled_play),
                 contentDescription = stringResource(if (playing) R.string.pause else R.string.play),
-                tint = if (ink.luminance() > 0.45f) Color(0xFF17141A) else Color.White,
-                modifier = Modifier.size(24.dp),
+                tint = if (ink.luminance() > 0.45f) com.mochyy.mochymusic.ui.component.calmOnInk(ink) else Color.White,
+                modifier = Modifier.size(22.dp),
             )
         }
     }
@@ -1725,7 +1734,7 @@ internal fun CircleAction(
     bare: Boolean = false,
 ) {
     val size = LocalCircleActionSize.current
-    val glyph = if (bare) 24.dp else if (size > 33.dp) 20.dp else 17.dp
+    val glyph = if (bare) 21.dp else if (size > 33.dp) 18.dp else 17.dp
     val haptics = com.mochyy.mochymusic.ui.component.LocalMochyHaptics.current
     val interaction = remember { MutableInteractionSource() }
     val spin = if (spinOnClick) remember { Animatable(0f) } else null
@@ -1733,7 +1742,7 @@ internal fun CircleAction(
     val see = LocalDetailPlayTint.current != null
     val pageInk = LocalDetailInk.current ?: Color.White
     val shape = LocalDetailLook.current?.let { RoundedCornerShape(it.shape.corner) } ?: CircleShape
-    val fill by animateColorAsState(if (see) pageInk.copy(alpha = 0.13f) else PillFill, tween(600), label = "circleFill")
+    val fill by animateColorAsState(if (see) (if (simplePages) Color.Black.copy(alpha = 0.2f) else pageInk.copy(alpha = 0.13f)) else PillFill, tween(600), label = "circleFill")
     val ink by animateColorAsState(if (see) pageInk else PillContent, tween(600), label = "circleInk")
     val contentTint = if (LookTheme.pureOutline) LookTheme.ink ?: Color.White else ink
     Box(
@@ -2027,7 +2036,7 @@ fun PlaylistTrackRow(
         if (rows == RowStyle.COVERS || rows == RowStyle.CARDS) {
             Box(
                 modifier = Modifier
-                    .size(if (simplePages) 46.dp else 39.dp)
+                    .size(if (simplePages) 48.dp else 39.dp)
                     .then(coverModifier)
                     .background(BoneColor, coverShape)
             ) {
@@ -2107,7 +2116,7 @@ fun PlaylistTrackRow(
                     }
             ) {
                 Icon(
-                    painter = painterResource(R.drawable.more_horiz),
+                    painter = painterResource(if (simplePages) R.drawable.more_vert else R.drawable.more_horiz),
                     contentDescription = stringResource(R.string.more_options),
                     tint = pageInk.copy(alpha = 0.78f),
                     modifier = Modifier.size(20.dp),

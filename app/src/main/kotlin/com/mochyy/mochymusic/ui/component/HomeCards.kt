@@ -59,7 +59,9 @@ import com.mochyy.mochymusic.ui.theme.subheadingTextStyle
 import coil3.compose.AsyncImage
 
 // spacing and type straight from the Figma home frames (13:11 / 14:212)
-val HomeContentInset: Dp get() = if (simpleHomeSides) 20.dp else 36.dp
+val HomeContentInset: Dp get() = if (simpleHomeSides) 16.dp else 36.dp
+/** on the simple home words start a little further in than the cards' edges */
+val HomeTitleInset: Dp get() = if (simpleHomeSides) 21.dp else HomeContentInset
 /** the simple home is drawn closer to the screen's edges */
 internal var simpleHomeSides by androidx.compose.runtime.mutableStateOf(false)
 val HomeCardSpacing = 15.dp
@@ -148,8 +150,8 @@ fun HomeSectionTitle(
             )
             // the text still starts on the 36dp inset, inside the wider tap area
             .padding(
-                start = HomeContentInset - SectionTapMargin,
-                end = HomeContentInset - SectionTapMargin,
+                start = HomeTitleInset - SectionTapMargin,
+                end = HomeTitleInset - SectionTapMargin,
                 top = 4.dp,
                 bottom = 4.dp,
             ),
@@ -171,7 +173,7 @@ fun HomeSectionTitle(
             Text(
                 text = title,
                 // the simple home names its rows in plain bold
-                style = if (simpleHomeSides) HomeLabelStyle.copy(fontSize = 21.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.4).sp) else HomeLabelStyle,
+                style = if (simpleHomeSides) HomeLabelStyle.copy(fontSize = 20.sp, lineHeight = 25.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.1).sp) else HomeLabelStyle,
                 color = if (simpleHomeSides) Ink else SectionLabelColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -542,7 +544,7 @@ private val HopInCardBg = Color(0xFF1A1A1C)
 private val PlainTileBg = Color.White.copy(alpha = 0.085f)
 val HopInCardHeight = 60.dp
 
-private val PlainTileHeight = 52.dp
+private val PlainTileHeight = 53.dp
 
 // compact horizontal pill card used in the hop in 2x2 speed-dial grid at the top of home
 @OptIn(ExperimentalFoundationApi::class)
@@ -562,9 +564,9 @@ fun HomeHopInCard(
     plain: Boolean = false,
 ) {
     val haptics = LocalMochyHaptics.current
-    // the plain tile's picture runs right up to its edges
-    val pictureShape: Shape = if (plain) androidx.compose.ui.graphics.RectangleShape else RoundedCornerShape((HomeCardCornerRadius * 0.65f).coerceIn(0.dp, 18.dp))
-    val radius = if (plain) 9.dp else (HomeCardCornerRadius * 0.65f).coerceIn(0.dp, 18.dp)
+    // the plain tile's picture runs right up to its edges, round at every corner
+    val pictureShape: Shape = RoundedCornerShape(if (plain) 10.dp else (HomeCardCornerRadius * 0.65f).coerceIn(0.dp, 18.dp))
+    val radius = if (plain) 11.dp else (HomeCardCornerRadius * 0.65f).coerceIn(0.dp, 18.dp)
     val shape = RoundedCornerShape(radius)
     val height = if (plain) PlainTileHeight else HopInCardHeight
 
@@ -611,7 +613,7 @@ fun HomeHopInCard(
         ) {
             Text(
                 text = title,
-                style = HomeCardTitleStyle.copy(fontSize = 13.5.sp, lineHeight = 16.sp),
+                style = if (plain) HomeCardTitleStyle.copy(fontSize = 12.5.sp, lineHeight = 15.sp, letterSpacing = 0.1.sp) else HomeCardTitleStyle.copy(fontSize = 13.5.sp, lineHeight = 16.sp),
                 color = Ink.copy(alpha = 0.94f),
                 maxLines = if (plain) 2 else 1,
                 overflow = TextOverflow.Ellipsis,

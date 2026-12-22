@@ -193,9 +193,9 @@ private fun DrawScope.simpleHome(u: Float) {
     }
     drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color(0xE6150E19)), 146f * u, 192f * u), Offset(0f, 146f * u), Size(size.width, size.height))
     // the tabs' small capsule over the right end of the mini player
-    box(u, 45f, 164.5f, 50f, 13.5f, 6.75f, Glass)
-    box(u, 46f, 165.5f, 12f, 11.5f, 5.75f, Color.Black.copy(alpha = 0.4f))
-    repeat(4) { drawCircle(if (it == 0) Bone else BoneDim, 2.3f * u, Offset((52f + it * 12f) * u, 171.25f * u)) }
+    box(u, 55f, 164.5f, 40f, 13.5f, 6.75f, Glass)
+    box(u, 56f, 165.5f, 12.6f, 11.5f, 5.75f, Color.Black.copy(alpha = 0.4f))
+    repeat(3) { drawCircle(if (it == 0) Bone else BoneDim, 2.3f * u, Offset((62.3f + it * 12.7f) * u, 171.25f * u)) }
     box(u, 5f, 180.5f, 90f, 14.5f, 7.25f, Glass)
     cover(u, 8.6f, 182.9f, 9.7f, 2.4f, 3)
     box(u, 21.5f, 184.9f, 28f, 2.6f, 1.3f, Bone)

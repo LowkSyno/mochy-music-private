@@ -111,7 +111,9 @@ import com.mochyy.mochymusic.ui.component.containerTransformSource
 import com.mochyy.mochymusic.ui.utils.stableStatusBars
 import com.mochyy.mochymusic.ui.component.RemoteFocus
 
-val SearchHorizontalPadding = 24.dp
+val SearchHorizontalPadding: Dp get() = if (simpleSearchSides) 18.dp else 24.dp
+/** the simple search is drawn closer to the screen's edges */
+internal var simpleSearchSides by mutableStateOf(false)
 
 val SearchFieldHeight = 48.dp
 

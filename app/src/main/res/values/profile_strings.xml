@@ -19,7 +19,7 @@
 
     <!-- Mochy Page Sections & Actions -->
     <string name="profile_section_what_to_do">What you want to do?</string>
-    <string name="profile_section_mochy_stuff">mochy stuff</string>
+    <string name="profile_section_mochy_stuff">Re:Play stuff</string>
     <string name="profile_listening_stats">Listening stats</string>
     <string name="profile_module_store">Module store</string>
     <string name="profile_version_label">version</string>

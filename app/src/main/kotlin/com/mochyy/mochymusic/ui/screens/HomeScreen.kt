@@ -152,6 +152,7 @@ import com.mochyy.mochymusic.ui.screens.library.openLibraryItem
 import com.mochyy.mochymusic.ui.component.HomeCardCornerRadius
 import com.mochyy.mochymusic.ui.component.HomeCardSpacing
 import com.mochyy.mochymusic.ui.component.HomeContentInset
+import com.mochyy.mochymusic.ui.component.HomeTitleInset
 import com.mochyy.mochymusic.ui.component.HomeCardHighlight
 import com.mochyy.mochymusic.ui.component.HomeCompactTopBones
 import com.mochyy.mochymusic.ui.component.HomeCoverCard
@@ -306,6 +307,34 @@ private fun LazyListScope.simpleStations(
     }
     if (played.isEmpty() && from.isEmpty()) {
         item(key = "simple_no_stations", contentType = "simpleNote") { SimpleHomeNote(stringResource(R.string.simple_home_no_stations)) }
+    }
+}
+
+/** stations from the artists you play most, as square cards among the first page's rows */
+private fun LazyListScope.simpleStationRow(
+    artists: List<ArtistItem>,
+    cardWidth: Dp,
+    revealSeen: RevealSeenState,
+    onArtist: (ArtistItem) -> Unit,
+    onArtistMenu: (CatalogItem) -> Unit,
+) {
+    val played = artists.filter { it.station != null }
+    if (played.isEmpty()) return
+    homeItem("simple_stations_for_you", revealSeen, "cardRow") {
+        Column(Modifier.padding(bottom = 34.dp)) {
+            HomeSectionTitle(title = stringResource(R.string.simple_stations_for_you))
+            HomeCardRow("simple_stations_for_you", played, revealSeen, key = { it.id }) { artist ->
+                com.mochyy.mochymusic.ui.component.SimpleTallCard(
+                    title = artist.title,
+                    subtitle = stringResource(R.string.simple_station),
+                    thumbnailUrl = artist.thumbnail,
+                    width = cardWidth,
+                    onClick = { onArtist(artist) },
+                    onLongClick = { onArtistMenu(artist) },
+                    ratio = 1f,
+                )
+            }
+        }
     }
 }
 
@@ -1619,7 +1648,7 @@ fun HomeScreen(
                                 if (launchHold || (isFirstLoad && tiles.isEmpty())) {
                                     BonesHost { HomeCompactTopBones(isHopIn = true) }
                                 } else {
-                                    HomeTileGrid(tiles, hopInColumns, rows = 4, gap = 7.dp, tile = hopInCard)
+                                    HomeTileGrid(tiles, hopInColumns, rows = 4, gap = 6.dp, tile = hopInCard)
                                 }
                             }
                         }
@@ -1632,7 +1661,7 @@ fun HomeScreen(
                                 ),
                                 picked = simplePage,
                                 onPick = { simplePage = it },
-                                modifier = Modifier.padding(start = HomeContentInset, bottom = 26.dp),
+                                modifier = Modifier.padding(start = HomeContentInset, bottom = 10.dp),
                             )
                         }
                     }
@@ -2196,7 +2225,19 @@ fun HomeScreen(
                 }
 
                 // nothing but bones while the launch intro plays; the rows reveal once it lands
-                shownSections.drop(leading.size).forEach { section(it) }
+                val rest = shownSections.drop(leading.size)
+                if (homeStyle == HomeStyle.SIMPLE && firstPage && !launchHold) {
+                    // the first row, then a row of stations, then everything else
+                    rest.take(1).forEach { section(it) }
+                    simpleStationRow(
+                        artists = hot?.stars.orEmpty().map { it.artist },
+                        cardWidth = minOf(tallCardWidth * 0.84f, 210.dp),
+                        revealSeen = revealSeen,
+                        onArtist = { artist -> artist.station?.let { playerConnection.playQueue(YouTubeQueue(it)) } },
+                        onArtistMenu = showYtItemMenu,
+                    )
+                    rest.drop(1).forEach { section(it) }
+                } else rest.forEach { section(it) }
 
                 // only while something is really on its way, a page token alone used to leave these bones up forever when the next page couldn't load
                 if (launchHold || (isFirstLoad && speedDialItems.isEmpty() && keepListening.isNullOrEmpty()) || (isLoadingMore && firstPage)) {
@@ -2282,8 +2323,8 @@ fun HomeScreen(
                         .padding(
                             top = WindowInsets.stableSystemBars.asPaddingValues().calculateTopPadding() + 14.dp,
                             bottom = 16.dp,
-                            start = HomeContentInset,
-                            end = if (homeStyle == HomeStyle.SIMPLE) HomeContentInset else 30.dp
+                            start = HomeTitleInset,
+                            end = if (homeStyle == HomeStyle.SIMPLE) HomeTitleInset else 30.dp
                         ),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
@@ -2329,7 +2370,7 @@ fun HomeScreen(
                                 fontFamily = InterFontFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 32.sp,
-                                letterSpacing = (-0.06).em,
+                                letterSpacing = if (homeStyle == HomeStyle.SIMPLE) (-0.01).em else (-0.06).em,
                             ),
                             color = com.mochyy.mochymusic.ui.theme.LookTheme.ink ?: Ink,
                             maxLines = 1,

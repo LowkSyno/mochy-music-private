@@ -1,11 +1,10 @@
-Update 15.4: Simple, but chill
+Update 15.4.1: Simple, dialled in
 
-- Simple mode has a whole new look: one calm colour behind everything, fewer boxes, bigger covers.
-- Home: your things in small tiles up top, then For you, New and Stations. Stations start a radio from the artists and songs you play most.
-- The mini player now sits along the very bottom, with a small bar of icons over it. On albums, playlists and artists, back is right there too, so you can reach it with one thumb.
-- Search: flat colour tiles, chips to jump between moods and genres, and your past searches one tap away.
-- Albums and playlists: the cover melts into its own colour, with round buttons and a big round play.
-- Player: a bigger cover, plain buttons, and the seek bar under them. Animated covers still play.
-- Already on Simple? You get all of this without changing anything. The Re:Play look stays exactly as it was.
+- Simple mode got another pass: a richer colour behind every page, tighter tiles, bigger picture cards and a row of stations right on Home.
+- The icon bar is now just Home, Library and Search. Friends moved into the menu behind your profile picture, along with Settings.
+- Songs go soft behind the bars as you scroll.
+- Search tiles are bright and two-tone, and each section shows a few with a See all for the rest.
+- Albums and playlists: the cover takes up more of the screen, and the bar's icons pick up its colour.
+- The page behind your profile picture is now called the Re:Play page.
 
-Big love to realidkroo: Re:Play is made from Mochy Music, their open source app. Check it out at github.com/realidkroo/mochy-music
+Same as ever, none of it happens without Mochy Music, the open source app by realidkroo that Re:Play is forked from: github.com/realidkroo/mochy-music

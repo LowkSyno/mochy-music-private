@@ -39,12 +39,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onPlaced
@@ -65,6 +67,7 @@ import com.mochyy.mochymusic.ui.theme.CircleShape
 import com.mochyy.mochymusic.ui.theme.Ink
 import com.mochyy.mochymusic.ui.theme.InterFontFamily
 import com.mochyy.mochymusic.ui.theme.LocalCalmPaper
+import com.mochyy.mochymusic.ui.theme.LookShapes
 import com.mochyy.mochymusic.ui.theme.LookTheme
 import com.mochyy.mochymusic.ui.theme.Paper
 import com.mochyy.mochymusic.ui.theme.RoundedCornerShape
@@ -76,23 +79,44 @@ import com.mochyy.mochymusic.utils.rememberPreference
 // ---- the pieces the simple look's pages share ------------------------------------------------
 
 /** a quiet plum, until a song brings a colour of its own */
-private val CalmPlum = Color(0xFF1C1321)
+private val CalmPlum = Color(0xFF241538)
 
 /** [color] made deep and quiet enough to be a whole page */
 internal fun calmPaper(color: Color): Color {
     val hsl = FloatArray(3)
     ColorUtils.colorToHSL(color.toArgb(), hsl)
-    hsl[1] = (hsl[1] * 0.62f).coerceAtMost(0.32f)
-    hsl[2] = 0.105f
+    hsl[1] = (hsl[1] * 0.7f).coerceAtMost(0.44f)
+    hsl[2] = 0.145f
     return Color(ColorUtils.HSLToColor(hsl))
+}
+
+/** the page's light: greyer and paler at the top left, its colour at its strongest at the right, and quiet again at the foot */
+private fun DrawScope.drawCalmPaper(at: Color) {
+    val hsl = FloatArray(3)
+    ColorUtils.colorToHSL(at.toArgb(), hsl)
+    val strong = Color(ColorUtils.HSLToColor(floatArrayOf(hsl[0], (hsl[1] * 1.45f).coerceAtMost(0.66f), (hsl[2] * 1.05f).coerceAtMost(1f))))
+    val pale = Color(ColorUtils.HSLToColor(floatArrayOf(hsl[0], hsl[1] * 0.6f, (hsl[2] * 1.38f).coerceAtMost(1f))))
+    drawRect(at)
+    drawRect(Brush.radialGradient(listOf(strong, strong.copy(alpha = 0f)), Offset(size.width, size.height * 0.4f), size.maxDimension * 0.6f))
+    drawRect(Brush.radialGradient(listOf(pale, pale.copy(alpha = 0f)), Offset(0f, 0f), size.maxDimension * 0.55f))
+    drawRect(Brush.radialGradient(listOf(pale.copy(alpha = 0.7f), pale.copy(alpha = 0f)), Offset(0f, size.height), size.maxDimension * 0.45f))
 }
 
 /** the same colour as writing: nearly white, with a breath of it */
 internal fun calmInk(color: Color): Color {
     val hsl = FloatArray(3)
     ColorUtils.colorToHSL(color.toArgb(), hsl)
-    hsl[1] = if (hsl[1] < 0.08f) hsl[1] else 0.72f
-    hsl[2] = 0.92f
+    hsl[1] = if (hsl[1] < 0.08f) hsl[1] else 0.86f
+    hsl[2] = 0.9f
+    return Color(ColorUtils.HSLToColor(hsl))
+}
+
+/** what's drawn on a button filled with that writing: the same colour, deep */
+internal fun calmOnInk(ink: Color): Color {
+    val hsl = FloatArray(3)
+    ColorUtils.colorToHSL(ink.toArgb(), hsl)
+    hsl[1] = if (hsl[1] < 0.08f) hsl[1] else 0.55f
+    hsl[2] = 0.3f
     return Color(ColorUtils.HSLToColor(hsl))
 }
 
@@ -115,17 +139,7 @@ internal fun CalmPage(on: Boolean, modifier: Modifier = Modifier, content: @Comp
     val drawn = animateColorAsState(paper, tween(900), label = "calmPaper")
     CompositionLocalProvider(LocalCalmPaper provides paper) {
         Box(
-            modifier.fillMaxSize().drawBehind {
-                val at = drawn.value
-                drawRect(at)
-                drawRect(
-                    Brush.verticalGradient(
-                        0f to lerp(at, Color.White, 0.055f),
-                        0.5f to at,
-                        1f to lerp(at, Color.Black, 0.22f),
-                    ),
-                )
-            },
+            modifier.fillMaxSize().drawBehind { drawCalmPaper(drawn.value) },
             content = content,
         )
     }
@@ -142,7 +156,7 @@ internal fun SimpleSwitch(options: List<String>, picked: Int, onPick: (Int) -> U
     val haptics = LocalMochyHaptics.current
     Row(
         modifier
-            .height(38.dp)
+            .height(34.dp)
             .clip(CircleShape)
             .background(Ink.copy(alpha = 0.06f))
             .border(1.dp, Ink.copy(alpha = 0.1f), CircleShape)
@@ -165,7 +179,7 @@ internal fun SimpleSwitch(options: List<String>, picked: Int, onPick: (Int) -> U
                         onPick(index)
                     }
                     .semantics { selected = on }
-                    .padding(horizontal = 15.dp),
+                    .padding(horizontal = 13.dp),
             ) { SimpleChipWords(name, null, on) }
         }
     }
@@ -184,16 +198,16 @@ internal fun SimpleChips(options: List<Pair<String, Int?>>, picked: Int, onPick:
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .height(36.dp)
+                    .height(32.dp)
                     .clip(CircleShape)
-                    .background(if (on) Ink else Color.Transparent)
-                    .border(1.dp, Ink.copy(alpha = if (on) 0f else 0.18f), CircleShape)
+                    .background(if (on) Ink else Ink.copy(alpha = 0.06f))
+                    .border(1.dp, Ink.copy(alpha = if (on) 0f else 0.12f), CircleShape)
                     .clickable(interactionSource = null, indication = RemoteFocus, role = Role.Tab) {
                         haptics.play(HapticCue.TAP)
                         onPick(index)
                     }
                     .semantics { selected = on }
-                    .padding(horizontal = 14.dp),
+                    .padding(horizontal = 12.dp),
             ) { SimpleChipWords(name, count, on) }
         }
     }
@@ -201,14 +215,15 @@ internal fun SimpleChips(options: List<Pair<String, Int?>>, picked: Int, onPick:
 
 @Composable
 private fun SimpleChipWords(name: String, count: Int?, on: Boolean) {
-    val ink = if (on) Paper else Ink.copy(alpha = 0.72f)
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(name, color = ink, fontFamily = InterFontFamily, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.3).sp, maxLines = 1)
-        if (count != null) Text("$count", color = ink.copy(alpha = ink.alpha * 0.6f), fontFamily = InterFontFamily, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+    // a chip with a count is read as a name, one in the switch as one of three
+    val ink = if (on) Paper else Ink.copy(alpha = if (count != null) 0.92f else 0.62f)
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(name, color = ink, fontFamily = InterFontFamily, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.sp, maxLines = 1)
+        if (count != null) Text("$count", color = ink.copy(alpha = ink.alpha * 0.6f), fontFamily = InterFontFamily, fontSize = 13.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.sp, maxLines = 1)
     }
 }
 
-private val TallCardShape = RoundedCornerShape(14.dp)
+private val TallCardShape = RoundedCornerShape(12.dp)
 
 /** a tall card that's all picture, its name and a line or two over the picture's lower end */
 @OptIn(ExperimentalFoundationApi::class)
@@ -221,6 +236,8 @@ internal fun SimpleTallCard(
     onClick: () -> Unit,
     onLongClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
+    /** wide over tall: 1 is a square card */
+    ratio: Float = 0.75f,
 ) {
     val press = remember { MutableInteractionSource() }
     val haptics = LocalMochyHaptics.current
@@ -231,9 +248,18 @@ internal fun SimpleTallCard(
         modifier
             .pressBounce(press, pressedScale = 0.97f)
             .width(width)
-            .aspectRatio(0.76f)
+            .aspectRatio(ratio)
             .clip(TallCardShape)
             .background(foot)
+            // the hairline goes over the picture
+            .drawWithContent {
+                drawContent()
+                val line = 1.dp.toPx()
+                drawRoundRect(
+                    Color.White.copy(alpha = 0.14f), Offset(line / 2f, line / 2f), Size(size.width - line, size.height - line),
+                    CornerRadius(if (LookShapes.square) 0f else 12.dp.toPx() - line / 2f), style = Stroke(line),
+                )
+            }
             .combinedClickable(
                 interactionSource = press,
                 indication = RemoteFocus,
@@ -255,21 +281,21 @@ internal fun SimpleTallCard(
                 .align(Alignment.BottomStart)
                 .drawBehind {
                     drawRect(
-                        Brush.verticalGradient(0f to Color.Transparent, 0.45f to foot.copy(alpha = 0.72f), 1f to foot),
+                        Brush.verticalGradient(0f to Color.Transparent, 0.5f to foot.copy(alpha = 0.6f), 1f to foot.copy(alpha = 0.94f)),
                     )
                 }
                 .width(width)
-                .padding(PaddingValues(start = 14.dp, end = 12.dp, top = 56.dp, bottom = 14.dp)),
+                .padding(PaddingValues(start = 11.dp, end = 11.dp, top = 52.dp, bottom = 11.dp)),
         ) {
             Text(
-                title, color = Color.White, fontFamily = InterFontFamily, fontSize = 20.sp, lineHeight = 23.sp,
-                fontWeight = FontWeight.Bold, letterSpacing = (-0.6).sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                title, color = Color.White, fontFamily = InterFontFamily, fontSize = if (ratio < 0.9f) 22.sp else 18.sp, lineHeight = if (ratio < 0.9f) 25.sp else 21.sp,
+                fontWeight = FontWeight.SemiBold, letterSpacing = (-0.2).sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
             )
             if (!subtitle.isNullOrBlank()) {
-                Spacer(Modifier.height(3.dp))
+                Spacer(Modifier.height(2.dp))
                 Text(
-                    subtitle, color = Color.White.copy(alpha = 0.72f), fontFamily = InterFontFamily, fontSize = 12.5.sp, lineHeight = 16.sp,
-                    fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    subtitle, color = Color.White.copy(alpha = 0.72f), fontFamily = InterFontFamily, fontSize = 11.5.sp, lineHeight = 14.sp,
+                    fontWeight = FontWeight.Medium, letterSpacing = 0.1.sp, maxLines = 3, overflow = TextOverflow.Ellipsis,
                 )
             }
         }

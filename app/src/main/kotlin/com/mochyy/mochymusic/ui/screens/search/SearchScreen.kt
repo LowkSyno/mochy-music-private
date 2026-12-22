@@ -8,6 +8,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -439,6 +440,8 @@ fun SearchScreen(
                                 },
                         )
                     }
+                } else if (plain) {
+                    { Icon(painterResource(R.drawable.search_outline), null, tint = SearchColors.Placeholder, modifier = Modifier.size(17.dp)) }
                 } else {
                     null
                 },
@@ -660,9 +663,15 @@ private fun SearchBrowseContent(
             list.forEachIndexed { sectionIndex, section ->
                 if (kind in 1..list.size && kind != sectionIndex + 1) return@forEachIndexed
                 item(key = "header_${sectionIndex}_${section.title}") {
-                    SearchHeading(section.title)
+                    val short = plain && kind == 0 && section.items.size > SimpleSectionTiles
+                    SearchHeading(
+                        section.title,
+                        action = if (short) stringResource(R.string.simple_see_all, section.items.size) else null,
+                        onAction = if (short) ({ kind = sectionIndex + 1 }) else null,
+                    )
                 }
-                val rows = section.items.chunked(columns)
+                // the simple look shows a taste of each section, the rest is behind its chip
+                val rows = (if (plain && kind == 0) section.items.take(SimpleSectionTiles) else section.items).chunked(columns)
                 itemsIndexed(
                     items = rows,
                     key = { rowIndex, _ -> "row_${sectionIndex}_$rowIndex" },
@@ -711,6 +720,9 @@ private fun SearchBrowseContent(
     }
 }
 
+/** how many tiles a section starts with in the simple look; every way of chunking them fills its rows */
+private const val SimpleSectionTiles = 6
+
 /** opens the field, where your past searches are */
 @Composable
 private fun RoundHistory(enabled: Boolean, onClick: () -> Unit) {
@@ -719,7 +731,8 @@ private fun RoundHistory(enabled: Boolean, onClick: () -> Unit) {
         modifier = Modifier
             .size(36.dp)
             .clip(CircleShape)
-            .background(SearchColors.TileHigh)
+            .background(Ink.copy(alpha = 0.07f))
+            .border(1.dp, Ink.copy(alpha = 0.12f), CircleShape)
             .clickable(enabled = enabled, onClick = onClick),
     ) {
         Icon(

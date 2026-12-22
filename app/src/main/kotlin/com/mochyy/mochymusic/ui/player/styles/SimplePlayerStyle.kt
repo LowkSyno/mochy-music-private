@@ -211,7 +211,7 @@ internal fun SimplePlayerStyle(actions: StyleActions, modifier: Modifier, previe
                 Modifier.fillMaxSize().drawBehind {
                     // flat, with only enough shade at the foot to rest the buttons on
                     drawRect(top)
-                    drawRect(Brush.verticalGradient(0.45f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.28f)))
+                    drawRect(Brush.verticalGradient(0.45f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.16f)))
                 },
             )
         },
@@ -283,6 +283,7 @@ internal fun SimplePlayerStyle(actions: StyleActions, modifier: Modifier, previe
         ) {
             Box(Modifier.padding(top = 8.dp).size(width = 36.dp, height = 4.dp).background(tones.ink.copy(alpha = 0.34f), CircleShape))
         }
+        val more = remember(tones.inkSoft) { ChevronArt(R.drawable.more_horiz, R.drawable.close, LastButton, CircleShape, tones.inkSoft, 0.5f, turns = false, ring = null) }
         StyleMenu(
             open = menuOpen, onOpenChange = setMenuOpen,
             // no filled circle behind it: it's the last button of the last row
@@ -291,7 +292,7 @@ internal fun SimplePlayerStyle(actions: StyleActions, modifier: Modifier, previe
             end = end, edge = foot,
             buttonSize = LastButton,
             queue = true,
-            chevron = null,
+            chevron = more,
         )
     }
 }
@@ -398,7 +399,7 @@ private fun Transport(preview: Boolean, r: Responsive, tones: StyleTones, side: 
                     connection?.player?.playWhenReady = true
                 } else connection?.togglePlayPause()
             },
-        ) { AnimatedPlayGlyph(playing = transport?.isPlaying == true, color = tones.ink, height = play * 0.62f) }
+        ) { AnimatedPlayGlyph(playing = transport?.isPlaying == true, color = tones.ink, height = play * 0.54f) }
         RoundPress(stringResource(R.string.next), 60.dp, enabled = live && transport?.canSkipNext == true, onClick = {
             scope.launch { next.step() }
             connection?.seekToNext()
@@ -434,8 +435,6 @@ private fun LastRow(preview: Boolean, tones: StyleTones, actions: StyleActions, 
     ) {
         PlainButton(R.drawable.cast, stringResource(R.string.devices_title), LastButton, 21.dp, tones.inkSoft, enabled = !preview) { actions.onOpenSheet?.invoke(SheetKind.Devices) }
         Spacer(Modifier.weight(1f))
-        PlainButton(R.drawable.share, stringResource(R.string.share), LastButton, 20.dp, tones.inkSoft, enabled = !preview) { actions.onOpenSheet?.invoke(SheetKind.Share) }
-        Spacer(Modifier.width(4.dp))
         PlainButton(R.drawable.lyrics, stringResource(R.string.lyrics), LastButton, 21.dp, tones.inkSoft, enabled = !preview) { actions.onLyrics?.invoke() }
         Spacer(Modifier.width(4.dp))
         PlainButton(R.drawable.queue_music, stringResource(R.string.queue), LastButton, 23.dp, tones.inkSoft, enabled = !preview) { actions.onQueue?.invoke() }

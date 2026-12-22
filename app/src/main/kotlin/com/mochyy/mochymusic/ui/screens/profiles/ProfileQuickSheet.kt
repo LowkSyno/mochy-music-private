@@ -426,6 +426,17 @@ fun ProfileQuickPopupHost(controller: ProfileQuickPopupController) {
                     )
                 }
 
+                // the simple bars have no tab for your friends, so they're in here
+                if (com.mochyy.mochymusic.ui.component.LocalSimpleBarSlot.current != null) PopupActionRow(
+                    iconRes = R.drawable.group_outlined,
+                    label = stringResource(Screens.Friends.titleId),
+                    enabled = switchingId == null && !controller.isClosing,
+                    onClick = {
+                        controller.dismiss()
+                        navController.navigateToTab(Screens.Friends.route)
+                    },
+                )
+
                 PopupActionRow(
                     iconRes = R.drawable.connect_people,
                     label = stringResource(R.string.socials_title),
