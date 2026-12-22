@@ -145,7 +145,10 @@ enum ShotPlan {
 
     /// a few songs, so Home and the Library have something to show
     @MainActor static func fill() {
-        guard on, Library.shared.playlists.isEmpty else { return }
+        guard on else { return }
+        // the Library in light, to check it too
+        AppLook.shared.set(tab == "library" ? .light : .dark)
+        guard Library.shared.playlists.isEmpty else { return }
         Task {
             let songs = (try? await YouTube.shared.search("the weeknd")) ?? []
             let more = (try? await YouTube.shared.search("raye")) ?? []

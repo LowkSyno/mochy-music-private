@@ -106,6 +106,9 @@ struct SimpleBars: View {
     static let miniHeight: CGFloat = 58
     static let gap: CGFloat = 10
 
+    /// clearer than Re:Play's own bars, which have no soft edge behind them; darker over a light page
+    static var shade: Double { AppLook.shared.windowScheme == .light ? 0.24 : 0.05 }
+
     /// the room a page leaves under its last row
     static func room(playing: Bool) -> CGFloat { playing ? tabsHeight + miniHeight + gap + 8 : tabsHeight + 8 }
 
@@ -123,7 +126,7 @@ struct SimpleBars: View {
                                 .transition(.scale(scale: 0.4).combined(with: .opacity))
                         }
                         Spacer(minLength: 0)
-                        MochyTabBar(tab: $tab, tabs: Self.tabs, height: Self.tabsHeight, ink: ink, quiet: 0.5)
+                        MochyTabBar(tab: $tab, tabs: Self.tabs, height: Self.tabsHeight, ink: ink, quiet: 0.5, shade: Self.shade)
                             .frame(width: 178)
                     }
                     if playing {
@@ -157,10 +160,10 @@ struct SimpleBars: View {
             glyph("chevron.left", page.ink)
         }
         .buttonStyle(Pressable(scale: 0.88))
-        .mochyGlass(Circle())
+        .mochyGlass(Circle(), shade: Self.shade)
         .accessibilityLabel("Back")
         Menu { page.menu } label: { glyph("ellipsis", page.ink) }
-            .mochyGlass(Circle())
+            .mochyGlass(Circle(), shade: Self.shade)
             .accessibilityLabel("More")
     }
 
@@ -187,7 +190,7 @@ struct SimpleMiniPlayer: View {
                 .padding(.leading, 16)
                 .padding(.trailing, 12)
                 .frame(height: SimpleBars.miniHeight)
-                .mochyGlass(Capsule())
+                .mochyGlass(Capsule(), shade: SimpleBars.shade)
                 .contentShape(Capsule())
                 // keeps the music video going once the full player is swiped away
                 .background {

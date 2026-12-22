@@ -368,21 +368,22 @@ extension View {
     /// fine light edge and a soft shadow
     /// The light on its rim moves as you tip the phone, like Android's glass bars.
     @ViewBuilder
-    func mochyGlass<S: InsettableShape>(_ shape: S) -> some View {
+    /// `shade` is how dark the glass is made: white icons need some over a light page.
+    func mochyGlass<S: InsettableShape>(_ shape: S, shade: Double = 0.2) -> some View {
         if #available(iOS 26.0, *) {
-            glassEffect(.regular.tint(Color.black.opacity(0.2)).interactive(), in: shape)
+            glassEffect(.regular.tint(Color.black.opacity(shade)).interactive(), in: shape)
                 .overlay { TiltSheen(shape: shape) }
         } else {
-            mochyFrost(shape)
+            mochyFrost(shape, shade: shade + 0.14)
                 .overlay { TiltSheen(shape: shape) }
         }
     }
 
-    private func mochyFrost<S: InsettableShape>(_ shape: S) -> some View {
+    private func mochyFrost<S: InsettableShape>(_ shape: S, shade: Double) -> some View {
         background {
             ZStack {
                 shape.fill(.ultraThinMaterial)
-                shape.fill(Color.black.opacity(0.34))
+                shape.fill(Color.black.opacity(shade))
             }
         }
         .clipShape(shape)
@@ -466,6 +467,7 @@ struct MochyTabBar: View {
     let height: CGFloat
     let ink: Color
     let quiet: Double
+    let shade: Double
 
     static let smallSize: CGFloat = 54
 
@@ -481,7 +483,7 @@ struct MochyTabBar: View {
     @State private var dropOver = false
 
     init(tab: Binding<AppTab>, friendsBadge: Int = 0, small: Bool = false, tabs: [AppTab] = AppTab.allCases,
-         height: CGFloat = 64, ink: Color = .white, quiet: Double = 0.7) {
+         height: CGFloat = 64, ink: Color = .white, quiet: Double = 0.7, shade: Double = 0.2) {
         _tab = tab
         self.friendsBadge = friendsBadge
         self.small = small
@@ -489,6 +491,7 @@ struct MochyTabBar: View {
         self.height = height
         self.ink = ink
         self.quiet = quiet
+        self.shade = shade
     }
 
     /// a finger on the bar: whether it has started dragging, and the tab it was last over (for the tick you feel)
@@ -506,7 +509,7 @@ struct MochyTabBar: View {
         }
         .frame(minWidth: 0, maxWidth: small ? Self.smallSize : .infinity)
         .frame(height: small ? Self.smallSize : height)
-        .mochyGlass(Capsule())
+        .mochyGlass(Capsule(), shade: shade)
         .onAppear { pill.snap(to: Double(index(of: tab))) }
         .onChange(of: tab) { _, now in
             // the tab changed from somewhere else (a link, a shortcut, Home's buttons): the pill follows it over
