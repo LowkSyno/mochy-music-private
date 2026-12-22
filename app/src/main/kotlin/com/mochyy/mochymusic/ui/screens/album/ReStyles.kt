@@ -1,11 +1,16 @@
 // ReStyles.kt
 // the ReEditor's ready-made looks, one tap each, and the copy and paste that carries a look to another album.
-// a style or a pasted look changes colours, fonts and effects only: your artwork, logo and theme song stay
+// a style or a pasted look changes colours, fonts and effects only: your artwork, logo, stickers and theme song stay
 package com.mochyy.mochymusic.ui.screens.album
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.mochyy.mochymusic.ui.component.detail.ButtonFill
+import com.mochyy.mochymusic.ui.component.detail.ButtonShape
+import com.mochyy.mochymusic.ui.component.detail.CoverAir
+import com.mochyy.mochymusic.ui.component.detail.RowStyle
+import com.mochyy.mochymusic.ui.component.detail.TitleSide
 
 internal data class ReStyle(
     val name: String,
@@ -22,8 +27,16 @@ internal data class ReStyle(
     val tintAmount: Float = 0.5f,
     val drift: Boolean = false,
     val blend: Float = 0.5f,
+    /** what only this style does, on top of the rest */
+    val extra: (AlbumLook.() -> AlbumLook)? = null,
 ) {
-    fun applyTo(l: AlbumLook): AlbumLook = l.copy(
+    fun applyTo(l: AlbumLook): AlbumLook {
+        // the title's size belongs to the style, except on a logo
+        val worn = base(l).copy(size = 1f).let { extra?.invoke(it) ?: it }
+        return if (l.mode == TitleMode.IMAGE) worn.copy(size = l.size) else worn
+    }
+
+    private fun base(l: AlbumLook): AlbumLook = l.copy(
         background = background?.toInt(),
         primary = primary?.toInt(),
         secondary = secondary?.toInt(),
@@ -43,10 +56,13 @@ internal data class ReStyle(
         tintAmount = tintAmount,
         drift = drift,
         blend = blend,
+        // nothing of the last style shines through
+        light = 0f, contrast = 0f, saturation = 0f, warmth = 0f, blur = 0f, duoDark = null, duoLight = null,
+        air = CoverAir.NONE, airAmount = 0.5f, background2 = null, aura = false,
+        titleFill = TitleFill.PLAIN, titleColor2 = null, titleSide = TitleSide.LEFT, titleCaps = false,
+        titleSpacing = 0f, titleGlow = 0f, titleTilt = 0f,
+        buttonShape = ButtonShape.PILL, buttonFill = ButtonFill.SOLID, rowStyle = RowStyle.COVERS,
     )
-
-    /** the two colours its little preview shows */
-    val dot: Pair<Long, Long> get() = (background ?: 0xFF202020) to (tertiary ?: tint ?: 0xFFFFFFFF)
 }
 
 internal val ReStyles = listOf(
@@ -67,47 +83,10 @@ internal object ReClipboard {
     var look by mutableStateOf<AlbumLook?>(null)
         private set
 
+    // files belong to the album they were picked for, so only the colours, fonts, effects and sizes travel
     fun copy(l: AlbumLook) {
-        // files belong to the album they were picked for, so only the colours, fonts, effects and sizes travel
-        look = l.copy(
-            artFile = null,
-            imageFile = null,
-            mode = if (l.mode == TitleMode.IMAGE) TitleMode.DEFAULT else l.mode,
-            themeSongId = null,
-            themeSongTitle = null,
-            artLoop = null,
-            artLoopSong = null,
-            logoClipStart = 0L,
-            logoClipEnd = 0L,
-            logoShape = 0f,
-            logoZoom = 1f,
-            logoFocusX = 0.5f,
-            logoFocusY = 0.5f,
-        )
+        look = l.bare()
     }
 
-    fun pasteOnto(target: AlbumLook): AlbumLook? {
-        val c = look ?: return null
-        return c.copy(
-            artFile = target.artFile,
-            artKind = target.artKind,
-            imageFile = target.imageFile,
-            logoKind = target.logoKind,
-            mode = if (target.mode == TitleMode.IMAGE) TitleMode.IMAGE else c.mode,
-            themeSongId = target.themeSongId,
-            themeSongTitle = target.themeSongTitle,
-            themeOverMusic = target.themeOverMusic,
-            clipSound = target.clipSound,
-            motion = target.motion,
-            artLoop = target.artLoop,
-            artLoopSong = target.artLoopSong,
-            logoClipStart = target.logoClipStart,
-            logoClipEnd = target.logoClipEnd,
-            logoShape = target.logoShape,
-            logoWidth = target.logoWidth,
-            logoZoom = target.logoZoom,
-            logoFocusX = target.logoFocusX,
-            logoFocusY = target.logoFocusY,
-        )
-    }
+    fun pasteOnto(target: AlbumLook): AlbumLook? = look?.let { target.dressedIn(it) }
 }

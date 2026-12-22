@@ -318,6 +318,7 @@ fun AlbumScreen(
         com.mochyy.mochymusic.ui.component.detail.LocalDetailInk provides pageInk,
         com.mochyy.mochymusic.ui.component.detail.LocalDetailMuted provides pageMuted,
         com.mochyy.mochymusic.ui.component.detail.LocalDetailFont provides pageFont,
+        com.mochyy.mochymusic.ui.component.detail.LocalDetailLook provides look?.detail,
     ) {
     PlaylistDetailScaffold(
         sharedElementKey = "album-${viewModel.albumId}",
@@ -333,6 +334,7 @@ fun AlbumScreen(
         onMotionColors = if (ownMotion) { tones -> com.mochyy.mochymusic.ui.screens.album.AlbumAmbientLight.fromTones(tones)?.let { framePage = it } } else null,
         fullPageCover = look?.fullPage == true,
         motionWhole = ownMotion && look?.artFill != true,
+        dressing = remember(look) { look?.dressing },
         lazyListState = lazyListState,
         onBackClick = { navController.navigateUp() },
         onBackLongClick = { navController.backToMain() },
@@ -522,6 +524,7 @@ fun AlbumScreen(
                     trailing = if (inSelectMode) {
                         { PlaylistSelectTick(checked = song.id in selection) }
                     } else null,
+                    number = position + 1,
                 )
             }
         }
@@ -604,7 +607,16 @@ fun AlbumScreen(
             year = album.album.year,
             coverUrl = album.album.thumbnailUrl,
             ambient = shownAmbient,
-            tracks = album.songs.map { com.mochyy.mochymusic.ui.screens.album.ReTrack(it.id, it.song.title, it.artists.firstOrNull()?.name.orEmpty(), it.song.duration.takeIf { d -> d > 0 }) },
+            tracks = album.songs.map { com.mochyy.mochymusic.ui.screens.album.ReTrack(it.id, it.song.title, it.artists.firstOrNull()?.name.orEmpty(), it.song.duration.takeIf { d -> d > 0 }, it.song.thumbnailUrl) },
+            motionUrl = motion?.preferredAnimationUrl,
+            creators = album.artists.map { CreatorUi(name = it.name, avatarUrl = it.thumbnailUrl, artistId = it.id) },
+            chips = albumChips(
+                year = album.album.year,
+                songCountText = pluralStringResource(R.plurals.n_song, album.songs.size, album.songs.size),
+                totalSeconds = totalSeconds,
+                explicit = album.album.explicit,
+                explicitTag = stringResource(R.string.album_explicit_tag),
+            ),
             onDismiss = { customizing = false },
         )
     }

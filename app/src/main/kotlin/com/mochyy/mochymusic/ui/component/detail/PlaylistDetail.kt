@@ -96,6 +96,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -332,6 +333,8 @@ fun PlaylistDetailScaffold(
     onMotionColors: ((List<Color>) -> Unit)? = null,
     // the moving cover is shown whole, whatever its shape, on a blurred copy of itself instead of cropped to fill
     motionWhole: Boolean = false,
+    /** a second page colour, slow light and stickers from the ReEditor */
+    dressing: DetailDressing? = null,
     content: LazyListScope.() -> Unit,
 ) {
     // a bar that replaces the top bar sits over the list and there's no cover band to push the first rows down, so the list starts below the bar's measured height and from the top when it opens
@@ -392,7 +395,7 @@ fun PlaylistDetailScaffold(
 
     // the bottom nav scrim picks this up so the whole screen reads as one colour, a page that sinks to black hands it black
     val accent = LocalDetailAccentColor.current
-    SideEffect { accent.value = if (effectiveRoundCapsule) Color.Black else themeColor }
+    SideEffect { accent.value = if (effectiveRoundCapsule) Color.Black else dressing?.second ?: themeColor }
     DisposableEffect(Unit) { onDispose { accent.value = null } }
 
     val coverHeight = playlistCoverHeight()
@@ -542,6 +545,20 @@ fun PlaylistDetailScaffold(
                 )
             }
 
+            if (dressing != null && effectiveShowCover) {
+                DetailPageLight(dressing) { scrollProgress.value }
+                dressing.stickers?.invoke(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(coverHeight)
+                        .graphicsLayer {
+                            val p = maxOf(scrollProgress.value, searchSoftness.value)
+                            translationY = -p * size.height * CoverFollow
+                            alpha = 1f - smoothstep(0.25f, 0.8f, p)
+                        },
+                )
+            }
+
             // provide the swipe long-hold view configuration once for the whole list so each row skips creating a new composition local map
             val baseViewConfig = androidx.compose.ui.platform.LocalViewConfiguration.current
             val swipeViewConfig = remember(baseViewConfig) {
@@ -595,7 +612,7 @@ private const val SearchCoverSoftness = 0.42f
 private const val CoverSoftBy = 0.55f
 
 @Composable
-private fun PlaylistCoverBackdrop(
+internal fun PlaylistCoverBackdrop(
     coverUrl: String?,
     cover: (@Composable (Modifier) -> Unit)?,
     coverHeight: Dp,
@@ -643,7 +660,7 @@ private fun PlaylistCoverBackdrop(
             .height(coverHeight),
     ) {
         Box(Modifier.fillMaxSize().coverFxOverlay(coverFx)) {
-        Box(Modifier.fillMaxSize().clipToBounds().coverDrift(coverFx?.drift == true)) {
+        Box(Modifier.fillMaxSize().clipToBounds().coverGrade(coverFx).coverPlace(coverFx).coverDrift(coverFx?.drift == true)) {
         if (cover != null) {
             cover(Modifier.fillMaxSize())
         } else {
@@ -681,6 +698,7 @@ private fun PlaylistCoverBackdrop(
             }
         }
         }
+        if (coverFx != null) CoverAirLayer(coverFx.air, coverFx.airAmount) { motionPlays }
         }
         Box(
             modifier = Modifier
@@ -766,7 +784,7 @@ private fun MotionCover(
 // the artwork pinned behind the whole page: clear at the top, sinking into the page colour further down so the songs
 // stay readable, and a little darker the further the list scrolls over it
 @Composable
-private fun FullPageBackdrop(
+internal fun FullPageBackdrop(
     coverUrl: String?,
     cover: (@Composable (Modifier) -> Unit)?,
     coverFx: CoverFx?,
@@ -778,7 +796,7 @@ private fun FullPageBackdrop(
     motionWhole: Boolean = false,
 ) {
     Box(Modifier.fillMaxSize().coverFxOverlay(coverFx)) {
-        Box(Modifier.fillMaxSize().clipToBounds().coverDrift(coverFx?.drift == true)) {
+        Box(Modifier.fillMaxSize().clipToBounds().coverGrade(coverFx).coverPlace(coverFx).coverDrift(coverFx?.drift == true)) {
             if (cover != null) {
                 cover(Modifier.fillMaxSize())
             } else {
@@ -793,6 +811,7 @@ private fun FullPageBackdrop(
                 MotionCover(motionUrl, { true }, motionWhole, onMotionReady, onMotionColors)
             }
         }
+        if (coverFx != null) CoverAirLayer(coverFx.air, coverFx.airAmount)
         Box(
             Modifier
                 .matchParentSize()
@@ -1276,9 +1295,12 @@ fun PlaylistHeader(
     val titleInk = LocalDetailInk.current ?: LookTheme.ink ?: Color.White
     val statsInk = LocalDetailMuted.current ?: LookTheme.muted ?: Color.White.copy(alpha = 0.62f)
 
+    val pageLook = LocalDetailLook.current
+    val side = pageLook?.side ?: TitleSide.LEFT
     val body: @Composable () -> Unit = {
         Column(
-            modifier = Modifier.padding(
+            horizontalAlignment = side.column,
+            modifier = (if (side == TitleSide.LEFT) Modifier else Modifier.fillMaxWidth()).padding(
                 start = PlaylistInset + 1.dp,
                 end = PlaylistInset,
                 bottom = 14.dp,
@@ -1363,6 +1385,7 @@ fun PlaylistHeader(
                         text = title,
                         style = if (useMinimal) PlaylistCompactTitleStyle else PlaylistTitleStyle,
                         color = titleInk,
+                        textAlign = side.text,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -1375,9 +1398,11 @@ fun PlaylistHeader(
                     Spacer(Modifier.height(5.dp))
                     PlaylistDescription(description)
                 }
-                if (!chips.isNullOrEmpty()) {
+                if (pageLook?.hideChips == true) {
+                    Unit
+                } else if (!chips.isNullOrEmpty()) {
                     Spacer(Modifier.height(if (description.isNullOrBlank()) 8.dp else 10.dp))
-                    HeaderChipRow(chips, statsInk)
+                    HeaderChipRow(chips, statsInk, side)
                 } else if (stats.isNotEmpty()) {
                     Spacer(Modifier.height(if (description.isNullOrBlank()) 3.dp else 6.dp))
                     Text(
@@ -1488,6 +1513,7 @@ internal fun PlaylistDescription(text: String, modifier: Modifier = Modifier) {
         text = text,
         style = PlaylistStatsStyle.copy(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium).detailFont(),
         color = LocalDetailMuted.current ?: Color.White.copy(alpha = 0.74f),
+        textAlign = LocalDetailLook.current?.side?.text,
         maxLines = if (expanded) Int.MAX_VALUE else 2,
         overflow = TextOverflow.Ellipsis,
         onTextLayout = { if (!expanded) overflows = it.hasVisualOverflow },
@@ -1506,10 +1532,31 @@ internal fun PlaylistDescription(text: String, modifier: Modifier = Modifier) {
 internal fun PlayPill(isPlaying: Boolean, onClick: () -> Unit) {
     val haptics = com.mochyy.mochymusic.ui.component.LocalMochyHaptics.current
     val interaction = remember { MutableInteractionSource() }
-    val shape = RoundedCornerShape(50)
+    val look = LocalDetailLook.current
+    val shape = RoundedCornerShape(look?.shape?.corner ?: 17.dp)
     val tint = LocalDetailPlayTint.current
-    val fill by animateColorAsState(tint ?: PillFill, tween(600), label = "playPillFill")
-    val ink by animateColorAsState(if (tint != null) Color.White else PillContent, tween(600), label = "playPillInk")
+    val way = look?.fill ?: ButtonFill.SOLID
+    val fill by animateColorAsState(
+        when (way) {
+            ButtonFill.SOLID -> tint ?: PillFill
+            ButtonFill.GLASS -> (tint ?: Color.White).copy(alpha = 0.26f)
+            ButtonFill.LINE -> Color.Transparent
+        },
+        tween(600),
+        label = "playPillFill",
+    )
+    val ink by animateColorAsState(
+        when {
+            way == ButtonFill.GLASS -> LocalDetailInk.current ?: Color.White
+            way == ButtonFill.LINE -> tint ?: Color.White
+            tint == null -> PillContent
+            // a colour picked by hand can be a bright one, which wants dark words
+            look?.pickedTint == true && tint.luminance() > 0.45f -> Color.Black
+            else -> Color.White
+        },
+        tween(600),
+        label = "playPillInk",
+    )
     val contentTint = if (LookTheme.pureOutline) LookTheme.ink ?: Color.White else ink
     val initialPlaying = remember { isPlaying }
     var everToggled by remember { mutableStateOf(false) }
@@ -1521,6 +1568,13 @@ internal fun PlayPill(isPlaying: Boolean, onClick: () -> Unit) {
             .height(33.dp)
             .clip(shape)
             .lookFill(fill, shape)
+            .then(
+                when (way) {
+                    ButtonFill.SOLID -> Modifier
+                    ButtonFill.GLASS -> Modifier.border(1.dp, (tint ?: Color.White).copy(alpha = 0.3f), shape)
+                    ButtonFill.LINE -> Modifier.border(1.8.dp, tint ?: Color.White, shape)
+                },
+            )
             .clickable(interactionSource = interaction, indication = RemoteFocus) {
                 haptics.play(if (isPlaying) com.mochyy.mochymusic.ui.component.HapticCue.PAUSE else com.mochyy.mochymusic.ui.component.HapticCue.PLAY)
                 onClick()
@@ -1584,16 +1638,18 @@ internal fun CircleAction(
     val spin = if (spinOnClick) remember { Animatable(0f) } else null
     val scope = if (spinOnClick) rememberCoroutineScope() else null
     val see = LocalDetailPlayTint.current != null
-    val fill by animateColorAsState(if (see) Color.White.copy(alpha = 0.13f) else PillFill, tween(600), label = "circleFill")
-    val ink by animateColorAsState(if (see) Color.White else PillContent, tween(600), label = "circleInk")
+    val pageInk = LocalDetailInk.current ?: Color.White
+    val shape = LocalDetailLook.current?.let { RoundedCornerShape(it.shape.corner) } ?: CircleShape
+    val fill by animateColorAsState(if (see) pageInk.copy(alpha = 0.13f) else PillFill, tween(600), label = "circleFill")
+    val ink by animateColorAsState(if (see) pageInk else PillContent, tween(600), label = "circleInk")
     val contentTint = if (LookTheme.pureOutline) LookTheme.ink ?: Color.White else ink
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .pressBounce(interaction)
             .size(33.dp)
-            .clip(CircleShape)
-            .lookFill(fill, CircleShape)
+            .clip(shape)
+            .lookFill(fill, shape)
             .clickable(interactionSource = interaction, indication = RemoteFocus) {
                 haptics.play(if (spin != null) com.mochyy.mochymusic.ui.component.HapticCue.CONFIRM else com.mochyy.mochymusic.ui.component.HapticCue.TAP)
                 if (spin != null && scope != null) {
@@ -1822,7 +1878,12 @@ fun PlaylistTrackRow(
     onLikeClick: (() -> Unit)? = null,
     /** something small just before the heart, like an album's star rating; hidden while selecting */
     beforeLike: (@Composable () -> Unit)? = null,
+    /** its place on the album, for a page that lists its songs by number */
+    number: Int? = null,
 ) {
+    val look = LocalDetailLook.current
+    val rows = look?.rows ?: RowStyle.COVERS
+    val pageInk = LocalDetailInk.current ?: Color.White
     // only allocate selection animatable and coroutine scope once a row is actually selected
     var everSelected by remember { mutableStateOf(selected) }
     if (selected && !everSelected) everSelected = true
@@ -1841,6 +1902,19 @@ fun PlaylistTrackRow(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
             .fillMaxWidth()
+            .then(
+                if (rows != RowStyle.CARDS) Modifier else Modifier
+                    .padding(vertical = 3.dp)
+                    .drawBehind {
+                        val left = (PlaylistInset - 12.dp).toPx()
+                        drawRoundRect(
+                            pageInk.copy(alpha = 0.07f),
+                            topLeft = Offset(left, 0f),
+                            size = Size(size.width - left - 12.dp.toPx(), size.height),
+                            cornerRadius = CornerRadius(18.dp.toPx()),
+                        )
+                    },
+            )
             .then(bandModifier)
             .then(pick)
             .combinedClickable(
@@ -1857,30 +1931,45 @@ fun PlaylistTrackRow(
             )
             .padding(start = PlaylistInset, end = 24.dp, top = verticalPadding, bottom = verticalPadding)
     ) {
-        Box(
-            modifier = Modifier
-                .size(39.dp)
-                .then(coverModifier)
-                .background(BoneColor, coverShape)
-        ) {
-            ItemThumbnail(
-                thumbnailUrl = thumbnailUrl,
-                isActive = isActive,
-                isPlaying = isPlaying,
-                shape = coverShape,
-                imageSizePx = 256,
-                modifier = Modifier.fillMaxSize(),
-            )
+        if (rows == RowStyle.COVERS || rows == RowStyle.CARDS) {
+            Box(
+                modifier = Modifier
+                    .size(39.dp)
+                    .then(coverModifier)
+                    .background(BoneColor, coverShape)
+            ) {
+                ItemThumbnail(
+                    thumbnailUrl = thumbnailUrl,
+                    isActive = isActive,
+                    isPlaying = isPlaying,
+                    shape = coverShape,
+                    imageSizePx = 256,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        } else if (rows == RowStyle.NUMBERS || isActive) {
+            Box(Modifier.size(width = 34.dp, height = 39.dp), contentAlignment = Alignment.CenterStart) {
+                if (isActive) {
+                    com.mochyy.mochymusic.ui.component.PlayingIndicator(color = pageInk, modifier = Modifier.height(16.dp), bars = 4)
+                } else {
+                    Text(
+                        text = number?.toString().orEmpty(),
+                        style = TrackTitleStyle.copy(fontSize = 20.sp, lineHeight = 22.sp, fontWeight = FontWeight.Black).detailFont(),
+                        color = pageInk.copy(alpha = 0.45f),
+                        maxLines = 1,
+                    )
+                }
+            }
         }
         Column(
             modifier = Modifier
                 .weight(1f)
-                .padding(horizontal = 11.dp)
+                .padding(start = if (rows == RowStyle.WORDS || rows == RowStyle.NUMBERS) 0.dp else 11.dp, end = 11.dp)
         ) {
             com.mochyy.mochymusic.ui.component.TitleWithMarks(
                 text = title,
                 songId = songId,
-                style = TrackTitleStyle.detailFont(),
+                style = TrackTitleStyle.let { if (rows == RowStyle.WORDS) it.copy(fontSize = 17.sp, lineHeight = 21.sp, fontWeight = FontWeight.Bold) else it }.detailFont(),
                 color = (LocalDetailInk.current ?: Color.White).copy(alpha = if (isActive) 1f else 0.94f),
             )
             Text(
@@ -1891,7 +1980,7 @@ fun PlaylistTrackRow(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        if (trailing == null && beforeLike != null) beforeLike()
+        if (trailing == null && beforeLike != null && look?.hideStars != true) beforeLike()
         if (trailing == null && liked != null && onLikeClick != null) {
             Box(
                 contentAlignment = Alignment.Center,
@@ -1906,7 +1995,7 @@ fun PlaylistTrackRow(
                 Icon(
                     painter = painterResource(if (liked) R.drawable.favorite else R.drawable.favorite_border),
                     contentDescription = stringResource(if (liked) R.string.action_remove_like else R.string.action_like),
-                    tint = if (liked) MaterialTheme.colorScheme.error else Color.White.copy(alpha = 0.65f),
+                    tint = if (liked) MaterialTheme.colorScheme.error else pageInk.copy(alpha = 0.65f),
                     modifier = Modifier.size(20.dp),
                 )
             }
@@ -1927,7 +2016,7 @@ fun PlaylistTrackRow(
                 Icon(
                     painter = painterResource(R.drawable.more_horiz),
                     contentDescription = stringResource(R.string.more_options),
-                    tint = Color.White.copy(alpha = 0.78f),
+                    tint = pageInk.copy(alpha = 0.78f),
                     modifier = Modifier.size(20.dp),
                 )
             }
@@ -1979,14 +2068,14 @@ fun PlaylistEndOfLine(
             Text(
                 text = pluralStringResource(R.plurals.pc_detail_songs, songCount, songCount).uppercase(),
                 style = ReceiptSmallStyle,
-                color = Color.White.copy(alpha = 0.6f),
+                color = (LocalDetailInk.current ?: Color.White).copy(alpha = 0.6f),
                 maxLines = 1,
                 modifier = Modifier.weight(1f),
             )
             Text(
                 text = stringResource(R.string.pc_detail_end_of_line),
                 style = ReceiptCenterStyle,
-                color = Color.White.copy(alpha = 0.78f),
+                color = (LocalDetailInk.current ?: Color.White).copy(alpha = 0.78f),
                 maxLines = 1,
                 textAlign = TextAlign.Center,
             )
@@ -1994,7 +2083,7 @@ fun PlaylistEndOfLine(
             Text(
                 text = pluralStringResource(R.plurals.pc_detail_minutes, minutes, minutes).uppercase(),
                 style = ReceiptSmallStyle,
-                color = Color.White.copy(alpha = 0.6f),
+                color = (LocalDetailInk.current ?: Color.White).copy(alpha = 0.6f),
                 maxLines = 1,
                 textAlign = TextAlign.End,
                 modifier = Modifier.weight(1f),
@@ -2006,13 +2095,14 @@ fun PlaylistEndOfLine(
 
 @Composable
 private fun ReceiptRule() {
+    val ink = LocalDetailInk.current ?: Color.White
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .height(1.dp)
             .drawBehind {
                 drawLine(
-                    color = Color.White.copy(alpha = 0.24f),
+                    color = ink.copy(alpha = 0.24f),
                     start = Offset(0f, size.height / 2f),
                     end = Offset(size.width, size.height / 2f),
                     strokeWidth = 0.75.dp.toPx(),
@@ -2037,7 +2127,7 @@ fun PlaylistSectionTitle(
             .clickable(enabled = onClick != null) { onClick?.invoke() }
             .padding(horizontal = 4.dp, vertical = 4.dp)
     ) {
-        Text(text = title, style = SectionTitleStyle, color = Color.White, maxLines = 1)
+        Text(text = title, style = SectionTitleStyle, color = LocalDetailInk.current ?: Color.White, maxLines = 1)
         if (showChevron) {
             Spacer(Modifier.width(6.dp))
             Icon(
@@ -2149,9 +2239,10 @@ data class HeaderChip(val text: String, @androidx.annotation.DrawableRes val ico
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun HeaderChipRow(chips: List<HeaderChip>, ink: Color) {
+private fun HeaderChipRow(chips: List<HeaderChip>, ink: Color, side: TitleSide = TitleSide.LEFT) {
+    val glass = LocalDetailInk.current ?: Color.White
     androidx.compose.foundation.layout.FlowRow(
-        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp),
+        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp, side.column),
         verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp),
     ) {
         chips.forEach { chip ->
@@ -2159,8 +2250,8 @@ private fun HeaderChipRow(chips: List<HeaderChip>, ink: Color) {
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .clip(RoundedCornerShape(8.dp))
-                    .background(Color.White.copy(alpha = 0.10f))
-                    .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(8.dp))
+                    .background(glass.copy(alpha = 0.10f))
+                    .border(1.dp, glass.copy(alpha = 0.10f), RoundedCornerShape(8.dp))
                     .padding(horizontal = 8.dp, vertical = 4.dp),
             ) {
                 if (chip.icon != null) {

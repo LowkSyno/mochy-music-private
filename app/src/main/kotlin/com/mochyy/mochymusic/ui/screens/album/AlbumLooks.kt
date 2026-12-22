@@ -11,6 +11,13 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import com.mochyy.mochymusic.R
+import com.mochyy.mochymusic.ui.component.detail.ButtonFill
+import com.mochyy.mochymusic.ui.component.detail.ButtonShape
+import com.mochyy.mochymusic.ui.component.detail.CoverAir
+import com.mochyy.mochymusic.ui.component.detail.DetailDressing
+import com.mochyy.mochymusic.ui.component.detail.DetailLook
+import com.mochyy.mochymusic.ui.component.detail.RowStyle
+import com.mochyy.mochymusic.ui.component.detail.TitleSide
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -126,6 +133,41 @@ data class AlbumLook(
     val logoZoom: Float = 1f,
     val logoFocusX: Float = 0.5f,
     val logoFocusY: Float = 0.5f,
+
+    // ---- ReEditor 2.0 ----
+    /** where the artwork sits: zoomed in, and moved by a part of its frame (-0.5 to 0.5) */
+    val artZoom: Float = 1f,
+    val artX: Float = 0f,
+    val artY: Float = 0f,
+    /** the artwork's light and colour, all 0 when untouched (-1 to 1; the blur 0 to 1) */
+    val light: Float = 0f,
+    val contrast: Float = 0f,
+    val saturation: Float = 0f,
+    val warmth: Float = 0f,
+    val blur: Float = 0f,
+    /** two colours in place of the artwork's own: one for the dark parts, one for the bright ones */
+    val duoDark: Int? = null,
+    val duoLight: Int? = null,
+    val air: CoverAir = CoverAir.NONE,
+    val airAmount: Float = 0.5f,
+    /** the page fades into this further down, and [aura] lets slow light in the page's colours move behind the songs */
+    val background2: Int? = null,
+    val aura: Boolean = false,
+    val titleFill: TitleFill = TitleFill.PLAIN,
+    /** the second colour of a faded title */
+    val titleColor2: Int? = null,
+    val titleSide: TitleSide = TitleSide.LEFT,
+    val titleCaps: Boolean = false,
+    val titleSpacing: Float = 0f,
+    val titleGlow: Float = 0f,
+    /** in degrees, -15 to 15 */
+    val titleTilt: Float = 0f,
+    val buttonShape: ButtonShape = ButtonShape.PILL,
+    val buttonFill: ButtonFill = ButtonFill.SOLID,
+    val rowStyle: RowStyle = RowStyle.COVERS,
+    val hideStars: Boolean = false,
+    val hideChips: Boolean = false,
+    val stickers: List<ReSticker> = emptyList(),
 ) {
     /** the artwork effects for the page, null when there are none */
     val coverFx: com.mochyy.mochymusic.ui.component.detail.CoverFx?
@@ -135,13 +177,82 @@ data class AlbumLook(
             tint = tint?.let { androidx.compose.ui.graphics.Color(it) },
             tintAmount = tintAmount,
             drift = drift,
+            light = light,
+            contrast = contrast,
+            saturation = saturation,
+            warmth = warmth,
+            blur = blur,
+            duoDark = duoDark?.let { androidx.compose.ui.graphics.Color(it) },
+            duoLight = duoLight?.let { androidx.compose.ui.graphics.Color(it) },
+            zoom = artZoom,
+            x = artX,
+            y = artY,
+            air = air,
+            airAmount = airAmount,
         ).takeUnless { it.none }
+
+    /** the page's buttons, song list and title side */
+    val detail: DetailLook
+        get() = DetailLook(
+            shape = buttonShape,
+            fill = buttonFill,
+            rows = rowStyle,
+            side = titleSide,
+            hideStars = hideStars,
+            hideChips = hideChips,
+            pickedTint = tertiary != null,
+        )
+
+    /** the second page colour, the slow light and the stickers; null when the page has none of them */
+    val dressing: DetailDressing?
+        get() {
+            if (background2 == null && !aura && stickers.isEmpty()) return null
+            val glow = if (!aura) emptyList() else {
+                listOfNotNull(tertiary, background2, lyrics, primary).take(3).map { androidx.compose.ui.graphics.Color(it) }
+                    .ifEmpty { listOf(androidx.compose.ui.graphics.Color.White) }
+            }
+            val stuck = stickers
+            return DetailDressing(
+                second = background2?.let { androidx.compose.ui.graphics.Color(it) },
+                aura = glow,
+                stickers = if (stuck.isEmpty()) null else { mod -> ReStickers(stuck, mod) },
+            )
+        }
+
+    /** the plain title is drawn by the page itself until one of these changes it */
+    val lettered: Boolean
+        get() = size != 1f || titleFill != TitleFill.PLAIN || titleCaps || titleSpacing != 0f || titleGlow > 0f || titleTilt != 0f
+
+    /** every file of this album's own that the look uses */
+    val files: Set<String>
+        get() = setOfNotNull(imageFile, artFile) + stickers.filter { it.kind == StickerKind.PICTURE }.map { it.value }
+
+    /** this album wearing [c]'s colours, fonts and effects, keeping its own artwork, logo, stickers and theme song */
+    fun dressedIn(c: AlbumLook): AlbumLook {
+        val logo = mode == TitleMode.IMAGE
+        return c.copy(
+            artFile = artFile, artKind = artKind, artLoop = artLoop, artLoopSong = artLoopSong, artFill = artFill, motion = motion,
+            artZoom = artZoom, artX = artX, artY = artY,
+            imageFile = imageFile, logoKind = logoKind, logoBlend = logoBlend,
+            logoClipStart = logoClipStart, logoClipEnd = logoClipEnd,
+            logoShape = logoShape, logoWidth = logoWidth, logoZoom = logoZoom, logoFocusX = logoFocusX, logoFocusY = logoFocusY,
+            themeSongId = themeSongId, themeSongTitle = themeSongTitle, themeOverMusic = themeOverMusic, clipSound = clipSound,
+            stickers = stickers,
+            mode = if (logo) TitleMode.IMAGE else if (c.mode == TitleMode.IMAGE) TitleMode.DEFAULT else c.mode,
+            font = if (logo) font else c.font,
+            size = if (logo) size else if (c.mode == TitleMode.IMAGE) 1f else c.size,
+        )
+    }
 
     val titleFont: TitleFont get() = TitleFont.entries.firstOrNull { it.name == font } ?: TitleFont.DISPLAY
 
     /** anything the page needs to change colour or font for */
-    val dressed: Boolean get() = artFile != null || artLoop != null || fullPage || primary != null || secondary != null || tertiary != null || background != null || bodyFont != null
+    val dressed: Boolean get() = background2 != null || artFile != null || artLoop != null || fullPage || primary != null || secondary != null || tertiary != null || background != null || bodyFont != null
 }
+
+/** how the title's letters are filled */
+@Serializable
+enum class TitleFill(val label: String) { PLAIN("Plain"), GRADIENT("Fade"), OUTLINE("Outline"), SHINE("Shine") }
 
 /** what kind of file a picked artwork or logo is */
 @Serializable
@@ -159,7 +270,7 @@ object AlbumLooks {
     /** a moving artwork or cut-in is a short clip; anything past this is turned away instead of filling the phone */
     private const val MaxClipBytes = 60L * 1024 * 1024
 
-    private val json = Json { ignoreUnknownKeys = true }
+    private val json = Json { ignoreUnknownKeys = true; coerceInputValues = true }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val lock = Mutex()
     private val _all = MutableStateFlow<Map<String, AlbumLook>>(emptyMap())
@@ -183,13 +294,7 @@ object AlbumLooks {
     }
 
     /** sets an album's look; null puts it back to normal and deletes its picture */
-    fun set(context: Context, albumId: String, look: AlbumLook?) {
-        val app = context.applicationContext
-        val old = _all.value[albumId]
-        _all.update { if (look == null) it - albumId else it + (albumId to look) }
-        if (old?.imageFile != null && old.imageFile != look?.imageFile) File(old.imageFile).delete()
-        save(app)
-    }
+    fun set(context: Context, albumId: String, look: AlbumLook?) = replace(context, albumId, look)
 
     /** copies a picture from the phone into the app's folder, shrunk, and gives back where it went */
     suspend fun keepPicture(context: Context, albumId: String, uri: Uri): String? = withContext(Dispatchers.IO) {
@@ -315,9 +420,8 @@ object AlbumLooks {
 
     /** a saved look, swapping the old artwork and logo files for new ones; files no longer used are deleted */
     fun replace(context: Context, albumId: String, look: AlbumLook?) {
-        val old = _all.value[albumId]
-        val keep = setOfNotNull(look?.imageFile, look?.artFile)
-        listOfNotNull(old?.imageFile, old?.artFile).filter { it !in keep }.forEach { File(it).delete() }
+        val keep = look?.files.orEmpty()
+        _all.value[albumId]?.files.orEmpty().filter { it !in keep }.forEach { File(it).delete() }
         _all.update { if (look == null) it - albumId else it + (albumId to look) }
         save(context.applicationContext)
     }

@@ -75,6 +75,7 @@ object SongRatings {
 fun StarRating(songId: String, stars: Int, modifier: Modifier = Modifier) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val haptics = LocalHapticFeedback.current
+    val ink = com.mochyy.mochymusic.ui.component.detail.LocalDetailInk.current ?: Color.White
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
@@ -86,7 +87,7 @@ fun StarRating(songId: String, stars: Int, modifier: Modifier = Modifier) {
             Icon(
                 painter = painterResource(R.drawable.star),
                 contentDescription = null,
-                tint = if (lit) Color.White.copy(alpha = 0.92f) else Color.White.copy(alpha = 0.22f),
+                tint = if (lit) ink.copy(alpha = 0.92f) else ink.copy(alpha = 0.22f),
                 modifier = Modifier
                     .size(15.dp)
                     .clickable(

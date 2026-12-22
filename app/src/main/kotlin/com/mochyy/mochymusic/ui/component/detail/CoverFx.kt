@@ -1,6 +1,6 @@
 // CoverFx.kt
-// the ReEditor's artwork effects, drawn over an album page's artwork band: a tint, a vignette, film grain,
-// and a slow drift that zooms and pans the picture like a camera on a stand
+// the ReEditor's artwork effects on an album page's artwork band: where the picture sits, its light, colours and blur, a
+// tint, a vignette and film grain over it, and a slow drift that zooms and pans it like a camera on a stand
 package com.mochyy.mochymusic.ui.component.detail
 
 import android.os.Build
@@ -16,6 +16,9 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 
 data class CoverFx(
@@ -28,8 +31,87 @@ data class CoverFx(
     val tintAmount: Float = 0f,
     /** a slow zoom and pan, round and round */
     val drift: Boolean = false,
+    /** the artwork's own light and colours, all 0 untouched (-1 to 1; the blur 0 to 1) */
+    val light: Float = 0f,
+    val contrast: Float = 0f,
+    val saturation: Float = 0f,
+    val warmth: Float = 0f,
+    val blur: Float = 0f,
+    /** two colours in place of the artwork's own: one for its dark parts, one for its bright ones */
+    val duoDark: Color? = null,
+    val duoLight: Color? = null,
+    /** zoomed in, and moved by a part of its frame (-0.5 to 0.5) */
+    val zoom: Float = 1f,
+    val x: Float = 0f,
+    val y: Float = 0f,
+    val air: CoverAir = CoverAir.NONE,
+    val airAmount: Float = 0.5f,
 ) {
-    val none: Boolean get() = vignette <= 0.01f && grain <= 0.01f && (tint == null || tintAmount <= 0.01f) && !drift
+    val duo: Boolean get() = duoDark != null && duoLight != null
+    private val recoloured: Boolean get() = duo || light != 0f || contrast != 0f || saturation != 0f || warmth != 0f
+    val graded: Boolean get() = recoloured || blur > 0.01f
+    val placed: Boolean get() = zoom > 1f || x != 0f || y != 0f
+    val none: Boolean
+        get() = vignette <= 0.01f && grain <= 0.01f && (tint == null || tintAmount <= 0.01f) && !drift && !graded && !placed && air == CoverAir.NONE
+
+    /** light, contrast, colour, warmth and the two colours as one matrix, null when they're all untouched */
+    fun matrix(): FloatArray? {
+        if (!recoloured) return null
+        val m = android.graphics.ColorMatrix()
+        m.setSaturation(if (duo) 0f else 1f + saturation)
+        val c = 1f + contrast * 0.6f + if (duo) 0.2f else 0f
+        val o = 127.5f * (1f - c) + light * 0.35f * 255f
+        m.postConcat(android.graphics.ColorMatrix(floatArrayOf(c, 0f, 0f, 0f, o, 0f, c, 0f, 0f, o, 0f, 0f, c, 0f, o, 0f, 0f, 0f, 1f, 0f)))
+        val w = warmth
+        val r = if (w >= 0f) 1f else 1f + 0.34f * w
+        val g = if (w >= 0f) 1f - 0.1f * w else 1f + 0.08f * w
+        val b = if (w >= 0f) 1f - 0.36f * w else 1f
+        m.postConcat(android.graphics.ColorMatrix(floatArrayOf(r, 0f, 0f, 0f, 0f, 0f, g, 0f, 0f, 0f, 0f, 0f, b, 0f, 0f, 0f, 0f, 0f, 1f, 0f)))
+        val dark = duoDark
+        val bright = duoLight
+        if (dark != null && bright != null) {
+            fun row(lo: Float, hi: Float) = floatArrayOf((hi - lo) / 3f, (hi - lo) / 3f, (hi - lo) / 3f, 0f, lo * 255f)
+            m.postConcat(
+                android.graphics.ColorMatrix(
+                    row(dark.red, bright.red) + row(dark.green, bright.green) + row(dark.blue, bright.blue) + floatArrayOf(0f, 0f, 0f, 1f, 0f),
+                ),
+            )
+        }
+        return m.array
+    }
+}
+
+/** the artwork's own light, colours and blur; the blur needs android 12, older phones skip it */
+fun Modifier.coverGrade(fx: CoverFx?): Modifier {
+    if (fx == null || !fx.graded) return this
+    val filter = fx.matrix()?.let { ColorFilter.colorMatrix(ColorMatrix(it)) }
+    return this
+        .then(
+            if (filter == null) Modifier else Modifier.graphicsLayer {
+                compositingStrategy = CompositingStrategy.Offscreen
+                colorFilter = filter
+            },
+        )
+        .then(
+            if (fx.blur <= 0.01f) Modifier else Modifier.graphicsLayer {
+                renderEffect = com.mochyy.mochymusic.ui.component.BlurEffectCache.get(fx.blur * 28f * density, android.graphics.Shader.TileMode.CLAMP)
+                val zoom = 1f + fx.blur * 0.16f
+                scaleX = zoom
+                scaleY = zoom
+            },
+        )
+}
+
+/** moves and zooms the artwork in its frame. it zooms in by itself as far as a move needs, so an edge never shows */
+fun Modifier.coverPlace(fx: CoverFx?): Modifier {
+    if (fx == null || !fx.placed) return this
+    val zoom = maxOf(fx.zoom, 1f + 2f * maxOf(kotlin.math.abs(fx.x), kotlin.math.abs(fx.y)))
+    return graphicsLayer {
+        scaleX = zoom
+        scaleY = zoom
+        translationX = fx.x * size.width
+        translationY = fx.y * size.height
+    }
 }
 
 /** the tint, vignette and grain, drawn right over whatever the modifier holds */

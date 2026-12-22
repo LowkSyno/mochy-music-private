@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -60,6 +61,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -74,6 +76,7 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.mochyy.mochymusic.LocalPlayerConnection
 import com.mochyy.mochymusic.R
+import com.mochyy.mochymusic.ui.component.detail.detailFont
 import com.mochyy.mochymusic.ui.player.styles.LocalStyleShowing
 import com.mochyy.mochymusic.ui.player.styles.rememberLivePosition
 import com.mochyy.mochymusic.ui.player.styles.rememberStyleLyrics
@@ -87,26 +90,81 @@ import java.io.File
 fun albumTitleArt(title: String, look: AlbumLook?, playing: Boolean = true): (@Composable () -> Unit)? {
     if (look == null) return null
     return when (look.mode) {
-        // the plain title takes its colour from the page's own ink instead
-        TitleMode.DEFAULT -> null
+        // an untouched plain title is the page's own, in the page's ink
+        TitleMode.DEFAULT -> if (look.lettered) { { FontTitle(title, look, plain = true) } } else null
         TitleMode.FONT -> { { FontTitle(title, look) } }
         TitleMode.IMAGE -> look.imageFile?.let { path -> { PictureTitle(path, look, playing) } }
     }
 }
 
+/** the title as letters, filled the way the look says: plain, fading between two colours, an outline, or a light passing over */
 @Composable
 internal fun FontTitle(title: String, look: AlbumLook, plain: Boolean = false) {
-    val family = ReFonts.family(look.font) ?: if (plain) null else look.titleFont.family
+    val ink = look.primary?.let { Color(it) } ?: Color.White
+    val second = (look.titleColor2 ?: look.tertiary)?.let { Color(it) } ?: ink.copy(alpha = 0.45f)
+    val glow = look.titleGlow.coerceIn(0f, 1f)
+    val size = (if (plain) 24f else 34f) * look.size
+    val base = if (plain) com.mochyy.mochymusic.ui.component.detail.PlaylistTitleStyle.detailFont() else androidx.compose.ui.text.TextStyle(
+        fontFamily = ReFonts.family(look.font) ?: look.titleFont.family,
+        fontWeight = ReFonts.weight(look.font),
+    )
+    val spacing = (if (plain) -0.06f else 0f) + look.titleSpacing * 0.16f
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val style = base.copy(
+        fontSize = size.sp,
+        lineHeight = (size * if (plain) 1.16f else 1.08f).sp,
+        letterSpacing = androidx.compose.ui.unit.TextUnit(spacing, androidx.compose.ui.unit.TextUnitType.Em),
+        textAlign = look.titleSide.text,
+        shadow = if (glow <= 0f) null else androidx.compose.ui.graphics.Shadow(
+            (look.titleColor2?.let { Color(it) } ?: ink).copy(alpha = 0.9f * glow),
+            blurRadius = with(density) { 26.dp.toPx() } * glow,
+        ),
+    ).let {
+        when (look.titleFill) {
+            TitleFill.PLAIN -> it.copy(color = ink)
+            TitleFill.GRADIENT -> it.copy(brush = androidx.compose.ui.graphics.Brush.linearGradient(listOf(ink, second)))
+            TitleFill.OUTLINE -> it.copy(
+                color = ink,
+                drawStyle = androidx.compose.ui.graphics.drawscope.Stroke(with(density) { 1.6.dp.toPx() }, join = androidx.compose.ui.graphics.StrokeJoin.Round),
+            )
+            TitleFill.SHINE -> it.copy(color = ink.copy(alpha = 0.72f))
+        }
+    }
     Text(
-        text = title,
-        fontFamily = family,
-        fontWeight = if (plain) FontWeight.Bold else ReFonts.weight(look.font),
-        fontSize = (34f * look.size).sp,
-        lineHeight = (36f * look.size).sp,
-        color = look.primary?.let { Color(it) } ?: Color.White,
+        text = if (look.titleCaps) title.uppercase() else title,
+        style = style,
         maxLines = 3,
         overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.fillMaxWidth().titleTilt(look).then(if (look.titleFill == TitleFill.SHINE) Modifier.titleShine() else Modifier),
     )
+}
+
+private fun Modifier.titleTilt(look: AlbumLook): Modifier =
+    if (look.titleTilt == 0f) this else graphicsLayer {
+        rotationZ = look.titleTilt
+        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(look.titleSide.at, 0.5f)
+    }
+
+/** a light crossing the letters in about a second and a half, then a rest */
+@Composable
+private fun Modifier.titleShine(): Modifier {
+    val clock = com.mochyy.mochymusic.ui.component.detail.rememberDrawClock()
+    return graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }.drawWithContent {
+        drawContent()
+        val p = (clock.value % 4f) / 1.6f
+        if (p < 1.3f) {
+            val wide = size.width * 0.32f
+            val x = -wide + (size.width + 2 * wide) * p / 1.3f
+            drawRect(
+                androidx.compose.ui.graphics.Brush.linearGradient(
+                    listOf(Color.Transparent, Color.White, Color.Transparent),
+                    androidx.compose.ui.geometry.Offset(x - wide, 0f),
+                    androidx.compose.ui.geometry.Offset(x + wide, size.height * 0.5f),
+                ),
+                blendMode = androidx.compose.ui.graphics.BlendMode.SrcAtop,
+            )
+        }
+    }
 }
 
 @Composable
@@ -127,10 +185,11 @@ internal fun LogoMedia(path: String, look: AlbumLook, height: androidx.compose.u
             fill = false,
             playing = playing,
             sound = sound,
-            alignment = Alignment.CenterStart,
+            alignment = look.titleSide.box,
             clipStartMs = look.logoClipStart,
             clipEndMs = look.logoClipEnd,
             modifier = modifier
+                .titleTilt(look)
                 .logoBlend(look.logoBlend)
                 .fillMaxWidth()
                 .height(height * look.size),
@@ -142,6 +201,9 @@ internal fun LogoMedia(path: String, look: AlbumLook, height: androidx.compose.u
     val zoom = look.logoZoom.coerceIn(1f, 4f)
     androidx.compose.foundation.layout.Box(
         modifier
+            .fillMaxWidth()
+            .wrapContentWidth(look.titleSide.column)
+            .titleTilt(look)
             .logoBlend(look.logoBlend)
             .fillMaxWidth((look.logoWidth * look.size).coerceIn(0.25f, 1f))
             .aspectRatio(look.logoShape.coerceIn(0.5f, 8f))
