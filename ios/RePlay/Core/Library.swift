@@ -64,7 +64,12 @@ final class Library {
 
     private init() {
         guard let data = try? Data(contentsOf: Library.fileURL),
-              let stored = try? JSONDecoder().decode(Stored.self, from: data) else { return }
+              let stored = try? JSONDecoder().decode(Stored.self, from: data) else {
+            #if DEBUG && targetEnvironment(simulator)
+            pretendListener()
+            #endif
+            return
+        }
         liked = stored.liked
         recent = stored.recent
         searches = stored.searches
@@ -73,6 +78,29 @@ final class Library {
         plays = stored.plays
         months = stored.months
     }
+
+    #if DEBUG && targetEnvironment(simulator)
+    /// Only in the simulator that takes the build's screenshots, never on a phone: a listener with some history, so
+    /// the pictures show the rows a real person's Home has. No covers, so they're YouTube's wide stills.
+    private func pretendListener() {
+        let songs: [(String, String, String)] = [
+            ("fJ9rUzIMcZQ", "Bohemian Rhapsody (Official Video Remastered)", "Queen"),
+            ("4NRXx6U8ABQ", "Blinding Lights", "The Weeknd"),
+            ("JGwWNGJdvx8", "Shape of You", "Ed Sheeran"),
+            ("hT_nvWreIhg", "Counting Stars", "OneRepublic"),
+            ("09R8_2nJtjg", "Sugar", "Maroon 5"),
+            ("RgKAFK5djSk", "See You Again (feat. Charlie Puth)", "Wiz Khalifa"),
+            ("kJQP7kiw5Fk", "Despacito (feat. Daddy Yankee)", "Luis Fonsi"),
+        ]
+        let now = Date()
+        recent = songs.map { Song(id: $0.0, title: $0.1, artist: $0.2, duration: 215) }
+        liked = Array(recent.dropFirst(2))
+        searches = ["The Weeknd", "rainy day jazz", "Queen", "songs that go hard", "Maroon 5"]
+        for (index, song) in recent.enumerated() {
+            plays[song.id] = PlayStat(song: song, count: 20 - index, heat: Double(20 - index), first: now, last: now)
+        }
+    }
+    #endif
 
     func isLiked(_ song: Song) -> Bool { liked.contains { $0.id == song.id } }
 

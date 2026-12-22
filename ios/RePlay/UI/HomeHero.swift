@@ -305,14 +305,45 @@ struct HomeTopBar: View {
     }
 }
 
-/// a page's picture, filling the hero edge to edge
+/// a page's picture, filling the hero edge to edge. A wide one (a video's still) would have to be blown up to three
+/// times its size for that, so it's shown whole, melting into a blur of itself.
 private struct HeroArt: View {
     let url: URL?
+    @State private var picture: UIImage?
+
+    private var wide: Bool {
+        guard let size = picture?.size, size.height > 0 else { return false }
+        return size.width / size.height > 1.2
+    }
 
     var body: some View {
         GeometryReader { geo in
-            Artwork(url: url, corner: 0)
-                .frame(width: geo.size.width, height: geo.size.height)
+            let w = geo.size.width, h = geo.size.height
+            ZStack {
+                Artwork(url: url, corner: 0)
+                    .frame(width: w, height: h)
+                    .scaleEffect(wide ? 1.3 : 1)
+                    .blur(radius: wide ? 36 : 0)
+                if wide, let picture {
+                    Image(uiImage: picture)
+                        .resizable()
+                        .scaledToFill()
+                        // 16:9 also cuts off the black bars YouTube puts on its older stills
+                        .frame(width: w, height: w * 9 / 16)
+                        .clipped()
+                        .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.16),
+                                                     .init(color: .black, location: 0.84), .init(color: .clear, location: 1)],
+                                             startPoint: .top, endPoint: .bottom))
+                        .position(x: w / 2, y: h * 0.44)
+                }
+            }
+            .frame(width: w, height: h)
+            .clipped()
+        }
+        .task(id: url) {
+            guard let url else { return }
+            let loaded = await ArtCache.shared.image(for: url)
+            if !Task.isCancelled { picture = loaded }
         }
     }
 }

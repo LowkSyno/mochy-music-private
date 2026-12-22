@@ -116,11 +116,15 @@ struct JumpBackInCard: View {
         } label: {
             ZStack {
                 Color(red: 0x16 / 255, green: 0x15 / 255, blue: 0x1A / 255)
-                AsyncImage(url: song.artworkSmall) { image in
-                    image.resizable().scaledToFill()
-                } placeholder: { Color.clear }
-                .scaleEffect(1.6)
-                .blur(radius: 40)
+                // in an overlay, so a wide video still can't make the card wider than the screen
+                Color.clear
+                    .overlay {
+                        AsyncImage(url: song.artworkSmall) { image in
+                            image.resizable().scaledToFill()
+                        } placeholder: { Color.clear }
+                    }
+                    .scaleEffect(1.6)
+                    .blur(radius: 40)
                 LinearGradient(colors: [.black.opacity(0.15), .black.opacity(0.62)], startPoint: .leading, endPoint: .trailing)
                 RadialGradient(colors: [accent.opacity(0.45), .clear], center: .bottomTrailing, startRadius: 0, endRadius: 260)
                 HStack(spacing: 14) {

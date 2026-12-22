@@ -98,6 +98,12 @@ struct HomeView: View {
                         .padding(.top, 8)
                 }
                 .padding(.bottom, 12)
+                .onGeometryChange(for: CGFloat.self) { $0.size.width.rounded() } action: { width in
+                    let screen = UIScreen.main.bounds.width
+                    AppLog.note("home: rows \(Int(width)) wide on a \(Int(screen)) screen\(width > screen + 1 ? ", TOO WIDE" : "")")
+                }
+                // never wider than the screen: one row that is would push the whole page out over both edges
+                .containerRelativeFrame(.horizontal, alignment: .leading)
             }
             .scrollIndicators(.hidden)
             .coordinateSpace(name: "homeScroll")
@@ -116,9 +122,10 @@ struct HomeView: View {
             // drawn light while the app is (Settings -> Customisation), the cover at the top staying dark
             .lightPage()
             .refreshable {
-                // in a task of its own: iOS cancels this one as soon as the page redraws, which used to stop the
-                // refresh halfway with nothing to show for it
-                await Task { await refreshAll() }.value
+                // in a task of its own, and not waited for: iOS cancels this one as soon as the page redraws, and while
+                // it's waited for the page stays pulled down, with the cover stretched past the screen. The ring over
+                // the cover shows how it's going instead.
+                Task { await refreshAll() }
             }
             .task {
                 if shelves.isEmpty { await load() }
