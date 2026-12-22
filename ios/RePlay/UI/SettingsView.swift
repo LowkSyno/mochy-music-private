@@ -1010,7 +1010,7 @@ struct SettingsGroupPage: View {
     }
 
     private var movingCoversNote: String {
-        let base = "One-hand mode keeps every player button in thumb reach. A song's music video plays in the full screen player in step with the song, lighter on mobile data; without one, the album's moving cover plays when Apple Music has one"
+        let base = "One-hand mode keeps every player button in thumb reach. A song's music video plays in the full screen player in step with the song, lighter on mobile data; without one, the song's canvas plays when there is one. In the Simple look a tall canvas fills the whole player"
         if #available(iOS 26.0, *) {
             return base + ". Apple's moving covers are saved for your Lock Screen on Wi-Fi only, about 10-30 MB a song, and old ones get cleared out. Off in Low Power Mode."
         }

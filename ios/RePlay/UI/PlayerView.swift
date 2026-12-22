@@ -25,7 +25,7 @@ struct PlayerView: View {
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var page: Page = UserDefaults.standard.bool(forKey: "rpLyrics") ? .lyrics : .main
+    @State private var page: Page = .main
     @State private var lyricCard: LyricShareRequest?
     @State private var wallpaper: Song?
     /// "Wrong video?": the song whose video you're picking
@@ -52,6 +52,10 @@ struct PlayerView: View {
     static let oneHandKey = "rp.oneHand"
     /// the Simple look (Settings → Customisation → App style)
     private var simple: Bool { AppStyle.shared.isSimple(.player) }
+    /// where this song's canvas goes in the Simple look, once its shape is known
+    @State private var canvasSpot: SimpleCanvas?
+    /// the canvas filling the page right now
+    @State private var canvasMoving: URL?
 
     private var player: Player { Player.shared }
     private var library: Library { Library.shared }
@@ -95,8 +99,63 @@ struct PlayerView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .animation(.easeInOut(duration: 0.25), value: page)
-        .background { SimplePlayerBackground(tint: Color(hexString: palette.tint)) }
+        .background { simpleBackground }
+        .task(id: player.movingCover) { await placeCanvas() }
     }
+
+    private var simpleBackground: some View {
+        ZStack {
+            SimplePlayerBackground(tint: Color(hexString: palette.tint))
+            if let link = pageCanvas {
+                SimpleCanvasPage(url: link, backup: player.movingCoverBackup) { moving in
+                    canvasMoving = moving ? link : nil
+                }
+                .id(link)
+                // lyrics and the queue are read on the plain colour
+                .opacity(page == .main ? 1 : 0)
+                .animation(.easeInOut(duration: 0.3), value: page)
+            }
+        }
+    }
+
+    /// a canvas that fills the page behind the buttons, unless the music video is playing
+    private var pageCanvas: URL? {
+        guard case .page(let link) = canvasSpot, link == player.movingCover, !reduceMotion, !showsMusicVideo else { return nil }
+        return link
+    }
+
+    /// a canvas that moves inside the square cover
+    private var coverCanvas: URL? {
+        guard case .cover(let link) = canvasSpot, player.movingCover != nil, !reduceMotion, !showsMusicVideo,
+              link == player.movingCover || link == player.movingCoverSquare else { return nil }
+        return link
+    }
+
+    private var showsMusicVideo: Bool {
+        VideoMode.shared.isOn && !player.isPodcast && VideoMode.shared.look == .playing
+    }
+
+    private func placeCanvas() async {
+        canvasMoving = nil
+        guard let link = player.movingCover else {
+            canvasSpot = nil
+            return
+        }
+        if !UserDefaults.standard.bool(forKey: "rpLyrics") {
+            canvasSpot = .page(link)
+            return
+        }
+        if let square = player.movingCoverSquare {
+            canvasSpot = .cover(square)
+            return
+        }
+        canvasSpot = nil
+        let fills = await SimpleCanvas.fillsPage(link)
+        if !Task.isCancelled { canvasSpot = fills ? .page(link) : .cover(link) }
+    }
+
+    /// the canvas is moving behind everything, so the big cover steps aside and a small one sits by the title
+    private var canvasBehind: Bool { pageCanvas != nil && canvasMoving == pageCanvas }
 
     private func simpleTop(_ song: Song) -> some View {
         VStack(spacing: 0) {
@@ -104,12 +163,12 @@ struct PlayerView: View {
                 .padding(.top, 6)
                 .contentShape(Rectangle())
                 .gesture(pullToClose)
-            SimplePlayerCover(song: song)
+            SimplePlayerCover(song: song, canvas: coverCanvas, hidden: canvasBehind)
                 .gesture(coverSwipe)
                 .padding(.horizontal, SimplePlayerLook.side)
                 .padding(.vertical, 14)
                 .frame(maxWidth: 560, maxHeight: .infinity)
-            SimplePlayerTitle(song: song, openArtist: {
+            SimplePlayerTitle(song: song, showsCover: canvasBehind, openArtist: {
                 guard !player.isPodcast, !song.artist.isEmpty else { return }
                 artistLookup = ArtistLookup(name: song.artist)
             }, openInfo: {
@@ -1955,14 +2014,22 @@ private struct LyricsClock: View {
 struct MovingCoverLayer: View {
     let url: URL
     var backup: URL? = nil
+    /// told when it starts moving, and when it stopped for good
+    var onMoving: ((Bool) -> Void)?
     @State private var ready = false
 
     var body: some View {
         LoopingVideo(url: url, fallback: backup, onReady: {
-            withAnimation(.easeOut(duration: 0.7)) { ready = true }
+            withAnimation(.easeOut(duration: 0.7)) {
+                ready = true
+                onMoving?(true)
+            }
         }, onFail: {
             // it wouldn't keep moving: the still cover rather than a frozen frame
-            withAnimation(.easeOut(duration: 0.4)) { ready = false }
+            withAnimation(.easeOut(duration: 0.4)) {
+                ready = false
+                onMoving?(false)
+            }
         })
         .opacity(ready ? 1 : 0)
         .allowsHitTesting(false)

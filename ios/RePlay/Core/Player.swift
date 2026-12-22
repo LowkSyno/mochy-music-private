@@ -34,6 +34,8 @@ final class Player {
     /// Apple Music's moving cover for what's playing, for the full screen player: Apple's own stream, which plays
     /// smoothly (the copy saved for the iOS 26 Lock Screen could stall on one frame in the app)
     private(set) var movingCover: URL?
+    /// the square one, when Apple Music has it, for a cover drawn as a square (the Simple look)
+    private(set) var movingCoverSquare: URL?
     /// the saved copy on iOS 26, for when the stream won't play
     private(set) var movingCoverBackup: URL?
     static let movingCoversKey = "rp.movingCovers"
@@ -300,6 +302,7 @@ final class Player {
         showFullPlayer = false
         cover = nil
         movingCover = nil
+        movingCoverSquare = nil
         movingCoverBackup = nil
         lockMotion = nil
         lockWanted = nil
@@ -742,6 +745,7 @@ final class Player {
         motionTask?.cancel()
         lockLoopTask?.cancel()
         movingCover = nil
+        movingCoverSquare = nil
         movingCoverBackup = nil
         lockMotion = nil
         lockWanted = nil
@@ -765,11 +769,14 @@ final class Player {
             guard let found = apple else {
                 // no Apple Music moving cover yet: Mochy's other canvas sources
                 var other = await CanvasSources.shared.find(for: song)
+                var square: URL?
                 if other == nil, appleLater,
                    let late = await AppleMusicArt.shared.motion(title: song.title, album: song.album, artist: song.artist) {
                     other = late.tall ?? late.square
+                    square = late.square
                 }
                 guard !Task.isCancelled, self.current?.id == song.id else { return }
+                self.movingCoverSquare = square
                 self.movingCover = other
                 if other == nil { LockCanvas.shared.note("This song has no canvas, so it keeps its still cover") }
                 // the Lock Screen gets it too, cut to its shape; with none it keeps the still cover
@@ -778,6 +785,7 @@ final class Player {
             }
             let stream = found.tall ?? found.square
             // the player starts on Apple's stream straight away, no waiting for the Lock Screen copy
+            self.movingCoverSquare = found.square
             self.movingCover = stream
             guard #available(iOS 26.0, *) else { return }
             // the tall one fills the Lock Screen, the square one the smaller spots

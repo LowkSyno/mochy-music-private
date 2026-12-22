@@ -1,3 +1,4 @@
+import AVFoundation
 import SwiftUI
 
 // The player in the Simple look: one plain colour from the cover sinking to near black, a square cover, the title with its
@@ -16,6 +17,52 @@ struct SimplePlayerBackground: View {
         LinearGradient(stops: [.init(color: tint, location: 0), .init(color: SimplePlayerLook.bottom, location: 0.78),
                                .init(color: SimplePlayerLook.bottom, location: 1)], startPoint: .top, endPoint: .bottom)
             .ignoresSafeArea()
+    }
+}
+
+/// Where a song's canvas plays: a tall one (Spotify's) fills the page behind the buttons, any other moves in the cover.
+enum SimpleCanvas: Equatable {
+    case page(URL), cover(URL)
+
+    /// what each one turned out to be, so opening the player again doesn't ask twice
+    @MainActor private static var known: [URL: Bool] = [:]
+
+    /// true for one made for a phone's screen (9:16). A stream that doesn't say its shape counts as a cover.
+    @MainActor static func fillsPage(_ url: URL) async -> Bool {
+        if let hit = known[url] { return hit }
+        guard let track = try? await AVURLAsset(url: url).loadTracks(withMediaType: .video).first,
+              let (size, turn) = try? await track.load(.naturalSize, .preferredTransform) else { return false }
+        let box = CGRect(origin: .zero, size: size).applying(turn)
+        let tall = box.width > 0 && box.width / max(box.height, 1) < 0.7
+        if known.count > 200 { known.removeAll() }
+        known[url] = tall
+        return tall
+    }
+}
+
+/// the canvas edge to edge, shaded at both ends so the writing and the buttons stay easy to read
+struct SimpleCanvasPage: View {
+    let url: URL
+    let backup: URL?
+    let onMoving: (Bool) -> Void
+    @State private var moving = false
+
+    var body: some View {
+        MovingCoverLayer(url: url, backup: backup) { on in
+            moving = on
+            onMoving(on)
+        }
+        .overlay {
+            LinearGradient(stops: [.init(color: .black.opacity(0.5), location: 0), .init(color: .black.opacity(0.08), location: 0.2),
+                                   .init(color: .black.opacity(0.12), location: 0.5), .init(color: .black.opacity(0.78), location: 0.82),
+                                   .init(color: .black.opacity(0.86), location: 1)], startPoint: .top, endPoint: .bottom)
+                .opacity(moving ? 1 : 0)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .clipped()
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 
@@ -65,6 +112,10 @@ struct SimpleGlyph: View {
 /// the cover, as wide as the page unless a short screen leaves less room; the music video takes its place while it plays
 struct SimplePlayerCover: View {
     let song: Song
+    /// the canvas moving over the still, when there's one for this spot
+    var canvas: URL?
+    /// true while a canvas fills the page: the cover steps aside, but its spot stays for swiping songs
+    var hidden = false
 
     private var player: Player { Player.shared }
 
@@ -80,12 +131,14 @@ struct SimplePlayerCover: View {
                     } else {
                         Artwork(url: song.artworkLarge, corner: 0)
                     }
+                    if let canvas { MovingCoverLayer(url: canvas, backup: player.movingCoverBackup).id(canvas) }
                     if video.isOn, !player.isPodcast {
                         VideoSurface(fill: true)
                             .opacity(showsVideo ? 1 : 0)
                             .allowsHitTesting(false)
                     }
                 }
+                .opacity(hidden ? 0 : 1)
             }
             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             .animation(.easeInOut(duration: 0.3), value: showsVideo)
@@ -97,12 +150,19 @@ struct SimplePlayerCover: View {
 
 struct SimplePlayerTitle: View {
     let song: Song
+    /// a small cover beside it, while the canvas has the big one's place
+    var showsCover = false
     let openArtist: () -> Void
     let openInfo: () -> Void
 
     var body: some View {
         let liked = Library.shared.isLiked(song)
         HStack(spacing: 12) {
+            if showsCover {
+                Artwork(url: song.artworkSmall, corner: 5)
+                    .frame(width: 48, height: 48)
+                    .transition(.opacity)
+            }
             VStack(alignment: .leading, spacing: 2) {
                 Text(song.title)
                     .font(.inter(22, .bold))
