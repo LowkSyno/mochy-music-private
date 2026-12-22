@@ -67,6 +67,9 @@ class MiniPillFrame(
     // how far folding takes it: in from the left, and down into the bar's row
     val foldStart: Dp = 0.dp,
     val foldDrop: Dp = 0.dp,
+    // the simple look's: a flat card in the cover's colour with corners of its own, with no glass, edge or shadow
+    val plain: Boolean = false,
+    val corner: Dp? = null,
 ) {
     private fun folded(from: Float): Float {
         val f = fold?.invoke() ?: return 0f

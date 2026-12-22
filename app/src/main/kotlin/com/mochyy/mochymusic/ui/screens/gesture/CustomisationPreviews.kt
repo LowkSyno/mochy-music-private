@@ -174,6 +174,23 @@ internal fun PlayerStylePreview(style: PlayerStyle) {
                 Bar(44.dp, 5.dp, BoneDim)
             }
         }
+        // a square cover with room round it, the title and the bar under it, a round play button
+        PlayerStyle.PLAIN -> Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.fillMaxSize().background(SoftArtFill).padding(top = 16.dp),
+        ) {
+            Box(Modifier.size(78.dp).clip(RoundedCornerShape(5.dp)).background(ArtFill))
+            Spacer(Modifier.height(10.dp))
+            Column(Modifier.width(78.dp)) {
+                Bar(50.dp, 6.dp)
+                Spacer(Modifier.height(4.dp))
+                Bar(32.dp, 4.dp, BoneDim)
+                Spacer(Modifier.height(8.dp))
+                Bar(78.dp, 2.5.dp, Bone)
+            }
+            Spacer(Modifier.height(10.dp))
+            Box(Modifier.size(20.dp).background(Bone, CircleShape))
+        }
         PlayerStyle.LYRICS -> Column(
             verticalArrangement = Arrangement.spacedBy(7.dp),
             modifier = Modifier.fillMaxSize().padding(start = 12.dp, top = 18.dp),
@@ -219,6 +236,20 @@ internal fun HomeStylePreview(style: HomeStyle, coverRadius: Dp) {
                 }
                 Spacer(Modifier.height(5.dp))
             }
+        }
+        HomeStyle.SIMPLE -> Column(Modifier.fillMaxSize().padding(start = 10.dp, end = 10.dp, top = 16.dp)) {
+            Bar(62.dp, 6.dp)
+            Spacer(Modifier.height(9.dp))
+            repeat(3) {
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {
+                    repeat(2) { HopTile(RoundedCornerShape(3.dp), Modifier.weight(1f)) }
+                }
+                Spacer(Modifier.height(5.dp))
+            }
+            Spacer(Modifier.height(4.dp))
+            Bar(44.dp, 5.dp)
+            Spacer(Modifier.height(6.dp))
+            Shelf(RoundedCornerShape(3.dp))
         }
         HomeStyle.MOCHYY -> Column(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxWidth().height(108.dp).background(ArtFill)) {

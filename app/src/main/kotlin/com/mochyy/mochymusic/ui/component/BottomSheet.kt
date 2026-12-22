@@ -409,7 +409,7 @@ fun BottomSheet(
             val pillCorner = when {
                 LookShapes.square -> 0.dp
                 pillFrame.merged -> pillFrame.height / 2
-                else -> PillCornerRadius
+                else -> pillFrame.corner ?: PillCornerRadius
             }
 
             val sheetClipCache = remember { SheetClipShapeCache() }
@@ -424,7 +424,7 @@ fun BottomSheet(
             ) {
 
                 // the mini player's faint shadow, a layer of its own placed and tilted like the sheet because the sheet's clip would cut it off, it stays the pill's size
-                if (!pillFrame.merged && moduleGlass?.shadow != false) PillShadow(state, pillPress, pillFrame)
+                if (!pillFrame.merged && !pillFrame.plain && moduleGlass?.shadow != false) PillShadow(state, pillPress, pillFrame)
 
                 Box(
                     modifier = Modifier
@@ -756,7 +756,7 @@ fun BottomSheet(
                         }
                     }
 
-                    if (!pillFrame.merged && moduleGlass?.outline != false) {
+                    if (!pillFrame.merged && !pillFrame.plain && moduleGlass?.outline != false) {
                         PillHairlineOverlay(
                             state = state,
                             pillFrame = pillFrame,

@@ -184,6 +184,14 @@ fun LibraryHomeScreen(
         grouped.collectAsStateWithLifecycle(initial).value
     } else emptyList()
 
+    // the simple library: one list of everything instead of the cards, with chips for just one kind
+    val (plain) = rememberPreference(com.mochyy.mochymusic.constants.SimpleLibraryKey, defaultValue = false)
+    var plainKind by rememberSaveable { mutableStateOf<PlainKind?>(null) }
+    val plainRows = if (!plain || !all) emptyList() else remember(playlists, albums, artists, plainKind) {
+        plainLibraryRows(playlists, albums, artists, plainKind)
+    }
+    val openPlainMenu = if (plain && all) rememberPlainLibraryMenu(navController) else null
+
     val listState = rememberLazyListState()
     com.mochyy.mochymusic.ui.component.RingFollows(listState)
     val glassState = remember { GlassState() }
@@ -253,6 +261,31 @@ fun LibraryHomeScreen(
                 LibraryTab.All -> {
                     val progress = importProgress?.value ?: return@LibraryScaffold
                     libraryProgressCards(downloads?.value, localImports?.value, openTransfer)
+                    if (plain && openPlainMenu != null) {
+                        libraryPlainTab(
+                            rows = plainRows,
+                            kind = plainKind,
+                            onKindChange = { plainKind = it },
+                            songs = songs.size,
+                            liked = likedSongs.size,
+                            empty = songs.isEmpty() && albums.isEmpty() && artists.isEmpty() && playlists.isEmpty(),
+                            // the import's bar while one runs, and the way in while there's nothing here yet
+                            importBanner = if (progress.isRunning || (songs.isEmpty() && playlists.isEmpty())) {
+                                {
+                                    LibraryImportBanner(
+                                        progress = progress,
+                                        onOpenSheet = openImportSheet,
+                                        onOpenProgress = openImportProgress,
+                                        onDismiss = { onHideImportBannerChange(true) },
+                                        modifier = Modifier.padding(horizontal = SearchHorizontalPadding),
+                                    )
+                                }
+                            } else null,
+                            onMenu = openPlainMenu,
+                            navController = navController,
+                        )
+                        return@LibraryScaffold
+                    }
                     libraryAllTab(
                         pinnedItems = pinnedItems,
                         songs = songs,

@@ -735,21 +735,22 @@ internal fun MoodTile(
     modifier: Modifier = Modifier,
     height: Dp = 98.dp,
     icon: Int? = null,
+    /** the simple look's: one flat colour, small corners and a single cover */
+    plain: Boolean = false,
 ) {
     val paint = remember(stripeColor) { tilePaint(stripeColor) }
     val press = remember { MutableInteractionSource() }
-    val shape = RoundedCornerShape(22.dp)
+    val shape = RoundedCornerShape(if (plain) 8.dp else 22.dp)
     val art = height * 0.62f
     Box(
         modifier
             .pressBounce(press, pressedScale = 0.96f)
             .height(height)
             .clip(shape)
-            .background(Brush.linearGradient(paint))
-            .border(1.dp, Color.White.copy(alpha = 0.1f), shape)
+            .then(if (plain) Modifier.background(paint[0]) else Modifier.background(Brush.linearGradient(paint)).border(1.dp, Color.White.copy(alpha = 0.1f), shape))
             .clickable(interactionSource = press, indication = null, onClick = onClick),
     ) {
-        TileCover(covers.getOrNull(1), art * 0.9f, -10f, Modifier.align(Alignment.BottomEnd).offset(x = -(art * 0.3f), y = art * 0.28f))
+        if (!plain) TileCover(covers.getOrNull(1), art * 0.9f, -10f, Modifier.align(Alignment.BottomEnd).offset(x = -(art * 0.3f), y = art * 0.28f))
         TileCover(covers.getOrNull(0), art, 14f, Modifier.align(Alignment.BottomEnd).offset(x = art * 0.16f, y = art * 0.2f))
         Column(Modifier.padding(14.dp).padding(end = art * 0.35f)) {
             if (icon != null) Icon(painterResource(icon), null, tint = Color.White, modifier = Modifier.padding(bottom = 6.dp).size(18.dp))

@@ -55,6 +55,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
@@ -2132,7 +2133,8 @@ private fun SheetPillGlass(
     val (blurOff) = com.mochyy.mochymusic.utils.rememberPreference(com.mochyy.mochymusic.constants.DisableBlurKey, defaultValue = false)
     val liquidDrawn = liquidChrome && !blurOff && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU &&
         !com.mochyy.mochymusic.ui.theme.LookTheme.noBlur
-    val fixedFrost = glassBlur && !merged && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S &&
+    val plain = pillFrame.plain
+    val fixedFrost = glassBlur && !merged && !plain && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S &&
         com.mochyy.mochymusic.ui.component.rememberChromeModuleGlass() == null
     val covered = remember { derivedStateOf { currentProgress() >= BackdropSolidAt } }
     val surfaceExtent = remember(fixedFrost) {
@@ -2175,7 +2177,13 @@ private fun SheetPillGlass(
                 else Modifier
             ),
     ) {
-        FrostedChromeGlass(
+        if (plain) {
+            // the simple look's mini player: the playing cover's colour, flat
+            val tone by androidx.compose.animation.animateColorAsState(
+                com.mochyy.mochymusic.ui.player.styles.rememberStyleTones().remaining, tween(400), label = "plainMini",
+            )
+            Box(Modifier.fillMaxSize().drawBehind { drawRect(tone) })
+        } else FrostedChromeGlass(
             state = glassState,
             pureBlack = pureBlack,
             accentWash = accentWash,

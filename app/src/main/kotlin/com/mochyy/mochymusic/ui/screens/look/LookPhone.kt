@@ -1,0 +1,196 @@
+// LookPhone.kt
+
+package com.mochyy.mochymusic.ui.screens.look
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
+import com.mochyy.mochymusic.constants.SmoothModeKey
+import com.mochyy.mochymusic.ui.utils.AppMotion
+import com.mochyy.mochymusic.utils.rememberPreference
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
+
+/** a phone this much wider than it's tall */
+internal const val LookPhoneAspect = 100f / 206f
+
+internal val LookGlow = listOf(Color(0xFF8A5CFF), Color(0xFFFF5C9E), Color(0xFF2FD3C6))
+
+/** a slow clock in seconds for the little phones; it stands still with animations off or in smooth mode */
+@Composable
+internal fun rememberLookClock(running: Boolean = true): () -> Float {
+    val seconds = remember { mutableFloatStateOf(0.6f) }
+    val smooth by rememberPreference(SmoothModeKey, false)
+    val go = running && AppMotion.enabled && !smooth
+    LaunchedEffect(go) {
+        if (!go) return@LaunchedEffect
+        var last = -1L
+        while (true) withFrameNanos { now ->
+            if (last >= 0) seconds.floatValue += ((now - last) / 1e9f).coerceAtMost(0.05f)
+            last = now
+        }
+    }
+    return remember { { seconds.floatValue } }
+}
+
+/** a little phone showing the app in one of its two looks, everything drawn in hundredths of its width */
+@Composable
+internal fun LookPhone(simple: Boolean, clock: () -> Float, modifier: Modifier = Modifier) {
+    val outline = remember { Path() }
+    Canvas(modifier.aspectRatio(LookPhoneAspect)) {
+        val u = size.width / 100f
+        outline.reset()
+        outline.addRoundRect(RoundRect(0f, 0f, size.width, size.height, CornerRadius(14f * u)))
+        clipPath(outline) { if (simple) simpleHome(u) else replayHome(u, clock()) }
+        drawPath(outline, Color.White.copy(alpha = 0.2f), style = Stroke(1.6f * u))
+    }
+}
+
+private fun DrawScope.box(u: Float, x: Float, y: Float, w: Float, h: Float, r: Float, color: Color) =
+    drawRoundRect(color, Offset(x * u, y * u), Size(w * u, h * u), CornerRadius(r * u))
+
+private fun DrawScope.box(u: Float, x: Float, y: Float, w: Float, h: Float, r: Float, brush: Brush) =
+    drawRoundRect(brush, Offset(x * u, y * u), Size(w * u, h * u), CornerRadius(r * u))
+
+/** a made up cover: two colours and a shape */
+private fun DrawScope.cover(u: Float, x: Float, y: Float, side: Float, r: Float, kind: Int) {
+    val (a, b) = Covers[kind % Covers.size]
+    box(u, x, y, side, side, r, Brush.linearGradient(listOf(a, b), Offset(x * u, y * u), Offset((x + side) * u, (y + side) * u)))
+    drawCircle(Color.White.copy(alpha = 0.3f), side * 0.2f * u, Offset((x + side * (if (kind % 2 == 0) 0.62f else 0.4f)) * u, (y + side * 0.45f) * u))
+}
+
+private val Covers = listOf(
+    Color(0xFFFF8A4C) to Color(0xFFD6336C),
+    Color(0xFF4C8DFF) to Color(0xFF2B2E83),
+    Color(0xFF34C98E) to Color(0xFF0F5C5B),
+    Color(0xFFFFD166) to Color(0xFFE76F51),
+    Color(0xFFB983FF) to Color(0xFF5A2A9D),
+    Color(0xFFFF6B9D) to Color(0xFF7A1F5C),
+)
+
+private val Bone = Color.White.copy(alpha = 0.9f)
+private val BoneDim = Color.White.copy(alpha = 0.4f)
+
+private fun DrawScope.glow(u: Float, x: Float, y: Float, r: Float, color: Color, alpha: Float) {
+    val at = Offset(x * u, y * u)
+    drawCircle(Brush.radialGradient(listOf(color.copy(alpha = alpha), color.copy(alpha = 0f)), at, r * u), r * u, at)
+}
+
+private fun DrawScope.glass(u: Float, x: Float, y: Float, w: Float, h: Float, r: Float, alpha: Float = 0.14f) {
+    box(u, x, y, w, h, r, Color.White.copy(alpha = alpha))
+    drawRoundRect(
+        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.4f), Color.White.copy(alpha = 0.06f)), y * u, (y + h) * u),
+        Offset(x * u, y * u), Size(w * u, h * u), CornerRadius(r * u), style = Stroke(0.7f * u),
+    )
+}
+
+private fun DrawScope.replayHome(u: Float, t: Float) {
+    drawRect(Color(0xFF08070C))
+    val a = t * 2f * PI.toFloat() / 9f
+    glow(u, 26f + 14f * cos(a), 26f + 9f * sin(a), 74f, LookGlow[0], 0.75f)
+    glow(u, 82f + 12f * sin(a), 48f + 14f * cos(a), 66f, LookGlow[1], 0.6f)
+    glow(u, 46f + 22f * cos(a + 2f), 148f + 12f * sin(a), 70f, LookGlow[2], 0.42f)
+
+    box(u, 9f, 19f, 24f, 2.6f, 1.3f, BoneDim)
+    box(u, 9f, 25f, 56f, 7.5f, 3f, Bone)
+    drawCircle(Bone.copy(alpha = 0.35f), 5f * u, Offset(86f * u, 25f * u))
+
+    // jump back in, with the light sweeping over it
+    val shift = (t * 0.22f) % 1.6f - 0.3f
+    box(u, 8f, 41f, 84f, 48f, 10f, Brush.linearGradient(listOf(Color(0xFFFF7A59), Color(0xFFD63BA0), Color(0xFF6A3DF0)), Offset(8f * u, 41f * u), Offset(92f * u, 89f * u)))
+    box(
+        u, 8f, 41f, 84f, 48f, 10f,
+        Brush.linearGradient(
+            listOf(Color.Transparent, Color.White.copy(alpha = 0.22f), Color.Transparent),
+            Offset((8f + 84f * shift) * u, 41f * u), Offset((30f + 84f * shift) * u, 89f * u),
+        ),
+    )
+    cover(u, 14f, 48f, 34f, 6f, 3)
+    box(u, 53f, 53f, 30f, 5f, 2.5f, Bone)
+    box(u, 53f, 61f, 20f, 3f, 1.5f, Color.White.copy(alpha = 0.6f))
+    glow(u, 59f, 76f, 12f, Color.White, 0.5f)
+    drawCircle(Color.White, 6.4f * u, Offset(59f * u, 76f * u))
+    drawPath(
+        Path().apply {
+            moveTo(57.2f * u, 72.9f * u)
+            lineTo(62.2f * u, 76f * u)
+            lineTo(57.2f * u, 79.1f * u)
+            close()
+        },
+        Color(0xFF1A1022),
+    )
+    // the music itself
+    repeat(5) { i ->
+        val h = 3f + 6f * (0.5f + 0.5f * sin(t * 5f + i * 1.3f))
+        box(u, 72f + i * 3.2f, 76f - h / 2f, 1.7f, h, 0.85f, Color.White.copy(alpha = 0.85f))
+    }
+
+    listOf(24f, 30f, 20f).foldIndexed(8f) { i, x, w ->
+        glass(u, x, 95f, w, 9f, 4.5f, if (i == 0) 0.3f else 0.12f)
+        box(u, x + 5f, 98.6f, w - 10f, 2f, 1f, if (i == 0) Bone else BoneDim)
+        x + w + 4f
+    }
+
+    box(u, 9f, 112f, 38f, 4.6f, 2.3f, Bone)
+    repeat(3) { cover(u, 8f + it * 41f, 121f, 37f, 8f, it + 4) }
+
+    glass(u, 8f, 163f, 84f, 15f, 5f, 0.18f)
+    cover(u, 10f, 165f, 11f, 3f, 3)
+    box(u, 25f, 167.5f, 30f, 2.8f, 1.4f, Bone)
+    box(u, 25f, 172.3f, 18f, 2.2f, 1.1f, BoneDim)
+    drawCircle(Bone, 2.6f * u, Offset(84f * u, 170.5f * u))
+    glass(u, 8f, 181f, 84f, 15f, 7.5f, 0.18f)
+    box(u, 10f, 183f, 16f, 11f, 5.5f, Color.White.copy(alpha = 0.24f))
+    repeat(5) { drawCircle(if (it == 0) Bone else BoneDim, 2.5f * u, Offset((18f + it * 16f) * u, 188.5f * u)) }
+}
+
+private fun DrawScope.simpleHome(u: Float) {
+    drawRect(Color(0xFF121212))
+    box(u, 7f, 19f, 46f, 5.6f, 2f, Bone)
+    drawCircle(BoneDim, 4.4f * u, Offset(88f * u, 21.8f * u))
+    repeat(4) { row ->
+        repeat(2) { column ->
+            val x = 7f + column * 44f
+            val y = 31f + row * 15f
+            box(u, x, y, 42f, 13f, 2f, Color(0xFF2A2A2A))
+            cover(u, x, y, 13f, 2f, row * 2 + column)
+            box(u, x + 16f, y + 5.2f, 20f - (row + column) % 3 * 4f, 2.6f, 1.3f, Bone)
+        }
+    }
+    listOf(97f, 147f).forEachIndexed { row, y ->
+        box(u, 7f, y, 40f - row * 8f, 4.6f, 1.6f, Bone)
+        repeat(3) {
+            cover(u, 7f + it * 36f, y + 9f, 32f, 2f, it + row * 3 + 1)
+            box(u, 7f + it * 36f, y + 43.5f, 22f, 2f, 1f, BoneDim)
+        }
+    }
+    drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f)), 146f * u, 164f * u), Offset(0f, 146f * u), Size(size.width, size.height))
+    box(u, 3f, 164f, 94f, 15f, 2.5f, Color(0xFF6B3A2E))
+    cover(u, 5f, 166f, 11f, 1.6f, 3)
+    box(u, 20f, 168.4f, 30f, 2.8f, 1.4f, Bone)
+    box(u, 20f, 173.2f, 18f, 2.2f, 1.1f, BoneDim)
+    drawCircle(Bone, 2.6f * u, Offset(89f * u, 171.5f * u))
+    drawRect(Color.Black, Offset(0f, 181f * u), Size(size.width, size.height))
+    repeat(5) {
+        val x = 13f + it * 18.5f
+        drawCircle(if (it == 0) Bone else BoneDim, 2.5f * u, Offset(x * u, 188f * u))
+        box(u, x - 4f, 193f, 8f, 1.7f, 0.85f, if (it == 0) Bone else BoneDim)
+    }
+}

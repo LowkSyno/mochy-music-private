@@ -82,6 +82,7 @@ import com.mochyy.mochymusic.ui.screens.setup.onboarding.WhatToSyncPage
 import com.mochyy.mochymusic.ui.screens.setup.onboarding.WipeCurtain
 import com.mochyy.mochymusic.ui.screens.setup.onboarding.rememberOnboardingCloud
 import com.mochyy.mochymusic.ui.theme.RoundedCornerShape
+import com.mochyy.mochymusic.ui.screens.look.LookStep
 import com.mochyy.mochymusic.ui.utils.AppMotion
 import com.mochyy.mochymusic.ui.utils.HighRefreshWhile
 import com.mochyy.mochymusic.utils.rememberPreference
@@ -97,7 +98,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 private enum class Step {
-    Welcome, Terms, BeforeThat,
+    Welcome, Terms, Look, BeforeThat,
     ImportAsk, Providers, ProviderSetup, WhatToSync, SyncOptions,
     WelcomeBack, Restoring,
     Profile, Hello, BlurWarning,
@@ -207,6 +208,7 @@ fun SetupWizardScreen(
 
     // ---- a whole backup from a file: the export from the old app or another phone ----
     val context = LocalContext.current
+    val onTv = com.mochyy.mochymusic.ui.utils.isTvLayout()
     val transfer: TransferViewModel = hiltViewModel()
     val importStep by transfer.import.collectAsState()
     val transferManifest by transfer.manifest.collectAsState()
@@ -448,7 +450,17 @@ fun SetupWizardScreen(
                                 entrance = { if (wiping) (wipe.value - CurtainSpan).coerceIn(0f, 1f) else 1f },
                                 onAgree = {
                                     vm.acceptTerms(AppTermsVersion)
-                                    go(Step.BeforeThat)
+                                    // the tv draws its own home and player, there's nothing to pick there
+                                    go(if (onTv) Step.BeforeThat else Step.Look)
+                                },
+                            )
+
+                            Step.Look -> LookStep(
+                                onPicked = { simple ->
+                                    scope.launch {
+                                        com.mochyy.mochymusic.ui.utils.AppLook.setAll(context, simple)
+                                        go(Step.BeforeThat)
+                                    }
                                 },
                             )
 

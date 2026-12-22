@@ -537,6 +537,8 @@ fun HomeSectionBones(modifier: Modifier = Modifier) {
 private val HopInCardBg = Color(0xFF1A1A1C)
 val HopInCardHeight = 60.dp
 
+private val PlainTileHeight = 52.dp
+
 // compact horizontal pill card used in the hop in 2x2 speed-dial grid at the top of home
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -551,15 +553,18 @@ fun HomeHopInCard(
     modifier: Modifier = Modifier,
     sharedElementKey: String? = null,
     cover: (@Composable (Dp, Shape) -> Unit)? = null,
+    /** the simple home's: small corners and one line */
+    plain: Boolean = false,
 ) {
     val haptics = LocalMochyHaptics.current
-    val radius = (HomeCardCornerRadius * 0.65f).coerceIn(0.dp, 18.dp)
+    val radius = if (plain) 6.dp else (HomeCardCornerRadius * 0.65f).coerceIn(0.dp, 18.dp)
     val shape = RoundedCornerShape(radius)
+    val height = if (plain) PlainTileHeight else HopInCardHeight
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
-            .height(HopInCardHeight)
+            .height(height)
             .clip(shape)
             .lookFill(LookTheme.cardFill(com.mochyy.mochymusic.ui.theme.themed(HopInCardBg, Color.White)), shape)
             .combinedClickable(
@@ -575,13 +580,13 @@ fun HomeHopInCard(
     ) {
         Box(
             modifier = Modifier
-                .size(HopInCardHeight)
+                .size(height)
                 .homeSharedElement(sharedElementKey, coverUrl = thumbnailUrl)
                 .clip(shape)
                 .background(BoneColor),
         ) {
             if (cover != null) {
-                cover(HopInCardHeight, shape)
+                cover(height, shape)
             } else {
                 ItemThumbnail(
                     thumbnailUrl = thumbnailUrl,
@@ -601,10 +606,10 @@ fun HomeHopInCard(
                 text = title,
                 style = HomeCardTitleStyle.copy(fontSize = 13.5.sp, lineHeight = 16.sp),
                 color = Ink.copy(alpha = 0.94f),
-                maxLines = 1,
+                maxLines = if (plain) 2 else 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (!subtitle.isNullOrEmpty()) {
+            if (!plain && !subtitle.isNullOrEmpty()) {
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = subtitle,

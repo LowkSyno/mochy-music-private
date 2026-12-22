@@ -46,7 +46,7 @@ object SmoothMode {
         context.dataStore.edit { prefs -> apply(prefs, on) }
     }
 
-    private fun apply(prefs: MutablePreferences, on: Boolean) {
+    internal fun apply(prefs: MutablePreferences, on: Boolean) {
         val wasOn = prefs[SmoothModeKey] == true
         if (on == wasOn) return
         if (on) {

@@ -800,8 +800,14 @@ class MainActivity : ComponentActivity() {
                 // a look can bring its own pill, slimmer or wider than mochy's, and everything that leaves room for the mini player follows it
                 val moduleMiniPill = com.mochyy.mochymusic.modules.skin.ActiveSkin.mini?.skin?.miniPill
                 val chromeScrollCollapse = remember { com.mochyy.mochymusic.ui.component.ChromeScrollCollapseState() }
-                val phoneMiniPill = remember(moduleMiniPill, chromeScrollCollapse) {
-                    moduleMiniPill?.let {
+                // the simple look's bars: the tabs docked along the bottom and a flat mini player on top of them, unless a look brought its own
+                val (simpleBarsOn) = rememberPreference(com.mochyy.mochymusic.constants.SimpleBarsKey, defaultValue = false)
+                val simpleBars = simpleBarsOn && wideBar == null && com.mochyy.mochymusic.modules.skin.ActiveSkin.bar == null &&
+                    com.mochyy.mochymusic.modules.skin.ActiveSkin.mini == null
+                val phoneMiniPill = remember(moduleMiniPill, chromeScrollCollapse, simpleBars) {
+                    if (simpleBars) {
+                        com.mochyy.mochymusic.ui.component.SimpleMiniPill
+                    } else moduleMiniPill?.let {
                         com.mochyy.mochymusic.ui.component.MiniPillFrame(start = it.side, end = it.side, merged = false, withPrevious = false, height = it.height)
                     } ?: com.mochyy.mochymusic.ui.component.MiniPillFrame(
                         start = 24.dp,
@@ -815,11 +821,15 @@ class MainActivity : ComponentActivity() {
                     )
                 }
                 val miniPill = wideBar?.miniFrame ?: phoneMiniPill
-                val phoneMiniHeight = moduleMiniPill?.height ?: MiniPlayerHeight
+                val phoneMiniHeight = if (simpleBars) com.mochyy.mochymusic.ui.component.SimpleMiniPill.height else moduleMiniPill?.height ?: MiniPlayerHeight
 
                 // the row the tabs take along the bottom: the wide bar's shrinks with a short screen
                 val navRowHeight = wideBar?.rowHeight ?: NavigationBarHeight
-                val navPadding = if (slimNav && wideBar == null) SlimNavBarHeight else navRowHeight
+                val navPadding = when {
+                    simpleBars -> com.mochyy.mochymusic.ui.component.SimpleNavBarHeight + com.mochyy.mochymusic.ui.component.SimpleBarsGap
+                    slimNav && wideBar == null -> SlimNavBarHeight
+                    else -> navRowHeight
+                }
 
                 val playerBottomSheetState = rememberBottomSheetState(
                     dismissedBound = 0.dp,
@@ -1014,7 +1024,7 @@ class MainActivity : ComponentActivity() {
                 }
                 // mochy's own bar folds with the scroll, unless a look brought its own bar or mini player or the wide bar holds both
                 val (foldNavBar) = rememberPreference(com.mochyy.mochymusic.constants.FoldNavBarKey, defaultValue = true)
-                val barFollows = foldNavBar && activeModuleBar == null && com.mochyy.mochymusic.modules.skin.ActiveSkin.mini == null && wideBar == null
+                val barFollows = foldNavBar && !simpleBars && activeModuleBar == null && com.mochyy.mochymusic.modules.skin.ActiveSkin.mini == null && wideBar == null
                 LaunchedEffect(barFollows, collapseDensity, playerBottomSheetState) {
                     val touchHelp = getSystemService(android.view.accessibility.AccessibilityManager::class.java)
                     chromeScrollCollapse.scope = coroutineScope
@@ -1387,7 +1397,13 @@ class MainActivity : ComponentActivity() {
                                                 }
                                                 val currentModulePage = navEntry?.takeIf { it.destination.route == com.mochyy.mochymusic.ui.screens.settings.modules.ModulePageRoutePattern }
                                                     ?.arguments?.let { "${it.getString("id")}/${it.getString("page")}" }
-                                                AppNavigationBar(
+                                                if (simpleBars) com.mochyy.mochymusic.ui.component.SimpleNavBar(
+                                                    navigationItems = navigationItems,
+                                                    selectedTabRoute = selectedTabRoute,
+                                                    onItemClick = onNavItemClick,
+                                                    onSearchDoubleTap = onSearchDoubleTap,
+                                                    modifier = barMotion.fillMaxWidth(),
+                                                ) else AppNavigationBar(
                                                     navigationItems = navigationItems,
                                                     currentRoute = currentRoute,
                                                     selectedTabRoute = selectedTabRoute,

@@ -492,7 +492,9 @@ fun SearchField(
         }
     }
 
-    val fieldShape = RoundedCornerShape(50)
+    // squarer and without the light round its edge in the simple look
+    val (plain) = com.mochyy.mochymusic.utils.rememberPreference(com.mochyy.mochymusic.constants.SimpleSearchKey, defaultValue = false)
+    val fieldShape = if (plain) RoundedCornerShape(10.dp) else RoundedCornerShape(50)
     val pillBackground by animateColorAsState(
         targetValue = if (focused) SearchColors.FieldFocused else SearchColors.Field,
         animationSpec = tween(220),
@@ -502,7 +504,7 @@ fun SearchField(
         modifier = modifier
             .fillMaxWidth()
             .height(SearchFieldHeight)
-            .searchRing(focused, busy)
+            .then(if (plain) Modifier else Modifier.searchRing(focused, busy))
             .clip(fieldShape)
             .background(pillBackground)
             .then(

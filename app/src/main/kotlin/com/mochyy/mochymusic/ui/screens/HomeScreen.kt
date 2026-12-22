@@ -225,6 +225,11 @@ sealed class HomeSection(val id: String) {
     data class Category(val categoryId: String) : HomeSection("category_$categoryId")
 
     data class HomePageSection(val index: Int, val title: String) : HomeSection("home_page_section_${index}_$title")
+
+    /** the rows made to be looked at, left out of the simple home */
+    val isShow: Boolean
+        get() = this == WhatsHot || this == QuickTiles || this == YourArtists || this == FromTheCommunity ||
+            this == LiveShows || this == MusicVideos || this == AllTimeHits
 }
 
 /** the re:play style's quick picks: up to six of your things, never the song on the big card again */
@@ -235,7 +240,8 @@ private fun rememberReplayPicks(
     localPlaylists: List<Playlist>?,
     mostPlayed: List<Song>?,
     onCard: String?,
-): List<LocalItem> = remember(recentlyPlayed, keepListening, localPlaylists, mostPlayed, onCard) {
+    count: Int = 6,
+): List<LocalItem> = remember(recentlyPlayed, keepListening, localPlaylists, mostPlayed, onCard, count) {
     buildList<LocalItem> {
         recentlyPlayed?.forEach { add(it) }
         keepListening?.forEach { add(it) }
@@ -244,7 +250,30 @@ private fun rememberReplayPicks(
     }
         .distinctBy { "${it.javaClass.simpleName}_${it.id}" }
         .filterNot { it is Song && it.id == onCard }
-        .take(6)
+        .take(count)
+}
+
+/** the simple home's tiles, in full rows */
+@Composable
+private fun HomeTileGrid(
+    items: List<LocalItem>,
+    columns: Int,
+    rows: Int,
+    gap: Dp,
+    tile: @Composable (LocalItem, Modifier) -> Unit,
+) {
+    val lines = remember(items, columns, rows) { items.take(columns * rows).chunked(columns) }
+    Column(
+        verticalArrangement = Arrangement.spacedBy(gap),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = HomeContentInset),
+    ) {
+        lines.forEach { line ->
+            Row(horizontalArrangement = Arrangement.spacedBy(gap), modifier = Modifier.fillMaxWidth()) {
+                line.forEach { tile(it, Modifier.weight(1f)) }
+                repeat(columns - line.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+    }
 }
 
 /** a Home row that fades and slides up the first time it scrolls into view */
@@ -560,7 +589,7 @@ private fun HomeShell() {
             } else {
                 Spacer(Modifier.height(WindowInsets.stableSystemBars.asPaddingValues().calculateTopPadding() + 82.dp))
                 BonesHost(modifier = Modifier.launchRise(order = 1)) {
-                    HomeCompactTopBones(isHopIn = homeStyle == HomeStyle.HOP_IN || homeStyle == HomeStyle.REPLAY)
+                    HomeCompactTopBones(isHopIn = homeStyle != HomeStyle.LISTEN_NOW)
                 }
                 Spacer(Modifier.height(34.dp))
             }
@@ -1250,6 +1279,9 @@ fun HomeScreen(
             }
             if (showHits && !insertedHits) list.add(HomeSection.AllTimeHits)
 
+            // the simple home leaves out the big cards, tiles and video rows
+            if (homeStyle == HomeStyle.SIMPLE) list.removeAll { it.isShow }
+
             applyHomeLayout(list, homeSectionOrder, homeHiddenSections)
         }
     }
@@ -1347,6 +1379,7 @@ fun HomeScreen(
                 }
                 val playlist = localItem as? Playlist
                 HomeHopInCard(
+                    plain = homeStyle == HomeStyle.SIMPLE,
                     title = localItem.title,
                     subtitle = when (localItem) {
                         is Song -> localItem.artists.joinToString(", ") { it.name }
@@ -1465,6 +1498,21 @@ fun HomeScreen(
                                     HomePulse(pulse, hot?.takeIf { it.personal }?.stars?.firstOrNull()?.artist?.title)
                                     if (lastSong != null) JumpBackInCard(lastSong)
                                 }
+                            }
+                        }
+                    }
+                    HomeStyle.SIMPLE -> {
+                        item(key = "hero_simple", contentType = "hero_compact") {
+                            // nothing is left out for being on a big card, there isn't one
+                            val tiles = rememberReplayPicks(recentlyPlayed, keepListening, localPlaylists, mostPlayedSongsForHome, null, count = 8)
+                            HomeCompactTop(emptyList(), topGlowVisibility) {
+                                if (launchHold || (isFirstLoad && tiles.isEmpty())) {
+                                    BonesHost { HomeCompactTopBones(isHopIn = true) }
+                                } else {
+                                    SimpleGreeting()
+                                    HomeTileGrid(tiles, hopInColumns, rows = 4, gap = 8.dp, tile = hopInCard)
+                                }
+                                Spacer(Modifier.height(30.dp))
                             }
                         }
                     }
@@ -1980,7 +2028,7 @@ fun HomeScreen(
                 }
 
                 // the greeting and the mood chips, under the hero
-                if (!launchHold) item(key = "home_vibes", contentType = "homeVibes") {
+                if (!launchHold && homeStyle != HomeStyle.SIMPLE) item(key = "home_vibes", contentType = "homeVibes") {
                     HomeVibes(navController, showGreeting = homeStyle != HomeStyle.REPLAY)
                 }
 

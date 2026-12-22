@@ -330,6 +330,7 @@ internal object SafeAppSettings {
                 PlayerStyle.LYRICS.name to "Lyrics stage",
                 PlayerStyle.IPOD.name to "iPod",
                 PlayerStyle.BEDSIDE_TILES.name to "Bedside",
+                PlayerStyle.PLAIN.name to "Simple",
                 PlayerStyle.MODULE.name to "Module",
             ),
         ),

@@ -65,6 +65,8 @@ enum class HomeStyle(val displayName: String) {
     MOCHYY("Mochyy"),
     LISTEN_NOW("Listen now"),
     HOP_IN("Hop in"),
+    // a short greeting, small tiles and plain rows, with no glow and no big cards
+    SIMPLE("Simple"),
 }
 
 val HomeStyleKey = stringPreferencesKey("homeStyle")
@@ -789,6 +791,8 @@ enum class PlayerStyle(val displayName: String, val selectorName: String) {
     BEDSIDE_TILES("Bedside", "Bedside"),
     // the cover across the whole screen, slowly drifting, with the synced words and glassy controls over it
     IMMERSIVE("Immersive", "Immersive"),
+    // a square cover on a plain colour with the usual buttons; not named SIMPLE, fromStored still sends that old name to the timeline
+    PLAIN("Simple", "Simple"),
     // a look module's own player, drawn from its layout; kept last so the others keep their places, and only offered while such a module is on
     MODULE("Module", "Module");
 
@@ -828,6 +832,7 @@ enum class PlayerStyle(val displayName: String, val selectorName: String) {
             listOf(TURNTABLE),
             listOf(VIDEO),
             listOf(IMMERSIVE),
+            listOf(PLAIN),
             listOf(IPOD),
             // the tiles first, the single big clock a swipe down under them
             listOf(BEDSIDE_TILES, BEDSIDE),
@@ -921,6 +926,13 @@ val IdCardFinishKey = stringPreferencesKey("idCardFinish")
 val IdCardCustomKey = stringPreferencesKey("idCardCustom")
 // the playing song's colour glowing softly over the app from behind the player bar
 val AmbientLightKey = booleanPreferencesKey("ambientLight")
+
+// the parts of the app that have a simple look of their own (ui/utils/AppLook.kt), home, player and pages use the styles above
+val SimpleBarsKey = booleanPreferencesKey("simpleBars")
+val SimpleSearchKey = booleanPreferencesKey("simpleSearch")
+val SimpleLibraryKey = booleanPreferencesKey("simpleLibrary")
+// what each part was before it went simple, so going back puts it as it was
+val AppLookBackupKey = stringPreferencesKey("appLookBackup")
 // act 2: how bright the ambient light is (0.4 to 1.8, 1 the old look), whether it breathes slowly while music plays, and whether it dims on pause
 val AmbientLightStrengthKey = floatPreferencesKey("ambientLightStrength")
 val AmbientLightBreatheKey = booleanPreferencesKey("ambientLightBreathe")

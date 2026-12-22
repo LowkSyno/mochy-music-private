@@ -219,6 +219,16 @@ internal fun LazyListScope.settingsGridItems(
                 text = stringResource(R.string.settings_grid_section_behaviour_looks),
             )
             SettingsGridCard(
+                title = stringResource(R.string.look_title),
+                iconRes = R.drawable.smartphone,
+                selected = selected == com.mochyy.mochymusic.ui.screens.look.AppLookRoute,
+                transformKey = if (enableExpandTransform) settingsCardTransformKey(com.mochyy.mochymusic.ui.screens.look.AppLookRoute) else null,
+                onClick = { openFromGridCard(com.mochyy.mochymusic.ui.screens.look.AppLookRoute) },
+                modifier = Modifier.fillMaxWidth(),
+                artwork = { AppLookCardArtwork() },
+            )
+            Spacer(Modifier.height(SettingsGridGap))
+            SettingsGridCard(
                 title = stringResource(R.string.settings_customisation_category),
                 iconRes = R.drawable.palette,
                 selected = selected == "customisation_settings",
@@ -937,6 +947,25 @@ private fun BoxScope.PlaybackCardArtwork() {
                 }
             },
     )
+}
+
+/** the two looks leaning on each other in the corner, held still */
+@Composable
+private fun BoxScope.AppLookCardArtwork() {
+    listOf(true to 0.dp, false to 66.dp).forEach { (simple, inset) ->
+        com.mochyy.mochymusic.ui.screens.look.LookPhone(
+            simple = simple,
+            clock = { 0.6f },
+            modifier = Modifier
+                .align(androidx.compose.ui.Alignment.TopEnd)
+                .padding(end = 22.dp + inset, top = 12.dp)
+                .width(74.dp)
+                .graphicsLayer {
+                    rotationZ = if (simple) 9f else -7f
+                    alpha = 0.85f
+                },
+        )
+    }
 }
 
 @Composable

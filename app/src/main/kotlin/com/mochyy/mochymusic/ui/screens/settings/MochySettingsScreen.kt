@@ -462,6 +462,12 @@ private fun MochySettingsPage(navController: NavController, pane: SettingsPane?)
                                     onClick = { open("general_settings") }
                                 )
                                 CategoryBubble(
+                                    title = stringResource(R.string.look_title),
+                                    iconRes = R.drawable.smartphone,
+                                    selected = selected == com.mochyy.mochymusic.ui.screens.look.AppLookRoute,
+                                    onClick = { open(com.mochyy.mochymusic.ui.screens.look.AppLookRoute) }
+                                )
+                                CategoryBubble(
                                     title = stringResource(R.string.settings_customisation_category),
                                     iconRes = R.drawable.palette,
                                     selected = selected == "customisation_settings",

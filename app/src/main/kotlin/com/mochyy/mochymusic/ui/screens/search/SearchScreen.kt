@@ -118,6 +118,7 @@ fun SearchScreen(
     navController: NavController,
     pureBlack: Boolean,
 ) {
+    val (plain) = rememberPreference(com.mochyy.mochymusic.constants.SimpleSearchKey, defaultValue = false)
     // on its side the field and its history stay in the pane at the left (SearchSidePane), so this side shows the categories
     if (com.mochyy.mochymusic.ui.utils.isLandscapeLayout()) {
         Box(
@@ -131,6 +132,7 @@ fun SearchScreen(
                 columns = 3,
                 // its past searches are in the pane beside it
                 showPast = false,
+                plain = plain,
                 topPadding = WindowInsets.stableStatusBars.asPaddingValues().calculateTopPadding() + SearchTopClearance,
             )
         }
@@ -291,7 +293,7 @@ fun SearchScreen(
                 // recorded while scrolling too, so the bar's blur never drops out mid-scroll
                 .glassRoot(glassState, isActive = { progressProvider() > 0.01f })
         ) {
-            if (showAura) {
+            if (showAura && !plain) {
                 SearchAura(Modifier.graphicsLayer { alpha = 1f - progressProvider().coerceIn(0f, 1f) })
             }
             if (showBrowse) {
@@ -305,6 +307,7 @@ fun SearchScreen(
                         navController = navController,
                         activeServiceName = activeServiceName,
                         onSearch = commit,
+                        plain = plain,
                     )
                 }
             }
@@ -496,6 +499,8 @@ private fun SearchBrowseContent(
     activeServiceName: String? = null,
     showPast: Boolean = true,
     onSearch: (String) -> Unit = { navController.navigate(searchRoute(it)) },
+    /** the simple look: what you looked for and the tiles, without the big cards */
+    plain: Boolean = false,
     browse: com.mochyy.mochymusic.viewmodels.SearchBrowseViewModel = hiltViewModel(),
 ) {
     val hot by browse.hot.collectAsState()
@@ -531,7 +536,7 @@ private fun SearchBrowseContent(
             }
         }
         val shelf = hot
-        if (catalogAvailable && shelf != null && shelf.picks.isNotEmpty()) {
+        if (!plain && catalogAvailable && shelf != null && shelf.picks.isNotEmpty()) {
             item(key = "spotlight") {
                 Column(Modifier.animateItem().padding(bottom = 32.dp)) {
                     SearchSpotlights(
@@ -584,15 +589,15 @@ private fun SearchBrowseContent(
                                     failed = { com.mochyy.mochymusic.ui.component.TopToaster.error("Couldn't load the charts") },
                                 )
                             },
-                            modifier = Modifier.weight(1f), height = 132.dp, icon = R.drawable.trending_up,
+                            modifier = Modifier.weight(1f), height = if (plain) 98.dp else 132.dp, icon = R.drawable.trending_up.takeIf { !plain }, plain = plain,
                         )
                         MoodTile(
                             stringResource(R.string.search_new_releases), 0xFFE0567F, fresh,
                             onClick = { navController.navigate("new_release") },
-                            modifier = Modifier.weight(1f), height = 132.dp, icon = R.drawable.sparks,
+                            modifier = Modifier.weight(1f), height = if (plain) 98.dp else 132.dp, icon = R.drawable.sparks.takeIf { !plain }, plain = plain,
                         )
                     }
-                    if (!list.isNullOrEmpty()) {
+                    if (!plain && !list.isNullOrEmpty()) {
                         SurpriseBar(surprising, onClick = {
                             browse.surprise(
                                 list,
@@ -680,6 +685,7 @@ private fun SearchBrowseContent(
                                     }
                                 },
                                 modifier = Modifier.weight(1f),
+                                plain = plain,
                             )
                         }
                         repeat(columns - row.size) { Spacer(modifier = Modifier.weight(1f)) }

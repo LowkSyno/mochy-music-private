@@ -39,6 +39,7 @@ internal val SettingsCategoriesCatalog: List<SettingsCategoryDef> = listOf(
     SettingsCategoryDef("playback", PlaybackSettingsRoute, R.string.settings_playback_category, R.drawable.play),
     SettingsCategoryDef("now_playing", NowPlayingSettingsRoute, R.string.settings_now_playing, R.drawable.lyrics),
     SettingsCategoryDef("behaviour", "general_settings", R.string.settings_app_behaviour, R.drawable.settings),
+    SettingsCategoryDef("app_look", com.mochyy.mochymusic.ui.screens.look.AppLookRoute, R.string.look_title, R.drawable.smartphone),
     SettingsCategoryDef("customisation", "customisation_settings", R.string.settings_customisation_category, R.drawable.palette),
     SettingsCategoryDef("storage", "storage_settings", R.string.storage, R.drawable.storage),
     SettingsCategoryDef("security", SecuritySettingsRoute, R.string.security_settings, R.drawable.security),
@@ -148,6 +149,7 @@ internal val LocalizedSettingsPages = mapOf(
 )
 
 internal val SettingsIndex = listOf(
+    SettingsEntry("App style", "App style", com.mochyy.mochymusic.ui.screens.look.AppLookRoute, "simple mode plain easy minimal basic classic replay fancy look style home player library search tabs bar", R.string.look_title, R.string.look_title),
     // Customisation
     SettingsEntry("Light mode", "Customisation", "customisation_settings", "light dark mode theme night day sun moon white black bright appearance follow phone system", R.string.customise_theme),
     SettingsEntry(FontHighlightKey, "Customisation", "customisation_settings", "font typeface ttf otf import system heading subheading global bold italic light customizer 폰트 글꼴", R.string.customise_font),

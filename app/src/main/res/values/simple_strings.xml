@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="look_title">App style</string>
+    <string name="look_replay">Re:Play</string>
+    <string name="look_simple">Simple</string>
+    <string name="look_mix">A mix of both</string>
+    <string name="look_replay_note">Big cards, moving colours and glass</string>
+    <string name="look_simple_note">Plain, flat and quick to read</string>
+    <string name="look_mix_note">Some parts are simple, some aren\'t</string>
+    <string name="look_each">Simple for each part</string>
+    <string name="look_area_home">Home</string>
+    <string name="look_area_home_note">Small tiles and plain rows, no big cards</string>
+    <string name="look_area_player">Player</string>
+    <string name="look_area_player_note">Square cover on one colour, all the buttons in view</string>
+    <string name="look_area_bars">Tabs and mini player</string>
+    <string name="look_area_bars_note">Tabs with names along the bottom that never fold away</string>
+    <string name="look_area_search">Search</string>
+    <string name="look_area_search_note">Your past searches and flat tiles</string>
+    <string name="look_area_library">Library</string>
+    <string name="look_area_library_note">Playlists, albums and artists in one list</string>
+    <string name="look_area_pages">Albums and playlists</string>
+    <string name="look_area_pages_note">A square cover on top instead of one that fills the page</string>
+    <string name="look_area_effects">Fewer effects</string>
+    <string name="look_area_effects_note">Turns on Smooth mode: less blur, glass and movement</string>
+    <string name="look_pick_title">Pick your style</string>
+    <string name="look_pick_subtitle">You can change it any time in Settings.</string>
+    <string name="look_pick_hint">Tap the one you like</string>
+    <string name="look_pick_use">Use %1$s</string>
+</resources>

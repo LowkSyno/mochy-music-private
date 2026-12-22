@@ -103,6 +103,22 @@ internal fun ReplayGreeting() {
     }
 }
 
+/** the simple home's one line at the top */
+@Composable
+internal fun SimpleGreeting() {
+    val hour = remember { LocalTime.now().hour }
+    Text(
+        greetingFor(hour),
+        fontFamily = InterFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 24.sp,
+        lineHeight = 28.sp,
+        letterSpacing = (-0.6).sp,
+        color = Ink,
+        modifier = Modifier.padding(horizontal = HomeContentInset).padding(bottom = 14.dp),
+    )
+}
+
 /**
  * the song you were on, big: its cover blurred into the card, the cover itself on the left, and a play button lit in the
  * cover's colour. tap it to carry on where you left off, or pause it when it's the one playing
