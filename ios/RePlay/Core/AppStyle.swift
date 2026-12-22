@@ -130,10 +130,10 @@ enum FirstOpen {
 }
 
 #if DEBUG && targetEnvironment(simulator)
-/// What the build's screenshots show, never on a phone. They're always the same seven pages; with this on, the Library
-/// one is taken in the Simple look, and the Friends and Search ones make way for the two halves of the welcome screen.
+/// What the build's screenshots show, never on a phone. They're always the same seven pages; with this on, they're all
+/// taken in the Simple look, the Library in light, and the Friends one makes way for an open playlist.
 enum ShotPlan {
-    static let on = true
+    static let on = false
 
     enum Welcome { case style, playlists }
 
