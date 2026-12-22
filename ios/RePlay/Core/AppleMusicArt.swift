@@ -183,6 +183,15 @@ actor AppleMusicArt {
 
     // MARK: - the web player's public token
 
+    /// the web player's public pass, for the Apple Music sign-in; `fresh` drops the saved one first
+    func webPass(fresh: Bool = false) async -> String? {
+        if fresh {
+            token = nil
+            UserDefaults.standard.removeObject(forKey: Self.tokenKey)
+        }
+        return await currentToken()
+    }
+
     private func currentToken() async -> String? {
         if let token, token.expires > Date().addingTimeInterval(600) { return token.value }
         if let saved = UserDefaults.standard.string(forKey: Self.tokenKey),

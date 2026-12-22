@@ -41,7 +41,7 @@ struct SettingsView: View {
         .init(title: "Wake up to a song", group: .alarms), .init(title: "Alarms", group: .alarms),
         .init(title: "fanart.tv key", group: .integrations), .init(title: "Artist logos", group: .integrations),
         .init(title: "Import from a playlist link", group: .integrations),
-        .init(title: "Sign in to Spotify", group: .integrations), .init(title: "Spotify Canvas", group: .integrations),
+        .init(title: "Sign in to Spotify", group: .integrations), .init(title: "Sign in to Apple Music", group: .integrations), .init(title: "Spotify Canvas", group: .integrations),
         .init(title: "Sign in to YouTube Music", group: .integrations), .init(title: "Best quality", group: .playback), .init(title: "Crossfade", group: .playback), .init(title: "Proxy", group: .playback),
         .init(title: "Music region", group: .playback), .init(title: "Results language", group: .playback),
         .init(title: "Download songs I like", group: .downloads), .init(title: "Downloaded songs", group: .downloads),
@@ -814,6 +814,7 @@ struct SettingsGroupPage: View {
     @State private var showReport = false
     @State private var pickedPhoto: PhotosPickerItem?
     @State private var nameDraft = ""
+    @State private var showStudio = false
 
     private var social: Social { Social.shared }
 
@@ -887,13 +888,16 @@ struct SettingsGroupPage: View {
                 }
             }
             SettingsGroupCard(label: "Your card") {
-                SettingsLinkRow(icon: "wand.and.stars", title: "Edit profile", detail: "Picture, banner, card and name in one place") {
-                    ProfileStudio()
+                // a sheet like in Friends: as a page, its Done button sat under the tab bar
+                SettingsButtonRow(icon: "wand.and.stars", title: "Edit profile", detail: "Picture, banner, card and name in one place",
+                                  action: { showStudio = true }) {
+                    SettingsChevron()
                 }
                 SettingsLinkRow(icon: "creditcard", title: "Card finish",
                                 detail: (CardFinish(rawValue: cardFinish) ?? .graphite).label) { CardFinishPage() }
                 SettingsLinkRow(icon: "photo.artframe", title: "Banner", detail: "A picture or GIF behind your card") { BannerPage() }
             }
+            .sheet(isPresented: $showStudio) { ProfileStudio().darkSheet() }
             SettingsGroupCard(label: "Friends") {
                 SettingsMenuRow(icon: "face.smiling", title: "Status",
                                 selection: Binding(get: { social.status }, set: { social.setStatus($0) }),

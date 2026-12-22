@@ -186,6 +186,14 @@ enum SpotifyWeb {
     /// the sign-in page you see: plain iPhone Safari, since Spotify's new login page came up blank for a Mac on a phone
     static let signInUserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1"
 
+    /// past Spotify's sign-in and "are you human" pages: the web player, the account pages, or the "you're signed in" page
+    static func afterSignIn(_ url: URL?) -> Bool {
+        guard let url, let host = url.host?.lowercased() else { return false }
+        if host == "challenge.spotify.com" { return false }
+        if host == "accounts.spotify.com" { return url.path.lowercased().hasSuffix("/status") }
+        return host == "spotify.com" || host.hasSuffix(".spotify.com")
+    }
+
     /// a web view setup that keeps nothing on disk and reports Spotify's pass
     @MainActor
     static func configuration(store: WKWebsiteDataStore, handler: WKScriptMessageHandler) -> WKWebViewConfiguration {
@@ -249,6 +257,12 @@ enum SpotifyWeb {
         window.__rpQ = window.__rpQ || {};
         window.__rpQ[name] = { url: base, hash: hash, vars: vars || {}, headers: headers, post: post };
       }
+      // the newest pass and client details the page itself sends, for the same reason
+      function wear(headers) {
+        if (!headers.authorization) return;
+        var worn = window.__rpH = window.__rpH || {};
+        ['authorization', 'client-token', 'app-platform', 'spotify-app-version'].forEach(function(k) { if (headers[k]) worn[k] = headers[k]; });
+      }
       function headersOf(src) {
         var h = {};
         try {
@@ -262,6 +276,8 @@ enum SpotifyWeb {
           var u = new URL(url, location.href);
           var method = String((init && init.method) || (input && input.method) || 'GET').toUpperCase();
           var headers = headersOf((init && init.headers) || (input && input.headers));
+          if (u.protocol !== 'https:' || !/\\.spotify\\.com$/.test(u.hostname)) return;
+          wear(headers);
           var base = u.origin + u.pathname;
           if (method === 'POST') {
             var read = function(text) {
@@ -323,6 +339,23 @@ enum SpotifyWeb {
           } catch (e) {}
           return originalSend.apply(this, arguments);
         };
+      } catch (e) {}
+      // the web player checks for copy protection before it starts and gives up when a page inside an app says no;
+      // nothing ever plays here, so it's told to carry on (Android does the same)
+      try {
+        var originalAccess = navigator.requestMediaKeySystemAccess;
+        if (originalAccess) {
+          navigator.requestMediaKeySystemAccess = function(keySystem, configs) {
+            return originalAccess.apply(navigator, arguments).catch(function(error) {
+              if (!configs || !configs.length) throw error;
+              return {
+                keySystem: keySystem,
+                getConfiguration: function() { return configs[0]; },
+                createMediaKeys: function() { return Promise.reject(error); }
+              };
+            });
+          };
+        }
       } catch (e) {}
     })();
     """

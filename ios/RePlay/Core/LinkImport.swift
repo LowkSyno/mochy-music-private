@@ -212,8 +212,19 @@ enum LinkReader {
         var request = URLRequest(url: url)
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        guard let fetched = try? await session.data(for: request) else { return (0, J(nil)) }
-        return ((fetched.1 as? HTTPURLResponse)?.statusCode ?? 0, J(data: fetched.0))
+        // "slow down" is waited out a few times, so a long list isn't cut short by it
+        for attempt in 1...4 {
+            guard let fetched = try? await session.data(for: request) else { return (0, J(nil)) }
+            let answer = fetched.1 as? HTTPURLResponse
+            let code = answer?.statusCode ?? 0
+            let told = answer?.value(forHTTPHeaderField: "Retry-After").flatMap(Double.init) ?? pow(2, Double(attempt))
+            // a long ban isn't worth sitting through
+            guard code == 429 || code == 502 || code == 503, attempt < 4, told <= 20, !Task.isCancelled else {
+                return (code, J(data: fetched.0))
+            }
+            try? await Task.sleep(for: .seconds(max(1, told)))
+        }
+        return (0, J(nil))
     }
 
     /// a playlist, album or song through Spotify's web API, 100 songs a page; nil when Spotify says no
@@ -236,6 +247,7 @@ enum LinkReader {
             var next: String? = "\(spotifyAPIBase)/playlists/\(id)/tracks?limit=100&market=\(market)"
             var triedItems = false
             var pages = 0
+            var cut = false
             while let page = next, pages < 40, tracks.count < most {
                 pages += 1
                 let answer = await spotifyJSON(page, token: token)
@@ -245,7 +257,10 @@ enum LinkReader {
                     next = "\(spotifyAPIBase)/playlists/\(id)/items?limit=100&market=\(market)"
                     continue
                 }
-                guard answer.code == 200 else { break }
+                guard answer.code == 200 else {
+                    cut = true
+                    break
+                }
                 triedItems = true
                 for entry in answer.json["items"].array {
                     let row = entry["track"].exists ? entry["track"] : entry["item"]
@@ -256,7 +271,8 @@ enum LinkReader {
             guard !tracks.isEmpty else { return nil }
             let owner = meta["owner"]["display_name"].string ?? meta["owner"]["id"].string
             return ImportedList(source: .spotify, name: name, by: owner, cover: largestImage(meta["images"]),
-                                tracks: tracks, single: false, note: nil)
+                                tracks: tracks, single: false,
+                                note: cut ? "Spotify stopped answering early, so some songs may be missing. Try again in a few minutes." : nil)
         case "album":
             for market in spotifyMarkets {
                 let answer = await spotifyJSON("\(spotifyAPIBase)/albums/\(id)?market=\(market)", token: token)
@@ -591,6 +607,17 @@ final class PlaylistImport {
     private(set) var missing: [ImportTrack] = []
     private var job: Task<Void, Never>?
 
+    /// several of your account's lists coming over one after another
+    struct Batch: Equatable {
+        var index: Int
+        var of: Int
+        var name: String
+        /// the ones that made it, and the names of the ones that didn't
+        var made = 0
+        var failed: [String] = []
+    }
+    private(set) var batch: Batch?
+
     var busy: Bool {
         switch stage {
         case .reading, .matching: return true
@@ -605,6 +632,7 @@ final class PlaylistImport {
     /// reads a list some other way (a signed-in account's playlist), then waits for "Import N songs" like a link does
     func load(_ reader: @escaping () async throws -> ImportedList) {
         job?.cancel()
+        batch = nil
         list = nil
         missing = []
         stage = .reading
@@ -651,13 +679,57 @@ final class PlaylistImport {
         }
     }
 
+    /// brings several lists over in one go, each becoming its own playlist; one that can't be read doesn't stop the rest
+    func bringOver(all lists: [AccountList], reader: @escaping (AccountList) async throws -> ImportedList) {
+        guard !busy, !lists.isEmpty else { return }
+        job?.cancel()
+        list = nil
+        missing = []
+        batch = Batch(index: 0, of: lists.count, name: lists[0].name)
+        stage = .reading
+        job = Task { [weak self] in
+            var found = 0, total = 0
+            for (index, one) in lists.enumerated() {
+                guard let self, !Task.isCancelled else { return }
+                self.batch?.index = index
+                self.batch?.name = one.name
+                self.list = nil
+                self.stage = .reading
+                guard let read = try? await reader(one) else {
+                    if Task.isCancelled { return }
+                    self.batch?.failed.append(one.name)
+                    continue
+                }
+                if Task.isCancelled { return }
+                self.list = read
+                let songs = await self.findAll(read.tracks)
+                if Task.isCancelled { return }
+                let matched = songs.compactMap { $0 }
+                self.missing += zip(read.tracks, songs).filter { $0.1 == nil }.map { $0.0 }
+                found += matched.count
+                total += read.tracks.count
+                if matched.isEmpty {
+                    self.batch?.failed.append(one.name)
+                } else {
+                    let made = Library.shared.createPlaylist(read.name, with: matched)
+                    Library.shared.markImported(made.id, from: read.source, album: read.isAlbum)
+                    self.batch?.made += 1
+                }
+            }
+            guard let self, !Task.isCancelled else { return }
+            self.list = nil
+            self.stage = .finished(playlistId: nil, found: found, of: total)
+            AppLog.note("import: \(self.batch?.made ?? 0) of \(lists.count) lists, \(found) of \(total) songs")
+        }
+    }
+
     /// stops whatever is running; stopping the search goes back to the read playlist
     func cancel() {
         let wasMatching: Bool
         if case .matching = stage { wasMatching = true } else { wasMatching = false }
         job?.cancel()
         job = nil
-        if wasMatching, list != nil {
+        if wasMatching, list != nil, batch == nil {
             stage = .ready
         } else {
             reset()
@@ -667,6 +739,7 @@ final class PlaylistImport {
     func reset() {
         job?.cancel()
         job = nil
+        batch = nil
         list = nil
         missing = []
         stage = .idle
@@ -712,12 +785,14 @@ struct AccountList: Identifiable, Hashable, Sendable {
 }
 
 enum AccountImportError: LocalizedError {
-    case signedOut(String), denied, nothing
+    case signedOut(String), denied, nothing, noAppleLibrary, slow(String)
     var errorDescription: String? {
         switch self {
         case .signedOut(let service): return "\(service) signed you out. Sign in again from Select provider."
         case .denied: return "Re:Play isn't allowed to see your Apple Music library. Turn it on in Settings → Apps → Re:Play → Media & Apple Music."
         case .nothing: return "Couldn't read that one. Try again in a moment."
+        case .noAppleLibrary: return "Apple Music wouldn't open your library. It needs a running subscription with Sync Library switched on."
+        case .slow(let service): return "\(service) isn't answering right now. Try again in a few minutes."
         }
     }
 }
@@ -728,9 +803,9 @@ extension LinkReader {
     static func spotifyLists() async throws -> [AccountList] {
         guard await SpotifyLink.shared.signedIn else { throw AccountImportError.signedOut("Spotify") }
         // your library through Spotify's own web player; its public API stopped listing it
-        if let found = await SpotifyPages.library(), !found.isEmpty {
-            return [AccountList(id: "liked", name: "Liked Songs", detail: "Your likes", cover: nil, liked: true)]
-                + found.map { list in
+        if let shelf = await SpotifyPages.library() {
+            return [AccountList(id: "liked", name: "Liked Songs", detail: shelf.liked.map { "\($0) songs" } ?? "Your likes", cover: nil, liked: true)]
+                + shelf.lists.map { list in
                     let detail = [list.count.map { "\($0) songs" }, list.owner].compactMap { $0 }.joined(separator: " · ")
                     return AccountList(id: list.id, name: list.name, detail: detail, cover: list.cover.flatMap(URL.init(string:)))
                 }
@@ -762,7 +837,10 @@ extension LinkReader {
     static func spotifyRead(_ list: AccountList) async throws -> ImportedList {
         if list.liked {
             if let read = await SpotifyPages.liked() { return read }
-        } else if let read = await SpotifyPages.playlist(id: list.id) {
+        } else if var read = await SpotifyPages.playlist(id: list.id) {
+            // the list already has its proper name and cover
+            read.name = list.name
+            read.cover = read.cover ?? list.cover
             return read
         }
         guard let token = await SpotifyLink.shared.accessToken() else { throw AccountImportError.signedOut("Spotify") }
@@ -814,6 +892,69 @@ extension LinkReader {
                             cover: found.cover.flatMap { URL(string: $0) } ?? list.cover,
                             tracks: found.songs.map { track($0) }, single: false,
                             note: found.more ? "YouTube only showed the first \(found.songs.count) songs of this playlist." : nil)
+    }
+
+    // MARK: Apple Music (signed in on Apple's own page)
+
+    @MainActor
+    static func appleAccountLists() async throws -> [AccountList] {
+        let found = try await appleRows("/v1/me/library/playlists?limit=100", most: 2000).rows
+        var favorites: [AccountList] = []
+        var lists: [AccountList] = []
+        for row in found {
+            guard let id = row["id"].string else { continue }
+            let about = row["attributes"]
+            let name = about["name"].string ?? "Playlist"
+            let favorite = about["isFavoriteSongs"].bool == true || name == "Favorite Songs" || name == "Favourite Songs"
+            let list = AccountList(id: id, name: name, detail: favorite ? "Your favorites" : "Playlist",
+                                   cover: appleCover(about["artwork"]["url"].string), liked: favorite)
+            if favorite { favorites.append(list) } else { lists.append(list) }
+        }
+        let library = AccountList(id: "library-songs", name: "Your whole library", detail: "Every song you added", cover: nil, liked: true)
+        return favorites + [library] + lists
+    }
+
+    @MainActor
+    static func appleAccountRead(_ list: AccountList) async throws -> ImportedList {
+        ImportReading.shared.clear()
+        defer { ImportReading.shared.clear() }
+        let id = list.id.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(.init(charactersIn: ".-_"))) ?? list.id
+        let path = list.id == "library-songs" ? "/v1/me/library/songs?limit=100" : "/v1/me/library/playlists/\(id)/tracks?limit=100"
+        let found = try await appleRows(path, most: most)
+        let tracks = found.rows.compactMap { row -> ImportTrack? in
+            let about = row["attributes"]
+            guard let title = about["name"].string, !title.isEmpty else { return nil }
+            return ImportTrack(title: title, artists: about["artistName"].string.map { [$0] } ?? [],
+                               seconds: (about["durationInMillis"].int ?? 0) / 1000)
+        }
+        guard !tracks.isEmpty else { throw LinkImportError.empty }
+        var note: String?
+        if found.cut {
+            note = "Apple Music stopped answering early, so some songs may be missing. Try again in a few minutes."
+        } else if found.rows.count >= most {
+            note = "Brought over the first \(most) songs."
+        }
+        return ImportedList(source: .appleMusic, name: list.name, by: nil, cover: list.cover, tracks: tracks, single: false, note: note)
+    }
+
+    @MainActor
+    private static func appleRows(_ path: String, most: Int) async throws -> (rows: [J], cut: Bool) {
+        do {
+            return try await AppleMusicLink.shared.rows(path, most: most) { ImportReading.shared.show($0, of: $1) }
+        } catch let problem as AppleMusicLink.Problem {
+            switch problem {
+            case .signedOut: throw AccountImportError.signedOut("Apple Music")
+            case .noLibrary: throw AccountImportError.noAppleLibrary
+            case .busy: throw AccountImportError.slow("Apple Music")
+            case .offline: throw LinkImportError.cantOpen
+            }
+        }
+    }
+
+    private static func appleCover(_ template: String?) -> URL? {
+        guard let template else { return nil }
+        return URL(string: template.replacingOccurrences(of: "{w}", with: "600").replacingOccurrences(of: "{h}", with: "600")
+            .replacingOccurrences(of: "{c}", with: "bb").replacingOccurrences(of: "{f}", with: "jpg"))
     }
 
     // MARK: Apple Music (the library on this iPhone)

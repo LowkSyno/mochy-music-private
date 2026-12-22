@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Android's import sheet, 1:1: "Select provider" first, then either your account's lists (Spotify and YouTube Music
-/// once signed in, Apple Music from the library on this iPhone) or "Paste a link". Opened from Library → Playlists and
+/// once signed in, Apple Music signed in or from the library on this iPhone) or "Paste a link". Opened from Library → Playlists and
 /// from Settings → Integrations.
 struct PlaylistImportSheet: View {
     @Environment(\.dismiss) private var dismiss
@@ -17,6 +17,16 @@ struct PlaylistImportSheet: View {
     @State private var signIn: ImportProvider?
     @State private var signingInto: ImportProvider?
     @FocusState private var typing: Bool
+    /// choosing several lists at once, and the ones ticked so far
+    @State private var picking = false
+    @State private var picked = Set<String>()
+    /// Apple Music from the library on this iPhone instead of a signed-in account
+    @State private var appleOnPhone = false
+
+    /// `start` opens a signed-in account's lists straight away
+    init(start: ImportProvider? = nil) {
+        _step = State(initialValue: start.map { ImportStep.account($0) } ?? .providers)
+    }
 
     var body: some View {
         ZStack {
@@ -26,6 +36,9 @@ struct PlaylistImportSheet: View {
                     .transition(.move(edge: .leading).combined(with: .opacity))
             } else if case .account(let provider) = step {
                 accountPage(provider)
+                    .transition(.move(edge: .trailing).combined(with: .opacity))
+            } else if step == .appleChoice {
+                appleChoice
                     .transition(.move(edge: .trailing).combined(with: .opacity))
             } else {
                 paste
@@ -44,10 +57,10 @@ struct PlaylistImportSheet: View {
             if let provider = signingInto, connected(provider) { openAccount(provider) }
             signingInto = nil
         }) { provider in
-            if provider == .spotify {
-                SpotifySignInSheet()
-            } else {
-                YouTubeSignInSheet()
+            switch provider {
+            case .spotify: SpotifySignInSheet()
+            case .appleMusic: AppleMusicSignInSheet()
+            default: YouTubeSignInSheet()
             }
         }
     }
@@ -56,7 +69,7 @@ struct PlaylistImportSheet: View {
         switch provider {
         case .spotify: return SpotifyLink.shared.signedIn
         case .youtubeMusic: return YouTubeAccount.shared.signedIn
-        case .appleMusic: return true
+        case .appleMusic: return AppleMusicLink.shared.signedIn
         case .tidal: return false
         }
     }
@@ -77,7 +90,8 @@ struct PlaylistImportSheet: View {
                 signIn = provider
             }
         case .appleMusic:
-            openAccount(provider)
+            appleOnPhone = false
+            if connected(provider) { openAccount(provider) } else { step = .appleChoice }
         }
     }
 
@@ -85,6 +99,8 @@ struct PlaylistImportSheet: View {
         job.reset()
         lists = []
         listsError = nil
+        picking = false
+        picked = []
         step = .account(provider)
     }
 
@@ -175,6 +191,52 @@ struct PlaylistImportSheet: View {
         }
     }
 
+    // MARK: - Apple Music: sign in, or the library on this iPhone
+
+    private var appleChoice: some View {
+        ImportPage(icon: "music.note", title: "Apple Music", subtitle: "Where should Re:Play look?") {
+            VStack(spacing: 10) {
+                choice(icon: "person.fill", title: "Sign in to Apple Music", detail: "All your playlists and library songs, with covers") {
+                    signingInto = .appleMusic
+                    signIn = .appleMusic
+                }
+                choice(icon: "iphone", title: "Use this iPhone's library", detail: "No sign-in, just what the Music app has on this phone") {
+                    appleOnPhone = true
+                    openAccount(.appleMusic)
+                }
+            }
+        } footer: {
+            ImportButton(title: "hell nah, go back", style: .secondary) { step = .providers }
+        }
+    }
+
+    private func choice(icon: String, title: String, detail: String, action: @escaping () -> Void) -> some View {
+        Button {
+            Haptics.tap()
+            action()
+        } label: {
+            ImportCard {
+                HStack(spacing: 14) {
+                    ImportBadge(icon: icon)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(title)
+                            .font(.inter(16, .bold))
+                            .foregroundStyle(.white)
+                        Text(detail)
+                            .font(.inter(12))
+                            .foregroundStyle(ImportLook.muted)
+                            .lineLimit(2)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(ImportLook.muted)
+                }
+            }
+        }
+        .buttonStyle(Pressable(scale: 0.97))
+    }
+
     // MARK: - step 2a: your account's lists
 
     private func accountPage(_ provider: ImportProvider) -> some View {
@@ -188,7 +250,7 @@ struct PlaylistImportSheet: View {
                 }
             }
         } footer: {
-            accountFooter
+            accountFooter(provider)
         }
         .task(id: provider) { await loadLists(provider) }
     }
@@ -211,11 +273,17 @@ struct PlaylistImportSheet: View {
                 .font(.inter(15, .semibold))
                 .foregroundStyle(ImportLook.muted)
         } else {
+            pickBar
             VStack(spacing: 10) {
                 ForEach(lists) { list in
                     Button {
                         Haptics.tap()
-                        job.load(Self.reader(provider, list))
+                        if picking {
+                            if picked.remove(list.id) == nil { picked.insert(list.id) }
+                        } else {
+                            let read = reader(provider)
+                            job.load { try await read(list) }
+                        }
                     } label: {
                         ImportCard {
                             HStack(spacing: 14) {
@@ -238,20 +306,67 @@ struct PlaylistImportSheet: View {
                                     }
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                                Image(systemName: "chevron.right")
-                                    .font(.system(size: 13, weight: .bold))
-                                    .foregroundStyle(ImportLook.muted)
+                                if picking {
+                                    Image(systemName: picked.contains(list.id) ? "checkmark.circle.fill" : "circle")
+                                        .font(.system(size: 22, weight: .semibold))
+                                        .foregroundStyle(picked.contains(list.id) ? Color.white : ImportLook.muted)
+                                } else {
+                                    Image(systemName: "chevron.right")
+                                        .font(.system(size: 13, weight: .bold))
+                                        .foregroundStyle(ImportLook.muted)
+                                }
                             }
                         }
                     }
                     .buttonStyle(Pressable(scale: 0.97))
+                    .accessibilityAddTraits(picking && picked.contains(list.id) ? .isSelected : [])
                 }
             }
         }
     }
 
-    @ViewBuilder private var accountFooter: some View {
+    /// "Pick several", then "Select all"
+    private var pickBar: some View {
+        HStack(spacing: 8) {
+            pickChip(picking ? "Pick one instead" : "Pick several") {
+                picking.toggle()
+                picked = []
+            }
+            if picking {
+                // every playlist; the liked songs and the whole library are huge, so those are ticked by hand
+                let all = Set(lists.filter { !$0.liked }.map(\.id))
+                pickChip(picked.isSuperset(of: all) && !all.isEmpty ? "Select none" : "All playlists") {
+                    picked = picked.isSuperset(of: all) ? [] : picked.union(all)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .animation(.easeOut(duration: 0.2), value: picking)
+    }
+
+    private func pickChip(_ title: String, action: @escaping () -> Void) -> some View {
+        Button {
+            Haptics.tap()
+            action()
+        } label: {
+            Text(title)
+                .font(.inter(13, .bold))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 9)
+                .background(Capsule().fill(ImportLook.buttonSecondary))
+        }
+        .buttonStyle(Pressable(scale: 0.94))
+    }
+
+    @ViewBuilder private func accountFooter(_ provider: ImportProvider) -> some View {
         switch job.stage {
+        case .idle where picking && !picked.isEmpty:
+            ImportButton(title: picked.count == 1 ? "Bring over 1 playlist" : "Bring over \(picked.count) playlists") {
+                job.bringOver(all: lists.filter { picked.contains($0.id) }, reader: reader(provider))
+                picking = false
+                picked = []
+            }
         case .ready:
             ImportButton(title: importTitle) { job.bringOver() }
         case .matching:
@@ -297,7 +412,7 @@ struct PlaylistImportSheet: View {
             switch provider {
             case .spotify: lists = try await LinkReader.spotifyLists()
             case .youtubeMusic: lists = try await LinkReader.youTubeLists()
-            case .appleMusic: lists = try await LinkReader.appleLists()
+            case .appleMusic: lists = try await appleOnPhone ? LinkReader.appleLists() : LinkReader.appleAccountLists()
             case .tidal: lists = []
             }
         } catch {
@@ -306,12 +421,15 @@ struct PlaylistImportSheet: View {
         loadingLists = false
     }
 
-    private static func reader(_ provider: ImportProvider, _ list: AccountList) -> () async throws -> ImportedList {
-        {
+    private func reader(_ provider: ImportProvider) -> (AccountList) async throws -> ImportedList {
+        let onPhone = appleOnPhone
+        return { list in
             switch provider {
             case .spotify: return try await LinkReader.spotifyRead(list)
             case .youtubeMusic: return try await LinkReader.youTubeRead(list)
-            case .appleMusic: return try await LinkReader.appleRead(list)
+            case .appleMusic:
+                if onPhone { return try await LinkReader.appleRead(list) }
+                return try await LinkReader.appleAccountRead(list)
             case .tidal: throw AccountImportError.nothing
             }
         }
@@ -396,10 +514,11 @@ struct PlaylistImportSheet: View {
                 ProgressView()
                     .controlSize(.small)
                     .tint(.white)
-                Text("Reading the playlist…")
-                    .font(.inter(15, .semibold))
+                Text(readingLine)
+                    .font(.inter(15, .semibold).monospacedDigit())
                     .foregroundStyle(ImportLook.subtitle)
             }
+            batchLine
         case .failed(let why):
             Text(why)
                 .font(.inter(15, .semibold))
@@ -407,6 +526,7 @@ struct PlaylistImportSheet: View {
         case .ready:
             if let list = job.list { ImportPreviewCard(list: list) }
         case .matching(let done, let total):
+            batchLine
             if let list = job.list { ImportPreviewCard(list: list) }
             VStack(alignment: .leading, spacing: 8) {
                 Text("Finding the songs on YouTube Music…")
@@ -428,7 +548,28 @@ struct PlaylistImportSheet: View {
         }
     }
 
+    private var readingLine: String {
+        let reading = ImportReading.shared
+        guard reading.read > 0 else { return "Reading the playlist…" }
+        return reading.total > reading.read ? "Reading songs… \(reading.read) of \(reading.total)" : "Reading songs… \(reading.read)"
+    }
+
+    /// which playlist it's on when several come over
+    @ViewBuilder private var batchLine: some View {
+        if let batch = job.batch {
+            Text("Playlist \(batch.index + 1) of \(batch.of) · \(batch.name)")
+                .font(.inter(13, .semibold))
+                .foregroundStyle(ImportLook.muted)
+                .lineLimit(1)
+        }
+    }
+
     private func result(playlistId: String?, found: Int, total: Int) -> String {
+        if let batch = job.batch {
+            var line = "Brought over \(batch.made) of \(batch.of) playlists with \(found) of \(total) songs."
+            if !batch.failed.isEmpty { line += " Didn't work: \(batch.failed.joined(separator: ", "))." }
+            return line
+        }
         if job.list?.single == true {
             return found > 0 ? "Playing it now" : "Couldn't find that song on YouTube Music"
         }
@@ -543,7 +684,7 @@ struct PlaylistImportSheet: View {
 }
 
 private enum ImportStep: Equatable {
-    case providers, link
+    case providers, link, appleChoice
     case account(ImportProvider)
 }
 

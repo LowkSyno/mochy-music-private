@@ -2,11 +2,30 @@ import Foundation
 import UIKit
 import WebKit
 
+/// How far reading a Spotify or Apple Music list is, for the import sheet to show while a long playlist comes in.
+@MainActor @Observable
+final class ImportReading {
+    static let shared = ImportReading()
+    private(set) var read = 0
+    private(set) var total = 0
+
+    func show(_ read: Int, of total: Int) {
+        self.read = read
+        self.total = total
+    }
+
+    func clear() {
+        read = 0
+        total = 0
+    }
+}
+
 /// Reads Spotify the way its own web player does, the way Android's Spotify import does it. Spotify stopped answering
 /// its public API for playlists and your library, so a hidden copy of the web player opens the playlist (or your
 /// library), Re:Play waits for the page's own question to Spotify, then asks the same question page after page until
-/// every song is in. Signed in, it reads your playlists and Liked Songs; signed out, any public playlist.
-/// The page lives only while it reads and keeps nothing on the phone; the cookie stays in the Keychain.
+/// every song is in. If the page never asks (Spotify moves things around a lot), the question's fingerprint is looked up
+/// in the web player's own scripts instead. Signed in, it reads your playlists and Liked Songs; signed out, any public
+/// playlist. The page lives only while it reads and keeps nothing on the phone; the cookie stays in the Keychain.
 @MainActor
 final class SpotifyPages: NSObject, WKScriptMessageHandler {
     struct Track: Decodable {
@@ -23,11 +42,28 @@ final class SpotifyPages: NSObject, WKScriptMessageHandler {
         let count: Int?
     }
 
+    struct Shelf: Decodable {
+        /// how many Liked Songs, when Spotify says
+        let liked: Int?
+        let lists: [Playlist]
+    }
+
     private struct Read: Decodable {
         let name: String?
         let cover: String?
         let owner: String?
+        let total: Int?
+        /// Spotify stopped answering before the end
+        let cut: Bool
         let tracks: [Track]
+
+        var note: String? {
+            if cut {
+                guard let total, total > tracks.count else { return "Spotify stopped answering early, so some songs may be missing. Try again in a few minutes." }
+                return "Spotify stopped after \(tracks.count) of \(total) songs. Try again in a few minutes to get the rest."
+            }
+            return tracks.count >= LinkReader.most ? "Brought over the first \(LinkReader.most) songs." : nil
+        }
     }
 
     private var web: WKWebView?
@@ -37,38 +73,46 @@ final class SpotifyPages: NSObject, WKScriptMessageHandler {
 
     /// every song on a playlist; nil when the page wouldn't give it up
     static func playlist(id: String) async -> ImportedList? {
-        let reader = SpotifyPages()
         let cookie = SpotifyLink.shared.signedIn ? SpotifyKeychain.read() : nil
-        guard let text = await reader.run(page: "https://open.spotify.com/playlist/\(id)", cookie: cookie,
-                                          wanted: ["fetchPlaylistContents", "fetchPlaylist", "fetchPlaylistWithGatedEntityRelations"],
-                                          script: tracksScript, arguments: ["uri": "spotify:playlist:\(id)", "most": LinkReader.most]),
-              let read = try? JSONDecoder().decode(Read.self, from: Data(text.utf8)), !read.tracks.isEmpty else { return nil }
-        AppLog.note("spotify import: read \(read.tracks.count) songs through the web player")
+        guard let read = await tracks(page: "https://open.spotify.com/playlist/\(id)", cookie: cookie,
+                                      wanted: ["fetchPlaylistContents", "fetchPlaylist", "fetchPlaylistWithGatedEntityRelations"],
+                                      uri: "spotify:playlist:\(id)") else { return nil }
         return ImportedList(source: .spotify, name: read.name ?? "Spotify playlist", by: read.owner,
                             cover: read.cover.flatMap(URL.init(string:)), tracks: read.tracks.map(\.track), single: false,
-                            note: read.tracks.count >= LinkReader.most ? "Brought over the first \(LinkReader.most) songs." : nil)
+                            note: read.note)
     }
 
     /// your Liked Songs, signed in only
     static func liked() async -> ImportedList? {
-        guard let cookie = SpotifyKeychain.read() else { return nil }
-        let reader = SpotifyPages()
-        guard let text = await reader.run(page: "https://open.spotify.com/collection/tracks", cookie: cookie,
-                                          wanted: ["fetchLibraryTracks"], script: tracksScript,
-                                          arguments: ["uri": "", "most": LinkReader.most]),
-              let read = try? JSONDecoder().decode(Read.self, from: Data(text.utf8)), !read.tracks.isEmpty else { return nil }
+        guard let cookie = SpotifyKeychain.read(),
+              let read = await tracks(page: "https://open.spotify.com/collection/tracks", cookie: cookie,
+                                      wanted: ["fetchLibraryTracks"], uri: "") else { return nil }
         return ImportedList(source: .spotify, name: "Liked Songs", by: nil, cover: nil, tracks: read.tracks.map(\.track), single: false,
-                            note: read.tracks.count >= LinkReader.most ? "Brought over your newest \(LinkReader.most) liked songs." : nil)
+                            note: read.cut || read.tracks.count < LinkReader.most
+                                ? read.note : "Brought over your newest \(LinkReader.most) liked songs.")
     }
 
     /// the playlists in your library, signed in only; nil when the page wouldn't give them up
-    static func library() async -> [Playlist]? {
+    static func library() async -> Shelf? {
         guard let cookie = SpotifyKeychain.read() else { return nil }
         let reader = SpotifyPages()
         guard let text = await reader.run(page: "https://open.spotify.com/collection/playlists", cookie: cookie,
-                                          wanted: ["libraryV3", "libraryV4", "libraryV2", "libraryV5"], script: libraryScript, arguments: [:]),
-              let lists = try? JSONDecoder().decode([Playlist].self, from: Data(text.utf8)) else { return nil }
-        return lists
+                                          wanted: ["libraryV3", "libraryV4", "libraryV5", "libraryV2"],
+                                          script: libraryScript, arguments: [:]),
+              let shelf = try? JSONDecoder().decode(Shelf.self, from: Data(text.utf8)) else { return nil }
+        AppLog.note("spotify import: \(shelf.lists.count) playlists in the library")
+        return shelf
+    }
+
+    private static func tracks(page: String, cookie: String?, wanted: [String], uri: String) async -> Read? {
+        ImportReading.shared.clear()
+        defer { ImportReading.shared.clear() }
+        let reader = SpotifyPages()
+        guard let text = await reader.run(page: page, cookie: cookie, wanted: wanted, script: tracksScript,
+                                          arguments: ["uri": uri, "most": LinkReader.most]),
+              let read = try? JSONDecoder().decode(Read.self, from: Data(text.utf8)), !read.tracks.isEmpty else { return nil }
+        AppLog.note("spotify import: read \(read.tracks.count) of \(read.total ?? 0) through the web player\(read.cut ? ", cut short" : "")")
+        return read
     }
 
     // MARK: - the hidden page
@@ -103,56 +147,164 @@ final class SpotifyPages: NSObject, WKScriptMessageHandler {
         web.load(URLRequest(url: url, timeoutInterval: 25))
 
         // wait for the page to ask Spotify its own question, so its fingerprint and headers are known
-        var name: String?
-        let deadline = Date().addingTimeInterval(25)
-        while Date() < deadline, name == nil {
+        var tried = Set<String>()
+        let started = Date()
+        var looked = Date.distantPast
+        while Date().timeIntervalSince(started) < 35, !Task.isCancelled {
             try? await Task.sleep(for: .milliseconds(400))
-            let seen = (try? await web.evaluateJavaScript("JSON.stringify(Object.keys(window.__rpQ || {}))")) as? String ?? "[]"
+            let seen = (try? await web.evaluateJavaScript(Self.askable)) as? String ?? "[]"
             let names = (try? JSONDecoder().decode([String].self, from: Data(seen.utf8))) ?? []
-            name = wanted.first { names.contains($0) }
+            if let name = wanted.first(where: { names.contains($0) && !tried.contains($0) }) {
+                tried.insert(name)
+                var args = arguments
+                args["name"] = name
+                do {
+                    if let answer = try await answer(of: script, arguments: args, in: web) { return answer }
+                    AppLog.note("spotify import: \(name) had nothing")
+                } catch {
+                    AppLog.note("spotify import: \(name) failed")
+                }
+                continue
+            }
+            // the page isn't asking on its own: find the question in its scripts, again as more of them load
+            if Date().timeIntervalSince(started) > 7, Date().timeIntervalSince(looked) > 3 {
+                looked = Date()
+                _ = try? await web.evaluateJavaScript(Self.findQuestions)
+            }
         }
-        guard let name else {
-            AppLog.note("spotify import: the web player didn't ask for \(wanted.first ?? "")")
-            return nil
-        }
-        var args = arguments
-        args["name"] = name
-        do {
-            let answer = try await web.callAsyncJavaScript(script, arguments: args, contentWorld: .page)
-            return answer as? String
-        } catch {
-            AppLog.note("spotify import: reading through the web player failed")
-            return nil
+        if !Task.isCancelled { AppLog.note("spotify import: the web player gave nothing for \(wanted.first ?? "")") }
+        return nil
+    }
+
+    /// runs one of the reading scripts; stopping the import empties the page, which ends the script
+    private func answer(of script: String, arguments: [String: Any], in web: WKWebView) async throws -> String? {
+        try await withTaskCancellationHandler {
+            try await web.callAsyncJavaScript(script, arguments: arguments, contentWorld: .page) as? String
+        } onCancel: {
+            Task { @MainActor in web.loadHTMLString("", baseURL: nil) }
         }
     }
 
-    // the page's own pass shows up here too; this reader doesn't need it
-    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {}
+    // the scripts say how far they are; the page's own pass shows up here too, and this reader doesn't need it
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard let text = message.body as? String, text.hasPrefix("read:") else { return }
+        let numbers = text.dropFirst(5).split(separator: "/").compactMap { Int($0) }
+        guard numbers.count == 2 else { return }
+        ImportReading.shared.show(numbers[0], of: numbers[1])
+    }
 
     // MARK: - the questions, asked from inside the page
 
-    /// shared by both scripts: asks the page's question again with other settings
-    private static let ask = """
+    /// the questions that can be asked right now: a found one also needs the page's pass, which its own traffic shows
+    private static let askable = #"""
+    JSON.stringify(Object.keys(window.__rpQ || {}).filter(function(n) {
+      return !window.__rpQ[n].guessed || !!(window.__rpH && window.__rpH.authorization);
+    }))
+    """#
+
+    /// looks the questions up in the web player's own scripts, like Android does when the page doesn't ask by itself
+    private static let findQuestions = #"""
+    (function() {
+      try {
+        if (window.__rpFinding) return 'busy';
+        var scanned = window.__rpScanned = window.__rpScanned || {};
+        var sources = [];
+        [].forEach.call(document.scripts, function(s) { if (s.src) sources.push(s.src); });
+        (performance.getEntriesByType('resource') || []).forEach(function(e) { sources.push(e.name); });
+        sources = sources.filter(function(src, i) {
+          return /spotifycdn\.com\/.*\.js(?:[?#]|$)/.test(src) && !scanned[src] && sources.indexOf(src) === i;
+        });
+        if (!sources.length) return 'waiting';
+        window.__rpFinding = true;
+        var names = 'libraryV\\d+|fetchLibraryTracks|fetchPlaylistContents|fetchPlaylistWithGatedEntityRelations|fetchPlaylist';
+        function defaults(name) {
+          if (/^libraryV/.test(name)) {
+            return { filters: [], order: null, textFilter: '',
+              features: ['LIKED_SONGS', 'YOUR_EPISODES_V2', 'PRERELEASES', 'PRERELEASES_V2', 'CLIPS', 'EVENTS'],
+              limit: 50, offset: 0, flatten: true, expandedFolders: [], folderUri: null, includeFoldersWhenFlattening: true };
+          }
+          if (name === 'fetchLibraryTracks') return { offset: 0, limit: 50 };
+          if (name === 'fetchPlaylistContents') return { offset: 0, limit: 100 };
+          return { offset: 0, limit: 100, enableWatchFeedEntrypoint: false };
+        }
+        function add(name, hash) {
+          window.__rpQ = window.__rpQ || {};
+          if (window.__rpQ[name]) return;
+          window.__rpQ[name] = { url: 'https://api-partner.spotify.com/pathfinder/v2/query', hash: hash,
+            vars: defaults(name), headers: {}, post: true, guessed: true };
+        }
+        Promise.all(sources.map(function(src) {
+          scanned[src] = true;
+          return fetch(src).then(function(r) { return r.text(); }).then(function(text) {
+            var m;
+            var tuple = new RegExp('["\'](' + names + ')["\']\\s*,\\s*["\']query["\']\\s*,\\s*["\']([0-9a-f]{64})["\']', 'g');
+            while ((m = tuple.exec(text))) add(m[1], m[2]);
+            var named = new RegExp('(?:operationName|name)\\s*:\\s*["\'](' + names + ')["\'][^}]{0,220}?(?:sha256Hash|hash)\\s*:\\s*["\']([0-9a-f]{64})["\']', 'g');
+            while ((m = named.exec(text))) add(m[1], m[2]);
+          }).catch(function() {});
+        })).then(function() { window.__rpFinding = false; });
+        return 'looking';
+      } catch (e) { window.__rpFinding = false; return 'error'; }
+    })()
+    """#
+
+    /// shared by both scripts: asks the page's question again with other settings, and waits when Spotify says slow down
+    private static let ask = #"""
     const q = window.__rpQ[name];
+    const limit = Math.max(10, Math.min(100, (q.vars && q.vars.limit) || 50));
+    function pause(seconds) { return new Promise(function(done) { setTimeout(done, seconds * 1000); }); }
     async function ask(patch) {
       const vars = Object.assign({}, q.vars, patch);
       const ext = { persistedQuery: { version: 1, sha256Hash: q.hash } };
-      let res;
-      if (q.post) {
-        res = await fetch(q.url, { method: 'POST', headers: q.headers, credentials: 'include',
-          body: JSON.stringify({ variables: vars, operationName: name, extensions: ext }) });
-      } else {
-        const link = q.url + '?operationName=' + encodeURIComponent(name) + '&variables=' + encodeURIComponent(JSON.stringify(vars)) +
-          '&extensions=' + encodeURIComponent(JSON.stringify(ext));
-        res = await fetch(link, { headers: q.headers, credentials: 'include' });
+      let last = 'no answer';
+      for (let attempt = 0; attempt < 5; attempt++) {
+        // the newest pass the page has, so a long read survives Spotify handing out a fresh one
+        const headers = Object.assign({}, q.headers, window.__rpH || {});
+        let res;
+        try {
+          if (q.post) {
+            headers['content-type'] = 'application/json;charset=UTF-8';
+            res = await fetch(q.url, { method: 'POST', headers: headers,
+              body: JSON.stringify({ variables: vars, operationName: name, extensions: ext }) });
+          } else {
+            const link = q.url + '?operationName=' + encodeURIComponent(name) + '&variables=' + encodeURIComponent(JSON.stringify(vars)) +
+              '&extensions=' + encodeURIComponent(JSON.stringify(ext));
+            res = await fetch(link, { headers: headers });
+          }
+        } catch (e) {
+          last = 'offline';
+          await pause(1 + attempt);
+          continue;
+        }
+        if (res.ok) {
+          const json = await res.json();
+          if (json && json.data) return json;
+          throw new Error('no data');
+        }
+        last = 'status ' + res.status;
+        if (res.status === 429 || res.status >= 500) {
+          const told = parseInt(res.headers.get('retry-after') || '', 10);
+          await pause(Math.min(30, told > 0 ? told : Math.pow(2, attempt + 1)));
+        } else if (res.status === 401 && attempt < 2) {
+          await pause(2);
+        } else {
+          break;
+        }
       }
-      if (!res.ok) throw new Error('status ' + res.status);
-      return await res.json();
+      throw new Error(last);
     }
-    function total(node) {
-      if (!node || typeof node !== 'object') return null;
-      if (typeof node.totalCount === 'number') return node.totalCount;
-      for (const k in node) { const t = total(node[k]); if (t !== null) return t; }
+    function at(node, path) {
+      for (const key of path) { if (!node || typeof node !== 'object') return null; node = node[key]; }
+      return node === undefined ? null : node;
+    }
+    // the list itself (its rows and how many there are in all), from the places Spotify has kept it
+    function rows(json, places) {
+      for (const place of places) {
+        const list = at(json, place);
+        if (list && Array.isArray(list.items)) {
+          return { items: list.items, total: typeof list.totalCount === 'number' ? list.totalCount : null };
+        }
+      }
       return null;
     }
     function picture(node) {
@@ -164,88 +316,140 @@ final class SpotifyPages: NSObject, WKScriptMessageHandler {
         return best ? best.url : null;
       } catch (e) { return null; }
     }
-    """
+    // a thing's address is on itself, or on the wrapper around its "data"
+    function address(node, outer) { return typeof node.uri === 'string' ? node.uri : (outer || ''); }
+    function each(node, outer, visit) {
+      if (Array.isArray(node)) { for (const n of node) each(n, null, visit); return; }
+      if (!node || typeof node !== 'object') return;
+      if (visit(node, address(node, outer))) return;
+      for (const k in node) each(node[k], k === 'data' && typeof node._uri === 'string' ? node._uri : null, visit);
+    }
+    """#
 
     /// every song on a playlist (or Liked Songs, with no uri), page after page
-    private static let tracksScript = ask + """
-    const limit = Math.max(10, Math.min(100, (q.vars && q.vars.limit) || 100));
+    private static let tracksScript = ask + #"""
+    const places = uri
+      ? [['data', 'playlistV2', 'content'], ['data', 'playlist', 'content'], ['data', 'playlistV2', 'tracks'], ['data', 'playlist', 'tracks']]
+      : [['data', 'me', 'library', 'tracks'], ['data', 'me', 'libraryV3', 'tracks'], ['data', 'me', 'tracks']];
     const out = [];
-    let meta = { name: null, cover: null, owner: null };
-    function walk(node) {
-      if (Array.isArray(node)) { for (const n of node) walk(n); return; }
-      if (!node || typeof node !== 'object') return;
-      const u = typeof node.uri === 'string' ? node.uri : (typeof node._uri === 'string' ? node._uri : '');
-      if (uri && u === uri && typeof node.name === 'string' && !meta.name) {
-        meta.name = node.name;
-        meta.cover = picture(node);
-        try { meta.owner = node.ownerV2.data.name; } catch (e) {}
+    const meta = { name: null, cover: null, owner: null };
+    function artists(node) {
+      const names = [];
+      for (const a of (at(node, ['artists', 'items']) || [])) {
+        const n = at(a, ['profile', 'name']) || at(a, ['data', 'profile', 'name']) || (a && a.name);
+        if (n) names.push(String(n));
       }
-      const isTrack = node.__typename === 'Track' || u.indexOf('spotify:track:') === 0;
-      if (isTrack && typeof node.name === 'string') {
-        const artists = [];
-        try { for (const a of node.artists.items) { if (a.profile && a.profile.name) artists.push(a.profile.name); } } catch (e) {}
-        let ms = 0;
-        try { ms = node.trackDuration.totalMilliseconds || node.duration.totalMilliseconds || 0; } catch (e) {}
-        out.push({ t: node.name, a: artists, s: Math.round(ms / 1000) });
-        return;
-      }
-      for (const k in node) walk(node[k]);
+      if (!names.length && typeof node.artistName === 'string') names.push(node.artistName);
+      return names;
     }
-    let offset = 0;
-    for (let page = 0; page < 120 && out.length < most; page++) {
+    function collect(node) {
+      each(node, null, function(n, u) {
+        const type = n.__typename;
+        if (type === 'Episode' || u.indexOf('spotify:episode:') === 0) return true;
+        const song = type === 'Track' || type === 'LocalTrack' || u.indexOf('spotify:track:') === 0 || u.indexOf('spotify:local:') === 0;
+        if (!song || typeof n.name !== 'string' || !n.name) return false;
+        const ms = at(n, ['trackDuration', 'totalMilliseconds']) || at(n, ['duration', 'totalMilliseconds']) ||
+          at(n, ['localTrackDuration', 'totalMilliseconds']) || n.duration_ms || 0;
+        out.push({ t: n.name, a: artists(n), s: Math.round(ms / 1000) });
+        return true;
+      });
+    }
+    let offset = 0, total = null, before = null, cut = false;
+    for (let page = 0; page < 400 && out.length < most; page++) {
       const patch = { offset: offset, limit: limit };
       if (uri) patch.uri = uri;
       let json;
-      try { json = await ask(patch); } catch (e) { break; }
-      const before = out.length;
-      walk(json);
-      const all = total(json);
-      offset += limit;
-      if (out.length === before) break;
-      if (all !== null && offset >= all) break;
+      try { json = await ask(patch); } catch (e) {
+        if (!out.length) throw e;
+        cut = true;
+        break;
+      }
+      const info = at(json, ['data', 'playlistV2']) || at(json, ['data', 'playlist']);
+      if (info && !meta.name && typeof info.name === 'string') {
+        meta.name = info.name;
+        meta.cover = picture(info);
+        meta.owner = at(info, ['ownerV2', 'data', 'name']);
+      }
+      const list = rows(json, places);
+      const had = out.length;
+      // the same rows again means Spotify ignored the page number
+      const same = JSON.stringify(list ? list.items : json.data);
+      if (same === before) break;
+      before = same;
+      collect(list ? list.items : json.data);
+      if (list && list.total !== null) total = list.total;
+      try { window.webkit.messageHandlers.rpSpotify.postMessage('read:' + out.length + '/' + (total || 0)); } catch (e) {}
+      if (list) {
+        // podcasts count as rows too, so a page with no songs isn't the end
+        if (!list.items.length) break;
+        offset += list.items.length;
+        if (total !== null && offset >= total) break;
+      } else {
+        if (out.length === had) break;
+        offset += limit;
+      }
     }
-    return JSON.stringify({ name: meta.name, cover: meta.cover, owner: meta.owner, tracks: out.slice(0, most) });
-    """
+    if (!out.length) return null;
+    if (!meta.name && uri) {
+      const title = /^(.+?) [-–|] .*Spotify\s*$/.exec(document.title || '');
+      if (title && title[1].indexOf('Spotify') !== 0) meta.name = title[1];
+    }
+    return JSON.stringify({ name: meta.name, cover: meta.cover, owner: meta.owner, total: total, cut: cut, tracks: out.slice(0, most) });
+    """#
 
     /// the playlists in your library, folders flattened
-    private static let libraryScript = ask + """
-    const limit = 50;
+    private static let libraryScript = ask + #"""
     const found = {};
     const order = [];
-    function walk(node) {
-      if (Array.isArray(node)) { for (const n of node) walk(n); return; }
-      if (!node || typeof node !== 'object') return;
-      const u = typeof node.uri === 'string' ? node.uri : (typeof node._uri === 'string' ? node._uri : '');
-      const m = u.match(/^spotify:(?:user:[^:]+:)?playlist:([A-Za-z0-9]+)$/);
-      if (m && typeof node.name === 'string') {
+    let liked = null;
+    function collect(node) {
+      each(node, null, function(n, u) {
+        if ((n.__typename === 'PseudoPlaylist' || u === 'spotify:collection:tracks') && typeof n.count === 'number' && liked === null) {
+          liked = n.count;
+        }
+        const m = u.match(/^spotify:(?:user:[^:]+:)?playlist:([A-Za-z0-9]+)$/);
+        if (!m || typeof n.name !== 'string') return false;
         if (!found[m[1]]) {
-          let owner = null;
-          try { owner = node.ownerV2.data.name; } catch (e) {}
-          let count = null;
-          try { count = node.content.totalCount; } catch (e) {}
-          found[m[1]] = { id: m[1], name: node.name, cover: picture(node), owner: owner, count: (typeof count === 'number') ? count : null };
+          const count = at(n, ['content', 'totalCount']);
+          found[m[1]] = { id: m[1], name: n.name, cover: picture(n), owner: at(n, ['ownerV2', 'data', 'name']),
+            count: typeof count === 'number' ? count : null };
           order.push(m[1]);
         }
-        return;
-      }
-      for (const k in node) walk(node[k]);
+        return true;
+      });
     }
     const changes = { filters: [], textFilter: '', flatten: true, expandedFolders: [], folderUri: null };
-    let offset = 0;
-    for (let page = 0; page < 40; page++) {
+    let offset = 0, before = null;
+    for (let page = 0; page < 100; page++) {
       const patch = { offset: offset, limit: limit };
       for (const k in changes) { if (q.vars && (k in q.vars)) patch[k] = changes[k]; }
       let json;
-      try { json = await ask(patch); } catch (e) { break; }
-      const before = order.length;
-      walk(json);
-      const all = total(json);
-      offset += limit;
-      if (order.length === before) break;
-      if (all !== null && offset >= all) break;
+      try { json = await ask(patch); } catch (e) {
+        if (!order.length) throw e;
+        break;
+      }
+      const me = at(json, ['data', 'me']);
+      // signed out: the web player has nobody behind it
+      if (!me) return null;
+      let list = rows(json, [['data', 'me', name], ['data', 'me', 'libraryV3'], ['data', 'me', 'libraryV2'], ['data', 'me', 'library']]);
+      if (!list) { for (const k in me) { list = list || rows(json, [['data', 'me', k]]); } }
+      const had = order.length;
+      const same = JSON.stringify(list ? list.items : me);
+      if (same === before) break;
+      before = same;
+      collect(list ? list.items : me);
+      if (list) {
+        // albums and artists are rows too, so a page without playlists isn't the end
+        if (!list.items.length) break;
+        offset += list.items.length;
+        if (list.total !== null && offset >= list.total) break;
+      } else {
+        if (order.length === had) break;
+        offset += limit;
+      }
     }
-    return JSON.stringify(order.map(function(id) { return found[id]; }));
-    """
+    return JSON.stringify({ liked: liked, lists: order.map(function(id) { return found[id]; }) });
+    """#
 }
 
 private extension SpotifyPages.Track {
