@@ -128,7 +128,7 @@ struct BrowseShelvesView: View {
             .padding(.vertical, 12)
         }
         .barRoom(20)
-        .background(Theme.background.ignoresSafeArea())
+        .paper(.search)
         .navigationTitle(target.title)
         .task {
             guard shelves.isEmpty && artists.isEmpty else { return }

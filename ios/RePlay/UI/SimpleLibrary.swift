@@ -134,7 +134,7 @@ private struct SimpleLibraryRow<Cover: View>: View {
         HStack(spacing: 12) {
             cover
                 .frame(width: 56, height: 56)
-                .clipShape(RoundedRectangle(cornerRadius: round ? 28 : 4, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: round ? 28 : 9, style: .continuous))
             VStack(alignment: .leading, spacing: 3) {
                 Text(title).font(.inter(15, .semibold)).foregroundStyle(Theme.ink).lineLimit(1)
                 Text(detail).font(.inter(13, .medium)).foregroundStyle(Theme.muted).lineLimit(1)

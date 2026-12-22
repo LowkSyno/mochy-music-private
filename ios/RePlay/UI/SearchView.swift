@@ -69,7 +69,7 @@ struct SearchView: View {
                 .musicDestinations()
                 .navigationDestination(for: BrowseTarget.self) { BrowseShelvesView(target: $0).darkPage() }
                 .task {
-                    if query.isEmpty, let preset = UserDefaults.standard.string(forKey: "rpSearch") {
+                    if query.isEmpty, !showsTiles, let preset = UserDefaults.standard.string(forKey: "rpSearch") {
                         query = preset
                     }
                     await loadBrowse()
@@ -86,7 +86,7 @@ struct SearchView: View {
             } else {
                 resultsPage.transition(.opacity)
             }
-            SearchTopBar(scroll: scroll, folded: folded, chips: !typedNothing) {
+            SearchTopBar(scroll: scroll, folded: folded, chips: !typedNothing, history: { fieldFocused = true }) {
                 VStack(spacing: 10) {
                     fieldRow
                     if !typedNothing {
@@ -98,7 +98,16 @@ struct SearchView: View {
             }
         }
         .animation(.easeOut(duration: 0.22), value: typedNothing)
-        .background(Theme.background.ignoresSafeArea())
+        .paper(.search)
+    }
+
+    /// the build's screenshots of the Simple look show the tiles, not a search
+    private var showsTiles: Bool {
+        #if DEBUG && targetEnvironment(simulator)
+        return ShotPlan.on
+        #else
+        return false
+        #endif
     }
 
     /// the Simple look (Settings → Customisation → App style)
@@ -144,7 +153,7 @@ struct SearchView: View {
                 .transition(.move(edge: .trailing).combined(with: .opacity))
             }
         }
-        .padding(.horizontal, 24)
+        .padding(.horizontal, SearchSide.now)
         .animation(.spring(response: 0.38, dampingFraction: 0.85), value: folded)
     }
 
@@ -184,7 +193,7 @@ struct SearchView: View {
             }
         }
         .padding(.horizontal, 16)
-        .frame(height: 50)
+        .frame(height: simple ? 44 : 50)
         .glassFill(Capsule(),
                    fallback: .look(UIColor(red: 0x1A / 255, green: 0x1A / 255, blue: 0x1D / 255, alpha: 1), .white),
                    lift: fieldFocused ? 0.12 : 0.07)
@@ -689,12 +698,17 @@ struct SearchView: View {
     private var browsePage: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 34) {
-                if !library.searches.isEmpty { recents }
+                // the Simple look keeps them behind the round button and the field
+                if !library.searches.isEmpty, !simple || fieldFocused { recents }
                 if !WhatsHot.shared.picks.isEmpty, !simple { spotlight }
                 if !regulars.isEmpty, !simple { yourArtists }
-                BrowseGrid(sections: moods, surprising: surprising, surprise: surprise) { path.append($0) }
+                if simple {
+                    SimpleBrowse(sections: moods, surprising: surprising, surprise: surprise) { path.append($0) }
+                } else {
+                    BrowseGrid(sections: moods, surprising: surprising, surprise: surprise) { path.append($0) }
+                }
             }
-            .padding(.top, folded ? 76 : 132)
+            .padding(.top, simple ? (folded ? 70 : 124) : (folded ? 76 : 132))
             .animation(.spring(response: 0.4, dampingFraction: 0.86), value: folded)
             .animation(.easeOut(duration: 0.2), value: library.searches)
             .onGeometryChange(for: CGFloat.self) { proxy in

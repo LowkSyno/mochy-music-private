@@ -1,7 +1,7 @@
 import SwiftUI
 
 // Tapping your picture at the top of Home: a small card grows out of it, like Android's profile popup.
-// Your picture, name and a "RePlay page" pill on the dotted card (your banner behind it if you set one),
+// Your picture, name and a "Re:Play page" pill on the dotted card (your banner behind it if you set one),
 // then a few quick ways on. Tap outside and it shrinks back into the picture.
 
 /// where the popup sends you once it's shrunk away
@@ -10,8 +10,8 @@ enum ProfileQuickDestination: Hashable {
 }
 
 struct ProfileQuickPopup: View {
-    /// where to go once it's shrunk away (nil: just closed), and whether that's your RePlay page tab
-    let close: (_ to: ProfileQuickDestination?, _ replayPage: Bool) -> Void
+    /// where to go once it's shrunk away, a page or one of the tabs (neither: just closed)
+    let close: (_ to: ProfileQuickDestination?, _ tab: AppTab?) -> Void
 
     @State private var shown = false
 
@@ -42,6 +42,11 @@ struct ProfileQuickPopup: View {
     private var card: some View {
         VStack(spacing: 8) {
             hero
+            // the simple bars have no Friends tab
+            if AppStyle.shared.isSimple(.bars) {
+                let asking = social.pendingIncoming.count
+                row(icon: "person.2", title: asking > 0 ? "Friends (\(asking) new)" : "Friends") { leave(nil, tab: .friends) }
+            }
             row(icon: "pencil", title: "Edit profile") { leave(.editProfile) }
             VStack(spacing: 0) {
                 row(icon: "paintpalette", title: "Customisation", grouped: true) { leave(.customisation) }
@@ -58,7 +63,7 @@ struct ProfileQuickPopup: View {
         .shadow(color: .black.opacity(0.5), radius: 30, y: 14)
     }
 
-    /// the dotted card: picture, name, and the pill to your RePlay page
+    /// the dotted card: picture, name, and the pill to your Re:Play page
     private var hero: some View {
         VStack(spacing: 0) {
             MyPicture(name: name, still: social.me.flatMap { social.avatars[$0.id] }, size: 74)
@@ -82,8 +87,8 @@ struct ProfileQuickPopup: View {
                     .foregroundStyle(.white.opacity(0.5))
                     .padding(.top, 3)
             }
-            Button { leave(nil, replayPage: true) } label: {
-                Text("RePlay page")
+            Button { leave(nil, tab: .settings) } label: {
+                Text("Re:Play page")
                     .font(.inter(11.5, .semibold))
                     .foregroundStyle(.white.opacity(0.92))
                     .padding(.horizontal, 13)
@@ -137,12 +142,12 @@ struct ProfileQuickPopup: View {
     }
 
     /// shrinks back into the picture, then goes where you picked
-    private func leave(_ to: ProfileQuickDestination?, replayPage: Bool = false) {
+    private func leave(_ to: ProfileQuickDestination?, tab: AppTab? = nil) {
         Haptics.tap()
         withAnimation(.spring(response: 0.3, dampingFraction: 0.9)) { shown = false }
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: 260_000_000)
-            close(to, replayPage)
+            close(to, tab)
         }
     }
 

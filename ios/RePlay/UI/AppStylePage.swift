@@ -60,7 +60,7 @@ struct AppStylePage: View {
                     Text(simple ? "Simple" : "Re:Play").font(.inter(16, .bold))
                 }
                 .foregroundStyle(Theme.ink)
-                Text(simple ? "Plain, flat and quick to read" : "Big cards, moving colours and glass")
+                Text(simple ? "Calm, tidy and quick to read" : "Big cards, moving colours and glass")
                     .font(.inter(12, .medium))
                     .foregroundStyle(SettingsLook.path)
                     .multilineTextAlignment(.center)

@@ -20,7 +20,7 @@ struct HomeView: View {
                 if AppStyle.shared.isSimple(.home) { simplePage } else { bigPage }
             }
             .barRoom(20)
-            .background(Theme.background.ignoresSafeArea())
+            .paper(.home)
             // drawn light while the app is (Settings -> Customisation), the cover at the top staying dark
             .lightPage()
             .task {
@@ -45,7 +45,7 @@ struct HomeView: View {
     /// Home in the Simple look
     private var simplePage: some View {
         ScrollView {
-            SimpleHome(shelves: shelves, loading: loading, problem: problem, retry: { Task { await load() } }) { friendsPlaying }
+            SimpleHome(shelves: shelves, loading: loading, problem: problem, retry: { Task { await load() } })
         }
         .scrollIndicators(.hidden)
         // the phone's own spinner here, held until it's done; in a task of its own so a redraw can't cancel it

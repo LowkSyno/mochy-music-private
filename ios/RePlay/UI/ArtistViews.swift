@@ -72,6 +72,8 @@ struct ArtistSheet: View {
             }
             .musicDestinations()
         }
+        // a sheet covers the simple bars, so its pages keep their own back buttons
+        .environment(\.underBars, false)
         .task {
             guard artist == nil else { return }
             artist = await YouTube.shared.findArtist(named: name)

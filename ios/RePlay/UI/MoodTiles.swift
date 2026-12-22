@@ -67,7 +67,7 @@ struct MoodTileView: View {
 
     var body: some View {
         if AppStyle.shared.isSimple(.search) {
-            SimpleMoodTile(title: title, color: Self.paint(color)[0], cover: covers.first)
+            SimpleMoodTile(title: title, argb: color, cover: covers.first)
         } else {
             bigTile
         }

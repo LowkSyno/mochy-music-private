@@ -1,21 +1,24 @@
 import AVFoundation
 import SwiftUI
 
-// The player in the Simple look: one plain colour from the cover sinking to near black, a square cover, the title with its
-// heart, and the usual buttons all in view. PlayerView lays these out and keeps doing everything else (lyrics, the queue,
+// The player in the Simple look: one plain colour from the cover, a square cover, the title with its heart, and the
+// usual buttons all in view. PlayerView lays these out and keeps doing everything else (lyrics, the queue,
 // the menu and every sheet), so both looks can do the same things.
 
 enum SimplePlayerLook {
-    static let side: CGFloat = 24
-    static let bottom = Color(red: 0x12 / 255, green: 0x12 / 255, blue: 0x12 / 255)
+    static let side: CGFloat = 22
+    /// the cover comes closer to the edges than the writing
+    static let coverSide: CGFloat = 16
 }
 
 struct SimplePlayerBackground: View {
     let tint: Color
 
     var body: some View {
-        LinearGradient(stops: [.init(color: tint, location: 0), .init(color: SimplePlayerLook.bottom, location: 0.78),
-                               .init(color: SimplePlayerLook.bottom, location: 1)], startPoint: .top, endPoint: .bottom)
+        tint
+            .overlay {
+                LinearGradient(colors: [.black.opacity(0.08), .black.opacity(0.24)], startPoint: .top, endPoint: .bottom)
+            }
             .ignoresSafeArea()
     }
 }
@@ -66,26 +69,26 @@ struct SimpleCanvasPage: View {
     }
 }
 
-/// the way down, what it's playing from, and the menu
-struct SimplePlayerHeader<MenuButton: View>: View {
-    let song: Song
+/// the grabber: pull it down, or tap it, to close. Over it, the room you're in, while there is one.
+struct SimplePlayerHeader: View {
     let room: String?
     let close: () -> Void
-    @ViewBuilder var menu: MenuButton
 
     var body: some View {
-        HStack(spacing: 8) {
-            Button(action: close) { SimpleGlyph(icon: "chevron.down", size: 20) }
-                .buttonStyle(Pressable(scale: 0.85))
-                .accessibilityLabel("Close player")
-            Text(room ?? song.album ?? "")
-                .font(.inter(13, .semibold))
-                .lineLimit(1)
-                .frame(maxWidth: .infinity)
-            menu
+        Button(action: close) {
+            VStack(spacing: 8) {
+                Capsule().fill(Color.white.opacity(0.4)).frame(width: 38, height: 5)
+                if let room {
+                    Text(room).font(.inter(11, .bold)).lineLimit(1).opacity(0.8)
+                }
+            }
+            .padding(.top, 10)
+            .padding(.bottom, 8)
+            .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
         }
-        .padding(.horizontal, 12)
-        .frame(height: 48)
+        .buttonStyle(.plain)
+        .accessibilityLabel("Close player")
     }
 }
 
@@ -140,7 +143,8 @@ struct SimplePlayerCover: View {
                 }
                 .opacity(hidden ? 0 : 1)
             }
-            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .shadow(color: .black.opacity(hidden ? 0 : 0.28), radius: 18, y: 10)
             .animation(.easeInOut(duration: 0.3), value: showsVideo)
             .contentShape(Rectangle())
             .id(song.id)
@@ -165,8 +169,8 @@ struct SimplePlayerTitle: View {
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text(song.title)
-                    .font(.inter(22, .bold))
-                    .tracking(-0.6)
+                    .font(.inter(21, .semibold))
+                    .tracking(-0.3)
                     .lineLimit(1)
                     .onTapGesture(perform: openInfo)
                 Text(song.artist)
@@ -177,13 +181,17 @@ struct SimplePlayerTitle: View {
             }
             Spacer(minLength: 0)
             Button { Library.shared.toggleLike(song) } label: {
-                SimpleGlyph(icon: liked ? "heart.fill" : "heart", size: 24)
+                Image(systemName: liked ? "heart.fill" : "heart")
+                    .font(.system(size: 17, weight: .semibold))
+                    .contentTransition(.symbolEffect(.replace))
+                    .frame(width: 40, height: 40)
+                    .background(Circle().fill(Color.white.opacity(0.14)))
+                    .contentShape(Circle())
             }
             .buttonStyle(Pressable(scale: 0.85))
             .accessibilityLabel(liked ? "Unlike" : "Like")
         }
-        .padding(.leading, SimplePlayerLook.side)
-        .padding(.trailing, SimplePlayerLook.side - 10)
+        .padding(.horizontal, SimplePlayerLook.side)
     }
 }
 
@@ -206,11 +214,11 @@ struct SimpleTransport: View {
                 }
                 .accessibilityLabel(player.shuffled ? "Shuffle on" : "Shuffle off")
                 Spacer(minLength: 0)
-                button("backward.end.fill", "Previous", size: 28) { player.previous() }
+                button("backward.fill", "Previous", size: 31) { player.previous() }
                 Spacer(minLength: 0)
                 playButton
                 Spacer(minLength: 0)
-                button("forward.end.fill", "Next", size: 28) { player.next() }
+                button("forward.fill", "Next", size: 31) { player.next() }
                     .opacity(canGoOn ? 1 : 0.36)
                     .disabled(!canGoOn)
                 Spacer(minLength: 0)
@@ -228,10 +236,10 @@ struct SimpleTransport: View {
     private var playButton: some View {
         Button { player.toggle() } label: {
             Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                .font(.system(size: 27, weight: .bold))
-                .foregroundStyle(.black)
-                .frame(width: 66, height: 66)
-                .background(Circle().fill(Color.white))
+                .font(.system(size: 44, weight: .bold))
+                .contentTransition(.symbolEffect(.replace))
+                .frame(width: 70, height: 66)
+                .contentShape(Rectangle())
         }
         .accessibilityLabel(player.isPlaying ? "Pause" : "Play")
     }
@@ -247,31 +255,27 @@ struct SimpleTransport: View {
     }
 }
 
-/// where it plays, the lyrics, share and the queue. Lyrics and the queue stay lit while they're open; tap again to go back
-struct SimplePlayerFoot: View {
-    let song: Song
+/// where it plays on the left; the lyrics, the queue and the menu on the right. Lyrics and the queue stay lit while
+/// they're open; tap again to go back
+struct SimplePlayerFoot<MenuButton: View>: View {
     @Binding var page: PlayerView.Page
     let pickOutput: () -> Void
+    @ViewBuilder var menu: MenuButton
 
     var body: some View {
-        HStack(spacing: 4) {
-            Button(action: pickOutput) { SimpleGlyph(icon: "airplayaudio", opacity: 0.7) }
+        HStack(spacing: 8) {
+            Button(action: pickOutput) { SimpleGlyph(icon: "airplayaudio", opacity: 0.8) }
                 .accessibilityLabel("Play on another device")
             Spacer(minLength: 0)
             Button { flip(.lyrics) } label: {
-                SimpleGlyph(icon: "quote.bubble", opacity: page == .lyrics ? 1 : 0.7, dot: page == .lyrics)
+                SimpleGlyph(icon: "quote.bubble", opacity: page == .lyrics ? 1 : 0.8, dot: page == .lyrics)
             }
             .accessibilityLabel("Lyrics")
-            if let url = song.shareURL {
-                ShareLink(item: url, message: Text("\(song.title) · \(song.artist)")) {
-                    SimpleGlyph(icon: "square.and.arrow.up", opacity: 0.7)
-                }
-                .accessibilityLabel("Share")
-            }
             Button { flip(.queue) } label: {
-                SimpleGlyph(icon: "list.bullet", opacity: page == .queue ? 1 : 0.7, dot: page == .queue)
+                SimpleGlyph(icon: "list.bullet", opacity: page == .queue ? 1 : 0.8, dot: page == .queue)
             }
             .accessibilityLabel("Queue")
+            menu
         }
         .buttonStyle(Pressable(scale: 0.85))
         .padding(.horizontal, SimplePlayerLook.side - 12)

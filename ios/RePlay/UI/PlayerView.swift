@@ -88,12 +88,12 @@ struct PlayerView: View {
                     }
                 }
                 .frame(maxHeight: .infinity)
-                WavySeekBar(accent: .white, side: SimplePlayerLook.side, flat: true)
-                    .padding(.top, 10)
                 SimpleTransport()
-                    .padding(.top, 12)
-                SimplePlayerFoot(song: song, page: $page) { pickOutput += 1 }
-                    .padding(.top, 10)
+                    .padding(.top, 14)
+                WavySeekBar(accent: .white, side: SimplePlayerLook.side, flat: true)
+                    .padding(.top, 18)
+                SimplePlayerFoot(page: $page, pickOutput: { pickOutput += 1 }) { simpleMenuButton(song) }
+                    .padding(.top, 8)
                     .padding(.bottom, 8)
             }
         }
@@ -155,14 +155,14 @@ struct PlayerView: View {
 
     private func simpleTop(_ song: Song) -> some View {
         VStack(spacing: 0) {
-            SimplePlayerHeader(song: song, room: roomLabel, close: { dismiss() }) { simpleMenuButton(song) }
-                .padding(.top, 6)
+            SimplePlayerHeader(room: roomLabel) { dismiss() }
                 .contentShape(Rectangle())
                 .gesture(pullToClose)
             SimplePlayerCover(song: song, canvas: coverCanvas, hidden: canvasBehind)
                 .gesture(coverSwipe)
-                .padding(.horizontal, SimplePlayerLook.side)
-                .padding(.vertical, 14)
+                .padding(.horizontal, SimplePlayerLook.coverSide)
+                .padding(.top, 10)
+                .padding(.bottom, 20)
                 .frame(maxWidth: 560, maxHeight: .infinity)
             SimplePlayerTitle(song: song, showsCover: canvasBehind, openArtist: {
                 guard !player.isPodcast, !song.artist.isEmpty else { return }
@@ -176,13 +176,13 @@ struct PlayerView: View {
     @ViewBuilder
     private func simpleMenuButton(_ song: Song) -> some View {
         if player.isPodcast {
-            Menu { playerMenu(song) } label: { SimpleGlyph(icon: "ellipsis") }
+            Menu { playerMenu(song) } label: { SimpleGlyph(icon: "ellipsis", opacity: 0.8) }
                 .accessibilityLabel("More")
         } else {
             Button {
                 Haptics.tap()
                 menuOpen = true
-            } label: { SimpleGlyph(icon: "ellipsis") }
+            } label: { SimpleGlyph(icon: "ellipsis", opacity: 0.8) }
             .buttonStyle(Pressable(scale: 0.85))
             .accessibilityLabel("More")
         }
@@ -969,6 +969,8 @@ private struct WavySeekBar: View {
         let total = max(player.duration, 1)
         let waving = !flat && player.isPlaying && !player.isLoading && scrubbing == nil
         VStack(spacing: 0) {
+            // the plain line has its times over it
+            if flat { times }
             TimelineView(.animation(minimumInterval: nil, paused: !(waving || moving))) { context in
                 let now = moving || waving ? context.date : Date.distantFuture
                 Canvas { canvas, size in
@@ -1009,7 +1011,7 @@ private struct WavySeekBar: View {
                 @unknown default: break
                 }
             }
-            times
+            if !flat { times }
         }
         .onAppear { wave = SpringTrack(waving ? 1 : 0) }
         .onChange(of: waving) { _, now in
@@ -1065,6 +1067,13 @@ private struct WavySeekBar: View {
             rest.move(to: CGPoint(x: min(x + thumbGap, track), y: y))
             rest.addLine(to: CGPoint(x: track, y: y))
             canvas.stroke(rest, with: .color(Color.white.opacity(0.24)), style: StrokeStyle(lineWidth: stroke, lineCap: .round))
+        }
+        if flat {
+            // a small upright pill instead of a ball
+            let grip = CGSize(width: 5 + 2 * held, height: 14 + 4 * held)
+            canvas.fill(Path(roundedRect: CGRect(x: x - grip.width / 2, y: y - grip.height / 2, width: grip.width, height: grip.height),
+                             cornerRadius: grip.width / 2), with: .color(accent))
+            return
         }
         let radius = 7 + 2 * held
         canvas.fill(Path(ellipseIn: CGRect(x: x - radius, y: y - radius, width: radius * 2, height: radius * 2)), with: .color(accent))

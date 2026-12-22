@@ -281,27 +281,17 @@ struct HomeTopBar: View {
         .onDisappear { AppLook.shared.setHeroUnderBar(false) }
         // the profile popup draws its own grow-out-of-the-picture, so the cover's slide up is switched off
         .fullScreenCover(isPresented: $profileOpen) {
-            ProfileQuickPopup { to, replayPage in
+            ProfileQuickPopup { to, place in
                 var quiet = Transaction()
                 quiet.disablesAnimations = true
                 withTransaction(quiet) { profileOpen = false }
-                if replayPage { tab = .settings }
+                if let place { tab = place }
                 goTo = to
             }
             .presentationBackground(.clear)
             .darkSheet()
         }
-        .navigationDestination(item: $goTo) { destination in
-            Group {
-                switch destination {
-                case .editProfile: SettingsGroupPage(group: .profile)
-                case .customisation: SettingsGroupPage(group: .customisation)
-                case .settings: SettingsView(onBack: { goTo = nil })
-                case .stats: StatsView()
-                }
-            }
-            .darkPage()
-        }
+        .navigationDestination(item: $goTo) { ProfileQuickPage(destination: $0) { goTo = nil } }
     }
 }
 

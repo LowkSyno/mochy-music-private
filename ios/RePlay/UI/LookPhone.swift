@@ -145,39 +145,41 @@ private struct LookPen {
     }
 
     func simpleHome() {
-        box(0, 0, 100, 206, 0, LookArt.rgb(0x121212))
-        box(7, 19, 46, 5.6, 2, Self.bone)
+        box(0, 0, 100, 206, 0, LookArt.rgb(0x231541))
+        glow(100, 84, 90, LookArt.rgb(0x35127A), 0.8)
+        glow(0, 0, 80, LookArt.rgb(0x40344F), 0.8)
+        box(8, 19, 24, 5.6, 2, Self.bone)
         dot(88, 21.8, 4.4, Self.dim)
         for row in 0..<4 {
             for column in 0..<2 {
-                let x: CGFloat = 7 + CGFloat(column) * 44
-                let y: CGFloat = 31 + CGFloat(row) * 15
-                box(x, y, 42, 13, 2, LookArt.rgb(0x2A2A2A))
-                cover(x, y, 13, 2, row * 2 + column)
+                let x: CGFloat = 6 + CGFloat(column) * 44.8
+                let y: CGFloat = 31 + CGFloat(row) * 14.6
+                box(x, y, 43.2, 13, 2.8, .white.opacity(0.12))
+                cover(x, y, 13, 2.8, row * 2 + column)
                 box(x + 16, y + 5.2, 20 - CGFloat((row + column) % 3) * 4, 2.6, 1.3, Self.bone)
             }
         }
-        for (row, y) in [CGFloat(97), 147].enumerated() {
-            box(7, y, 40 - CGFloat(row) * 8, 4.6, 1.6, Self.bone)
-            for i in 0..<3 {
-                let x: CGFloat = 7 + CGFloat(i) * 36
-                cover(x, y + 9, 32, 2, i + row * 3 + 1)
-                box(x, y + 43.5, 22, 2, 1, Self.dim)
-            }
+        box(6, 94, 50, 8.6, 4.3, .white.opacity(0.1))
+        box(6.8, 94.8, 17, 7, 3.5, Self.bone)
+        box(29, 97.4, 8, 1.8, 0.9, Self.dim)
+        box(42, 97.4, 10, 1.8, 0.9, Self.dim)
+        box(8, 109, 42, 4.2, 1.6, Self.bone)
+        for i in 0..<2 {
+            let x: CGFloat = 6 + CGFloat(i) * 56
+            let pair = Self.covers[i == 0 ? 4 : 0]
+            let paint = Gradient(colors: [LookArt.rgb(pair.0), LookArt.rgb(pair.1)])
+            canvas.fill(shape(x, 117, 53, 70, 3.2), with: .linearGradient(paint, startPoint: at(x, 117), endPoint: at(x + 53, 187)))
         }
-        let shade = Gradient(colors: [.clear, .black.opacity(0.85)])
-        canvas.fill(shape(0, 146, 100, 60, 0), with: .linearGradient(shade, startPoint: at(0, 146), endPoint: at(0, 164)))
-        box(3, 164, 94, 15, 2.5, LookArt.rgb(0x6B3A2E))
-        cover(5, 166, 11, 1.6, 3)
-        box(20, 168.4, 30, 2.8, 1.4, Self.bone)
-        box(20, 173.2, 18, 2.2, 1.1, Self.dim)
-        dot(89, 171.5, 2.6, Self.bone)
-        box(0, 181, 100, 25, 0, .black)
-        for i in 0..<5 {
-            let x: CGFloat = 13 + CGFloat(i) * 18.5
-            let tone = i == 0 ? Self.bone : Self.dim
-            dot(x, 188, 2.5, tone)
-            box(x - 4, 193, 8, 1.7, 0.85, tone)
-        }
+        let shade = Gradient(colors: [.clear, LookArt.rgb(0x1A1030)])
+        canvas.fill(shape(0, 150, 100, 56, 0), with: .linearGradient(shade, startPoint: at(0, 150), endPoint: at(0, 186)))
+        glass(53, 163, 42, 13, 6.5, 0.18)
+        box(54.4, 164.4, 13, 10.2, 5.1, .white.opacity(0.24))
+        for i in 0..<3 { dot(61 + CGFloat(i) * 13, 169.5, 2.4, i == 0 ? Self.bone : Self.dim) }
+        glass(5, 180, 90, 15, 7.5, 0.18)
+        cover(9, 182.2, 10.6, 2.2, 3)
+        box(24, 184.4, 28, 2.8, 1.4, Self.bone)
+        box(24, 189.2, 17, 2.2, 1.1, Self.dim)
+        dot(76, 187.5, 2.6, Self.bone)
+        dot(86, 187.5, 2.6, Self.bone)
     }
 }

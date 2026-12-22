@@ -9,8 +9,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "14.1.0"
-    CURRENT_PROJECT_VERSION: "27"
+    MARKETING_VERSION: "14.2.0"
+    CURRENT_PROJECT_VERSION: "28"
 targets:
   RePlay:
     type: application

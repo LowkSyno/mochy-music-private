@@ -19,12 +19,15 @@ struct SearchTopBar<Tools: View>: View {
     let folded: Bool
     /// the chips are showing under the field
     let chips: Bool
+    /// your past searches, from the Simple look's round button
+    let history: () -> Void
     let tools: Tools
 
-    init(scroll: SearchScroll, folded: Bool, chips: Bool, @ViewBuilder tools: () -> Tools) {
+    init(scroll: SearchScroll, folded: Bool, chips: Bool, history: @escaping () -> Void, @ViewBuilder tools: () -> Tools) {
         self.scroll = scroll
         self.folded = folded
         self.chips = chips
+        self.history = history
         self.tools = tools()
     }
 
@@ -32,9 +35,12 @@ struct SearchTopBar<Tools: View>: View {
         let full: CGFloat = Self.titleHeight
         let gone: CGFloat = folded ? full : min(max(scroll.gone, 0), full)
         let part: CGFloat = gone / full
+        let simple = AppStyle.shared.isSimple(.search)
         VStack(spacing: 0) {
-            MochyPageHeader(title: "Search")
-                .padding(.horizontal, 24)
+            Group {
+                if simple { SimpleSearchHeader(history: history) } else { MochyPageHeader(title: "Search") }
+            }
+                .padding(.horizontal, simple ? 21 : 24)
                 .frame(height: full)
                 .scaleEffect(1 - part * 0.08, anchor: .leading)
                 .blur(radius: part * 5)
@@ -47,10 +53,16 @@ struct SearchTopBar<Tools: View>: View {
         .frame(maxWidth: .infinity, alignment: .top)
         .background(alignment: .top) {
             // the page's own colour behind the field once something scrolls under it, up past the clock
-            LinearGradient(stops: [.init(color: Theme.background.opacity(0.97), location: 0),
-                                   .init(color: Theme.background.opacity(0.88), location: 0.72),
-                                   .init(color: Theme.background.opacity(0), location: 1)],
-                           startPoint: .top, endPoint: .bottom)
+            Group {
+                if simple {
+                    SoftEdge(edge: .top)
+                } else {
+                    LinearGradient(stops: [.init(color: Theme.background.opacity(0.97), location: 0),
+                                           .init(color: Theme.background.opacity(0.88), location: 0.72),
+                                           .init(color: Theme.background.opacity(0), location: 1)],
+                                   startPoint: .top, endPoint: .bottom)
+                }
+            }
                 .frame(height: chips ? 210 : 164)
                 .padding(.top, -80)
                 .opacity(Double(min(max(scroll.gone / 40, 0), 1)))
@@ -125,7 +137,7 @@ struct SearchChips: View {
                         .id(chip)
                     }
                 }
-                .padding(.horizontal, 24)
+                .padding(.horizontal, SearchSide.now)
             }
             .onChange(of: filter) { _, picked in
                 withAnimation(.easeOut(duration: 0.25)) { reader.scrollTo(picked, anchor: .center) }
@@ -141,12 +153,14 @@ struct SearchHeading: View {
     var action = "See all"
     var more: (() -> Void)?
 
+    private var simple: Bool { AppStyle.shared.isSimple(.search) }
+
     var body: some View {
         HStack(alignment: .lastTextBaseline, spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                    .font(.inter(22, .bold))
-                    .tracking(-0.9)
+                    .font(.inter(simple ? 20 : 22, simple ? .semibold : .bold))
+                    .tracking(simple ? -0.2 : -0.9)
                     .foregroundStyle(Theme.ink)
                 if let note {
                     Text(note).font(.inter(13, .medium)).foregroundStyle(Theme.muted)
@@ -166,8 +180,8 @@ struct SearchHeading: View {
                 .buttonStyle(.plain)
             }
         }
-        .padding(.horizontal, 24)
-        .padding(.bottom, 14)
+        .padding(.horizontal, simple ? 21 : 24)
+        .padding(.bottom, simple ? 11 : 14)
     }
 }
 

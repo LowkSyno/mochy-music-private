@@ -90,7 +90,7 @@ struct LibraryView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    MochyPageHeader(title: "Library")
+                    MochyPageHeader(title: "Library", calm: AppStyle.shared.isSimple(.library))
                     searchField
                         .padding(.top, 14)
                     LibraryTabChips(selected: $tab)
@@ -112,7 +112,7 @@ struct LibraryView: View {
             }
             .scrollDismissesKeyboard(.immediately)
             .barRoom(24)
-            .background(Theme.background.ignoresSafeArea())
+            .paper(.library)
             // drawn light while the app is (Settings -> Customisation); the pages its cards open stay dark
             .lightPage()
             .toolbar(.hidden, for: .navigationBar)

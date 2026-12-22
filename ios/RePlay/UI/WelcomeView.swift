@@ -83,7 +83,7 @@ struct WelcomeView: View {
             .onTapGesture { tap(simple) }
             .allowsHitTesting(step == .style)
             .accessibilityElement()
-            .accessibilityLabel(simple ? "Simple. Plain, flat and quick to read" : "Re:Play. Big cards, moving colours and glass")
+            .accessibilityLabel(simple ? "Simple. Calm, tidy and quick to read" : "Re:Play. Big cards, moving colours and glass")
             .accessibilityAddTraits(mine ? [.isButton, .isSelected] : .isButton)
             .accessibilityAction { tap(simple) }
             .accessibilityHidden(step != .style)
@@ -117,7 +117,7 @@ struct WelcomeView: View {
                 Text(picked.map { $0 ? "Simple" : "Re:Play" } ?? "Tap the one you like")
                     .font(.inter(21, .bold))
                     .tracking(-0.6)
-                Text(picked.map { $0 ? "Plain, flat and quick to read" : "Big cards, moving colours and glass" } ?? " ")
+                Text(picked.map { $0 ? "Calm, tidy and quick to read" : "Big cards, moving colours and glass" } ?? " ")
                     .font(.inter(14, .semibold))
                     .foregroundStyle(Color.white.opacity(0.7))
             }

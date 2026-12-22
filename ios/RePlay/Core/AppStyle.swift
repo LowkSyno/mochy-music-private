@@ -2,7 +2,7 @@ import Foundation
 import Observation
 
 /// Re:Play or Simple, picked for each part of the app on its own. Re:Play is the look with big cards, moving colours and
-/// glass; Simple is plain, flat and quick to read. Nothing kept means Re:Play everywhere, as it has always been.
+/// glass; Simple is calm, tidy and quick to read. Nothing kept means Re:Play everywhere, as it has always been.
 @MainActor
 @Observable
 final class AppStyle {
@@ -20,19 +20,19 @@ final class AppStyle {
             case .bars: return "Tabs and mini player"
             case .search: return "Search"
             case .library: return "Library"
-            case .pages: return "Albums"
+            case .pages: return "Albums and playlists"
             case .effects: return "Fewer effects"
             }
         }
 
         var note: String {
             switch self {
-            case .home: return "Small tiles and plain rows, no big cards"
-            case .player: return "Square cover on one colour, all the buttons in view"
-            case .bars: return "Tabs with names along the bottom that never fold away"
-            case .search: return "Your past searches and flat tiles"
+            case .home: return "Small tiles, picture cards and plain rows"
+            case .player: return "The cover on one colour, all the buttons in view"
+            case .bars: return "Home, Library and Search in a small glass bar. Friends is behind your picture"
+            case .search: return "Bright two-tone tiles, a few of each kind"
             case .library: return "Playlists, albums and artists in one list"
-            case .pages: return "A square cover on top instead of one that fills the page"
+            case .pages: return "A tall cover with plain rows under it"
             case .effects: return "Turns on Smooth mode and turns the ambient light off"
             }
         }
@@ -133,14 +133,30 @@ enum FirstOpen {
 /// What the build's screenshots show, never on a phone. They're always the same seven pages; with this on, the Library
 /// one is taken in the Simple look, and the Friends and Search ones make way for the two halves of the welcome screen.
 enum ShotPlan {
-    static let on = false
+    static let on = true
 
     enum Welcome { case style, playlists }
 
     private static var tab: String? { on ? UserDefaults.standard.string(forKey: "rpTab") : nil }
 
-    static var simple: Bool { tab == "library" }
+    static var simple: Bool { on }
 
-    static var welcome: Welcome? { tab == "friends" ? .style : tab == "search" ? .playlists : nil }
+    static var welcome: Welcome? { nil }
+
+    /// a few songs, so Home and the Library have something to show
+    @MainActor static func fill() {
+        guard on, Library.shared.playlists.isEmpty else { return }
+        Task {
+            let songs = (try? await YouTube.shared.search("the weeknd")) ?? []
+            let more = (try? await YouTube.shared.search("raye")) ?? []
+            guard songs.count > 6 else { return }
+            Library.shared.createPlaylist("Late night drives", with: Array(songs.prefix(6)))
+            Library.shared.createPlaylist("Gym", with: more)
+            for song in songs.prefix(5) { Library.shared.toggleLike(song) }
+            if Player.shared.current == nil, tab != "home" || UserDefaults.standard.string(forKey: "rpPlaySearch") == nil {
+                Player.shared.play(songs[1], in: songs)
+            }
+        }
+    }
 }
 #endif

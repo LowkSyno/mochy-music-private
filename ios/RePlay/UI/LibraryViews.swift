@@ -119,6 +119,43 @@ struct MusicListView: View {
     }
 
     var body: some View {
+        Group {
+            if AppStyle.shared.isSimple(.pages) { simplePage } else { plainPage }
+        }
+        .task {
+            guard songs.isEmpty else { return }
+            do {
+                songs = try await YouTube.shared.songs(of: list)
+            } catch {
+                problem = error.localizedDescription
+            }
+            loading = false
+        }
+    }
+
+    private var simplePage: some View {
+        SimpleListPage(title: list.title, by: list.subtitle, openBy: {
+            guard list.id.hasPrefix("MPRE"), let artist = albumArtist else { return }
+            ArtistPresenter.show(named: artist)
+        }, art: Song.sized(list.artwork, 1200), songs: songs, loading: loading, problem: problem,
+           save: { SimpleKeep.save(list.title, songs) }) { menuItems }
+    }
+
+    @ViewBuilder
+    private var menuItems: some View {
+        Button {
+            Library.shared.createPlaylist(list.title, with: songs)
+        } label: {
+            Label("Save as a playlist", systemImage: "square.and.arrow.down")
+        }
+        AddToPlaylistMenu(songs: songs, title: "Add all to a playlist")
+        DownloadAllButton(songs: songs)
+        Button { for song in songs.reversed() { player.playNext(song) } } label: {
+            Label("Play next", systemImage: "text.line.first.and.arrowtriangle.forward")
+        }
+    }
+
+    private var plainPage: some View {
         List {
             VStack(spacing: 14) {
                 Artwork(url: list.artworkURL, corner: 20)
@@ -172,30 +209,12 @@ struct MusicListView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
-                    Button {
-                        Library.shared.createPlaylist(list.title, with: songs)
-                    } label: {
-                        Label("Save as a playlist", systemImage: "square.and.arrow.down")
-                    }
-                    AddToPlaylistMenu(songs: songs, title: "Add all to a playlist")
-                    DownloadAllButton(songs: songs)
-                    Button { for song in songs.reversed() { player.playNext(song) } } label: {
-                        Label("Play next", systemImage: "text.line.first.and.arrowtriangle.forward")
-                    }
+                    menuItems
                 } label: {
                     Image(systemName: "ellipsis.circle")
                 }
                 .disabled(songs.isEmpty)
             }
-        }
-        .task {
-            guard songs.isEmpty else { return }
-            do {
-                songs = try await YouTube.shared.songs(of: list)
-            } catch {
-                problem = error.localizedDescription
-            }
-            loading = false
         }
     }
 }
@@ -237,6 +256,20 @@ struct SongsListView: View {
     }
 
     var body: some View {
+        if AppStyle.shared.isSimple(.pages) { simplePage } else { plainPage }
+    }
+
+    private var simplePage: some View {
+        SimpleListPage(title: title, art: songs.first?.artworkLarge, songs: songs, empty: emptyText) {
+            DownloadAllButton(songs: songs)
+            AddToPlaylistMenu(songs: songs, title: "Add all to a playlist")
+            if source == .recent {
+                Button(role: .destructive) { library.clearRecent() } label: { Label("Clear", systemImage: "trash") }
+            }
+        }
+    }
+
+    private var plainPage: some View {
         List {
             if songs.isEmpty {
                 Text(emptyText)
@@ -284,23 +317,29 @@ struct SongsListView: View {
     }
 }
 
-/// Mochy's page title: big and tight at the top left, your picture (Settings) on the right
+/// Mochy's page title: big and tight at the top left, your picture on the right
 struct MochyPageHeader: View {
     let title: String
+    /// the Simple look's: a little smaller and not so tight
+    var calm = false
 
     var body: some View {
         HStack(alignment: .center) {
             Text(title)
-                .font(.inter(34, .bold))
-                .tracking(-1.7)
+                .font(.inter(calm ? 32 : 34, .bold))
+                .tracking(calm ? -0.4 : -1.7)
                 .foregroundStyle(Theme.ink)
             Spacer()
-            NavigationLink {
-                SettingsView()
-            } label: {
-                ProfileBubble(size: 36)
+            if AppStyle.shared.isSimple(.bars) {
+                ProfileDoor()
+            } else {
+                NavigationLink {
+                    SettingsView()
+                } label: {
+                    ProfileBubble(size: 36)
+                }
+                .buttonStyle(Pressable())
             }
-            .buttonStyle(Pressable())
         }
         .padding(.top, 8)
     }

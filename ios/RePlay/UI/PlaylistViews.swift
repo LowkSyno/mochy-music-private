@@ -139,6 +139,8 @@ struct PlaylistView: View {
     @State private var renaming = false
     @State private var newName = ""
     @State private var confirmDelete = false
+    /// the Simple look's page for moving songs about and taking them out
+    @State private var sorting = false
 
     private var library: Library { Library.shared }
     private var player: Player { Player.shared }
@@ -146,7 +148,28 @@ struct PlaylistView: View {
     var body: some View {
         Group {
             if let playlist = library.playlist(id) {
-                list(playlist)
+                Group {
+                    if !AppStyle.shared.isSimple(.pages) {
+                        list(playlist)
+                    } else if sorting {
+                        sorter(playlist)
+                    } else {
+                        simplePage(playlist)
+                    }
+                }
+                .alert("Rename playlist", isPresented: $renaming) {
+                    TextField("Name", text: $newName)
+                    Button("Save") { library.rename(id, to: newName) }
+                    Button("Cancel", role: .cancel) {}
+                }
+                .confirmationDialog("Delete \(playlist.name)?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                    Button("Delete playlist", role: .destructive) {
+                        dismiss()
+                        library.deletePlaylist(id)
+                    }
+                } message: {
+                    Text("The songs stay on YouTube Music, only this list goes.")
+                }
             } else {
                 Text("This playlist is gone").foregroundStyle(Theme.muted)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -208,38 +231,65 @@ struct PlaylistView: View {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 if !playlist.songs.isEmpty { EditButton() }
                 Menu {
-                    Button {
-                        newName = playlist.name
-                        renaming = true
-                    } label: {
-                        Label("Rename", systemImage: "pencil")
-                    }
-                    if !playlist.songs.isEmpty {
-                        Button { for song in playlist.songs.reversed() { player.playNext(song) } } label: {
-                            Label("Play next", systemImage: "text.line.first.and.arrowtriangle.forward")
-                        }
-                        DownloadAllButton(songs: playlist.songs, title: "Download playlist")
-                    }
-                    Button(role: .destructive) { confirmDelete = true } label: {
-                        Label("Delete playlist", systemImage: "trash")
-                    }
+                    menuItems(playlist)
                 } label: {
                     Image(systemName: "ellipsis.circle")
                 }
             }
         }
-        .alert("Rename playlist", isPresented: $renaming) {
-            TextField("Name", text: $newName)
-            Button("Save") { library.rename(id, to: newName) }
-            Button("Cancel", role: .cancel) {}
+    }
+
+    @ViewBuilder
+    private func menuItems(_ playlist: Playlist) -> some View {
+        Button {
+            newName = playlist.name
+            renaming = true
+        } label: {
+            Label("Rename", systemImage: "pencil")
         }
-        .confirmationDialog("Delete \(playlist.name)?", isPresented: $confirmDelete, titleVisibility: .visible) {
-            Button("Delete playlist", role: .destructive) {
-                dismiss()
-                library.deletePlaylist(id)
+        if !playlist.songs.isEmpty {
+            Button { for song in playlist.songs.reversed() { player.playNext(song) } } label: {
+                Label("Play next", systemImage: "text.line.first.and.arrowtriangle.forward")
             }
-        } message: {
-            Text("The songs stay on YouTube Music, only this list goes.")
+            DownloadAllButton(songs: playlist.songs, title: "Download playlist")
+        }
+        Button(role: .destructive) { confirmDelete = true } label: {
+            Label("Delete playlist", systemImage: "trash")
+        }
+    }
+
+    private func simplePage(_ playlist: Playlist) -> some View {
+        SimpleListPage(title: playlist.name, art: playlist.songs.first?.artworkLarge, songs: playlist.songs,
+                       empty: "Add songs from any song's ••• menu → Add to playlist.") {
+            if !playlist.songs.isEmpty {
+                Button { sorting = true } label: { Label("Move or remove songs", systemImage: "arrow.up.arrow.down") }
+            }
+            menuItems(playlist)
+        }
+    }
+
+    /// drag a song to move it, or take it out with the red button
+    private func sorter(_ playlist: Playlist) -> some View {
+        List {
+            ForEach(playlist.songs) { song in
+                SongRow(song: song, swipe: false) {}
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+            }
+            .onDelete { library.removeSongs(at: $0, from: id) }
+            .onMove { library.moveSongs(in: id, from: $0, to: $1) }
+        }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .environment(\.editMode, .constant(.active))
+        .barRoom(20)
+        .paper(.pages)
+        .navigationTitle(playlist.name)
+        .navigationBarBackButtonHidden()
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("Done") { sorting = false }.font(.inter(.body, .semibold))
+            }
         }
     }
 }

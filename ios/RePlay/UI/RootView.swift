@@ -50,15 +50,18 @@ struct RootView: View {
     private var tabs: some View {
         TabView(selection: $tab) {
             HomeView(tab: $tab)
+                .environment(\.underBars, true)
                 .bottomBarSpace()
                 .tag(AppTab.home)
             SearchView()
+                .environment(\.underBars, true)
                 .bottomBarSpace()
                 .tag(AppTab.search)
             LibraryView()
+                .environment(\.underBars, true)
                 .bottomBarSpace()
                 .tag(AppTab.library)
-            FriendsView()
+            friendsTab
                 .bottomBarSpace()
                 .tag(AppTab.friends)
             NavigationStack { ProfileView() }
@@ -96,9 +99,18 @@ struct RootView: View {
         }
     }
 
+    @ViewBuilder
+    private var friendsTab: some View {
+        #if DEBUG && targetEnvironment(simulator)
+        if ShotPlan.on { ShotListPage().environment(\.underBars, true) } else { FriendsView() }
+        #else
+        FriendsView()
+        #endif
+    }
+
     /// the Simple look's tabs and mini player
     private var dockedBar: some View {
-        SimpleBars(tab: $tab, friendsBadge: social.pendingIncoming.count)
+        SimpleBars(tab: $tab)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
             // a keyboard covers it instead of pushing it up the page
             .ignoresSafeArea(.keyboard, edges: .bottom)
@@ -143,6 +155,11 @@ struct RootView: View {
                 .darkSheet()
         }
         .onChange(of: tab) { BarShrink.shared.grow() }
+        .onChange(of: TabDoor.shared.wanted) { _, wanted in
+            guard let wanted else { return }
+            tab = wanted
+            TabDoor.shared.wanted = nil
+        }
         .onChange(of: player.current == nil) { BarShrink.shared.grow() }
         .background {
             Color.clear.fullScreenCover(isPresented: guessing) {
@@ -211,6 +228,7 @@ struct RootView: View {
     private func applyLaunchOptions() {
         let options = UserDefaults.standard
         #if DEBUG && targetEnvironment(simulator)
+        ShotPlan.fill()
         // Home photographed with a song on: the bar folded, as if you'd scrolled
         if options.string(forKey: "rpTab") == "home", options.string(forKey: "rpPlaySearch") == nil {
             Task {
@@ -439,9 +457,15 @@ struct TiltSheen<S: InsettableShape>: View {
 /// A plain tap picks the tab under your finger.
 struct MochyTabBar: View {
     @Binding var tab: AppTab
-    var friendsBadge = 0
+    var friendsBadge: Int
     /// folded into one round button showing the tab you're on; a tap opens it again
-    var small = false
+    var small: Bool
+    /// which tabs are on it, how tall it is, its icons' colour and how clear the ones you're not on are: the Simple
+    /// look has a small one with three
+    let tabs: [AppTab]
+    let height: CGFloat
+    let ink: Color
+    let quiet: Double
 
     static let smallSize: CGFloat = 54
 
@@ -456,7 +480,16 @@ struct MochyTabBar: View {
     /// a song being carried over the Library tab
     @State private var dropOver = false
 
-    private let tabs = AppTab.allCases
+    init(tab: Binding<AppTab>, friendsBadge: Int = 0, small: Bool = false, tabs: [AppTab] = AppTab.allCases,
+         height: CGFloat = 64, ink: Color = .white, quiet: Double = 0.7) {
+        _tab = tab
+        self.friendsBadge = friendsBadge
+        self.small = small
+        self.tabs = tabs
+        self.height = height
+        self.ink = ink
+        self.quiet = quiet
+    }
 
     /// a finger on the bar: whether it has started dragging, and the tab it was last over (for the tick you feel)
     private struct Touch {
@@ -472,7 +505,7 @@ struct MochyTabBar: View {
             if small { roundButton }
         }
         .frame(minWidth: 0, maxWidth: small ? Self.smallSize : .infinity)
-        .frame(height: small ? Self.smallSize : 64)
+        .frame(height: small ? Self.smallSize : height)
         .mochyGlass(Capsule())
         .onAppear { pill.snap(to: Double(index(of: tab))) }
         .onChange(of: tab) { _, now in
@@ -526,7 +559,7 @@ struct MochyTabBar: View {
             }
         }
         .padding(.horizontal, NavPill.rowPadding)
-        .frame(height: 64)
+        .frame(height: height)
         .background {
             TimelineView(.animation(minimumInterval: nil, paused: !moving)) { context in
                 pillShape(at: moving ? context.date : .distantFuture)
@@ -552,7 +585,7 @@ struct MochyTabBar: View {
             .resizable()
             .scaledToFit()
             .frame(width: item.iconSize, height: item.iconSize)
-            .foregroundStyle(Color.white.opacity(lit ? 1 : 0.7))
+            .foregroundStyle(ink.opacity(lit ? 1 : quiet))
             .overlay(alignment: .topTrailing) {
                 if item == .friends && friendsBadge > 0 {
                     Circle().fill(Color.white).frame(width: 8, height: 8).offset(x: 5, y: -3)
@@ -611,10 +644,11 @@ struct MochyTabBar: View {
         let right = NavPill.rowPadding + (max(start, end) + 1) * slot - 2 + grow
         return Capsule()
             .fill(Color.white.opacity(0.12 * (1 + 0.7 * lift)))
-            .frame(width: max(right - left, 0), height: 48 + grow * 2)
+            .frame(width: max(right - left, 0), height: (height < 60 ? height - 8 : 48) + grow * 2)
             .offset(x: left)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-            .opacity(barWidth > 0 ? 1 : 0)
+            // on a page that isn't one of these tabs (Friends, in the Simple look) nothing is lit
+            .opacity(barWidth > 0 && tabs.contains(tab) ? 1 : 0)
     }
 
     private var drag: some Gesture {
@@ -956,3 +990,23 @@ struct ToastView: View {
         .animation(.spring(response: 0.42, dampingFraction: 0.78), value: toaster.current)
     }
 }
+
+#if DEBUG && targetEnvironment(simulator)
+/// for the build's screenshots: the first playlist on YouTube's home page, opened
+private struct ShotListPage: View {
+    @State private var list: MusicList?
+
+    var body: some View {
+        NavigationStack {
+            if let list { MusicListView(list: list).darkPage() }
+        }
+        .task {
+            let shelves = (try? await YouTube.shared.home()) ?? []
+            list = shelves.flatMap(\.items).lazy.compactMap { (item: ShelfItem) -> MusicList? in
+                if case .list(let list) = item { return list }
+                return nil
+            }.first
+        }
+    }
+}
+#endif
