@@ -1,9 +1,9 @@
-Update 15.1: Simple style
+Update 15.2: Bring your playlists
 
-- Re:Play now has two styles. Re:Play is the big, moving, glassy one you know. Simple is plain, flat and quick to read.
-- Fresh installs get to pick: one phone splits into two, and you step into the one you like.
-- Already using the app? Nothing changes for you. Switch in Settings, App style.
-- Mix it how you want: Home, the player, the tabs and mini player, Search, the Library, and album and playlist pages each have their own switch. So does Fewer effects, for slower phones.
-- Going back to Re:Play brings back what you had picked before.
+- Moving over from another app? Right after you pick your style, Re:Play now asks where your playlists are and brings them with you.
+- Sign in to Spotify, Apple Music, Tidal or YouTube Music and tick what you want, or just paste a playlist link. No sign-in needed for a link.
+- Got a .csv or an old Re:Play backup? Those are on the same page.
+- One less question on the way in, and Skip for now is always there.
+- Already set up? Importing lives in Library, Playlists, same as before.
 
-All of this sits on Mochy Music, the open source app realidkroo made and Re:Play grew out of: github.com/realidkroo/mochy-music
+Credit where it's due: Mochy Music by realidkroo is the foundation under every Re:Play update. Find it at github.com/realidkroo/mochy-music

@@ -26,4 +26,9 @@
     <string name="look_pick_subtitle">You can change it any time in Settings.</string>
     <string name="look_pick_hint">Tap the one you like</string>
     <string name="look_pick_use">Use %1$s</string>
+    <string name="bring_title">Bring your playlists</string>
+    <string name="bring_subtitle">Pick the app they\'re in and they come with you.</string>
+    <string name="bring_skip">Skip for now</string>
+    <string name="bring_backup">Used Re:Play before?</string>
+    <string name="bring_backup_note">Bring back everything from a backup</string>
 </resources>

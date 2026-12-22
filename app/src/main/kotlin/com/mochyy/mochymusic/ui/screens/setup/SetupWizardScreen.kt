@@ -66,7 +66,7 @@ import com.mochyy.mochymusic.ui.screens.setup.onboarding.CurtainTravel
 import com.mochyy.mochymusic.ui.screens.setup.onboarding.DoneStep
 import com.mochyy.mochymusic.ui.screens.setup.onboarding.EssentialsPage
 import com.mochyy.mochymusic.ui.screens.setup.onboarding.HelloCardStep
-import com.mochyy.mochymusic.ui.screens.setup.onboarding.ImportAskPage
+import com.mochyy.mochymusic.ui.screens.setup.onboarding.LinkImportPage
 import com.mochyy.mochymusic.ui.screens.setup.onboarding.ModulePackPage
 import com.mochyy.mochymusic.ui.screens.setup.onboarding.Onb
 import com.mochyy.mochymusic.ui.screens.setup.onboarding.OnboardingBrowserSheet
@@ -82,12 +82,15 @@ import com.mochyy.mochymusic.ui.screens.setup.onboarding.WhatToSyncPage
 import com.mochyy.mochymusic.ui.screens.setup.onboarding.WipeCurtain
 import com.mochyy.mochymusic.ui.screens.setup.onboarding.rememberOnboardingCloud
 import com.mochyy.mochymusic.ui.theme.RoundedCornerShape
+import com.mochyy.mochymusic.ui.component.TopToaster
 import com.mochyy.mochymusic.ui.screens.look.LookStep
 import com.mochyy.mochymusic.ui.utils.AppMotion
 import com.mochyy.mochymusic.ui.utils.HighRefreshWhile
 import com.mochyy.mochymusic.utils.rememberPreference
 import com.mochyy.mochymusic.viewmodels.EssentialsViewModel
+import com.mochyy.mochymusic.viewmodels.ImportSyncViewModel
 import com.mochyy.mochymusic.viewmodels.OnboardingViewModel
+import com.mochyy.mochymusic.viewmodels.PendingImport
 import com.mochyy.mochymusic.viewmodels.TransferStep
 import com.mochyy.mochymusic.viewmodels.TransferViewModel
 import com.mochyy.mochymusic.viewmodels.YouTubeSyncChoices
@@ -99,7 +102,7 @@ import kotlinx.coroutines.launch
 
 private enum class Step {
     Welcome, Terms, Look, BeforeThat,
-    ImportAsk, Providers, ProviderSetup, WhatToSync, SyncOptions,
+    Providers, Link, ProviderSetup, WhatToSync, SyncOptions,
     WelcomeBack, Restoring,
     Profile, Hello, BlurWarning,
     ModulePack, Essentials, TutorialEditor, TutorialGestures, TutorialMenu,
@@ -117,7 +120,7 @@ private val CurtainEasing = CubicBezierEasing(0.37f, 0f, 0.63f, 1f)
 private val ZipTypes = arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")
 private val CsvTypes = arrayOf("text/*", "application/csv", "application/vnd.ms-excel", "application/octet-stream")
 
-/** the onboarding flow: welcome, terms, new or returning, import or restore, profile card, hello, warnings, an essential pack, the tutorial, done */
+/** the onboarding flow: welcome, terms, the app's style, import or restore, profile card, hello, warnings, an essential pack, the tutorial, done */
 @Composable
 fun SetupWizardScreen(
     onComplete: (String, Uri?) -> Unit,
@@ -269,6 +272,12 @@ fun SetupWizardScreen(
     val readyImport by readyFlow.collectAsState()
     var syncChoices by remember { mutableStateOf(YouTubeSyncChoices()) }
 
+    // a pasted playlist link, read the way the library's own import reads it
+    val linkVm: ImportSyncViewModel = hiltViewModel()
+    val linkPending by linkVm.pending.collectAsState()
+    var link by remember { mutableStateOf("") }
+    val stillRunning = stringResource(R.string.lib_import_still_running)
+
     // ---- the browser sheet ----
     val browserPresence = remember { Animatable(0f) }
     var browserShown by remember { mutableStateOf(false) }
@@ -299,6 +308,7 @@ fun SetupWizardScreen(
             closeBrowser()
             vm.closeProvider()
         }
+        if (leaving == Step.Link) linkVm.dismissPending()
     }
 
     // ---- the wipe from the welcome to the terms ----
@@ -459,30 +469,26 @@ fun SetupWizardScreen(
                                 onPicked = { simple ->
                                     scope.launch {
                                         com.mochyy.mochymusic.ui.utils.AppLook.setAll(context, simple)
-                                        go(Step.BeforeThat)
+                                        importError = null
+                                        go(Step.Providers)
                                     }
                                 },
                             )
 
                             Step.BeforeThat -> BeforeThatPage(
-                                onNew = { go(Step.ImportAsk) },
+                                onNew = {
+                                    importError = null
+                                    go(Step.Providers)
+                                },
                                 onReturning = {
                                     importError = null
                                     go(Step.WelcomeBack)
                                 },
                             )
 
-                            Step.ImportAsk -> ImportAskPage(
-                                onYes = {
-                                    importError = null
-                                    go(Step.Providers)
-                                },
-                                onSkip = { go(Step.Profile) },
-                            )
-
                             Step.Providers -> ProviderListPage(
-                                title = stringResource(R.string.onb_import_title),
-                                subtitle = stringResource(R.string.onb_import_music_subtitle),
+                                title = stringResource(R.string.bring_title),
+                                subtitle = stringResource(R.string.bring_subtitle),
                                 onPick = { service ->
                                     vm.startProvider(service)
                                     go(Step.ProviderSetup)
@@ -491,7 +497,32 @@ fun SetupWizardScreen(
                                     importError = null
                                     csvPicker.launch(CsvTypes)
                                 },
+                                onPasteLink = { go(Step.Link) },
+                                // the tv was already asked about an old backup on the page before this one
+                                onBackup = if (onTv) null else {
+                                    {
+                                        importError = null
+                                        go(Step.WelcomeBack)
+                                    }
+                                },
                                 error = importError,
+                                onBack = ::back,
+                                onSkip = { go(Step.Profile) },
+                            )
+
+                            Step.Link -> LinkImportPage(
+                                link = link,
+                                onLinkChange = { changed ->
+                                    link = changed
+                                    // a new link makes the old preview stale
+                                    if (linkPending !is PendingImport.Idle) linkVm.dismissPending()
+                                },
+                                pending = linkPending,
+                                onRead = { linkVm.loadLink(link.trim()) },
+                                onImport = { parsed ->
+                                    if (!linkVm.startImport(parsed, mirrorToYouTube = false)) TopToaster.show(stillRunning, iconRes = R.drawable.library_music)
+                                    go(Step.Profile)
+                                },
                                 onBack = ::back,
                             )
 

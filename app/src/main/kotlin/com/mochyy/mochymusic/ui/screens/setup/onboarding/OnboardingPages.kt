@@ -65,21 +65,6 @@ import com.mochyy.mochymusic.ui.theme.RoundedCornerShape
 import com.mochyy.mochymusic.viewmodels.TransferStep
 import com.mochyy.mochymusic.viewmodels.YouTubeSyncChoices
 
-// ---- 1. import? ----
-
-@Composable
-internal fun ImportAskPage(onYes: () -> Unit, onSkip: () -> Unit) {
-    OnboardingPage(
-        badge = { PageBadge(painterResource(R.drawable.download)) },
-        title = stringResource(R.string.onb_import_title),
-        subtitle = stringResource(R.string.onb_import_ask_subtitle),
-        footer = {
-            OnbButton(stringResource(R.string.onb_yes), onClick = onYes)
-            OnbButton(stringResource(R.string.onb_skip), onClick = onSkip, style = OnbButtonStyle.Secondary)
-        },
-    )
-}
-
 // ---- 2b. bringing previous data over ----
 
 @Composable
@@ -122,13 +107,18 @@ internal fun RestoringPage(step: TransferStep, manifest: TransferManifest?) {
 
 // ---- 3. provider ----
 
-/** onPasteLink adds the "or import from a playlist link" choice under the providers, onCsv the "import from .csv" one */
+/**
+ * onPasteLink adds the "or import from a playlist link" choice under the providers, onCsv the "import from .csv" one, onBackup
+ * the way in for a whole backup. With onSkip the page is a step of setup, and its button moves on instead of going back
+ */
 @Composable
 internal fun ProviderListPage(
     onPick: (AccountService) -> Unit,
     onBack: () -> Unit,
     onPasteLink: (() -> Unit)? = null,
     onCsv: (() -> Unit)? = null,
+    onBackup: (() -> Unit)? = null,
+    onSkip: (() -> Unit)? = null,
     title: String = stringResource(R.string.onb_select_provider),
     subtitle: String? = null,
     error: String? = null,
@@ -137,7 +127,9 @@ internal fun ProviderListPage(
         badge = { PageBadge(painterResource(R.drawable.library_music)) },
         title = title,
         subtitle = subtitle,
-        footer = { OnbButton(stringResource(R.string.onb_go_back), onClick = onBack, style = OnbButtonStyle.Secondary) },
+        footer = {
+            OnbButton(stringResource(if (onSkip != null) R.string.bring_skip else R.string.onb_go_back), onClick = onSkip ?: onBack, style = OnbButtonStyle.Secondary)
+        },
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             listOf(
@@ -191,6 +183,21 @@ internal fun ProviderListPage(
                         )
                         Spacer(Modifier.width(14.dp))
                         Text(stringResource(R.string.onb_import_csv_title), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    }
+                }
+            }
+            if (onBackup != null) {
+                OnbCard(modifier = Modifier.fillMaxWidth(), onClick = onBackup, shape = RoundedCornerShape(20.dp)) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        PageBadge(painterResource(R.drawable.history))
+                        Spacer(Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(stringResource(R.string.bring_backup), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                            Text(stringResource(R.string.bring_backup_note), color = Onb.Muted, fontSize = 12.sp, maxLines = 2)
+                        }
                     }
                 }
             }
