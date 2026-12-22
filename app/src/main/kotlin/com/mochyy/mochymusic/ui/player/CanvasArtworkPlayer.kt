@@ -165,6 +165,8 @@ fun CanvasArtworkPlayer(
     onFrameColors: ((List<androidx.compose.ui.graphics.Color>) -> Unit)? = null,
     // told the short side of the picture playing, and 0 once it's gone, so the player's menu can say what it shows
     onPlayingSize: ((Int) -> Unit)? = null,
+    // told the video's width over its height once it's known, for a player that lays a tall one out differently
+    onAspectRatio: ((Float) -> Unit)? = null,
     // shows the whole picture with room round it instead of zooming past the box, for a module's cover that isn't the video's shape
     fit: Boolean = false,
     // the light version even with the sharpest one picked, for a wide band where a 4k loop would keep stopping to load
@@ -184,6 +186,7 @@ fun CanvasArtworkPlayer(
     var playingSide by remember(initial) { mutableIntStateOf(0) }
     val currentOnReadyChange by rememberUpdatedState(onReadyChange)
     val currentOnPlayingSize by rememberUpdatedState(onPlayingSize)
+    val currentOnAspectRatio by rememberUpdatedState(onAspectRatio)
     val currentSampleActive by rememberUpdatedState(sampleActive)
     // data saver keeps covers on the light version even with the sharpest one picked
     val bestQuality = rememberPreference(CanvasBestQualityKey, defaultValue = true).value && !rememberDataSaverActive() && !light
@@ -270,6 +273,7 @@ fun CanvasArtworkPlayer(
                         aspectRatioFrameLayout.post {
                             aspectRatioFrameLayout.setAspectRatio(videoSize.width.toFloat() / videoSize.height)
                             playingSide = minOf(videoSize.width, videoSize.height)
+                            currentOnAspectRatio?.invoke(videoSize.width.toFloat() / videoSize.height)
                         }
                     }
                 }

@@ -800,7 +800,7 @@ class MainActivity : ComponentActivity() {
                 // a look can bring its own pill, slimmer or wider than mochy's, and everything that leaves room for the mini player follows it
                 val moduleMiniPill = com.mochyy.mochymusic.modules.skin.ActiveSkin.mini?.skin?.miniPill
                 val chromeScrollCollapse = remember { com.mochyy.mochymusic.ui.component.ChromeScrollCollapseState() }
-                // the simple look's bars: the tabs docked along the bottom and a flat mini player on top of them, unless a look brought its own
+                // the simple look's bars: named tabs in a glass capsule with search beside it and a mini player over them, unless a look brought its own
                 val (simpleBarsOn) = rememberPreference(com.mochyy.mochymusic.constants.SimpleBarsKey, defaultValue = false)
                 val simpleBars = simpleBarsOn && wideBar == null && com.mochyy.mochymusic.modules.skin.ActiveSkin.bar == null &&
                     com.mochyy.mochymusic.modules.skin.ActiveSkin.mini == null
@@ -1403,6 +1403,8 @@ class MainActivity : ComponentActivity() {
                                                     onItemClick = onNavItemClick,
                                                     onSearchDoubleTap = onSearchDoubleTap,
                                                     modifier = barMotion.fillMaxWidth(),
+                                                    pureBlack = pureBlack,
+                                                    obscured = chromeObscured,
                                                 ) else AppNavigationBar(
                                                     navigationItems = navigationItems,
                                                     currentRoute = currentRoute,

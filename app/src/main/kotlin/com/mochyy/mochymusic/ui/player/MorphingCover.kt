@@ -567,8 +567,8 @@ fun MorphingCover(
     val endpoints = remember(maxWidth, maxHeight, statusBarTop, coverStyle, pillFrame) {
         val miniHeight = pillFrame.height
         val miniArtHeight = 48.dp * miniScale
-        // 8dp in from the pill's edge like its top and bottom, so the cover lines up with the nav bar's frist tab highlight
-        val miniArtX = pillFrame.start + 8.dp
+        // 8dp in from the pill's edge like its top and bottom, so the cover lines up with the nav bar's frist tab highlight, or further in for a rounder pill
+        val miniArtX = pillFrame.start + pillFrame.artInset
         val miniArtY = (miniHeight - miniArtHeight) / 2
 
         val miniPlaySize = 36.dp * miniScale
@@ -2133,8 +2133,7 @@ private fun SheetPillGlass(
     val (blurOff) = com.mochyy.mochymusic.utils.rememberPreference(com.mochyy.mochymusic.constants.DisableBlurKey, defaultValue = false)
     val liquidDrawn = liquidChrome && !blurOff && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU &&
         !com.mochyy.mochymusic.ui.theme.LookTheme.noBlur
-    val plain = pillFrame.plain
-    val fixedFrost = glassBlur && !merged && !plain && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S &&
+    val fixedFrost = glassBlur && !merged && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S &&
         com.mochyy.mochymusic.ui.component.rememberChromeModuleGlass() == null
     val covered = remember { derivedStateOf { currentProgress() >= BackdropSolidAt } }
     val surfaceExtent = remember(fixedFrost) {
@@ -2177,13 +2176,7 @@ private fun SheetPillGlass(
                 else Modifier
             ),
     ) {
-        if (plain) {
-            // the simple look's mini player: the playing cover's colour, flat
-            val tone by androidx.compose.animation.animateColorAsState(
-                com.mochyy.mochymusic.ui.player.styles.rememberStyleTones().remaining, tween(400), label = "plainMini",
-            )
-            Box(Modifier.fillMaxSize().drawBehind { drawRect(tone) })
-        } else FrostedChromeGlass(
+        FrostedChromeGlass(
             state = glassState,
             pureBlack = pureBlack,
             accentWash = accentWash,

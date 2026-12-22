@@ -2,16 +2,24 @@
 
 package com.mochyy.mochymusic.ui.player.styles
 
+import android.util.LruCache
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -27,11 +35,15 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -54,13 +66,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.media3.common.Player
 import coil3.compose.AsyncImage
+import com.mochyy.mochymusic.LocalAppContentObscured
 import com.mochyy.mochymusic.LocalPlayerConnection
 import com.mochyy.mochymusic.R
+import com.mochyy.mochymusic.constants.CanvasThumbnailAnimationKey
 import com.mochyy.mochymusic.modules.skin.SheetKind
 import com.mochyy.mochymusic.ui.component.HapticCue
 import com.mochyy.mochymusic.ui.component.LocalMochyHaptics
 import com.mochyy.mochymusic.ui.component.RemoteFocus
 import com.mochyy.mochymusic.ui.component.pressBounce
+import com.mochyy.mochymusic.ui.player.CanvasArtworkPlayer
 import com.mochyy.mochymusic.ui.player.CarouselPictures
 import com.mochyy.mochymusic.ui.player.PlayerProgressSlider
 import com.mochyy.mochymusic.ui.player.SongCarousel
@@ -69,16 +84,110 @@ import com.mochyy.mochymusic.ui.player.flagship.AnimatedSkipGlyph
 import com.mochyy.mochymusic.ui.player.flagship.SkipCycleState
 import com.mochyy.mochymusic.ui.theme.CircleShape
 import com.mochyy.mochymusic.ui.theme.RoundedCornerShape
+import com.mochyy.mochymusic.utils.rememberDataSaverActive
+import com.mochyy.mochymusic.utils.rememberPreference
+import kotlin.math.abs
 import kotlinx.coroutines.launch
 
 // ---- Simple ------------------------------------------------------------------------------
 //
-// the player with nothing moving behind it: one plain colour from the cover sinking to near black, a square cover,
-// the title with its heart, the seek bar, the five usual buttons, and a last row for lyrics, devices, share and the queue
+// a plain player: one colour from the cover sinking to near black, a square cover, the title with its heart, the seek bar,
+// the five usual buttons, and a last row for lyrics, devices, share and the queue. a song's animated cover plays too: a tall
+// one fills the page with the still cover small beside the title, any other plays in the cover's place
 
 private val Side = 24.dp
 private val PlainBottom = Color(0xFF121212)
 private val CoverShape = RoundedCornerShape(8.dp)
+private val SmallCover = 48.dp
+
+// a video narrower than this is made for a whole phone screen, not for a square
+private const val TallRatio = 0.7f
+private const val CanvasFadeMs = 400
+
+// the shape of each canvas seen this run, so one played before opens in the right place at once
+private val knownTall = LruCache<String, Boolean>(64)
+
+/** the playing song's animated cover: where it goes and how far it has faded in, 0 until its first frame is up */
+private class SimpleCanvas(val url: String, private val mediaId: String) {
+    // spotify's canvases are always tall, the others say so once their first frame is in
+    var tall by mutableStateOf(knownTall[url] ?: url.contains("canvaz", ignoreCase = true))
+        private set
+    var ready by mutableStateOf(false)
+    val fade = Animatable(0f)
+
+    fun shaped(ratio: Float) {
+        tall = ratio < TallRatio
+        knownTall.put(url, tall)
+    }
+
+    /** how much of it shows while a finger drags its song away */
+    fun shown(carousel: SongCarousel?): Float {
+        if (carousel == null) return fade.value
+        val offset = carousel.offsetOfSong(mediaId) ?: return 0f
+        return fade.value * (1f - abs(offset)).coerceIn(0f, 1f)
+    }
+
+    fun offset(carousel: SongCarousel?): Float? = if (carousel == null) 0f else carousel.offsetOfSong(mediaId)
+}
+
+// null while the player can't be seen, so nothing decodes under the mini player or the lyrics, and while animated covers are off
+@Composable
+private fun rememberSimpleCanvas(preview: Boolean): SimpleCanvas? {
+    val showing = rememberStyleShowing()
+    val obscured = LocalAppContentObscured.current
+    val seen by remember(showing, obscured) { derivedStateOf { showing() && !obscured.value } }
+    val connection = LocalPlayerConnection.current
+    if (preview || !seen || connection == null) return null
+    val track by connection.uiState.trackInfo.collectAsState()
+    val metadata by connection.mediaMetadata.collectAsState()
+    val animatedCovers by rememberPreference(CanvasThumbnailAnimationKey, defaultValue = true)
+    val found = rememberAnimatedCover(
+        mediaId = track.mediaId,
+        title = track.title,
+        artist = track.artist,
+        durationSec = metadata?.takeIf { it.id == track.mediaId }?.duration?.takeIf { it > 0 },
+        enabled = animatedCovers && !rememberDataSaverActive(),
+    )
+    val url = found.url ?: return null
+    val canvas = remember(url, track.mediaId) { SimpleCanvas(url, track.mediaId) }
+    LaunchedEffect(canvas, canvas.ready) { canvas.fade.animateTo(if (canvas.ready) 1f else 0f, tween(CanvasFadeMs)) }
+    return canvas
+}
+
+@Composable
+private fun CanvasVideo(canvas: SimpleCanvas, modifier: Modifier) {
+    key(canvas) {
+        CanvasArtworkPlayer(
+            primaryUrl = canvas.url,
+            fallbackUrl = null,
+            isPlaying = true,
+            onReadyChange = { canvas.ready = it },
+            onAspectRatio = canvas::shaped,
+            modifier = modifier,
+        )
+    }
+}
+
+// the whole page, dark enough at the top and behind the buttons for white words on any video
+@Composable
+private fun BoxScope.PageCanvas(canvas: SimpleCanvas, carousel: SongCarousel?) {
+    Box(Modifier.matchParentSize().graphicsLayer { alpha = canvas.shown(carousel) }) {
+        CanvasVideo(canvas, Modifier.fillMaxSize())
+        Box(
+            Modifier.fillMaxSize().drawBehind {
+                drawRect(
+                    Brush.verticalGradient(
+                        0f to Color.Black.copy(alpha = 0.5f),
+                        0.2f to Color.Black.copy(alpha = 0.08f),
+                        0.5f to Color.Black.copy(alpha = 0.12f),
+                        0.82f to Color.Black.copy(alpha = 0.78f),
+                        1f to Color.Black.copy(alpha = 0.86f),
+                    ),
+                )
+            },
+        )
+    }
+}
 
 @Composable
 internal fun SimplePlayerStyle(actions: StyleActions, modifier: Modifier, preview: Boolean) {
@@ -89,6 +198,7 @@ internal fun SimplePlayerStyle(actions: StyleActions, modifier: Modifier, previe
     val showing = rememberStyleShowing()
     val shown by remember(showing) { derivedStateOf { showing() } }
     val top by animateColorAsState(tones.remaining, tween(500), label = "simplePlayerTop")
+    val canvas = rememberSimpleCanvas(preview)
 
     StyleFrame(
         preview = preview,
@@ -102,6 +212,11 @@ internal fun SimplePlayerStyle(actions: StyleActions, modifier: Modifier, previe
             )
         },
     ) { landscape, menuOpen, setMenuOpen ->
+        // a page on its side has no room for a tall video, so there it plays in the cover, cut square
+        val pageCanvas = canvas?.takeIf { it.tall && !landscape }
+        val coverCanvas = canvas.takeIf { pageCanvas == null }
+        val overVideo = pageCanvas?.ready == true
+        if (pageCanvas != null) PageCanvas(pageCanvas, carousel)
         val insets = styleInsets(landscape)
         val button = 40.dp
         val headerTop = insets.top + if (landscape) 10.dp else 18.dp
@@ -113,13 +228,13 @@ internal fun SimplePlayerStyle(actions: StyleActions, modifier: Modifier, previe
                     .padding(start = insets.start + Side, end = insets.end + Side, top = headerTop, bottom = insets.bottom + 14.dp),
             ) {
                 Box(Modifier.fillMaxHeight(), contentAlignment = Alignment.Center) {
-                    Cover(carousel, track, Modifier.fillMaxHeight(0.92f).aspectRatio(1f))
+                    Cover(carousel, track, coverCanvas, Modifier.fillMaxHeight(0.92f).aspectRatio(1f))
                 }
                 Spacer(Modifier.width(32.dp))
                 Column(Modifier.weight(1f)) {
                     Spacer(Modifier.height(button))
                     Spacer(Modifier.weight(1f))
-                    TitleRow(carousel, track, tones, r, preview, Modifier)
+                    TitleRow(carousel, track, tones, r, preview, smallCover = false, Modifier)
                     Controls(preview, shown, r, tones, actions, side = 0.dp)
                     Spacer(Modifier.weight(1f))
                 }
@@ -135,9 +250,12 @@ internal fun SimplePlayerStyle(actions: StyleActions, modifier: Modifier, previe
                     modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = Side, vertical = 16.dp),
                 ) {
                     // as wide as the page, unless a short screen leaves less room than that
-                    Cover(carousel, track, Modifier.size(minOf(maxWidth, maxHeight, 520.dp)))
+                    Cover(
+                        carousel, track, coverCanvas,
+                        Modifier.size(minOf(maxWidth, maxHeight, 520.dp)).graphicsLayer { alpha = 1f - (pageCanvas?.shown(carousel) ?: 0f) },
+                    )
                 }
-                TitleRow(carousel, track, tones, r, preview, Modifier.padding(horizontal = Side))
+                TitleRow(carousel, track, tones, r, preview, smallCover = overVideo, Modifier.padding(horizontal = Side))
                 Controls(preview, shown, r, tones, actions, side = Side)
             }
         }
@@ -177,26 +295,45 @@ internal fun SimplePlayerStyle(actions: StyleActions, modifier: Modifier, previe
 }
 
 @Composable
-private fun Cover(carousel: SongCarousel?, track: StyleTrack, modifier: Modifier) {
-    CarouselPictures(
-        carousel = carousel,
-        fallbackUrl = track.artwork,
-        modifier = modifier,
-        parallax = 0f,
-        cardShape = { CoverShape },
-        cardGap = Side,
-    ) { url, pictureModifier ->
-        // still a square of its own while the cover loads, or when the song has none
-        Box(pictureModifier.clip(CoverShape).background(Color.White.copy(alpha = 0.08f)), contentAlignment = Alignment.Center) {
-            Icon(painterResource(R.drawable.music_note), null, tint = Color.White.copy(alpha = 0.3f), modifier = Modifier.fillMaxSize(0.28f))
-            if (url != null) AsyncImage(url, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-        }
+private fun Cover(carousel: SongCarousel?, track: StyleTrack, canvas: SimpleCanvas?, modifier: Modifier) {
+    Box(modifier) {
+        CarouselPictures(
+            carousel = carousel,
+            fallbackUrl = track.artwork,
+            modifier = Modifier.fillMaxSize(),
+            parallax = 0f,
+            cardShape = { CoverShape },
+            cardGap = Side,
+        ) { url, pictureModifier -> Still(url, pictureModifier) }
+        // the animated cover lies over its own song's still one and slides along with it
+        if (canvas != null) CanvasVideo(
+            canvas,
+            Modifier.fillMaxSize().graphicsLayer {
+                val offset = canvas.offset(carousel)
+                alpha = if (offset == null || abs(offset) >= 1f) 0f else canvas.fade.value
+                translationX = (offset ?: 0f) * (size.width + Side.toPx())
+                shape = CoverShape
+                clip = true
+            },
+        )
+    }
+}
+
+// still a square of its own while the cover loads, or when the song has none
+@Composable
+private fun Still(url: String?, modifier: Modifier) {
+    Box(modifier.clip(CoverShape).background(Color.White.copy(alpha = 0.08f)), contentAlignment = Alignment.Center) {
+        Icon(painterResource(R.drawable.music_note), null, tint = Color.White.copy(alpha = 0.3f), modifier = Modifier.fillMaxSize(0.28f))
+        if (url != null) AsyncImage(url, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
     }
 }
 
 @Composable
-private fun TitleRow(carousel: SongCarousel?, track: StyleTrack, tones: StyleTones, r: Responsive, preview: Boolean, modifier: Modifier) {
+private fun TitleRow(carousel: SongCarousel?, track: StyleTrack, tones: StyleTones, r: Responsive, preview: Boolean, smallCover: Boolean, modifier: Modifier) {
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        AnimatedVisibility(smallCover, enter = fadeIn(tween(CanvasFadeMs)) + expandHorizontally(tween(CanvasFadeMs)), exit = fadeOut(tween(200)) + shrinkHorizontally(tween(200))) {
+            Still(track.artwork, Modifier.padding(end = 12.dp).size(SmallCover))
+        }
         Box(Modifier.weight(1f)) {
             StyleSongs(carousel, track, StyleLyrics(null, emptyList())) { song, slotModifier ->
                 Column(slotModifier.fillMaxWidth()) {
@@ -325,7 +462,7 @@ private fun RoundPress(
     enabled: Boolean,
     filled: Boolean = false,
     onClick: () -> Unit,
-    content: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit,
+    content: @Composable BoxScope.() -> Unit,
 ) {
     val press = remember { MutableInteractionSource() }
     val haptics = LocalMochyHaptics.current

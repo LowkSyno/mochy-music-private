@@ -180,7 +180,7 @@ private class FoldingPillShape(private val frame: MiniPillFrame) : androidx.comp
         layoutDirection: androidx.compose.ui.unit.LayoutDirection,
         density: androidx.compose.ui.unit.Density,
     ): androidx.compose.ui.graphics.Outline {
-        val corner = with(density) { frame.cornerNow(if (LookShapes.square) 0.dp else PillCornerRadius).toPx() }
+        val corner = with(density) { frame.cornerNow(if (LookShapes.square) 0.dp else frame.corner ?: PillCornerRadius).toPx() }
         return androidx.compose.ui.graphics.Outline.Rounded(
             androidx.compose.ui.geometry.RoundRect(0f, 0f, size.width, size.height, androidx.compose.ui.geometry.CornerRadius(corner, corner))
         )
@@ -424,7 +424,7 @@ fun BottomSheet(
             ) {
 
                 // the mini player's faint shadow, a layer of its own placed and tilted like the sheet because the sheet's clip would cut it off, it stays the pill's size
-                if (!pillFrame.merged && !pillFrame.plain && moduleGlass?.shadow != false) PillShadow(state, pillPress, pillFrame)
+                if (!pillFrame.merged && moduleGlass?.shadow != false) PillShadow(state, pillPress, pillFrame)
 
                 Box(
                     modifier = Modifier
@@ -756,7 +756,7 @@ fun BottomSheet(
                         }
                     }
 
-                    if (!pillFrame.merged && !pillFrame.plain && moduleGlass?.outline != false) {
+                    if (!pillFrame.merged && moduleGlass?.outline != false) {
                         PillHairlineOverlay(
                             state = state,
                             pillFrame = pillFrame,
@@ -873,7 +873,7 @@ private fun BoxScope.PillShadow(state: BottomSheetState, pillPress: PillPress, p
                         )
                         layout(constraints.maxWidth, placeable.height) { placeable.place(left, 0) }
                     }
-                    .dropShadow(if (pillFrame.fold == null) PillShape else foldingShape, ChromeShadow)
+                    .dropShadow(if (pillFrame.fold == null && pillFrame.corner == null) PillShape else foldingShape, ChromeShadow)
             )
         }
     }

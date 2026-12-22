@@ -87,6 +87,7 @@ private val Covers = listOf(
 
 private val Bone = Color.White.copy(alpha = 0.9f)
 private val BoneDim = Color.White.copy(alpha = 0.4f)
+private val Glass = Color(0xF23A3A3E)
 
 private fun DrawScope.glow(u: Float, x: Float, y: Float, r: Float, color: Color, alpha: Float) {
     val at = Offset(x * u, y * u)
@@ -181,16 +182,20 @@ private fun DrawScope.simpleHome(u: Float) {
             box(u, 7f + it * 36f, y + 43.5f, 22f, 2f, 1f, BoneDim)
         }
     }
-    drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f)), 146f * u, 164f * u), Offset(0f, 146f * u), Size(size.width, size.height))
-    box(u, 3f, 164f, 94f, 15f, 2.5f, Color(0xFF6B3A2E))
-    cover(u, 5f, 166f, 11f, 1.6f, 3)
-    box(u, 20f, 168.4f, 30f, 2.8f, 1.4f, Bone)
-    box(u, 20f, 173.2f, 18f, 2.2f, 1.1f, BoneDim)
-    drawCircle(Bone, 2.6f * u, Offset(89f * u, 171.5f * u))
-    drawRect(Color.Black, Offset(0f, 181f * u), Size(size.width, size.height))
-    repeat(5) {
-        val x = 13f + it * 18.5f
-        drawCircle(if (it == 0) Bone else BoneDim, 2.5f * u, Offset(x * u, 188f * u))
-        box(u, x - 4f, 193f, 8f, 1.7f, 0.85f, if (it == 0) Bone else BoneDim)
+    drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.7f)), 146f * u, 200f * u), Offset(0f, 146f * u), Size(size.width, size.height))
+    // the mini player's capsule over the tabs', and search in a round one of its own
+    box(u, 5f, 163f, 90f, 14f, 7f, Glass)
+    cover(u, 9f, 165.2f, 9.6f, 2.4f, 3)
+    box(u, 22f, 167f, 28f, 2.6f, 1.3f, Bone)
+    box(u, 22f, 171.4f, 17f, 2.1f, 1.05f, BoneDim)
+    drawCircle(Bone, 2.4f * u, Offset(86f * u, 170f * u))
+    box(u, 5f, 180f, 72f, 15.5f, 7.75f, Glass)
+    box(u, 6f, 181f, 17.5f, 13.5f, 6.75f, Color.White.copy(alpha = 0.16f))
+    repeat(4) {
+        val x = 14.75f + it * 17.5f
+        drawCircle(if (it == 0) Bone else BoneDim, 2.3f * u, Offset(x * u, 185.8f * u))
+        box(u, x - 4f, 190.2f, 8f, 1.6f, 0.8f, if (it == 0) Bone else BoneDim)
     }
+    drawCircle(Glass, 7.75f * u, Offset(87.25f * u, 187.75f * u))
+    drawCircle(BoneDim, 2.8f * u, Offset(86.8f * u, 187.2f * u), style = androidx.compose.ui.graphics.drawscope.Stroke(1.1f * u))
 }
