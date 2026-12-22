@@ -42,6 +42,9 @@
     <string name="edit_home_remove_cd">Remove category</string>
     <string name="edit_home_add_cd">Add category back</string>
     <string name="edit_home_reorder_cd">Drag to reorder</string>
+    <string name="home_whats_hot">What\'s hot</string>
+    <string name="home_your_artists">Your artists</string>
+    <string name="home_quick_tiles">Shuffle, game and song finder</string>
     <string name="home_section_recommendations">Picked for you</string>
     <string name="home_section_discover_feed">Discover feed</string>
     <string name="profiles_edit_cd">Edit profile</string>

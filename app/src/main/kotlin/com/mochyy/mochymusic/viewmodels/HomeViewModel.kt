@@ -71,6 +71,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import java.util.concurrent.ConcurrentHashMap
@@ -96,6 +97,13 @@ data class CommunityPlaylistItem(
     val playlist: PlaylistItem,
     val songs: List<SongItem>
 )
+
+/** minutes this week and the whole of last week, and how many different songs this month */
+data class HomePulseNumbers(val minutes: Int, val lastWeek: Int, val songs: Int)
+
+data class HomeLikes(val count: Int, val covers: List<String>)
+
+enum class HomePull { Idle, Busy, Done, Failed }
 
 @HiltViewModel
 class HomeViewModel @Inject constructor(
@@ -160,6 +168,21 @@ class HomeViewModel @Inject constructor(
 
     val allTimeHits = MutableStateFlow<List<CatalogItem>?>(null)
 
+    /** "What's hot" and "Your artists", worked out from what you play; see [WhatsHotFinder] */
+    val hot = MutableStateFlow<HotShelf?>(null)
+    val findingHot = MutableStateFlow(false)
+
+    /** your numbers under the greeting, and the covers on the "shuffle your likes" tile */
+    val pulse = MutableStateFlow<HomePulseNumbers?>(null)
+    val likes = MutableStateFlow<HomeLikes?>(null)
+
+    /** where the pull to refresh is; see [pullToRefresh] */
+    val pull = MutableStateFlow(HomePull.Idle)
+    @Volatile private var pulled = false
+    @Volatile private var feedLanded = false
+    @Volatile private var feedFailed = false
+    @Volatile private var hotLanded = false
+
     val liveShows = MutableStateFlow<List<HomeVideo>?>(null)
     val musicVideos = MutableStateFlow<List<HomeVideo>?>(null)
 
@@ -219,6 +242,7 @@ class HomeViewModel @Inject constructor(
     }
 
     private val recommender = HomeRecommender(database, ::artistPage)
+    private val hotFinder = WhatsHotFinder(database, ::artistPage)
     private val signals = ListeningSignals(context)
 
     val allLocalItems = MutableStateFlow<List<LocalItem>>(emptyList())
@@ -593,6 +617,49 @@ class HomeViewModel @Inject constructor(
         }
     }
 
+    private suspend fun loadWhatsHot() {
+        val force = pulled
+        findingHot.value = true
+        try {
+            val hideExplicit = context.dataStore.get(HideExplicitKey, false)
+            val hideAi = hidesAi()
+            val old = hot.value ?: homeFeedCache.loadHot()
+            val found = hotFinder.find(old, force) { song ->
+                !(hideExplicit && song.explicit) && !(hideAi && song.isAiMusic())
+            }
+            if (found != null) {
+                hot.value = found
+                homeFeedCache.saveHot(found)
+            } else if (hot.value == null && old != null) {
+                hot.value = old
+            }
+        } finally {
+            findingHot.value = false
+            hotLanded = true
+        }
+    }
+
+    private suspend fun loadPulse() {
+        val today = java.time.LocalDate.now()
+        val monday = today.with(java.time.DayOfWeek.MONDAY).atStartOfDay()
+        val now = java.time.LocalDateTime.now()
+        val week = database.listeningTimeSinceMs(monday)
+        val before = database.listeningTimeBetweenMs(monday.minusWeeks(1), monday)
+        fun millis(at: java.time.LocalDateTime) = at.toInstant(java.time.ZoneOffset.UTC).toEpochMilli()
+        val songs = database.getUniqueSongCountInRange(millis(today.withDayOfMonth(1).atStartOfDay()), millis(now)).first()
+        pulse.value = HomePulseNumbers((week / 60_000).toInt(), (before / 60_000).toInt(), songs)
+        val covers = database.randomLikedSongs(12).mapNotNull { it.thumbnailUrl }.distinct().take(6)
+        likes.value = HomeLikes(database.likedSongsCount().first(), covers)
+    }
+
+    /** your likes in a random order, for the tile on home */
+    fun shuffledLikes(onLoaded: (List<Song>) -> Unit) {
+        viewModelScope.launch {
+            val songs = kotlinx.coroutines.withContext(Dispatchers.IO) { database.randomLikedSongs(500) }
+            onLoaded(songs)
+        }
+    }
+
     // live shows and music videos for you, the videos and live performances shelves off the pages of the artists you've played most this month, dealt out one artist at a time
     private suspend fun loadArtistVideos() {
         // the same switch that keeps video versions out of every other list
@@ -695,6 +762,7 @@ class HomeViewModel @Inject constructor(
             val recentJob = launch(Dispatchers.IO) { loadRecentlyPlayed() }
             val mostJob = launch(Dispatchers.IO) { if (picksOn) loadMostPlayedForHome() else mostPlayedSongsForHome.value = emptyList() }
             val historyJob = launch(Dispatchers.IO) { loadRecentHistory() }
+            launch(Dispatchers.IO) { loadPulse() }
             val forgottenDef = async(Dispatchers.IO) {
                 if (!picksOn) emptyList() else database.forgottenFavorites().first().distinctBy { it.id }
                     .filterVideoSongs(hideVideoSongs).shuffled().take(20)
@@ -963,7 +1031,11 @@ class HomeViewModel @Inject constructor(
                     homePage.value = page.copy(sections = songVersionsOf(filteredSections))
                     homeFeedCache.saveHomePage(homePage.value!!)
                     refreshUserRecommendations()
-                }.onFailure { reportException(it) }
+                    feedLanded = true
+                }.onFailure {
+                    feedFailed = true
+                    reportException(it)
+                }
             }
             launchSafely {
                 CatalogBackend.explore().onSuccess { page ->
@@ -974,6 +1046,7 @@ class HomeViewModel @Inject constructor(
                 }.onFailure { reportException(it) }
             }
             launchSafely { loadAllTimeHits() }
+            launchSafely { loadWhatsHot() }
             launchSafely { loadArtistVideos() }
             launchSafely { loadCategories() }
             if (CatalogBackend.cookie != null) {
@@ -1016,6 +1089,8 @@ class HomeViewModel @Inject constructor(
             }
         }
             .distinctBy { it.id }
+            // pulled down for something new: the same songs in the same order wouldn't be it
+            .let { if (pulled) it.shuffled() else it }
             .take(18)
 
         if (fromHome.isNotEmpty()) {
@@ -1123,6 +1198,7 @@ class HomeViewModel @Inject constructor(
         explorePage.value = null
         accountPlaylists.value = null
         similarRecommendations.value = null
+        hot.value = null
         starterSongs.value = emptyList()
         categoryParts.clear()
 
@@ -1161,6 +1237,7 @@ class HomeViewModel @Inject constructor(
         liveShows.value = null
         musicVideos.value = null
         allTimeHits.value = null
+        hot.value = null
         artistListItems.value = null
         similarRecommendations.value = null
         accountPlaylists.value = null
@@ -1278,6 +1355,7 @@ class HomeViewModel @Inject constructor(
             }
             supervisorScope {
                 launchSafely { getDailyDiscover() }
+                launchSafely { loadWhatsHot() }
                 launchSafely { loadCategories() }
                 launchSafely { loadArtistVideos() }
             }
@@ -1342,6 +1420,37 @@ class HomeViewModel @Inject constructor(
         }
     }
 
+    /**
+     * home pulled down: everything is made again with other songs in it. it counts as done once youtube's feed and What's hot
+     * are in; the slower rows underneath keep landing after that
+     */
+    fun pullToRefresh() {
+        if (pull.value != HomePull.Idle) return
+        pull.value = HomePull.Busy
+        pulled = true
+        feedLanded = false
+        feedFailed = false
+        hotLanded = false
+        val work = viewModelScope.launch(Dispatchers.IO) {
+            try {
+                load()
+                // one already running takes ours on as a second pass
+                loadMutex.withLock { }
+            } finally {
+                pulled = false
+            }
+        }
+        viewModelScope.launch {
+            val started = SystemClock.elapsedRealtime()
+            fun spent() = SystemClock.elapsedRealtime() - started
+            // long enough to see it happened, and never spinning forever on a bad connection
+            while (spent() < 800 || (work.isActive && !(hotLanded && (feedLanded || feedFailed)) && spent() < 20_000)) delay(80)
+            pull.value = if (feedFailed) HomePull.Failed else HomePull.Done
+            delay(1_100)
+            pull.value = HomePull.Idle
+        }
+    }
+
     fun refresh() {
         if (isRefreshing.value) return
         viewModelScope.launch(Dispatchers.IO) {
@@ -1379,12 +1488,14 @@ class HomeViewModel @Inject constructor(
                 val liveDef = async { if (!hideVideos) homeFeedCache.loadLiveShows() else null }
                 val mvDef = async { if (!hideVideos) homeFeedCache.loadMusicVideos() else null }
                 val categoriesDef = async { homeFeedCache.loadCategories() }
+                val hotDef = async { homeFeedCache.loadHot() }
 
                 homeDef.await()?.let { if (homePage.value == null) homePage.value = it }
                 communityDef.await()?.let { if (communityPlaylists.value == null) communityPlaylists.value = it }
                 hitsDef.await()?.let { if (allTimeHits.value == null) allTimeHits.value = it }
                 liveDef.await()?.let { if (liveShows.value == null) liveShows.value = it }
                 mvDef.await()?.let { if (musicVideos.value == null) musicVideos.value = it }
+                hotDef.await()?.let { if (hot.value == null) hot.value = it }
                 categoriesDef.await()?.let { cached ->
                     cached.groupBy { it.kind }.forEach { (kind, rows) -> categoryParts.putIfAbsent(kind, rows) }
                     if (homeCategories.value == null) homeCategories.value = cached

@@ -35,6 +35,9 @@ class HomeFeedCache(context: Context) {
     fun loadMusicVideos(): List<HomeVideo>? = load(KEY_MUSIC_VIDEOS)
     fun saveMusicVideos(value: List<HomeVideo>) = save(KEY_MUSIC_VIDEOS, value)
 
+    fun loadHot(): HotShelf? = load(KEY_HOT)
+    fun saveHot(value: HotShelf) = save(KEY_HOT, value)
+
     fun loadCategories(): List<HomeCategory>? = load(KEY_CATEGORIES)
     fun saveCategories(value: List<HomeCategory>) = save(KEY_CATEGORIES, value)
 
@@ -87,6 +90,7 @@ class HomeFeedCache(context: Context) {
         const val KEY_EXPLORE_PAGE = "explore_page"
         const val KEY_LIVE_SHOWS = "live_shows"
         const val KEY_MUSIC_VIDEOS = "music_videos"
+        const val KEY_HOT = "whats_hot"
         const val KEY_CATEGORIES = "categories"
     }
 }

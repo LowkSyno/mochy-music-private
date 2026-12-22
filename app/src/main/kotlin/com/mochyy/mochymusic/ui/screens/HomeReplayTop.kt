@@ -115,7 +115,7 @@ internal fun JumpBackInCard(song: MediaMetadata) {
     val current by playerConnection.mediaMetadata.collectAsState()
     val isCurrent = current?.id == song.id
     val cover by rememberCoverThemeColor(song.thumbnailUrl)
-    val accent by animateColorAsState(cover ?: Color(0xFF8E8EFF), tween(600), label = "jumpAccent")
+    val accent by animateColorAsState(cover?.asLight() ?: Color(0xFF8E8EFF), tween(600), label = "jumpAccent")
     val interaction = remember { MutableInteractionSource() }
     val shape = RoundedCornerShape(28.dp)
     val onTap = {
@@ -235,7 +235,7 @@ internal fun <T> ReplayQuickPicks(
     card: @Composable (T, Modifier) -> Unit,
 ) {
     if (items.isEmpty()) return
-    Column(Modifier.padding(top = 22.dp)) {
+    Column {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.padding(horizontal = HomeContentInset).padding(bottom = 10.dp),

@@ -11,7 +11,12 @@ enum class HomeCategorySlot(
     val key: String,
     @param:StringRes val titleRes: Int,
     @param:DrawableRes val iconRes: Int,
+    /** starts at the top of home, also for someone who arranged their rows before it existed */
+    val leads: Boolean = false,
 ) {
+    WhatsHot("whats_hot", R.string.home_whats_hot, R.drawable.flame, leads = true),
+    QuickTiles("quick_tiles", R.string.home_quick_tiles, R.drawable.grid_view, leads = true),
+    YourArtists("your_artists", R.string.home_your_artists, R.drawable.artist, leads = true),
     RecentlyPlayed("recently_played", R.string.recently_played, R.drawable.history),
     Pinned("pinned", R.string.library_pinned, R.drawable.ic_push_pin),
     MostPlayed("most_played", R.string.home_most_played, R.drawable.star),
@@ -38,7 +43,8 @@ enum class HomeCategorySlot(
             if (raw.isBlank()) return defaults
             val picked = raw.split(',').mapNotNull(::fromKey).distinct()
             val missing = defaults.filter { it !in picked }
-            return picked + missing
+            val (leading, rest) = missing.partition { it.leads }
+            return leading + picked + rest
         }
 
         /** Parses a saved comma-separated set of hidden slot keys. */
@@ -54,6 +60,9 @@ enum class HomeCategorySlot(
 
 /** Maps a rendered [HomeSection] back to its customizable [HomeCategorySlot]. */
 fun HomeSection.toSlot(): HomeCategorySlot = when (this) {
+    HomeSection.WhatsHot -> HomeCategorySlot.WhatsHot
+    HomeSection.QuickTiles -> HomeCategorySlot.QuickTiles
+    HomeSection.YourArtists -> HomeCategorySlot.YourArtists
     HomeSection.RecentlyPlayed -> HomeCategorySlot.RecentlyPlayed
     HomeSection.Pinned -> HomeCategorySlot.Pinned
     HomeSection.MostPlayed -> HomeCategorySlot.MostPlayed

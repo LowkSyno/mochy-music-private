@@ -75,6 +75,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.pullToRefresh
 import androidx.compose.runtime.collectAsState
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.Composable
@@ -194,6 +195,7 @@ import com.mochyy.mochymusic.ui.utils.resize
 import com.mochyy.mochymusic.utils.joinByBullet
 import com.mochyy.mochymusic.utils.rememberPreference
 import com.mochyy.mochymusic.viewmodels.CommunityPlaylistItem
+import com.mochyy.mochymusic.viewmodels.HomePull
 import com.mochyy.mochymusic.viewmodels.HomeViewModel
 import kotlin.math.min
 import kotlinx.coroutines.Dispatchers
@@ -205,6 +207,9 @@ import kotlinx.coroutines.withContext
 import com.mochyy.mochymusic.ui.component.navigateToTab
 
 sealed class HomeSection(val id: String) {
+    data object WhatsHot : HomeSection("whats_hot")
+    data object QuickTiles : HomeSection("quick_tiles")
+    data object YourArtists : HomeSection("your_artists")
     data object RecentlyPlayed : HomeSection("recently_played")
     data object MostPlayed : HomeSection("most_played")
     data object History : HomeSection("history")
@@ -220,6 +225,26 @@ sealed class HomeSection(val id: String) {
     data class Category(val categoryId: String) : HomeSection("category_$categoryId")
 
     data class HomePageSection(val index: Int, val title: String) : HomeSection("home_page_section_${index}_$title")
+}
+
+/** the re:play style's quick picks: up to six of your things, never the song on the big card again */
+@Composable
+private fun rememberReplayPicks(
+    recentlyPlayed: List<LocalItem>?,
+    keepListening: List<LocalItem>?,
+    localPlaylists: List<Playlist>?,
+    mostPlayed: List<Song>?,
+    onCard: String?,
+): List<LocalItem> = remember(recentlyPlayed, keepListening, localPlaylists, mostPlayed, onCard) {
+    buildList<LocalItem> {
+        recentlyPlayed?.forEach { add(it) }
+        keepListening?.forEach { add(it) }
+        localPlaylists?.filter { it.songCount > 0 }?.forEach { add(it) }
+        mostPlayed?.forEach { add(it) }
+    }
+        .distinctBy { "${it.javaClass.simpleName}_${it.id}" }
+        .filterNot { it is Song && it.id == onCard }
+        .take(6)
 }
 
 /** a Home row that fades and slides up the first time it scrolls into view */
@@ -711,6 +736,12 @@ fun HomeScreen(
     val recentHistorySongs by viewModel.recentHistorySongs.collectAsStateWithLifecycle()
     val artistListItems by viewModel.artistListItems.collectAsStateWithLifecycle()
     val allTimeHits by viewModel.allTimeHits.collectAsStateWithLifecycle()
+    val hot by viewModel.hot.collectAsStateWithLifecycle()
+    val findingHot by viewModel.findingHot.collectAsStateWithLifecycle()
+    val pulse by viewModel.pulse.collectAsStateWithLifecycle()
+    val likes by viewModel.likes.collectAsStateWithLifecycle()
+    val pull by viewModel.pull.collectAsStateWithLifecycle()
+    val pullState = androidx.compose.material3.pulltorefresh.rememberPullToRefreshState()
     val liveRow by viewModel.liveRow.collectAsStateWithLifecycle()
     val musicVideoRow by viewModel.musicVideoRow.collectAsStateWithLifecycle()
     val feedVideoKinds by viewModel.feedVideoKinds.collectAsStateWithLifecycle()
@@ -831,7 +862,7 @@ fun HomeScreen(
         onReload = viewModel::refresh
     )
 
-    // no pull to refresh, home refreshes itself from what you play, the view model follows the player for skips and decides whether a refresh is due when the player is closed or home comes back
+    // besides the pull down, home refreshes itself from what you play, the view model follows the player for skips and decides whether a refresh is due when the player is closed or home comes back
     LaunchedEffect(playerConnection) { viewModel.attachPlayer(playerConnection) }
     LaunchedEffect(playerBottomSheetState) {
         val sheet = playerBottomSheetState ?: return@LaunchedEffect
@@ -1177,6 +1208,11 @@ fun HomeScreen(
                 }
             }
 
+            // it's drawn as bones while it's being worked out the first time
+            if (hot?.picks?.isNotEmpty() == true || findingHot) list.add(HomeSection.WhatsHot)
+            if (likes != null) list.add(HomeSection.QuickTiles)
+            if ((hot?.stars?.size ?: 0) >= 3) list.add(HomeSection.YourArtists)
+
             if (recentlyPlayed?.isNotEmpty() == true) list.add(HomeSection.RecentlyPlayed)
             if (pinnedItems.isNotEmpty()) list.add(HomeSection.Pinned)
             if (userRecommendedSongs.isNotEmpty()) list.add(HomeSection.RecommendedForYou)
@@ -1243,6 +1279,7 @@ fun HomeScreen(
         )
     }
 
+    val whatsHotTitle = stringResource(R.string.home_whats_hot)
     val windowWidthDp = with(LocalDensity.current) { androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width.toDp() }
     MaterialTheme(
         colorScheme = MaterialTheme.colorScheme,
@@ -1251,7 +1288,19 @@ fun HomeScreen(
     ) {
     Box(modifier = Modifier.fillMaxSize()) {
         Box(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .pullToRefresh(
+                    // the mark holds itself up while it works, so the page goes back as soon as you let go
+                    isRefreshing = false,
+                    state = pullState,
+                    enabled = !launchHold && pull == HomePull.Idle,
+                    threshold = HomePullDistance,
+                    onRefresh = {
+                        haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                        viewModel.pullToRefresh()
+                    },
+                ),
             contentAlignment = Alignment.TopStart
         ) {
             val maxWidth = windowWidthDp
@@ -1354,7 +1403,13 @@ fun HomeScreen(
                     com.mochyy.mochymusic.ui.component.LocalGridItemPadding provides 0.dp
                 ) {
                     LazyColumn(
-                        modifier = Modifier.glassRoot(
+                        // the page stretches a little with the finger, from its top edge
+                        modifier = Modifier.graphicsLayer {
+                            val stretch = 1f + pullState.distanceFraction.coerceIn(0f, 1.6f) * 0.035f
+                            scaleX = stretch
+                            scaleY = stretch
+                            transformOrigin = TransformOrigin(0.5f, 0f)
+                        }.glassRoot(
                             homeGlassState,
                             isActive = { heroGlassActive.value }
                         ),
@@ -1394,18 +1449,7 @@ fun HomeScreen(
                     HomeStyle.REPLAY -> {
                         item(key = "hero_replay", contentType = "hero_compact") {
                             val lastSong = mediaMetadataState.value ?: lastPlayedSongState.value
-                            val quickPicks = remember(recentlyPlayed, keepListening, localPlaylists, mostPlayedSongsForHome, lastSong?.id) {
-                                buildList<LocalItem> {
-                                    recentlyPlayed?.forEach { add(it) }
-                                    keepListening?.forEach { add(it) }
-                                    localPlaylists?.filter { it.songCount > 0 }?.forEach { add(it) }
-                                    mostPlayedSongsForHome?.forEach { add(it) }
-                                }
-                                    .distinctBy { "${it.javaClass.simpleName}_${it.id}" }
-                                    // the song on the big card isn't in the grid again
-                                    .filterNot { it is Song && it.id == lastSong?.id }
-                                    .take(6)
-                            }
+                            val quickPicks = rememberReplayPicks(recentlyPlayed, keepListening, localPlaylists, mostPlayedSongsForHome, lastSong?.id)
                             val glowCoverUrls = remember(lastSong?.thumbnailUrl, quickPicks, launchHold) {
                                 if (launchHold) emptyList()
                                 else (listOfNotNull(lastSong?.thumbnailUrl) + quickPicks.mapNotNull { (it as? Playlist)?.thumbnails?.firstOrNull() ?: it.thumbnailUrl }).take(2)
@@ -1417,8 +1461,8 @@ fun HomeScreen(
                                     }
                                 } else {
                                     ReplayGreeting()
+                                    HomePulse(pulse, hot?.takeIf { it.personal }?.stars?.firstOrNull()?.artist?.title)
                                     if (lastSong != null) JumpBackInCard(lastSong)
-                                    ReplayQuickPicks(quickPicks, hopInColumns, hopInCard)
                                 }
                             }
                         }
@@ -1523,24 +1567,44 @@ fun HomeScreen(
                     }
                 }
 
-                // the greeting and the mood chips, under the hero
-                if (!launchHold) item(key = "home_vibes", contentType = "homeVibes") {
-                    HomeVibes(navController, showGreeting = homeStyle != HomeStyle.REPLAY)
-                }
-
-                // what friends are playing right now; takes no room when nobody is
-                if (!launchHold) item(key = "friends_playing", contentType = "friendsRow") {
-                    com.mochyy.mochymusic.ui.screens.friends.FriendsPlayingRow(navController)
-                }
-
-                // podcasts you're halfway through and new episodes from shows you follow; takes no room until there are some
-                if (!launchHold) item(key = "podcasts_home", contentType = "podcastRows") {
-                    com.mochyy.mochymusic.ui.screens.podcast.PodcastHomeRows(navController)
-                }
-
-                // nothing but bones while the launch intro plays; the rows reveal once it lands
-                if (!launchHold) homeSections.distinctBy { it.id }.forEach { section ->
+                fun section(section: HomeSection) {
                     when (section) {
+                        HomeSection.WhatsHot -> homeItem("whats_hot", revealSeen, "whatsHot") {
+                            WhatsHotSection(
+                                shelf = hot,
+                                currentId = { mediaMetadataState.value?.id },
+                                isPlaying = isPlayingNow,
+                                onPlay = { songs, at ->
+                                    playerConnection.playQueue(ListQueue(title = whatsHotTitle, items = songs.map { it.toMediaItem() }, startIndex = at))
+                                },
+                                onToggle = { playerConnection.togglePlayPause() },
+                                onMenu = showYtItemMenu,
+                            )
+                        }
+                        HomeSection.QuickTiles -> homeItem("quick_tiles", revealSeen, "quickTiles") {
+                            HomeQuickTiles(
+                                likes = likes,
+                                hotCovers = hot?.picks.orEmpty().map { it.song.thumbnail },
+                                onShuffle = {
+                                    if ((likes?.count ?: 0) > 0) {
+                                        viewModel.shuffledLikes { songs ->
+                                            if (songs.isNotEmpty()) {
+                                                playerConnection.playQueue(ListQueue(title = context.getString(R.string.liked), items = songs.map { it.toMediaItem() }))
+                                            }
+                                        }
+                                    } else {
+                                        val songs = hot?.picks.orEmpty().map { it.song.toMediaItem() }.shuffled()
+                                        if (songs.isNotEmpty()) playerConnection.playQueue(ListQueue(title = whatsHotTitle, items = songs))
+                                        else com.mochyy.mochymusic.ui.component.TopToaster.show("Like a few songs and they play from here", iconRes = R.drawable.ic_heart)
+                                    }
+                                },
+                                onGuess = { navController.navigate(com.mochyy.mochymusic.ui.screens.friends.GuessGameRoute) },
+                                onRecognize = { navController.navigate(com.mochyy.mochymusic.ui.screens.search.RecognizeRoute) },
+                            )
+                        }
+                        HomeSection.YourArtists -> homeItem("your_artists", revealSeen, "yourArtists") {
+                            HomeArtistsRow(hot?.stars.orEmpty()) { navController.navigate("artist/${it.id}") }
+                        }
                         HomeSection.Pinned -> {
                             pinnedItems.takeIf { it.isNotEmpty() }?.let { items ->
                                 homeItem("pinned_title", revealSeen, "title") {
@@ -1893,10 +1957,44 @@ fun HomeScreen(
                         }
                     }
 
-                    item(key = "section_spacer_${section.id}", contentType = "spacer") {
+                    // these two bring their own room
+                    if (section != HomeSection.WhatsHot && section != HomeSection.QuickTiles) item(key = "section_spacer_${section.id}", contentType = "spacer") {
                         Spacer(modifier = Modifier.height(34.dp))
                     }
                 }
+
+                // what's at the very top of your rows sits right under the hero, over the picks and the moods
+                val shownSections = if (launchHold) emptyList() else homeSections.distinctBy { it.id }
+                val leading = shownSections.takeWhile { it == HomeSection.WhatsHot || it == HomeSection.QuickTiles }
+                leading.forEach { section(it) }
+
+                if (!launchHold && homeStyle == HomeStyle.REPLAY) {
+                    item(key = "replay_picks", contentType = "replayPicks") {
+                        val quickPicks = rememberReplayPicks(
+                            recentlyPlayed, keepListening, localPlaylists, mostPlayedSongsForHome,
+                            (mediaMetadataState.value ?: lastPlayedSongState.value)?.id,
+                        )
+                        Box(Modifier.padding(bottom = 26.dp)) { ReplayQuickPicks(quickPicks, hopInColumns, hopInCard) }
+                    }
+                }
+
+                // the greeting and the mood chips, under the hero
+                if (!launchHold) item(key = "home_vibes", contentType = "homeVibes") {
+                    HomeVibes(navController, showGreeting = homeStyle != HomeStyle.REPLAY)
+                }
+
+                // what friends are playing right now; takes no room when nobody is
+                if (!launchHold) item(key = "friends_playing", contentType = "friendsRow") {
+                    com.mochyy.mochymusic.ui.screens.friends.FriendsPlayingRow(navController)
+                }
+
+                // podcasts you're halfway through and new episodes from shows you follow; takes no room until there are some
+                if (!launchHold) item(key = "podcasts_home", contentType = "podcastRows") {
+                    com.mochyy.mochymusic.ui.screens.podcast.PodcastHomeRows(navController)
+                }
+
+                // nothing but bones while the launch intro plays; the rows reveal once it lands
+                shownSections.drop(leading.size).forEach { section(it) }
 
                 // only while something is really on its way, a page token alone used to leave these bones up forever when the next page couldn't load
                 if (launchHold || (isFirstLoad && speedDialItems.isEmpty() && keepListening.isNullOrEmpty()) || isLoadingMore) {
@@ -2102,7 +2200,7 @@ fun HomeScreen(
             }
         }
 
-
+            HomeRefreshMark(pullState, pull, Modifier.align(Alignment.TopCenter))
         }
     }
     }
