@@ -25,7 +25,7 @@ struct PlayerView: View {
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var page: Page = .main
+    @State private var page: Page = UserDefaults.standard.bool(forKey: "rpLyrics") ? .lyrics : .main
     @State private var lyricCard: LyricShareRequest?
     @State private var wallpaper: Song?
     /// "Wrong video?": the song whose video you're picking
@@ -141,10 +141,14 @@ struct PlayerView: View {
             canvasSpot = nil
             return
         }
-        if !UserDefaults.standard.bool(forKey: "rpLyrics") {
+        #if DEBUG && targetEnvironment(simulator)
+        // the build's pictures can't sign in to Spotify for a tall canvas, so they show Apple's on the whole page
+        if ShotPlan.on {
+            page = .main
             canvasSpot = .page(link)
             return
         }
+        #endif
         if let square = player.movingCoverSquare {
             canvasSpot = .cover(square)
             return
