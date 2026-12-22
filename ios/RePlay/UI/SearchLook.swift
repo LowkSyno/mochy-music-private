@@ -40,13 +40,13 @@ struct SearchTopBar<Tools: View>: View {
             Group {
                 if simple { SimpleSearchHeader(history: history) } else { MochyPageHeader(title: "Search") }
             }
-                .padding(.horizontal, simple ? 21 : 24)
-                .frame(height: full)
-                .scaleEffect(1 - part * 0.08, anchor: .leading)
-                .blur(radius: part * 5)
-                .opacity(Double(max(1 - part * 1.5, 0)))
-                .allowsHitTesting(part < 0.4)
-                .accessibilityHidden(part > 0.6)
+            .padding(.horizontal, simple ? 21 : 24)
+            .frame(height: full)
+            .scaleEffect(1 - part * 0.08, anchor: .leading)
+            .blur(radius: part * 5)
+            .opacity(Double(max(1 - part * 1.5, 0)))
+            .allowsHitTesting(part < 0.4)
+            .accessibilityHidden(part > 0.6)
             tools
         }
         .offset(y: -gone)
