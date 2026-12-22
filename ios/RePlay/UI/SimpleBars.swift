@@ -26,14 +26,15 @@ struct SimpleBars: View {
                 }
             }
             .frame(height: Self.tabsHeight)
+            // down to the screen's edge, so nothing reads through the names
+            .background(Color.black, ignoresSafeAreaEdges: .bottom)
         }
         .frame(maxWidth: .infinity)
         .background {
-            // black under the tabs, thinning out over the page above them
-            LinearGradient(stops: [.init(color: .black.opacity(0), location: 0), .init(color: .black.opacity(0.88), location: 0.45),
-                                   .init(color: .black, location: 1)], startPoint: .top, endPoint: .bottom)
+            // the page thins out into the tabs
+            LinearGradient(colors: [.black.opacity(0), .black], startPoint: .top, endPoint: .bottom)
                 .padding(.top, -26)
-                .ignoresSafeArea(edges: .bottom)
+                .padding(.bottom, Self.tabsHeight)
                 .allowsHitTesting(false)
         }
         .animation(.easeOut(duration: 0.25), value: Player.shared.current == nil)

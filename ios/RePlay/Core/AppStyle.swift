@@ -61,6 +61,9 @@ final class AppStyle {
         if ShotPlan.simple {
             areas = Set(Area.allCases)
             return
+        } else if ShotPlan.on {
+            areas = []
+            return
         }
         #endif
         let saved = UserDefaults.standard.string(forKey: Self.key) ?? ""
@@ -127,18 +130,17 @@ enum FirstOpen {
 }
 
 #if DEBUG && targetEnvironment(simulator)
-/// What the build's screenshots show, never on a phone. They're always the same seven pages; with `simple` on they're
-/// taken in the Simple look, and the Friends and lyrics ones make way for the two halves of the welcome screen.
+/// What the build's screenshots show, never on a phone. They're always the same seven pages; with this on, the Library
+/// one is taken in the Simple look, and the Friends and Search ones make way for the two halves of the welcome screen.
 enum ShotPlan {
-    static let simple = true
+    static let on = true
 
     enum Welcome { case style, playlists }
 
-    static var welcome: Welcome? {
-        guard simple else { return nil }
-        let options = UserDefaults.standard
-        if options.string(forKey: "rpTab") == "friends" { return .style }
-        return options.bool(forKey: "rpLyrics") ? .playlists : nil
-    }
+    private static var tab: String? { on ? UserDefaults.standard.string(forKey: "rpTab") : nil }
+
+    static var simple: Bool { tab == "library" }
+
+    static var welcome: Welcome? { tab == "friends" ? .style : tab == "search" ? .playlists : nil }
 }
 #endif
