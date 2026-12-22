@@ -549,18 +549,27 @@ struct PlaylistImportSheet: View {
                 .foregroundStyle(ImportLook.error)
         case .ready:
             if let list = job.list { ImportPreviewCard(list: list) }
+            if let paused = job.paused {
+                Text(paused)
+                    .font(.inter(14, .semibold))
+                    .foregroundStyle(ImportLook.subtitle)
+            }
         case .matching(let done, let total):
             batchLine
             if let list = job.list { ImportPreviewCard(list: list) }
             VStack(alignment: .leading, spacing: 8) {
-                Text("Finding the songs on YouTube Music…")
-                    .font(.inter(15, .semibold))
-                    .foregroundStyle(ImportLook.subtitle)
+                MatchingLine()
                 ProgressView(value: Double(done), total: Double(max(total, 1)))
                     .tint(.white)
                 Text("\(done) of \(total)")
                     .font(.inter(12).monospacedDigit())
                     .foregroundStyle(ImportLook.muted)
+                if total > 100 {
+                    Text("Keep Re:Play open for this one. If it does close, start the import again and it carries on where it stopped.")
+                        .font(.inter(12))
+                        .foregroundStyle(ImportLook.faint)
+                        .padding(.top, 4)
+                }
             }
         case .finished(let playlistId, let found, let total):
             if let list = job.list { ImportPreviewCard(list: list) }
@@ -708,6 +717,23 @@ struct PlaylistImportSheet: View {
 
     private func home() {
         if fromWelcome { dismiss() } else { step = .providers }
+    }
+}
+
+/// what the search is doing: looking, or waiting for YouTube to answer again
+private struct MatchingLine: View {
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { clock in
+            Text(line(at: clock.date))
+                .font(.inter(15, .semibold).monospacedDigit())
+                .foregroundStyle(ImportLook.subtitle)
+        }
+    }
+
+    private func line(at now: Date) -> String {
+        guard let until = ImportRest.shared.until else { return "Finding the songs on YouTube Music…" }
+        let left = Int(until.timeIntervalSince(now).rounded(.up))
+        return left > 0 ? "YouTube needs a short break. Carrying on by itself in \(left) s" : "Trying YouTube again…"
     }
 }
 

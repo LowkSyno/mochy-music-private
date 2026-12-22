@@ -1,13 +1,8 @@
-Update 15.4.2: One door each
+Update 15.4.3: Big imports that finish
 
-- In Simple mode, the menu behind your profile picture had Friends and Socials opening the same page. Now it's Settings and Socials, and your friends are under Socials.
+- Importing a big list, like 2,000 liked songs, no longer slows down and gets stuck. When YouTube needs a break, the import waits, tells you for how long, and carries on by itself.
+- If an import stops or the app closes, start the same one again. Songs it already found are remembered for two weeks, so it carries on where it was.
+- Liked songs show up in your library as they're found, 50 at a time, instead of all at the very end.
+- Songs aren't marked "not found" any more just because YouTube was too busy to answer.
 
-New since 15.4:
-
-- A richer colour behind every Simple page, tighter tiles, bigger picture cards and a row of stations on Home.
-- The icon bar is just Home, Library and Search, and songs go soft behind it as you scroll.
-- Search tiles are bright and two-tone, with a See all for each section.
-- Album and playlist covers take up more of the screen.
-- The page behind your profile picture is now called the Re:Play page.
-
-Re:Play runs on the work of realidkroo, who made Mochy Music and shares its source with everyone: github.com/realidkroo/mochy-music
+Re:Play grew out of Mochy Music. A huge thank you to realidkroo for building it and keeping it open: github.com/realidkroo/mochy-music

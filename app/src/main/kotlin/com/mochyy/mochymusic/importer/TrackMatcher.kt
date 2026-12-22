@@ -7,6 +7,11 @@ import com.mochyy.mochymusic.module.catalog.SongItem
 import com.mochyy.mochymusic.module.catalog.WatchEndpoint.Companion.MUSIC_VIDEO_TYPE_ATV
 import com.mochyy.mochymusic.module.catalog.WatchEndpoint.Companion.MUSIC_VIDEO_TYPE_UGC
 import kotlinx.coroutines.CancellationException
+import com.mochyy.mochymusic.backend.NoBackendInstalledException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withTimeoutOrNull
 import java.text.Normalizer
 import kotlin.math.abs
 import kotlin.math.max
@@ -16,6 +21,9 @@ import kotlin.math.min
 class TrackMatcher(
     private val matches: ImportMatches? = null,
     private val source: ImportSource = ImportSource.OTHER,
+    /** an import's: what it found before it was stopped, and how fast it may search. a few songs matched for a screen need neither */
+    private val found: ImportFound? = null,
+    private val pace: ImportPace? = null,
 ) {
     private val cache = HashMap<String, SongItem?>()
 
@@ -36,10 +44,19 @@ class TrackMatcher(
         }
         matches?.pinned(track)?.let { return it.pinnedSong() }
 
+        // unless its version was changed since
+        found?.get(track)?.takeIf { matches?.songIdFor(track)?.equals(it.id) != false }?.let {
+            matches?.remember(track, source, it)
+            return it
+        }
+
         val key = "${normalizeTitle(track.title)}|${normalizeText(track.artist)}|${track.durationMs?.div(5000)}"
         val (searched, cached) = synchronized(cache) { cache.containsKey(key) to cache[key] }
         val result = if (searched) cached else findBest(track).also { synchronized(cache) { cache[key] = it } }
-        if (result != null) matches?.remember(track, source, result)
+        if (result != null) {
+            matches?.remember(track, source, result)
+            found?.add(track, result)
+        }
         return result
     }
 
@@ -116,6 +133,7 @@ class TrackMatcher(
     }
 
     private suspend fun search(query: String, filter: com.mochyy.mochymusic.module.catalog.SearchFilter): List<SongItem> {
+        if (pace != null) return pacedSearch(pace, query, filter)
         repeat(3) { attempt ->
             try {
                 val result = CatalogBackend.search(query, filter).getOrThrow()
@@ -127,6 +145,31 @@ class TrackMatcher(
             }
         }
         return emptyList()
+    }
+
+    /** an import's search: when youtube turns everything away it waits and asks again, so a song is only "not found" after youtube really answered */
+    private suspend fun pacedSearch(pace: ImportPace, query: String, filter: com.mochyy.mochymusic.module.catalog.SearchFilter): List<SongItem> {
+        val workedBefore = pace.worked
+        var tries = 0
+        while (true) {
+            pace.turn()
+            // a search that never comes back would hold the whole import up
+            val result = withTimeoutOrNull(SEARCH_TIMEOUT_MS) { CatalogBackend.search(query, filter) }
+            // stopped by the user; a search that ran out of time on its own also ends in a cancellation, and just counts as failed
+            currentCoroutineContext().ensureActive()
+            // no use waiting for these to pass
+            if (CatalogBackend.offline) throw ImportStalledException("Offline mode is on. Turn it off, then start the import again.")
+            (result?.exceptionOrNull() as? NoBackendInstalledException)?.let { throw ImportStalledException(it.message.orEmpty()) }
+            result?.getOrNull()?.let {
+                pace.succeeded()
+                return it.items.filterIsInstance<SongItem>().take(10)
+            }
+            tries++
+            // others get through and only this one doesn't: it's the search itself
+            if (tries >= 3 && pace.worked > workedBefore) return emptyList()
+            pace.failed()
+            delay(600L * minOf(tries, 3))
+        }
     }
 
     internal fun score(track: ImportedTrack, candidate: SongItem): Double {
@@ -194,6 +237,7 @@ class TrackMatcher(
     }
 
     companion object {
+        private const val SEARCH_TIMEOUT_MS = 20_000L
         private const val SONG_ACCEPT = 0.62
         private const val VIDEO_ACCEPT = 0.7
         private const val SONG_FALLBACK_ACCEPT = 0.5

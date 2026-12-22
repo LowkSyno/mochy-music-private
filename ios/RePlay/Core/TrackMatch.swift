@@ -20,22 +20,29 @@ enum TrackMatch {
         "japanese", "korean", "english", "chinese",
     ]
 
-    static func best(for track: ImportTrack) async -> Song? {
+    static func best(for track: ImportTrack, pace: ImportPace) async throws -> Song? {
         if let song = track.song { return song }
+        if let known = await ImportFound.shared.song(for: track) { return known }
+        let song = try await look(for: track, pace: pace)
+        if let song { await ImportFound.shared.add(song, for: track) }
+        return song
+    }
+
+    private static func look(for track: ImportTrack, pace: ImportPace) async throws -> Song? {
         let query = searchQuery(track)
 
-        let songs = await search(query, videos: false).map { ($0, score(track, $0)) }
+        let songs = try await search(query, videos: false, pace: pace).map { ($0, score(track, $0)) }
         if let hit = pick(track, songs, accept: songAccept) { return hit }
 
         // the title exactly as written, when cleaning it up lost what made it findable
         var others: [(Song, Double)] = []
         if let second = fallbackQuery(track, primary: query) {
-            others = await search(second, videos: false).map { ($0, score(track, $0)) }
+            others = try await search(second, videos: false, pace: pace).map { ($0, score(track, $0)) }
             if let hit = pick(track, others, accept: songAccept) { return hit }
         }
 
         // some songs are only on YouTube as uploads or videos
-        let videos = await search(query, videos: true).map { ($0, score(track, $0)) }
+        let videos = try await search(query, videos: true, pace: pace).map { ($0, score(track, $0)) }
         if let hit = pick(track, videos, accept: videoAccept) { return hit }
 
         return pick(track, songs + others, accept: fallbackAccept)
@@ -64,10 +71,13 @@ enum TrackMatch {
         return raw
     }
 
-    /// three tries, since YouTube now and then turns a search away when several run at once
-    private static func search(_ query: String, videos: Bool) async -> [Song] {
-        for attempt in 0..<3 {
-            if Task.isCancelled { return [] }
+    /// one search at the import's pace: when YouTube turns everything away it waits and asks again, so a song is only
+    /// "not found" after YouTube really answered
+    private static func search(_ query: String, videos: Bool, pace: ImportPace) async throws -> [Song] {
+        let workedBefore = await pace.worked
+        var tries = 0
+        while true {
+            try await pace.turn()
             do {
                 let found: [Song]
                 if videos {
@@ -75,12 +85,17 @@ enum TrackMatch {
                 } else {
                     found = try await YouTube.shared.search(query)
                 }
+                await pace.succeeded()
                 return Array(found.prefix(10))
             } catch {
-                if attempt < 2 { try? await Task.sleep(nanoseconds: UInt64(600_000_000 * (attempt + 1))) }
+                try Task.checkCancellation()
+                tries += 1
+                // others get through and only this one doesn't: it's the search itself
+                if tries >= 3, await pace.worked > workedBefore { return [] }
+                try await pace.failed()
+                try await Task.sleep(for: .milliseconds(600 * min(tries, 3)))
             }
         }
-        return []
     }
 
     // MARK: - scoring

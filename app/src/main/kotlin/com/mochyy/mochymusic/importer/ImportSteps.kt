@@ -49,7 +49,14 @@ internal class ImportSteps(
     val record = PlaylistSourceRecord(database)
 
     /** a matcher for one run: it uses the versions the user picked and notes what it finds */
-    fun newMatcher() = TrackMatcher(ImportMatches.get(context), source)
+    fun newMatcher() = TrackMatcher(
+        matches = ImportMatches.get(context),
+        source = source,
+        found = ImportFound.get(context),
+        pace = ImportPace(onRest = { seconds ->
+            progress.update { it.copy(currentLabel = "YouTube needs a short break. Carrying on by itself in $seconds seconds") }
+        }),
+    )
 
     suspend fun runImport(parsed: ParsedImport, options: ImportOptions) {
         val matcher = newMatcher()
@@ -57,8 +64,11 @@ internal class ImportSteps(
         val keepOffYouTube = context.dataStore.get(YtExcludeImportsKey, false)
         val mirror = options.mirrorToYouTube && signedIn && !keepOffYouTube
 
-        if (parsed.likedSongs.isNotEmpty()) importLiked(matcher, parsed.likedSongs, mirror)
-        if (parsed.librarySongs.isNotEmpty()) importLibrarySongs(matcher, parsed.librarySongs)
+        // a few at a time, so a big list shows up as it goes and what's in stays in if the import is stopped
+        var last: LocalDateTime? = null
+        parsed.likedSongs.chunked(SONGS_AT_ONCE).forEach { last = importLiked(matcher, it, mirror, last) ?: last }
+        last = null
+        parsed.librarySongs.chunked(SONGS_AT_ONCE).forEach { last = importLibrarySongs(matcher, it, last) ?: last }
 
         for ((name, tracks) in parsed.playlists) {
             coroutineContext.ensureActive()
@@ -66,14 +76,15 @@ internal class ImportSteps(
         }
     }
 
-    private suspend fun importLiked(matcher: TrackMatcher, tracks: List<ImportedTrack>, mirror: Boolean) {
+    /** after is the date the song above these got; returns the last one's */
+    private suspend fun importLiked(matcher: TrackMatcher, tracks: List<ImportedTrack>, mirror: Boolean, after: LocalDateTime?): LocalDateTime? {
         val matched = matchAll(matcher, tracks, playlistName = null, label = "Liked songs").distinctBy { it.item.id }
-        if (matched.isEmpty()) return
+        if (matched.isEmpty()) return null
 
         database.withTransaction {
             matched.forEach { insert(it.item.toMediaMetadata()) }
         }
-        val dates = sourceDates(matched)
+        val dates = sourceDates(matched, after)
         fileIntoLibrary(matched.map { it.item.id }, dates)
 
         // liked when they were liked on the source, so they sit among the existing likes in that order
@@ -103,23 +114,26 @@ internal class ImportSteps(
                 progress.update { it.copy(youtubeFailures = it.youtubeFailures + "Liked songs (${newlyLiked.size - pushed.size} will retry on next sync)") }
             }
         }
+        return dates[matched.last().item.id]
     }
 
     /** an account's whole song library: into the library's songs, and nowhere else */
-    private suspend fun importLibrarySongs(matcher: TrackMatcher, tracks: List<ImportedTrack>) {
+    private suspend fun importLibrarySongs(matcher: TrackMatcher, tracks: List<ImportedTrack>, after: LocalDateTime?): LocalDateTime? {
         val matched = matchAll(matcher, tracks, playlistName = null, label = "Library songs").distinctBy { it.item.id }
-        if (matched.isEmpty()) return
+        if (matched.isEmpty()) return null
         database.withTransaction {
             matched.forEach { insert(it.item.toMediaMetadata()) }
         }
-        fileIntoLibrary(matched.map { it.item.id }, sourceDates(matched))
+        val dates = sourceDates(matched, after)
+        fileIntoLibrary(matched.map { it.item.id }, dates)
+        return dates[matched.last().item.id]
     }
 
     /** when each song was added on the source so lists keep its order, a song with no date gets one just before the song above it since dateless sources list newest first */
-    private fun sourceDates(matched: List<Matched>): Map<String, LocalDateTime> {
+    private fun sourceDates(matched: List<Matched>, after: LocalDateTime?): Map<String, LocalDateTime> {
         val now = LocalDateTime.now()
         val dates = HashMap<String, LocalDateTime>()
-        var previous: LocalDateTime? = null
+        var previous = after
         matched.forEach { (track, item) ->
             val date = track.addedAtMs?.let { LocalDateTime.ofInstant(Instant.ofEpochMilli(it), ZoneId.systemDefault()) }
                 ?: previous?.minusSeconds(1)
@@ -290,6 +304,8 @@ internal class ImportSteps(
                         matcher.match(track)
                     } catch (e: CancellationException) {
                         throw e
+                    } catch (e: ImportStalledException) {
+                        throw e
                     } catch (e: Exception) {
                         Timber.w(e, "Match failed for ${track.title}")
                         null
@@ -310,6 +326,7 @@ internal class ImportSteps(
 
     private companion object {
         const val MATCH_PARALLELISM = 4
+        const val SONGS_AT_ONCE = 50
         const val LIKE_DELAY_MS = 120L
     }
 }

@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import MediaPlayer
+import UIKit
 
 /// Bring a playlist over from another app by pasting its link: Spotify, Apple Music, YouTube Music, YouTube or Deezer.
 /// Re:Play reads the song list from the service's public page (no login, no key), finds each song on YouTube Music
@@ -582,8 +583,8 @@ enum LinkReader {
     // MARK: - finding each song on YouTube Music
 
     /// the best YouTube Music song for one from another service, or nil when nothing is close enough
-    static func match(_ track: ImportTrack) async -> Song? {
-        await TrackMatch.best(for: track)
+    static func match(_ track: ImportTrack, pace: ImportPace) async throws -> Song? {
+        try await TrackMatch.best(for: track, pace: pace)
     }
 }
 
@@ -605,6 +606,9 @@ final class PlaylistImport {
     private(set) var list: ImportedList?
     /// the songs nothing close enough was found for, to show at the end
     private(set) var missing: [ImportTrack] = []
+    /// why the search stopped early, shown above the button that carries on
+    private(set) var paused: String?
+    private var background: UIBackgroundTaskIdentifier = .invalid
     private var job: Task<Void, Never>?
 
     /// several of your account's lists coming over one after another
@@ -635,6 +639,7 @@ final class PlaylistImport {
         batch = nil
         list = nil
         missing = []
+        paused = nil
         stage = .reading
         job = Task { [weak self] in
             do {
@@ -655,9 +660,18 @@ final class PlaylistImport {
         guard let list, stage == .ready else { return }
         job?.cancel()
         missing = []
+        paused = nil
         job = Task { [weak self] in
             guard let self else { return }
-            let songs = await self.findAll(list.tracks)
+            let songs: [Song?]
+            do {
+                songs = try await self.findAll(list.tracks)
+            } catch {
+                guard !Task.isCancelled else { return }
+                self.paused = error.localizedDescription
+                self.stage = .ready
+                return
+            }
             guard !Task.isCancelled else { return }
             let found = songs.compactMap { $0 }
             self.missing = zip(list.tracks, songs).filter { $0.1 == nil }.map { $0.0 }
@@ -685,6 +699,7 @@ final class PlaylistImport {
         job?.cancel()
         list = nil
         missing = []
+        paused = nil
         batch = Batch(index: 0, of: lists.count, name: lists[0].name)
         stage = .reading
         job = Task { [weak self] in
@@ -702,7 +717,17 @@ final class PlaylistImport {
                 }
                 if Task.isCancelled { return }
                 self.list = read
-                let songs = await self.findAll(read.tracks)
+                let songs: [Song?]
+                do {
+                    songs = try await self.findAll(read.tracks)
+                } catch {
+                    if Task.isCancelled { return }
+                    let made = self.batch?.made ?? 0
+                    self.batch = nil
+                    self.list = nil
+                    self.stage = .failed(error.localizedDescription + (made > 0 ? " \(made) of \(lists.count) playlists already came over." : ""))
+                    return
+                }
                 if Task.isCancelled { return }
                 let matched = songs.compactMap { $0 }
                 self.missing += zip(read.tracks, songs).filter { $0.1 == nil }.map { $0.0 }
@@ -729,6 +754,7 @@ final class PlaylistImport {
         if case .matching = stage { wasMatching = true } else { wasMatching = false }
         job?.cancel()
         job = nil
+        letSleep()
         if wasMatching, list != nil, batch == nil {
             stage = .ready
         } else {
@@ -742,34 +768,63 @@ final class PlaylistImport {
         batch = nil
         list = nil
         missing = []
+        paused = nil
         stage = .idle
     }
 
     /// four at a time, keeping the playlist's order
-    private func findAll(_ tracks: [ImportTrack]) async -> [Song?] {
+    private func findAll(_ tracks: [ImportTrack]) async throws -> [Song?] {
+        let pace = ImportPace()
+        ImportRest.shared.clear()
+        stayAwake()
+        defer {
+            // a newer import may have started since this one was stopped
+            if !Task.isCancelled { letSleep() }
+        }
         var results = [Song?](repeating: nil, count: tracks.count)
         var done = 0
         stage = .matching(done: 0, of: tracks.count)
-        await withTaskGroup(of: (Int, Song?).self) { group in
+        try await withThrowingTaskGroup(of: (Int, Song?).self) { group in
             var next = 0
             while next < min(4, tracks.count) {
                 let index = next, track = tracks[index]
-                group.addTask { (index, await LinkReader.match(track)) }
+                group.addTask { (index, try await LinkReader.match(track, pace: pace)) }
                 next += 1
             }
-            for await (index, song) in group {
-                if Task.isCancelled { group.cancelAll(); break }
+            for try await (index, song) in group {
+                try Task.checkCancellation()
                 results[index] = song
                 done += 1
                 stage = .matching(done: done, of: tracks.count)
                 if next < tracks.count {
                     let more = next, track = tracks[more]
-                    group.addTask { (more, await LinkReader.match(track)) }
+                    group.addTask { (more, try await LinkReader.match(track, pace: pace)) }
                     next += 1
                 }
             }
         }
         return results
+    }
+
+    /// a big list takes a while: the screen stays on, and iOS is asked for a little extra time if the app is left
+    private func stayAwake() {
+        UIApplication.shared.isIdleTimerDisabled = true
+        guard background == .invalid else { return }
+        background = UIApplication.shared.beginBackgroundTask(withName: "Re:Play import") { [weak self] in
+            MainActor.assumeIsolated { self?.endBackground() }
+        }
+    }
+
+    private func letSleep() {
+        UIApplication.shared.isIdleTimerDisabled = false
+        endBackground()
+        ImportRest.shared.clear()
+    }
+
+    private func endBackground() {
+        guard background != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(background)
+        background = .invalid
     }
 }
 

@@ -59,6 +59,9 @@ class ImportMatches private constructor(private val file: File) {
             ?: all()[track.trackKey()]?.takeIf { it.pinned }
     }
 
+    /** the song track became last time, by hand or by a search */
+    fun songIdFor(track: ImportedTrack): String? = synchronized(lock) { all()[track.matchKey()]?.songId }
+
     /** notes the song an import found for track. a hand-picked song is never replaced here */
     fun remember(track: ImportedTrack, source: ImportSource, song: SongItem) = synchronized(lock) {
         val key = track.matchKey()
