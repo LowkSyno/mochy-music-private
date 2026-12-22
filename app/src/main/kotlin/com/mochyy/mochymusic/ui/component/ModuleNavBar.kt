@@ -550,7 +550,7 @@ private class MiniFrom(val left: Float, val right: Float, val top: Float, val he
 private fun lerpPx(start: Float, stop: Float, fraction: Float): Float = start + (stop - start) * fraction
 
 // folding, the bar's own box narrows toward its left end into the orb, so the glass reshapes instead of fading
-private fun Modifier.foldInto(progress: () -> Float, foldedPx: Float, fullWidth: IntArray): Modifier = layout { measurable, constraints ->
+internal fun Modifier.foldInto(progress: () -> Float, foldedPx: Float, fullWidth: IntArray): Modifier = layout { measurable, constraints ->
     val c = progress()
     if (constraints.hasBoundedWidth) fullWidth[0] = constraints.maxWidth
     if (c <= 0f || !constraints.hasBoundedWidth || !constraints.hasBoundedHeight) {
@@ -565,7 +565,7 @@ private fun Modifier.foldInto(progress: () -> Float, foldedPx: Float, fullWidth:
 }
 
 // while the bar folds, its tabs keep their full width and slide so the lit one stays in the middle of the narrowing glass
-private fun Modifier.keepTabsWhileFolding(progress: () -> Float, fullWidth: IntArray, litIndex: Int, tabCount: Int, rowPaddingPx: Float): Modifier =
+internal fun Modifier.keepTabsWhileFolding(progress: () -> Float, fullWidth: IntArray, litIndex: Int, tabCount: Int, rowPaddingPx: Float): Modifier =
     layout { measurable, constraints ->
         val full = fullWidth[0]
         if (progress() <= 0f || full <= constraints.maxWidth || tabCount == 0 || litIndex < 0) {

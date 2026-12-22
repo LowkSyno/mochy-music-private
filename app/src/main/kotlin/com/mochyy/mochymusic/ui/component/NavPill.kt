@@ -116,8 +116,10 @@ internal fun rememberNavPill(selectedIndex: Int): NavPillState {
 }
 
 /** mochy's own pill behind the lit tab, left out while [drawn] says the look's glass draws it; only read while drawing, so it never recomposes the bar */
-internal fun Modifier.navHighlight(pill: NavPillState, tabCount: Int, drawn: () -> Boolean = { true }): Modifier = drawBehind {
+internal fun Modifier.navHighlight(pill: NavPillState, tabCount: Int, strength: () -> Float = { 1f }, drawn: () -> Boolean = { true }): Modifier = drawBehind {
     if (!drawn()) return@drawBehind
+    val shown = pill.shown.value * strength()
+    if (shown <= 0f) return@drawBehind
     val rect = pill.rect(size, tabCount, this) ?: return@drawBehind
     val lift = pill.lift.value
     // lifted, it swells a little past its slot and brightens, as if it rose off the bar
@@ -133,7 +135,7 @@ internal fun Modifier.navHighlight(pill: NavPillState, tabCount: Int, drawn: () 
             size = Size(rect.width + grow * 2f - width, rect.height + grow * 2f - width),
             cornerRadius = CornerRadius(corner),
             style = Stroke(width),
-            alpha = pill.shown.value,
+            alpha = shown,
         )
         return@drawBehind
     }
@@ -142,7 +144,7 @@ internal fun Modifier.navHighlight(pill: NavPillState, tabCount: Int, drawn: () 
         topLeft = Offset(rect.left - grow, rect.top - grow),
         size = Size(rect.width + grow * 2f, rect.height + grow * 2f),
         cornerRadius = CornerRadius(corner),
-        alpha = pill.shown.value,
+        alpha = shown,
     )
 }
 

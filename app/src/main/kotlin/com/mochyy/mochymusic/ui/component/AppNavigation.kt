@@ -5,6 +5,7 @@ package com.mochyy.mochymusic.ui.component
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -19,6 +20,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -27,6 +31,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalViewConfiguration
@@ -45,6 +52,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.size
 import com.mochyy.mochymusic.LocalGlassState
+import com.mochyy.mochymusic.R
 import com.mochyy.mochymusic.ui.theme.RoundedCornerShape
 import com.mochyy.mochymusic.ui.theme.squarable
 
@@ -219,20 +227,36 @@ fun AppNavigationBar(
         { bar: Size -> pill.forGlass(bar, with(density) { NavRowPadding.toPx() }, tabCount, density) }
     }
 
+    // scrolling down with a song on folds the bar into one round button showing the tab you're on, beside the mini player
+    val chrome = LocalChromeScrollCollapse.current?.takeIf { it.follows }
+    val fold: () -> Float = remember(chrome) { { chrome?.fold?.value ?: 0f } }
+    val folded by remember(chrome) { derivedStateOf { fold() > 0.5f } }
+    val foldedPx = with(density) { NavBarHeight.toPx() }
+    val fullWidth = remember { IntArray(1) }
+    val rowPaddingPx = with(density) { NavRowPadding.toPx() }
+    // the lens has no place on a bar that's folding
+    val foldingPill = remember(glassPill, fold) { { bar: Size -> if (fold() > 0.01f) null else glassPill(bar) } }
+    val songDone = rememberSongDone(folded)
+
     Box(modifier = modifier) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Horizontal))
                 .padding(horizontal = 24.dp, vertical = 8.dp)
-                .align(Alignment.TopCenter)
+                .align(Alignment.TopCenter),
+        ) {
+        Box(
+            modifier = Modifier
                 .height(NavBarHeight)
+                .foldInto(fold, foldedPx, fullWidth)
                 .press3D(maxTilt = 4f, pressedScale = 0.985f)
                 .then(if (moduleGlass?.shadow == false) Modifier else Modifier.dropShadow(NavBarShape, ChromeShadow))
                 .clip(NavBarShape)
                 .drawWithContent {
                     drawContent()
                     if (moduleGlass?.outline != false) drawChromeOutline(Offset.Zero, size, cornerRadius = size.height / 2f)
+                    drawSongRing(fold(), songDone)
                 }
         ) {
             FrostedChromeGlass(
@@ -240,15 +264,16 @@ fun AppNavigationBar(
                 pureBlack = pureBlack,
                 accentWash = accentWash,
                 modifier = Modifier.fillMaxSize(),
-                pill = glassPill,
+                pill = foldingPill,
                 obscured = obscured,
             )
 
             Row(
                 modifier = Modifier
+                    .keepTabsWhileFolding(fold, fullWidth, selectedIndex, tabCount, rowPaddingPx)
                     .fillMaxSize()
                     .padding(horizontal = NavRowPadding)
-                    .navHighlight(pill, tabCount) { moduleGlass?.drawsPill != true }
+                    .navHighlight(pill, tabCount, { 1f - (fold() * 1.6f).coerceAtMost(1f) }) { moduleGlass?.drawsPill != true }
                     .navPillDrag(pill, tabCount, selectedIndex) { index ->
                         navigationItems.getOrNull(index)?.let { onItemClick(it, index == selectedIndex) }
                     },
@@ -264,8 +289,55 @@ fun AppNavigationBar(
                     )
                 }
             }
+
+            if (folded) {
+                val haptics = LocalMochyHaptics.current
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .combinedClickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = RemoteFocus,
+                            onClickLabel = stringResource(R.string.nav_fold_open),
+                            onLongClickLabel = stringResource(R.string.nav_fold_top),
+                            onLongClick = {
+                                haptics.play(HapticCue.CONFIRM)
+                                chrome?.expand()
+                                navigationItems.getOrNull(selectedIndex)?.let { onItemClick(it, true) }
+                            },
+                            onClick = { chrome?.expand() },
+                        )
+                )
+            }
+        }
         }
     }
+}
+
+/** how far the song is, 0 to 1, moving only while [watching] */
+@Composable
+private fun rememberSongDone(watching: Boolean): () -> Float {
+    val connection = com.mochyy.mochymusic.LocalPlayerConnection.current
+    val done = remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(connection, watching) {
+        if (!watching || connection == null) return@LaunchedEffect
+        connection.progressState.collect { now ->
+            done.floatValue = if (now.duration > 0) (now.position.toFloat() / now.duration).coerceIn(0f, 1f) else 0f
+        }
+    }
+    return remember { { done.floatValue } }
+}
+
+// the song's progress round the folded button, coming in as the fold lands
+private fun DrawScope.drawSongRing(fold: Float, done: () -> Float) {
+    val shown = ((fold - 0.75f) / 0.25f).coerceIn(0f, 1f)
+    if (shown <= 0f) return
+    val line = 2.dp.toPx()
+    val inset = 3.dp.toPx() + line / 2f
+    val box = Size(size.width - inset * 2f, size.height - inset * 2f)
+    val style = Stroke(line, cap = StrokeCap.Round)
+    drawArc(Color.White, 0f, 360f, false, Offset(inset, inset), box, alpha = 0.12f * shown, style = style)
+    drawArc(Color.White, -90f, 360f * done(), false, Offset(inset, inset), box, alpha = 0.9f * shown, style = style)
 }
 
 // a tab's tap, or with a double tap handler a second tap close behind the first, the first still goes to the tab at once and the second runs the double tap handler instead

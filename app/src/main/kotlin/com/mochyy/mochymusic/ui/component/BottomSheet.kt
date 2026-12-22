@@ -67,6 +67,7 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.dropShadow
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.input.pointer.util.addPointerInputChange
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalDensity
@@ -172,6 +173,20 @@ private data class SheetClipShape(
     )
 }
 
+// the mini player's outline while it can fold, its corners rounding off on the way down
+private class FoldingPillShape(private val frame: MiniPillFrame) : androidx.compose.ui.graphics.Shape {
+    override fun createOutline(
+        size: androidx.compose.ui.geometry.Size,
+        layoutDirection: androidx.compose.ui.unit.LayoutDirection,
+        density: androidx.compose.ui.unit.Density,
+    ): androidx.compose.ui.graphics.Outline {
+        val corner = with(density) { frame.cornerNow(if (LookShapes.square) 0.dp else PillCornerRadius).toPx() }
+        return androidx.compose.ui.graphics.Outline.Rounded(
+            androidx.compose.ui.geometry.RoundRect(0f, 0f, size.width, size.height, androidx.compose.ui.geometry.CornerRadius(corner, corner))
+        )
+    }
+}
+
 private class SheetClipShapeCache {
     private var cached = SheetClipShape(0f, 0f, 0f, 0f)
 
@@ -189,8 +204,10 @@ private class SheetClipShapeCache {
 }
 
 /** Where the pill sheet sits, and its tilt under a press. The sheet and its shadow share this. */
-private fun androidx.compose.ui.graphics.GraphicsLayerScope.placeSheet(state: BottomSheetState, pillPress: PillPress, pillHeight: Dp) {
-    translationY = (state.expandedBound - state.value).toPx()
+private fun androidx.compose.ui.graphics.GraphicsLayerScope.placeSheet(state: BottomSheetState, pillPress: PillPress, pillFrame: MiniPillFrame) {
+    val pillHeight = pillFrame.height
+    // folded beside the round button it sits lower, and opening lifts it out of there
+    translationY = (state.expandedBound - state.value + pillFrame.dropNow() * (1f - state.progress.coerceIn(0f, 1f))).toPx()
     translationX = state.horizontalOffset
 
     val t = pillPress.amount.value
@@ -417,13 +434,13 @@ fun BottomSheet(
                         .graphicsLayer {
                             val p = state.progress.coerceIn(0f, 1f)
                             shape = sheetClipCache.get(
-                                left = androidx.compose.ui.unit.lerp(pillFrame.start, 0.dp, p).toPx(),
+                                left = androidx.compose.ui.unit.lerp(currentPillFrame.startNow(), 0.dp, p).toPx(),
                                 right = androidx.compose.ui.unit.lerp(pillFrame.end, 0.dp, p).toPx(),
                                 visibleHeight = androidx.compose.ui.unit.lerp(currentPillFrame.height, state.expandedBound, p).toPx(),
-                                cr = androidx.compose.ui.unit.lerp(pillCorner, 0.dp, p).toPx(),
+                                cr = androidx.compose.ui.unit.lerp(currentPillFrame.cornerNow(pillCorner), 0.dp, p).toPx(),
                             )
                             clip = true
-                            placeSheet(state, pillPress, currentPillFrame.height)
+                            placeSheet(state, pillPress, currentPillFrame)
                         }
                         .pointerInput(state, isExpandable) {
                             if (!isExpandable) return@pointerInput
@@ -808,7 +825,7 @@ private fun BoxScope.PillHairlineOverlay(
                 val p = state.progress.coerceIn(0f, 1f)
                 val edge = 1f - p / PillEdgeFadeEnd
                 if (edge > 0f) {
-                    val left = androidx.compose.ui.unit.lerp(currentPillFrame.start, 0.dp, p).toPx()
+                    val left = androidx.compose.ui.unit.lerp(currentPillFrame.startNow(), 0.dp, p).toPx()
                     val right = androidx.compose.ui.unit.lerp(currentPillFrame.end, 0.dp, p).toPx()
                     drawChromeOutline(
                         topLeft = androidx.compose.ui.geometry.Offset(left, 0f),
@@ -816,7 +833,7 @@ private fun BoxScope.PillHairlineOverlay(
                             size.width - left - right,
                             androidx.compose.ui.unit.lerp(currentPillFrame.height, state.expandedBound, p).toPx(),
                         ),
-                        cornerRadius = androidx.compose.ui.unit.lerp(pillCorner, 0.dp, p).toPx(),
+                        cornerRadius = androidx.compose.ui.unit.lerp(currentPillFrame.cornerNow(pillCorner), 0.dp, p).toPx(),
                         alpha = edge,
                     )
                 }
@@ -830,6 +847,7 @@ private fun BoxScope.PillShadow(state: BottomSheetState, pillPress: PillPress, p
     val showPillShadow by remember(state) {
         derivedStateOf { !state.isDismissed }
     }
+    val foldingShape = remember(pillFrame) { FoldingPillShape(pillFrame) }
     if (showPillShadow) {
         Box(
             modifier = Modifier
@@ -840,17 +858,22 @@ private fun BoxScope.PillShadow(state: BottomSheetState, pillPress: PillPress, p
                     val a = (1f - state.progress / PillEdgeFadeEnd).coerceIn(0f, 1f)
                     alpha = a
                     if (a > 0f) {
-                        placeSheet(state, pillPress, pillFrame.height)
+                        placeSheet(state, pillPress, pillFrame)
                     }
                     compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
                 }
         ) {
             Box(
                 modifier = Modifier
-                    .padding(start = pillFrame.start, end = pillFrame.end)
-                    .fillMaxWidth()
-                    .height(pillFrame.height)
-                    .dropShadow(PillShape, ChromeShadow)
+                    .padding(end = pillFrame.end)
+                    .layout { measurable, constraints ->
+                        val left = pillFrame.startNow().roundToPx()
+                        val placeable = measurable.measure(
+                            androidx.compose.ui.unit.Constraints.fixed((constraints.maxWidth - left).coerceAtLeast(0), pillFrame.height.roundToPx())
+                        )
+                        layout(constraints.maxWidth, placeable.height) { placeable.place(left, 0) }
+                    }
+                    .dropShadow(if (pillFrame.fold == null) PillShape else foldingShape, ChromeShadow)
             )
         }
     }

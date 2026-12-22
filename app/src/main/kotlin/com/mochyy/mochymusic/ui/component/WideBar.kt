@@ -62,7 +62,29 @@ class MiniPillFrame(
     val withPrevious: Boolean,
     // how tall the pill is: the phone's 64dp, or the wide bar's, which shrinks on a short screen
     val height: Dp = NavBarHeight,
-)
+    // 0 sitting on the bar to 1 folded down beside its round button, read only while laying out and drawing
+    val fold: (() -> Float)? = null,
+    // how far folding takes it: in from the left, and down into the bar's row
+    val foldStart: Dp = 0.dp,
+    val foldDrop: Dp = 0.dp,
+) {
+    private fun folded(from: Float): Float {
+        val f = fold?.invoke() ?: return 0f
+        val t = ((f - from) / (1f - from)).coerceIn(0f, 1f)
+        return t * t * (3f - 2f * t)
+    }
+
+    /** how much further in from the left the fold has it right now */
+    fun shiftNow(): Dp = foldStart * folded(0f)
+
+    fun startNow(): Dp = start + shiftNow()
+
+    // the drop waits for the bar to have made some room
+    fun dropNow(): Dp = foldDrop * folded(0.3f)
+
+    // beside the round button its ends are round too
+    fun cornerNow(corner: Dp): Dp = if (fold == null || corner == 0.dp) corner else androidx.compose.ui.unit.lerp(corner, height / 2, folded(0f))
+}
 
 // the phone's mini player: the full width less 24dp each side, in its own glass
 val PhoneMiniPill = MiniPillFrame(start = 24.dp, end = 24.dp, merged = false, withPrevious = false)

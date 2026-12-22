@@ -799,10 +799,20 @@ class MainActivity : ComponentActivity() {
                 } else null
                 // a look can bring its own pill, slimmer or wider than mochy's, and everything that leaves room for the mini player follows it
                 val moduleMiniPill = com.mochyy.mochymusic.modules.skin.ActiveSkin.mini?.skin?.miniPill
-                val phoneMiniPill = remember(moduleMiniPill) {
+                val chromeScrollCollapse = remember { com.mochyy.mochymusic.ui.component.ChromeScrollCollapseState() }
+                val phoneMiniPill = remember(moduleMiniPill, chromeScrollCollapse) {
                     moduleMiniPill?.let {
                         com.mochyy.mochymusic.ui.component.MiniPillFrame(start = it.side, end = it.side, merged = false, withPrevious = false, height = it.height)
-                    } ?: com.mochyy.mochymusic.ui.component.PhoneMiniPill
+                    } ?: com.mochyy.mochymusic.ui.component.MiniPillFrame(
+                        start = 24.dp,
+                        end = 24.dp,
+                        merged = false,
+                        withPrevious = false,
+                        // with the bar folded it slides down beside the round button, 8dp apart like they were stacked
+                        fold = { if (chromeScrollCollapse.follows) chromeScrollCollapse.fold.value else 0f },
+                        foldStart = com.mochyy.mochymusic.ui.component.NavBarHeight + 8.dp,
+                        foldDrop = MiniPlayerHeight + 8.dp,
+                    )
                 }
                 val miniPill = wideBar?.miniFrame ?: phoneMiniPill
                 val phoneMiniHeight = moduleMiniPill?.height ?: MiniPlayerHeight
@@ -993,7 +1003,6 @@ class MainActivity : ComponentActivity() {
                 }
 
 
-                val chromeScrollCollapse = remember { com.mochyy.mochymusic.ui.component.ChromeScrollCollapseState() }
                 val activeModuleBar = com.mochyy.mochymusic.modules.skin.ActiveSkin.bar
                 val collapseDensity = LocalDensity.current
                 LaunchedEffect(activeModuleBar, collapseDensity) {
@@ -1002,6 +1011,21 @@ class MainActivity : ComponentActivity() {
                     chromeScrollCollapse.mergesMini = cfg?.mergeMini == true
                     chromeScrollCollapse.thresholdPx = with(collapseDensity) { (cfg?.thresholdDp ?: 50.dp).toPx() }
                     if (cfg == null) chromeScrollCollapse.expand()
+                }
+                // mochy's own bar folds with the scroll, unless a look brought its own bar or mini player or the wide bar holds both
+                val (foldNavBar) = rememberPreference(com.mochyy.mochymusic.constants.FoldNavBarKey, defaultValue = true)
+                val barFollows = foldNavBar && activeModuleBar == null && com.mochyy.mochymusic.modules.skin.ActiveSkin.mini == null && wideBar == null
+                LaunchedEffect(barFollows, collapseDensity, playerBottomSheetState) {
+                    val touchHelp = getSystemService(android.view.accessibility.AccessibilityManager::class.java)
+                    chromeScrollCollapse.scope = coroutineScope
+                    chromeScrollCollapse.densityPx = collapseDensity.density
+                    // someone listening to the screen needs the tabs to stay put
+                    chromeScrollCollapse.mayFold = { playerBottomSheetState.isCollapsed && touchHelp?.isTouchExplorationEnabled != true }
+                    chromeScrollCollapse.onTurned = { mochyHaptics.play(com.mochyy.mochymusic.ui.component.HapticCue.TICK) }
+                    if (!barFollows) chromeScrollCollapse.expand()
+                    chromeScrollCollapse.follows = barFollows
+                    // the open player closes back onto the whole bar, and with no song there's nothing to fold beside
+                    snapshotFlow { playerBottomSheetState.isExpanded || playerBottomSheetState.isDismissed }.collect { if (it && barFollows) chromeScrollCollapse.expand() }
                 }
                 // a song picked from a list always gets its mini player back in full view: back on its spot, not slid
                 // aside or folded away, so the music never plays with no bar to reach it (whatever left it hidden)
@@ -1591,6 +1615,7 @@ class MainActivity : ComponentActivity() {
                             targetValue = 8.dp + when {
                                 wideBar != null -> bottomInset + navRowHeight
                                 playerBottomSheetState.isDismissed -> bottomInset + navPadding
+                                chromeScrollCollapse.follows && chromeScrollCollapse.collapsed -> bottomInset + navPadding
                                 else -> bottomInset + navPadding + phoneMiniHeight
                             },
                             label = "steerPillLift",

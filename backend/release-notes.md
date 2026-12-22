@@ -1,9 +1,7 @@
-Update 12: the glow up ✨
+Update 12.1: the bar that gets out of your way
 
-- New ReEditor. The album page sits right in the middle and you move things with your fingers: drag and pinch the artwork, size the title, drop stickers on it. One dock of tools, one panel at a time, undo and redo, and hold the eye to see it without your changes.
-- In the ReEditor: six styles made from the album's own cover, Surprise me, your own saved styles, 14 filters, light and colour dials, stickers, snow, rain, embers and more, fading and shining titles, four ways to list the songs, new button shapes, and living light behind the songs.
-- Send your look to a friend as a code. Works between Android and iPhone.
-- New Home: What's hot picked from what you listen to, your numbers, your artists and quick tiles. Pulling it down really refreshes it now.
-- New Search: start here cards, past searches with pictures, Surprise me and a big top result.
+- New: with a song on, scrolling down folds the tabs into one round button and the mini player slides down beside it, so you see more of the page. It follows your finger the whole way, and scrolling up opens it again.
+- The round button shows the tab you're on and how far the song is. Tap it to open the tabs, hold it to go back to the tab's start. Switch it off in Customisation, Bottom Bar on player, Fold the bar.
+- Still in from 12: the new ReEditor with stickers, filters, saved styles and looks you can send to a friend as a code, the new Home with What's hot and a real pull to refresh, and the new Search.
 
-Re:Play stands on the shoulders of Mochy Music, made by realidkroo: github.com/realidkroo/mochy-music
+Re:Play began as a fork of Mochy Music. Big thanks to realidkroo, who made it: github.com/realidkroo/mochy-music

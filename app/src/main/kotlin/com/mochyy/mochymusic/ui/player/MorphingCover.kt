@@ -192,7 +192,9 @@ private class MorphEndpoints(
 private class MorphEndpointsPx(
     val miniArtWidthProvider: () -> Float,
     val miniArtHeightPx: Float,
-    val miniArtXPx: Float,
+    // where the cover rests with the mini player on the bar, and how far the fold has it moved in
+    private val miniArtRestXPx: Float,
+    private val foldShiftPx: () -> Float,
     val miniArtYPx: Float,
     val miniPlayXPx: Float,
     val miniPlayYPx: Float,
@@ -222,6 +224,8 @@ private class MorphEndpointsPx(
     val coverOffset: () -> Float,
     val targetArt: () -> FloatArray? = { null },
 ) {
+    val miniArtXPx: Float get() = miniArtRestXPx + foldShiftPx()
+
     fun miniTextXPx(): Float = miniArtXPx + miniArtWidthProvider() + 12f * dpPx
 
     fun miniTextWidthPx(): Float = (firstButtonXPx - 10f * dpPx - miniTextXPx()).coerceAtLeast(0f)
@@ -607,13 +611,14 @@ fun MorphingCover(
     }
 
     val currentCoverOffset by androidx.compose.runtime.rememberUpdatedState(coverOffsetProvider)
-    val endpointsPx = remember(endpoints, density, moduleCover) {
+    val endpointsPx = remember(endpoints, density, moduleCover, pillFrame) {
         with(density) {
             MorphEndpointsPx(
                 // the collapsed mini player doesn't play the video any more, so a video song keeps the same square squircle cover as any other
                 miniArtWidthProvider = endpoints.miniArtHeight.toPx().let { side -> { side } },
                 miniArtHeightPx = endpoints.miniArtHeight.toPx(),
-                miniArtXPx = endpoints.miniArtX.toPx(),
+                miniArtRestXPx = endpoints.miniArtX.toPx(),
+                foldShiftPx = { with(density) { pillFrame.shiftNow().toPx() } },
                 miniArtYPx = endpoints.miniArtY.toPx(),
                 miniPlayXPx = endpoints.miniPlayX.toPx(),
                 miniPlayYPx = endpoints.miniPlayY.toPx(),
@@ -2092,13 +2097,15 @@ private fun Modifier.sheetShapeLayout(
 private fun Modifier.pillSizedInside(
     progress: () -> Float,
     endpointsPx: MorphEndpointsPx,
-    startPx: Float,
+    startPx: () -> Float,
     endPx: Float,
     extent: Float,
+    // where the frost box itself starts, which the fold doesn't move
+    boxStartPx: Float,
 ) = this.layout { measurable, constraints ->
     val p = progress().coerceIn(0f, extent)
-    val boxLeft = kotlin.math.floor(startPx * (1f - extent))
-    val left = startPx * (1f - p)
+    val boxLeft = kotlin.math.floor(boxStartPx * (1f - extent))
+    val left = startPx() * (1f - p)
     val right = endpointsPx.fullWidthPx - endPx * (1f - p)
     val width = kotlin.math.ceil(right - left).toInt().coerceIn(1, constraints.maxWidth.coerceAtLeast(1))
     val height = kotlin.math.ceil(lerpF(endpointsPx.miniHeightPx, endpointsPx.fullHeightPx, p)).toInt().coerceIn(1, constraints.maxHeight.coerceAtLeast(1))
@@ -2173,7 +2180,7 @@ private fun SheetPillGlass(
             pureBlack = pureBlack,
             accentWash = accentWash,
             modifier = if (fixedFrost && liquidDrawn) {
-                Modifier.pillSizedInside({ currentProgress() }, endpointsPx, startPx, endPx, BackdropSolidAt)
+                Modifier.pillSizedInside({ currentProgress() }, endpointsPx, { with(density) { pillFrame.startNow().toPx() } }, endPx, BackdropSolidAt, startPx)
             } else Modifier.fillMaxSize(),
             surface = com.mochyy.mochymusic.ui.component.ChromeSurface.MiniPlayer,
             obscured = if (fixedFrost) remember(covered) { { covered.value } } else null,

@@ -147,7 +147,7 @@ private enum class CustomiseSection(@StringRes val titleRes: Int, val keys: List
     ANIMATION(R.string.appearance_animation, listOf("Animation", "Animation speed"), "animation speed motion transitions off faster slower"),
     LYRICS(R.string.appearance_lyrics_animation, listOf("Lyrics animation"), "lyrics animation style 1 2 boring plain shader glow wave"),
     TOP_BAR(R.string.customise_top_bar, listOf(TopBarHighlightKey), "top bar status bar player clock battery icons hide"),
-    BOTTOM_BAR(R.string.customise_bottom_bar, listOf(BottomBarHighlightKey), "bottom bar navigation bar nav buttons gesture handle back home recents player hide"),
+    BOTTOM_BAR(R.string.customise_bottom_bar, listOf(BottomBarHighlightKey, "Fold the bar"), "fold shrink minimize scroll tabs bottom bar navigation bar nav buttons gesture handle back home recents player hide"),
     GESTURE(R.string.customise_gesture, listOf("Gesture", "Swipe right", "Swipe left", "Swipe down anywhere to close"), "gesture swipe left right slide songs player close down");
 
     // launcher icons only switch on android 8+, where launchers draw adaptive icons
@@ -375,7 +375,19 @@ private fun CustomiseSectionContent(section: CustomiseSection, fontSectionState:
         CustomiseSection.ANIMATION -> AnimationSection()
         CustomiseSection.LYRICS -> LyricsStyleSection(modifier = pagerBleed)
         CustomiseSection.TOP_BAR -> TopBarSection()
-        CustomiseSection.BOTTOM_BAR -> BottomBarSection()
+        CustomiseSection.BOTTOM_BAR -> {
+            BottomBarSection()
+            val (foldBar, onFoldBar) = rememberPreference(com.mochyy.mochymusic.constants.FoldNavBarKey, defaultValue = true)
+            androidx.compose.foundation.layout.Spacer(Modifier.height(11.dp))
+            com.mochyy.mochymusic.ui.screens.audiolab.LabCard(padding = 20.dp) {
+                com.mochyy.mochymusic.ui.screens.audiolab.LabToggleRow(
+                    title = stringResource(R.string.customise_fold_bar),
+                    subtitle = stringResource(R.string.customise_fold_bar_desc),
+                    checked = foldBar,
+                    onCheckedChange = onFoldBar,
+                )
+            }
+        }
         CustomiseSection.GESTURE -> GestureSection()
     }
 }

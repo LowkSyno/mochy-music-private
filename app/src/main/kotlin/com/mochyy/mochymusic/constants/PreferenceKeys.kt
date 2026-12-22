@@ -893,6 +893,8 @@ val BestPartModeKey = booleanPreferencesKey("bestPartMode")
 val ProfileVerifiedKey = booleanPreferencesKey("profileVerified")
 // the nav bar and mini player as clear liquid glass (light blur, the edges bending what's behind) on android 13+
 val LiquidChromeKey = booleanPreferencesKey("liquidChrome")
+// with a song on, scrolling down folds the nav bar into one round button beside the mini player
+val FoldNavBarKey = booleanPreferencesKey("foldNavBar")
 // the home hero's song moves: its canvas loop when there is one, else a slow drift over the cover. Off unless turned on, it repaints the hero's blur every frame
 val HeroMotionKey = booleanPreferencesKey("heroMotion")
 // one switch for the lighter look: flat glass, no lens, no line blur, still covers. Weaker phones get it on their first start

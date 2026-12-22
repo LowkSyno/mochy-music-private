@@ -5,4 +5,9 @@
     <string name="immersive_cover_motion">Cover animation</string>
     <!-- customize → blur: the nav bar and mini player as clear liquid glass -->
     <string name="appearance_liquid_bars">Liquid glass bars</string>
+    <!-- customize → bottom bar: the tabs folding into one round button while you scroll -->
+    <string name="customise_fold_bar">Fold the bar</string>
+    <string name="customise_fold_bar_desc">With a song on, scrolling down folds the tabs into one round button. Tap it to open them, hold it to go back to the tab\'s start</string>
+    <string name="nav_fold_open">Show all tabs</string>
+    <string name="nav_fold_top">Go back to the start of this tab</string>
 </resources>
