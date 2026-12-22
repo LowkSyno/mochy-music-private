@@ -193,6 +193,15 @@ struct RootView: View {
     // only for the automatic screenshots: `-rpTab search`, `-rpPlaySearch "song"`, `-rpOpenPlayer YES`
     private func applyLaunchOptions() {
         let options = UserDefaults.standard
+        #if DEBUG && targetEnvironment(simulator)
+        // Home photographed with a song on: the bar folded, as if you'd scrolled
+        if options.string(forKey: "rpTab") == "home", options.string(forKey: "rpPlaySearch") == nil {
+            Task {
+                try? await Task.sleep(for: .seconds(7))
+                if Player.shared.current != nil { BarShrink.shared.fold() }
+            }
+        }
+        #endif
         if let raw = options.string(forKey: "rpTab"), let picked = AppTab(rawValue: raw) { tab = picked }
         if let query = options.string(forKey: "rpPlaySearch") {
             Task {
@@ -432,6 +441,61 @@ struct MochyTabBar: View {
     }
 
     var body: some View {
+        // both inside the glass: iOS 26 draws a group's glass over whatever is laid on top of it afterwards, which hid
+        // the round button's icon and kept its taps
+        ZStack {
+            row
+            if small { roundButton }
+        }
+        .frame(minWidth: 0, maxWidth: small ? Self.smallSize : .infinity)
+        .frame(height: small ? Self.smallSize : 64)
+        .mochyGlass(Capsule())
+        .onAppear { pill.snap(to: Double(index(of: tab))) }
+        .onChange(of: tab) { _, now in
+            // the tab changed from somewhere else (a link, a shortcut, Home's buttons): the pill follows it over
+            guard touch == nil else { return }
+            pill.move(to: Double(index(of: now)))
+            kick()
+        }
+        .onChange(of: holding) { _, held in
+            // the system took the touch away without the finger lifting: put the pill back where it belongs
+            if !held && touch != nil {
+                touch = nil
+                pressed = nil
+                pill.lift(to: 0)
+                pill.move(to: Double(index(of: tab)))
+                kick()
+            }
+        }
+    }
+
+    /// folded: the tab you're on; a tap opens the whole bar again
+    private var roundButton: some View {
+        Button {
+            Haptics.tap()
+            BarShrink.shared.grow()
+        } label: {
+            Image(tab.litIcon)
+                .renderingMode(.template)
+                .resizable()
+                .scaledToFit()
+                .frame(width: tab.iconSize, height: tab.iconSize)
+                .foregroundStyle(.white)
+                .overlay(alignment: .topTrailing) {
+                    if friendsBadge > 0 {
+                        Circle().fill(Color.white).frame(width: 8, height: 8).offset(x: 5, y: -3)
+                    }
+                }
+                .frame(width: Self.smallSize, height: Self.smallSize)
+                .contentShape(Circle())
+        }
+        .buttonStyle(Pressable(scale: 0.85))
+        .accessibilityLabel("Show all tabs")
+        .transition(.scale(scale: 0.5).combined(with: .opacity))
+    }
+
+    /// all the tabs
+    private var row: some View {
         HStack(spacing: 0) {
             ForEach(tabs, id: \.self) { item in
                 icon(item)
@@ -455,51 +519,6 @@ struct MochyTabBar: View {
         .opacity(small ? 0 : 1)
         .allowsHitTesting(!small)
         .accessibilityHidden(small)
-        .frame(minWidth: 0, maxWidth: small ? Self.smallSize : .infinity)
-        .frame(height: small ? Self.smallSize : 64)
-        .mochyGlass(Capsule())
-        .overlay {
-            if small {
-                Button {
-                    Haptics.tap()
-                    BarShrink.shared.grow()
-                } label: {
-                    Image(tab.litIcon)
-                        .renderingMode(.template)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width: tab.iconSize, height: tab.iconSize)
-                        .foregroundStyle(.white)
-                        .overlay(alignment: .topTrailing) {
-                            if friendsBadge > 0 {
-                                Circle().fill(Color.white).frame(width: 8, height: 8).offset(x: 5, y: -3)
-                            }
-                        }
-                        .frame(width: Self.smallSize, height: Self.smallSize)
-                        .contentShape(Circle())
-                }
-                .buttonStyle(Pressable(scale: 0.85))
-                .accessibilityLabel("Show all tabs")
-                .transition(.scale(scale: 0.5).combined(with: .opacity))
-            }
-        }
-        .onAppear { pill.snap(to: Double(index(of: tab))) }
-        .onChange(of: tab) { _, now in
-            // the tab changed from somewhere else (a link, a shortcut, Home's buttons): the pill follows it over
-            guard touch == nil else { return }
-            pill.move(to: Double(index(of: now)))
-            kick()
-        }
-        .onChange(of: holding) { _, held in
-            // the system took the touch away without the finger lifting: put the pill back where it belongs
-            if !held && touch != nil {
-                touch = nil
-                pressed = nil
-                pill.lift(to: 0)
-                pill.move(to: Double(index(of: tab)))
-                kick()
-            }
-        }
     }
 
     private func icon(_ item: AppTab) -> some View {

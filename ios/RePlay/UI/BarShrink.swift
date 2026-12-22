@@ -35,7 +35,16 @@ final class BarShrink {
         found.addGestureRecognizer(listener)
     }
 
-    func grow() { set(false) }
+    func grow() {
+        // a page still gliding down would fold it again straight away
+        spy.rest()
+        set(false)
+    }
+
+    #if DEBUG && targetEnvironment(simulator)
+    /// for the build's screenshots
+    func fold() { set(true) }
+    #endif
 
     private func scrolled(_ direction: ScrollSpy.Direction) {
         // a sheet or the full player scrolling over the bar isn't the page under it
@@ -60,6 +69,13 @@ final class ScrollSpy: NSObject, UIGestureRecognizerDelegate {
     private var last: CGFloat = 0
     /// how far it has gone one way without turning round
     private var travel: CGFloat = 0
+    /// true from when the bar was opened by hand until a finger touches the page again
+    private var resting = false
+
+    func rest() {
+        resting = true
+        travel = 0
+    }
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
         var view = touch.view
@@ -67,6 +83,8 @@ final class ScrollSpy: NSObject, UIGestureRecognizerDelegate {
             // the first one that scrolls up and down; a row of covers going sideways is stepped over
             if let scroll = here as? UIScrollView, !(here is UITextView), scroll.isScrollEnabled,
                scroll.contentSize.height > scroll.bounds.height + 80 {
+                resting = false
+                travel = 0
                 follow(scroll)
                 break
             }
@@ -105,7 +123,7 @@ final class ScrollSpy: NSObject, UIGestureRecognizerDelegate {
         guard step != 0, scroll.isTracking || scroll.isDecelerating else { return }
         if (step > 0) != (travel > 0) { travel = 0 }
         travel += step
-        if travel > 36, now > 60 { onScroll?(.down) }
+        if travel > 36, now > 60, !resting { onScroll?(.down) }
         if travel < -28 { onScroll?(.up) }
     }
 }
