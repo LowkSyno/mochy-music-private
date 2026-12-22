@@ -49,6 +49,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -62,6 +63,7 @@ constructor(
     @ApplicationContext val context: Context,
     savedStateHandle: SavedStateHandle,
     private val modules: com.mochyy.mochymusic.modules.SourceModules,
+    private val database: com.mochyy.mochymusic.db.MusicDatabase,
 ) : ViewModel() {
     // navigation already decoded it, decoding again turned a typed + into a space
     val query = savedStateHandle.get<String>("query").orEmpty()
@@ -99,6 +101,39 @@ constructor(
 
     var selectedSource by mutableStateOf(originalProvider?.takeIf { id -> sources.any { it.first == id } } ?: sources.firstOrNull()?.first ?: SlotItems.Catalog)
         private set
+
+    /** the top artist's biggest songs, for the big card at the top of the results */
+    var topArtistSongs by mutableStateOf<List<com.mochyy.mochymusic.module.catalog.SongItem>>(emptyList())
+        private set
+    private var topArtistLoad: kotlinx.coroutines.Deferred<List<com.mochyy.mochymusic.module.catalog.SongItem>>? = null
+
+    /** songs you keep that match, straight from the phone */
+    val mine = database.searchSongs(query.trim(), 40)
+        .stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** loads the top artist's page while the results are looked at; asking again just waits for the same load */
+    fun loadTopArtist(id: String): kotlinx.coroutines.Deferred<List<com.mochyy.mochymusic.module.catalog.SongItem>> {
+        topArtistLoad?.let { load -> if (!load.isCompleted || topArtistSongs.isNotEmpty()) return load }
+        return viewModelScope.async {
+            val hideExplicit = context.dataStore.get(HideExplicitKey, false)
+            val page = withContext(Dispatchers.IO) { CatalogBackend.artist(id).getOrNull() }
+            // the first row of songs on an artist's page is their biggest ones today
+            page?.sections?.firstNotNullOfOrNull { section ->
+                section.items.filterIsInstance<com.mochyy.mochymusic.module.catalog.SongItem>()
+                    .filterNot { it.isVideoSong }.filterExplicit(hideExplicit).takeIf { it.size >= 3 }
+            }.orEmpty().also { topArtistSongs = it }
+        }.also { topArtistLoad = it }
+    }
+
+    /** what play starts on the big card: an artist's biggest songs, or everything on an album or playlist */
+    suspend fun songsOf(item: com.mochyy.mochymusic.module.catalog.CatalogItem): List<com.mochyy.mochymusic.module.catalog.SongItem> = when (item) {
+        is com.mochyy.mochymusic.module.catalog.SongItem -> listOf(item)
+        is com.mochyy.mochymusic.module.catalog.ArtistItem -> loadTopArtist(item.id).await()
+        is com.mochyy.mochymusic.module.catalog.AlbumItem ->
+            withContext(Dispatchers.IO) { CatalogBackend.album(item.browseId) }.getOrNull()?.songs.orEmpty()
+        is com.mochyy.mochymusic.module.catalog.PlaylistItem ->
+            withContext(Dispatchers.IO) { CatalogBackend.playlist(item.id) }.getOrNull()?.songs.orEmpty()
+    }
 
     private var searchJob: Job? = null
     private var pageJob: Job? = null

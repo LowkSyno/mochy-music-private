@@ -469,6 +469,8 @@ fun SearchField(
     placeholder: String,
     modifier: Modifier = Modifier,
     focused: Boolean = false,
+    /** light runs round the edge while it's looking */
+    busy: Boolean = false,
     leading: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
     enabled: Boolean = true,
@@ -500,6 +502,7 @@ fun SearchField(
         modifier = modifier
             .fillMaxWidth()
             .height(SearchFieldHeight)
+            .searchRing(focused, busy)
             .clip(fieldShape)
             .background(pillBackground)
             .then(
@@ -606,169 +609,13 @@ fun SearchSectionHeader(
 }
 
 @Composable
-fun MoodTile(
-    title: String,
-    stripeColor: Long,
-    covers: List<String?>,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val tint = remember(stripeColor) { moodTint(stripeColor) }
-
-    var textRightPx by remember(title) { mutableFloatStateOf(0f) }
-
-    // over white on a light page the same tint comes out as a pastel
-    val tileBase = SearchColors.Tile
-    val tileStart = remember(tint, tileBase) { blendOver(tint.copy(alpha = 0.55f), tileBase) }
-    val tileEnd = remember(tint, tileBase) { blendOver(tint.copy(alpha = 0.16f), tileBase) }
-    val tileBrush = remember(tileStart, tileEnd) {
-        Brush.horizontalGradient(colors = listOf(tileStart, tileEnd))
-    }
-
-    Box(
-        modifier = modifier
-            .height(76.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(brush = tileBrush)
-            .clickable(onClick = onClick),
-    ) {
-
-        Box(
-            modifier = Modifier
-                .align(Alignment.CenterEnd)
-                .padding(end = 2.dp)
-                .size(width = 84.dp, height = 76.dp),
-        ) {
-
-            LayeredCover(
-                url = covers.getOrNull(1),
-                rotation = -24f,
-                offsetX = (-2).dp,
-                offsetY = 2.dp,
-                size = 44.dp,
-                alpha = 1f,
-            )
-            LayeredCover(
-                url = covers.getOrNull(0),
-                rotation = -6f,
-                offsetX = 28.dp,
-                offsetY = 13.dp,
-                size = 48.dp,
-                alpha = 1f,
-            )
-        }
-
-        // match the horizontal tile gradient across the full width with a smootherstep ramp anchored to the text edge, avoiding an offscreen render target and Mach bands over bright covers
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .drawWithCache {
-                    val w = size.width
-                    val coverLeftPx = w - 92.5.dp.toPx()
-                    val textEndPx = 14.dp.toPx() + textRightPx
-                    val overlaps = w > 1f && textRightPx > 0f && textEndPx > coverLeftPx - 4.dp.toPx()
-                    if (!overlaps) {
-                        onDrawBehind {}
-                    } else {
-                        val solidEndPx = (textEndPx - 22.dp.toPx()).coerceIn(
-                            0f,
-                            (w - 84.dp.toPx()).coerceAtLeast(0f),
-                        )
-                        val maxFadePx = (w - 14.dp.toPx()).coerceAtLeast(solidEndPx)
-                        val fadeEndPx = (solidEndPx + 70.dp.toPx()).coerceAtMost(maxFadePx)
-                        val spanPx = (fadeEndPx - solidEndPx).coerceAtLeast(1f)
-                        val stops = Array(9) { i ->
-                            if (i == 0) {
-                                0f to tileStart
-                            } else {
-                                val u = (i - 1) / 7f
-                                val eased = u * u * u * (u * (6f * u - 15f) + 10f)
-                                val pos = ((solidEndPx + spanPx * u) / w).coerceIn(0f, 1f)
-                                pos to blendOver(tileEnd.copy(alpha = pos), tileStart).copy(alpha = 1f - eased)
-                            }
-                        }
-                        val veil = Brush.horizontalGradient(*stops)
-                        onDrawBehind { drawRect(brush = veil) }
-                    }
-                },
-        )
-
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleMedium.copy(
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold,
-                lineHeight = 17.sp,
-            ),
-            color = SearchColors.Primary,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            onTextLayout = { result ->
-                val maxLineRight = (0 until result.lineCount).maxOfOrNull { result.getLineRight(it) } ?: 0f
-                if (maxLineRight != textRightPx) textRightPx = maxLineRight
-            },
-            modifier = Modifier
-                .align(Alignment.CenterStart)
-                .padding(start = 14.dp, end = 70.dp),
-        )
-    }
-}
-
-@Composable
-private fun BoxScope.LayeredCover(
-    url: String?,
-    rotation: Float,
-    offsetX: Dp,
-    offsetY: Dp,
-    size: Dp,
-    alpha: Float,
-) {
-    val density = LocalDensity.current
-    Box(
-        modifier = Modifier
-            .align(Alignment.CenterStart)
-            .size(size)
-            .graphicsLayer {
-                rotationZ = rotation
-                translationX = with(density) { offsetX.toPx() }
-                translationY = with(density) { offsetY.toPx() }
-                this.alpha = alpha
-
-                shape = LayeredCoverShape
-                clip = true
-            }
-            .background(SearchColors.TileHigh),
-    ) {
-        if (url != null) {
-            AsyncImage(
-
-                model = url.resize(128, 128),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.lookCover().fillMaxSize(),
-            )
-        }
-    }
-}
-
-private val LayeredCoverShape = RoundedCornerShape(8.dp)
-
-private fun moodTint(stripeColor: Long): Color {
-    val argb = stripeColor.toInt()
-    val r = ((argb shr 16) and 0xFF)
-    val g = ((argb shr 8) and 0xFF)
-    val b = (argb and 0xFF)
-    if (r == 0 && g == 0 && b == 0) return Color(0xFF3A3A44)
-    val lift = { c: Int -> (c + (170 - c) * 0.45f).toInt().coerceIn(40, 220) }
-    return Color(lift(r), lift(g), lift(b))
-}
-
-@Composable
 fun SearchCategoryRow(
     categories: List<String>,
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    /** a small picture in front of each name */
+    icons: List<Int>? = null,
 ) {
     val scrollState = rememberScrollState()
     val chipBounds = remember(categories) { mutableStateMapOf<Int, Pair<Float, Float>>() }
@@ -859,9 +706,13 @@ fun SearchCategoryRow(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = RemoteFocus,
                     ) { onSelect(index) }
-                    .padding(horizontal = 16.dp),
+                    .padding(horizontal = if (icons == null) 16.dp else 14.dp),
                 contentAlignment = Alignment.Center,
             ) {
+              Row(verticalAlignment = Alignment.CenterVertically) {
+                icons?.getOrNull(index)?.let { icon ->
+                    Icon(painterResource(icon), contentDescription = null, tint = labelColor, modifier = Modifier.padding(end = 6.dp).size(15.dp))
+                }
                 Text(
                     text = label,
                     style = MaterialTheme.typography.labelLarge.copy(
@@ -871,6 +722,7 @@ fun SearchCategoryRow(
                     color = labelColor,
                     maxLines = 1,
                 )
+              }
             }
         }
     }
@@ -1099,13 +951,3 @@ fun Modifier.searchCardBorder(radius: Dp = 16.dp): Modifier = this.border(
     color = Color.White.copy(alpha = 0.05f),
     shape = RoundedCornerShape(radius),
 )
-
-private fun blendOver(top: Color, bottom: Color): Color {
-    val a = top.alpha
-    return Color(
-        red = top.red * a + bottom.red * (1f - a),
-        green = top.green * a + bottom.green * (1f - a),
-        blue = top.blue * a + bottom.blue * (1f - a),
-        alpha = 1f,
-    )
-}

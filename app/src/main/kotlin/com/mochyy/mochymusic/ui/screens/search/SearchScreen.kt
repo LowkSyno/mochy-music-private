@@ -129,6 +129,8 @@ fun SearchScreen(
                 listState = rememberLazyListState(),
                 navController = navController,
                 columns = 3,
+                // its past searches are in the pane beside it
+                showPast = false,
                 topPadding = WindowInsets.stableStatusBars.asPaddingValues().calculateTopPadding() + SearchTopClearance,
             )
         }
@@ -271,6 +273,9 @@ fun SearchScreen(
 
     val showBrowse by remember { derivedStateOf { activeProgress.value < 0.995f } }
     val showActive by remember { derivedStateOf { activeProgress.value > 0.005f } }
+    // the glow stops moving once the title has gone, nothing behind the glass bar should redraw while you read the list
+    val showAura by remember { derivedStateOf { progressProvider() < 0.98f } }
+    var looking by remember { mutableStateOf(false) }
 
     Box(
         modifier = Modifier
@@ -284,6 +289,9 @@ fun SearchScreen(
                 // recorded while scrolling too, so the bar's blur never drops out mid-scroll
                 .glassRoot(glassState, isActive = { progressProvider() > 0.01f })
         ) {
+            if (showAura) {
+                SearchAura(Modifier.graphicsLayer { alpha = 1f - progressProvider().coerceIn(0f, 1f) })
+            }
             if (showBrowse) {
                 Box(
                     modifier = Modifier
@@ -294,6 +302,7 @@ fun SearchScreen(
                         listState = browseListState,
                         navController = navController,
                         activeServiceName = activeServiceName,
+                        onSearch = commit,
                     )
                 }
             }
@@ -323,6 +332,9 @@ fun SearchScreen(
                     }
                     val suggestionState by suggestionViewModel.viewState.collectAsStateWithLifecycle()
                     val peopleState by peopleViewModel.state.collectAsStateWithLifecycle()
+                    val waiting = active && query.text.isNotEmpty() && suggestionState.forQuery != query.text
+                    LaunchedEffect(waiting) { looking = waiting }
+                    DisposableEffect(Unit) { onDispose { looking = false } }
                     val density = androidx.compose.ui.platform.LocalDensity.current
                     val titleTravelPx = remember(density) { with(density) { SearchTitleBlockHeight.toPx() } }
                     Box(
@@ -405,6 +417,7 @@ fun SearchScreen(
                     stringResource(R.string.search_tracks_placeholder)
                 },
                 focused = active,
+                busy = looking,
                 leading = if (active) {
                     {
                         Icon(
@@ -479,7 +492,20 @@ private fun SearchBrowseContent(
     columns: Int = 2,
     topPadding: Dp = searchTopBarHeight(withTitle = true),
     activeServiceName: String? = null,
+    showPast: Boolean = true,
+    onSearch: (String) -> Unit = { navController.navigate(searchRoute(it)) },
+    browse: com.mochyy.mochymusic.viewmodels.SearchBrowseViewModel = hiltViewModel(),
 ) {
+    val hot by browse.hot.collectAsState()
+    val past by browse.past.collectAsState()
+    val chart by browse.chart.collectAsState()
+    val surprising by browse.surprising.collectAsState()
+    val playerConnection = LocalPlayerConnection.current
+    val current = playerConnection?.mediaMetadata?.collectAsState()?.value
+    val playing = playerConnection?.isEffectivelyPlaying?.collectAsState()?.value == true
+    val menuState = LocalMenuState.current
+    val hotTitle = stringResource(R.string.home_whats_hot)
+    LaunchedEffect(Unit) { browse.refresh() }
     val sections by viewModel.moodAndGenres.collectAsState()
     val catalogAvailable by com.mochyy.mochymusic.backend.CatalogBackend.isAvailable.collectAsState()
     val bottomInset = LocalPlayerAwareWindowInsets.current
@@ -495,6 +521,90 @@ private fun SearchBrowseContent(
         ),
     ) {
         val list = sections
+        if (showPast && past.isNotEmpty()) {
+            item(key = "past") {
+                Column(Modifier.animateItem().padding(bottom = 32.dp)) {
+                    SearchPast(past, onOpen = onSearch, onForget = browse::forget, onClear = browse::forgetAll)
+                }
+            }
+        }
+        val shelf = hot
+        if (catalogAvailable && shelf != null && shelf.picks.isNotEmpty()) {
+            item(key = "spotlight") {
+                Column(Modifier.animateItem().padding(bottom = 32.dp)) {
+                    SearchSpotlights(
+                        shelf, current?.id, playing,
+                        onPlay = { songs, at ->
+                            if (songs[at].id == current?.id) playerConnection?.togglePlayPause()
+                            else playerConnection?.playQueue(ListQueue(title = hotTitle, items = songs.map { it.toMediaItem() }, startIndex = at))
+                        },
+                        onMenu = { song ->
+                            menuState.show { com.mochyy.mochymusic.ui.menu.YouTubeSongMenu(song, navController, menuState::dismiss) }
+                        },
+                    )
+                }
+            }
+            if (shelf.stars.isNotEmpty()) {
+                item(key = "artists") {
+                    Column(Modifier.animateItem().padding(bottom = 32.dp)) {
+                        SearchHeading(stringResource(R.string.home_your_artists))
+                        androidx.compose.foundation.lazy.LazyRow(
+                            contentPadding = PaddingValues(horizontal = SearchHorizontalPadding),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            items(shelf.stars, key = { it.artist.id }) { star ->
+                                SearchArtistBubble(star.artist, 84.dp, onClick = { navController.navigate("artist/${star.artist.id}") })
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (catalogAvailable && activeServiceName == null) {
+            item(key = "explore") {
+                Column(Modifier.padding(horizontal = SearchHorizontalPadding).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    // the heading keeps its own sides
+                    Text(
+                        stringResource(R.string.search_explore),
+                        style = MaterialTheme.typography.titleLarge.copy(fontSize = 22.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.9).sp),
+                        color = SearchColors.Primary,
+                    )
+                    val fresh = remember(shelf) { shelf?.picks.orEmpty().filter { it.kind == com.mochyy.mochymusic.viewmodels.HotPick.Kind.Fresh }.map { it.song.thumbnail } }
+                    val charting = remember(shelf, chart) {
+                        listOfNotNull(chart?.thumbnail) + shelf?.picks.orEmpty().filter { it.kind == com.mochyy.mochymusic.viewmodels.HotPick.Kind.Chart }.map { it.song.thumbnail }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        MoodTile(
+                            stringResource(R.string.charts), 0xFF4F6BED, charting,
+                            onClick = {
+                                browse.openChart(
+                                    open = { navController.navigate("online_playlist/${it.id}") },
+                                    failed = { com.mochyy.mochymusic.ui.component.TopToaster.error("Couldn't load the charts") },
+                                )
+                            },
+                            modifier = Modifier.weight(1f), height = 132.dp, icon = R.drawable.trending_up,
+                        )
+                        MoodTile(
+                            stringResource(R.string.search_new_releases), 0xFFE0567F, fresh,
+                            onClick = { navController.navigate("new_release") },
+                            modifier = Modifier.weight(1f), height = 132.dp, icon = R.drawable.sparks,
+                        )
+                    }
+                    if (!list.isNullOrEmpty()) {
+                        SurpriseBar(surprising, onClick = {
+                            browse.surprise(
+                                list,
+                                found = { name, songs, mood ->
+                                    playerConnection?.playQueue(ListQueue(title = name, items = songs.map { it.toMediaItem() }))
+                                    com.mochyy.mochymusic.ui.component.TopToaster.show("$name, from $mood", iconRes = R.drawable.dice)
+                                },
+                                nothing = { com.mochyy.mochymusic.ui.component.TopToaster.error("No surprise this time, try again in a moment") },
+                            )
+                        })
+                    }
+                }
+            }
+        }
         if (!catalogAvailable && activeServiceName == null) {
             item(key = "byos_search_notice") {
                 com.mochyy.mochymusic.ui.screens.ByosOfflineBanner(
@@ -529,11 +639,7 @@ private fun SearchBrowseContent(
         } else {
             list.forEachIndexed { sectionIndex, section ->
                 item(key = "header_${sectionIndex}_${section.title}") {
-                    SearchSectionHeader(
-                        title = section.title,
-                        ruleAbove = false,
-                        ruleBelow = true,
-                    )
+                    SearchHeading(section.title)
                 }
                 val rows = section.items.chunked(columns)
                 itemsIndexed(
@@ -544,8 +650,8 @@ private fun SearchBrowseContent(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = SearchHorizontalPadding, vertical = 5.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            .padding(horizontal = SearchHorizontalPadding, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         row.forEach { item ->
 
@@ -603,10 +709,13 @@ internal fun SearchActiveContent(
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     val offlineMode by rememberPreference(com.mochyy.mochymusic.constants.OfflineModeKey, defaultValue = false)
-    if (state.forQuery != query) {
-        Box(Modifier.fillMaxSize().padding(top = topPadding), contentAlignment = Alignment.TopCenter) { SearchPillLoader() }
+    // the last letters' answers step back while the next ones load; going to or from an empty field starts over
+    val stale = state.forQuery != query
+    if (stale && (query.isEmpty() || state.forQuery.isEmpty())) {
+        Box(Modifier.fillMaxSize().padding(top = topPadding + expandedTop + 8.dp), contentAlignment = Alignment.TopCenter) { SearchSkeleton(big = false) }
         return
     }
+    val dim = animateFloatAsState(if (stale) 0.5f else 1f, tween(180), label = "staleResults")
     // offline the matches are library songs: they play from the phone, a youtube radio can't find their files and stopped at the first pause
     val playFromLibrary: (SongItem) -> Unit = { picked ->
         coroutineScope.launch {
@@ -656,7 +765,7 @@ internal fun SearchActiveContent(
 
     LazyColumn(
         state = listState,
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().graphicsLayer { alpha = dim.value },
         contentPadding = PaddingValues(
             top = topPadding + expandedTop,
             bottom = bottomInset + 24.dp,
@@ -796,32 +905,14 @@ internal fun SearchActiveContent(
                 renderedSection = true
             }
 
-            if (state.items.isNotEmpty()) {
-                item(key = "top_result_header") {
-                    Spacer(modifier = Modifier.height(10.dp))
-                    SearchSectionHeader(title = stringResource(R.string.search_top_result))
-                }
-                items(
-                    items = state.items.distinctBy { it.id },
-                    key = { "item_${it.id}" },
-                    contentType = { "ytItem" },
-                ) { item ->
-                    SuggestionResultRow(
-                        item = item,
-                        onClick = {
-                            when (item) {
-                                is SongItem -> if (offlineMode) {
-                                    playFromLibrary(item)
-                                } else {
-                                    playerConnection?.playQueue(YouTubeQueue.radio(item.toMediaMetadata()))
-                                }
-
-                                is AlbumItem -> navController.navigate("album/${item.id}")
-                                is ArtistItem -> navController.navigate("artist/${item.id}")
-                                is PlaylistItem -> navController.navigate("online_playlist/${item.id}")
-                            }
-                        },
-                    )
+            if (state.suggestions.isNotEmpty()) {
+                renderedSection = true
+                item(key = "suggestions") {
+                    ArrivingRow("suggestions", revealSeen) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        SearchSuggestionCard(query, state.suggestions.distinct().take(5), onOpen = onSubmit, onFill = onFill)
+                        Spacer(modifier = Modifier.height(12.dp))
+                    }
                 }
             }
 
@@ -862,34 +953,6 @@ internal fun SearchActiveContent(
                         leadingIcon = R.drawable.search_outline,
                         onClick = { onSubmit(query) },
                     )
-                }
-            }
-
-            if (state.suggestions.isNotEmpty()) {
-                val ruleAbove = renderedSection
-                renderedSection = true
-                item(key = "suggestion_header") {
-                    ArrivingRow("suggestion_header", revealSeen) {
-                        if (ruleAbove) Spacer(modifier = Modifier.height(10.dp))
-                        SearchSectionHeader(
-                            title = stringResource(R.string.suggestions),
-                            ruleAbove = ruleAbove,
-                        )
-                    }
-                }
-                items(
-                    items = state.suggestions.distinct().take(3),
-                    key = { "suggestion_$it" },
-                    contentType = { "suggestion" },
-                ) { suggestion ->
-                    ArrivingRow("suggestion_$suggestion", revealSeen) {
-                        SearchSimpleRow(
-                            text = suggestion,
-                            pill = true,
-                            onClick = { onSubmit(suggestion) },
-                            trailing = { RowGlyph(R.drawable.arrow_top_left) { onFill(suggestion) } },
-                        )
-                    }
                 }
             }
 
@@ -948,7 +1011,7 @@ internal fun SearchActiveContent(
                             )
                         }
                     } else {
-                        SearchPillLoader()
+                        SearchSkeleton(big = false)
                     }
                 }
             }
