@@ -26,9 +26,9 @@ extension View {
         // these pages stay dark, also when a light page (Search) opened them
         navigationDestination(for: ArtistRef.self) { ArtistView(artist: $0).darkPage() }
             .navigationDestination(for: MusicList.self) { list in
-                // albums get Mochy's big album page, playlists keep the plain list
+                // albums get Mochy's big album page, playlists (and albums in the Simple look) the plain list
                 Group {
-                    if list.id.hasPrefix("MPRE") {
+                    if list.id.hasPrefix("MPRE") && !AppStyle.shared.isSimple(.pages) {
                         AlbumView(list: list)
                     } else {
                         MusicListView(list: list)

@@ -19,6 +19,7 @@ final class BarShrink {
     private var allowed: Bool {
         (UserDefaults.standard.object(forKey: Self.key) as? Bool) ?? true
             && Player.shared.current != nil
+            && !AppStyle.shared.isSimple(.bars)
             && !UIAccessibility.isVoiceOverRunning
     }
 

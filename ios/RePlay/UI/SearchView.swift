@@ -101,10 +101,15 @@ struct SearchView: View {
         .background(Theme.background.ignoresSafeArea())
     }
 
+    /// the Simple look (Settings → Customisation → App style)
+    private var simple: Bool { AppStyle.shared.isSimple(.search) }
+
     /// Re:Play's glow over the title, or the top result's own colour over its results
     private var light: some View {
         ZStack(alignment: .top) {
-            if typedNothing {
+            if simple {
+                EmptyView()
+            } else if typedNothing {
                 SearchAura().transition(.opacity)
             } else if let tint {
                 LinearGradient(colors: [tint.opacity(0.42), tint.opacity(0)], startPoint: .top, endPoint: .bottom)
@@ -319,7 +324,11 @@ struct SearchView: View {
 
     @ViewBuilder
     private var allResults: some View {
-        if let hero {
+        if let hero, simple {
+            SimpleTopResult(hero: hero, open: { openHero(hero) }, play: { playHero(hero) })
+                .padding(.horizontal, 24)
+                .padding(.bottom, 26)
+        } else if let hero {
             TopResultCard(hero: hero, songs: hero.artist == nil ? [] : Array(topSongs.prefix(3)),
                           open: { openHero(hero) }, play: { playHero(hero) }, second: { secondHero(hero) },
                           playSong: { play($0, in: topSongs) })
@@ -681,8 +690,8 @@ struct SearchView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 34) {
                 if !library.searches.isEmpty { recents }
-                if !WhatsHot.shared.picks.isEmpty { spotlight }
-                if !regulars.isEmpty { yourArtists }
+                if !WhatsHot.shared.picks.isEmpty, !simple { spotlight }
+                if !regulars.isEmpty, !simple { yourArtists }
                 BrowseGrid(sections: moods, surprising: surprising, surprise: surprise) { path.append($0) }
             }
             .padding(.top, folded ? 76 : 132)
@@ -708,16 +717,22 @@ struct SearchView: View {
             SearchHeading(title: "Recent", action: "Clear", more: {
                 for past in library.searches { library.forget(search: past) }
             })
-            WrapLines(spacing: 8) {
-                ForEach(Array(library.searches.prefix(8)), id: \.self) { past in
-                    RecentChip(text: past, cover: faces[past], open: {
-                        query = past
-                        run(past)
-                    }, forget: { library.forget(search: past) })
+            if simple {
+                SimpleRecents(searches: Array(library.searches.prefix(8)), faces: faces, open: again, forget: { library.forget(search: $0) })
+            } else {
+                WrapLines(spacing: 8) {
+                    ForEach(Array(library.searches.prefix(8)), id: \.self) { past in
+                        RecentChip(text: past, cover: faces[past], open: { again(past) }, forget: { library.forget(search: past) })
+                    }
                 }
+                .padding(.horizontal, 24)
             }
-            .padding(.horizontal, 24)
         }
+    }
+
+    private func again(_ past: String) {
+        query = past
+        run(past)
     }
 
     private var spotlight: some View {

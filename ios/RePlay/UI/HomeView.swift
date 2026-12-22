@@ -16,117 +16,13 @@ struct HomeView: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                HomeHero(tab: $tab, shelves: shelves, turn: turn)
-                    // pulled down, the cover stretches with your finger instead of leaving a gap
-                    .visualEffect { content, proxy in
-                        let pull = max(proxy.frame(in: .named("homeScroll")).minY, 0)
-                        return content.scaleEffect(1 + pull / max(proxy.size.height, 1), anchor: .bottom)
-                    }
-                    // how far it has scrolled away, for the top bar (rounded, so it isn't told every pixel)
-                    .onGeometryChange(for: CGFloat.self) { proxy in
-                        let frame = proxy.frame(in: .named("homeScroll"))
-                        let gone = min(max(-frame.minY / max(frame.height, 1), 0), 1)
-                        return (gone * 50).rounded() / 50
-                    } action: { gone in
-                        scroll.progress = gone
-                    }
-                    .onGeometryChange(for: CGFloat.self) { proxy in
-                        (max(proxy.frame(in: .named("homeScroll")).minY, 0) / 2).rounded() * 2
-                    } action: { pull in
-                        scroll.pull = pull
-                    }
-                    // the rows tuck a little under the hero's black, like the Android app
-                    .padding(.bottom, -7)
-                VStack(alignment: .leading, spacing: 30) {
-                    HomeReplayTop()
-                    VibeBar().padding(.horizontal, Theme.inset - 12)
-                    if DJ.shared.isOn {
-                        DJCard().padding(.horizontal, Theme.inset - 16)
-                    }
-                    if !social.listeningNow.isEmpty {
-                        friendsPlaying
-                    }
-                    HomeArtistsRow()
-                    if !library.recent.isEmpty {
-                        songShelf(title: "Recently Played", songs: Array(library.recent.prefix(15)), playsAsList: true)
-                    }
-                    ForEach(forYou.rows(of: .mix)) { row in
-                        ForYouShelf(row: row)
-                    }
-                    PodcastHomeShelf()
-                    // "Because you played …" rows dealt out between YouTube's own, like Spotify mixes them in
-                    let because: [ForYou.Row] = forYou.rows(of: .because)
-                    ForEach(Array(shelves.enumerated()), id: \.element.id) { index, shelf in
-                        if index % 2 == 0, let row = because[safe: index / 2] {
-                            ForYouShelf(row: row)
-                        }
-                        shelfView(shelf)
-                        if index == 2 {
-                            ForEach(forYou.rows(of: .forgotten)) { row in
-                                ForYouShelf(row: row)
-                            }
-                        }
-                    }
-                    // the rows there weren't enough of YouTube's to deal out between (offline, or still loading)
-                    let leftover: [ForYou.Row] = Array(because.dropFirst((shelves.count + 1) / 2))
-                        + (shelves.count >= 3 ? [] : forYou.rows(of: .forgotten))
-                    ForEach(leftover) { row in
-                        ForYouShelf(row: row)
-                    }
-                    if loading && shelves.isEmpty {
-                        ProgressView()
-                            .frame(maxWidth: .infinity)
-                            .padding(.top, 30)
-                    }
-                    if let problem, shelves.isEmpty {
-                        VStack(spacing: 10) {
-                            Text("Home didn't load").font(.inter(.headline))
-                            Text(problem).font(.inter(.subheadline)).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
-                            Button("Try again") { Task { await load() } }
-                                .buttonStyle(.borderedProminent)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(20)
-                        .card()
-                        .padding(.horizontal, Theme.inset - 16)
-                    }
-                    Text("Re:Play · built on Mochy Music by realidkroo")
-                        .font(.inter(.caption2))
-                        .foregroundStyle(Theme.muted.opacity(0.6))
-                        .frame(maxWidth: .infinity)
-                        .padding(.top, 8)
-                }
-                .padding(.bottom, 12)
-                .onGeometryChange(for: CGFloat.self) { $0.size.width.rounded() } action: { width in
-                    let screen = UIScreen.main.bounds.width
-                    AppLog.note("home: rows \(Int(width)) wide on a \(Int(screen)) screen\(width > screen + 1 ? ", TOO WIDE" : "")")
-                }
-                // never wider than the screen: one row that is would push the whole page out over both edges
-                .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
-            }
-            .scrollIndicators(.hidden)
-            .coordinateSpace(name: "homeScroll")
-            .ignoresSafeArea(edges: .top)
-            // the mark and your picture stay put over the page while it scrolls, the mark turning into "Home"
-            .overlay(alignment: .top) {
-                HomeTopBar(tab: $tab, scroll: scroll)
-                    .ignoresSafeArea(edges: .top)
-            }
-            .overlay(alignment: .top) {
-                HomeRefreshMark(scroll: scroll)
-                    .ignoresSafeArea(edges: .top)
+            Group {
+                if AppStyle.shared.isSimple(.home) { simplePage } else { bigPage }
             }
             .barRoom(20)
             .background(Theme.background.ignoresSafeArea())
             // drawn light while the app is (Settings -> Customisation), the cover at the top staying dark
             .lightPage()
-            .refreshable {
-                // in a task of its own, and not waited for: iOS cancels this one as soon as the page redraws, and while
-                // it's waited for the page stays pulled down, with the cover stretched past the screen. The ring over
-                // the cover shows how it's going instead.
-                Task { await refreshAll() }
-            }
             .task {
                 if shelves.isEmpty { await load() }
             }
@@ -143,6 +39,127 @@ struct HomeView: View {
             // the mood chips under the greeting open the same mood pages Search does
             .navigationDestination(for: BrowseTarget.self) { BrowseShelvesView(target: $0).darkPage() }
             .toolbar(.hidden, for: .navigationBar)
+        }
+    }
+
+    /// Home in the Simple look
+    private var simplePage: some View {
+        ScrollView {
+            SimpleHome(shelves: shelves, loading: loading, problem: problem, retry: { Task { await load() } }) { friendsPlaying }
+        }
+        .scrollIndicators(.hidden)
+        // the phone's own spinner here, held until it's done; in a task of its own so a redraw can't cancel it
+        .refreshable { await Task { await refreshAll() }.value }
+    }
+
+    /// Home as Re:Play draws it: the big cover, then the cards and rows
+    private var bigPage: some View {
+        ScrollView {
+            HomeHero(tab: $tab, shelves: shelves, turn: turn)
+                // pulled down, the cover stretches with your finger instead of leaving a gap
+                .visualEffect { content, proxy in
+                    let pull = max(proxy.frame(in: .named("homeScroll")).minY, 0)
+                    return content.scaleEffect(1 + pull / max(proxy.size.height, 1), anchor: .bottom)
+                }
+                // how far it has scrolled away, for the top bar (rounded, so it isn't told every pixel)
+                .onGeometryChange(for: CGFloat.self) { proxy in
+                    let frame = proxy.frame(in: .named("homeScroll"))
+                    let gone = min(max(-frame.minY / max(frame.height, 1), 0), 1)
+                    return (gone * 50).rounded() / 50
+                } action: { gone in
+                    scroll.progress = gone
+                }
+                .onGeometryChange(for: CGFloat.self) { proxy in
+                    (max(proxy.frame(in: .named("homeScroll")).minY, 0) / 2).rounded() * 2
+                } action: { pull in
+                    scroll.pull = pull
+                }
+                // the rows tuck a little under the hero's black, like the Android app
+                .padding(.bottom, -7)
+            VStack(alignment: .leading, spacing: 30) {
+                HomeReplayTop()
+                VibeBar().padding(.horizontal, Theme.inset - 12)
+                if DJ.shared.isOn {
+                    DJCard().padding(.horizontal, Theme.inset - 16)
+                }
+                if !social.listeningNow.isEmpty {
+                    friendsPlaying
+                }
+                HomeArtistsRow()
+                if !library.recent.isEmpty {
+                    songShelf(title: "Recently Played", songs: Array(library.recent.prefix(15)), playsAsList: true)
+                }
+                ForEach(forYou.rows(of: .mix)) { row in
+                    ForYouShelf(row: row)
+                }
+                PodcastHomeShelf()
+                // "Because you played …" rows dealt out between YouTube's own, like Spotify mixes them in
+                let because: [ForYou.Row] = forYou.rows(of: .because)
+                ForEach(Array(shelves.enumerated()), id: \.element.id) { index, shelf in
+                    if index % 2 == 0, let row = because[safe: index / 2] {
+                        ForYouShelf(row: row)
+                    }
+                    shelfView(shelf)
+                    if index == 2 {
+                        ForEach(forYou.rows(of: .forgotten)) { row in
+                            ForYouShelf(row: row)
+                        }
+                    }
+                }
+                // the rows there weren't enough of YouTube's to deal out between (offline, or still loading)
+                let leftover: [ForYou.Row] = Array(because.dropFirst((shelves.count + 1) / 2))
+                    + (shelves.count >= 3 ? [] : forYou.rows(of: .forgotten))
+                ForEach(leftover) { row in
+                    ForYouShelf(row: row)
+                }
+                if loading && shelves.isEmpty {
+                    ProgressView()
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 30)
+                }
+                if let problem, shelves.isEmpty {
+                    VStack(spacing: 10) {
+                        Text("Home didn't load").font(.inter(.headline))
+                        Text(problem).font(.inter(.subheadline)).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
+                        Button("Try again") { Task { await load() } }
+                            .buttonStyle(.borderedProminent)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(20)
+                    .card()
+                    .padding(.horizontal, Theme.inset - 16)
+                }
+                Text("Re:Play · built on Mochy Music by realidkroo")
+                    .font(.inter(.caption2))
+                    .foregroundStyle(Theme.muted.opacity(0.6))
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 8)
+            }
+            .padding(.bottom, 12)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width.rounded() } action: { width in
+                let screen = UIScreen.main.bounds.width
+                AppLog.note("home: rows \(Int(width)) wide on a \(Int(screen)) screen\(width > screen + 1 ? ", TOO WIDE" : "")")
+            }
+            // never wider than the screen: one row that is would push the whole page out over both edges
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+        }
+        .scrollIndicators(.hidden)
+        .coordinateSpace(name: "homeScroll")
+        .ignoresSafeArea(edges: .top)
+        // the mark and your picture stay put over the page while it scrolls, the mark turning into "Home"
+        .overlay(alignment: .top) {
+            HomeTopBar(tab: $tab, scroll: scroll)
+                .ignoresSafeArea(edges: .top)
+        }
+        .overlay(alignment: .top) {
+            HomeRefreshMark(scroll: scroll)
+                .ignoresSafeArea(edges: .top)
+        }
+        .refreshable {
+            // in a task of its own, and not waited for: iOS cancels this one as soon as the page redraws, and while
+            // it's waited for the page stays pulled down, with the cover stretched past the screen. The ring over
+            // the cover shows how it's going instead.
+            Task { await refreshAll() }
         }
     }
 

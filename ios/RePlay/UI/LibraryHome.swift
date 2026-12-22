@@ -176,6 +176,8 @@ struct LibraryView: View {
                 }
             }
             podcastsCard.padding(.top, 10)
+        } else if AppStyle.shared.isSimple(.library) {
+            SimpleLibraryList()
         } else {
             let songs = LibraryContent.songs
             let albums = LibraryContent.albums(in: songs)

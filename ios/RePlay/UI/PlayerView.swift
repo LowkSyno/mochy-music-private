@@ -50,11 +50,90 @@ struct PlayerView: View {
     /// One-hand mode: a shorter cover, the song and its buttons lower, a close button by your thumb
     @AppStorage(PlayerView.oneHandKey) private var oneHand = false
     static let oneHandKey = "rp.oneHand"
+    /// the Simple look (Settings → Customisation → App style)
+    private var simple: Bool { AppStyle.shared.isSimple(.player) }
 
     private var player: Player { Player.shared }
     private var library: Library { Library.shared }
 
     var body: some View {
+        doors(
+            Group {
+                if simple { simpleLayout } else { flagshipLayout }
+            }
+            .offset(y: pull)
+            .foregroundStyle(.white)
+            .background {
+                HiddenRoutePicker(ask: pickOutput)
+                    .frame(width: 1, height: 1)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        )
+    }
+
+    /// Simple: everything in one column, with the lyrics or the queue taking the cover's place when they're open
+    private var simpleLayout: some View {
+        VStack(spacing: 0) {
+            if let song = player.current {
+                ZStack(alignment: .top) {
+                    switch page {
+                    case .main: simpleTop(song).transition(.opacity)
+                    case .lyrics: lyricsPage(song).transition(.opacity)
+                    case .queue: queuePage(song).transition(.opacity)
+                    }
+                }
+                .frame(maxHeight: .infinity)
+                WavySeekBar(accent: .white, side: SimplePlayerLook.side, flat: true)
+                    .padding(.top, 10)
+                SimpleTransport()
+                    .padding(.top, 12)
+                SimplePlayerFoot(song: song, page: $page) { pickOutput += 1 }
+                    .padding(.top, 10)
+                    .padding(.bottom, 8)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .animation(.easeInOut(duration: 0.25), value: page)
+        .background { SimplePlayerBackground(tint: Color(hexString: palette.tint)) }
+    }
+
+    private func simpleTop(_ song: Song) -> some View {
+        VStack(spacing: 0) {
+            SimplePlayerHeader(song: song, room: roomLabel, close: { dismiss() }) { simpleMenuButton(song) }
+                .padding(.top, 6)
+                .contentShape(Rectangle())
+                .gesture(pullToClose)
+            SimplePlayerCover(song: song)
+                .gesture(coverSwipe)
+                .padding(.horizontal, SimplePlayerLook.side)
+                .padding(.vertical, 14)
+                .frame(maxWidth: 560, maxHeight: .infinity)
+            SimplePlayerTitle(song: song, openArtist: {
+                guard !player.isPodcast, !song.artist.isEmpty else { return }
+                artistLookup = ArtistLookup(name: song.artist)
+            }, openInfo: {
+                if !player.isPodcast { songInfo = song }
+            })
+        }
+    }
+
+    @ViewBuilder
+    private func simpleMenuButton(_ song: Song) -> some View {
+        if player.isPodcast {
+            Menu { playerMenu(song) } label: { SimpleGlyph(icon: "ellipsis") }
+                .accessibilityLabel("More")
+        } else {
+            Button {
+                Haptics.tap()
+                menuOpen = true
+            } label: { SimpleGlyph(icon: "ellipsis") }
+            .buttonStyle(Pressable(scale: 0.85))
+            .accessibilityLabel("More")
+        }
+    }
+
+    private var flagshipLayout: some View {
         GeometryReader { geo in
             // the cover fills the top of the screen edge to edge, under the clock, like the Android app
             let top = geo.safeAreaInsets.top
@@ -112,14 +191,11 @@ struct PlayerView: View {
                 }
             }
         }
-        .offset(y: pull)
-        .foregroundStyle(.white)
-        .background {
-            HiddenRoutePicker(ask: pickOutput)
-                .frame(width: 1, height: 1)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-        }
+    }
+
+    /// every page and sheet that opens over the player, the same for both looks
+    private func doors<Content: View>(_ content: Content) -> some View {
+        content
         .sheet(item: $lyricCard) { request in
             LyricShareSheet(song: request.song, firstLine: request.line)
         }
@@ -295,20 +371,22 @@ struct PlayerView: View {
                            startPoint: .top, endPoint: .bottom)
         )
         .contentShape(Rectangle())
-        // sideways skips songs, down closes the player
-        .gesture(
-            DragGesture(minimumDistance: 12, coordinateSpace: .global).onChanged { pulling($0) }.onEnded { drag in
-                if letGo(drag) { return }
-                if drag.translation.width < -70 {
-                    Haptics.tap()
-                    player.next()
-                } else if drag.translation.width > 70 {
-                    Haptics.tap()
-                    player.previous()
-                }
-            }
-        )
+        .gesture(coverSwipe)
         .id(song.id)
+    }
+
+    /// sideways skips songs, down closes the player
+    private var coverSwipe: some Gesture {
+        DragGesture(minimumDistance: 12, coordinateSpace: .global).onChanged { pulling($0) }.onEnded { drag in
+            if letGo(drag) { return }
+            if drag.translation.width < -70 {
+                Haptics.tap()
+                player.next()
+            } else if drag.translation.width > 70 {
+                Haptics.tap()
+                player.previous()
+            }
+        }
     }
 
     // MARK: - the main look
@@ -811,6 +889,10 @@ struct HiddenRoutePicker: UIViewRepresentable {
 /// played on the left and the time left on the right. Hold it and it gets a touch thicker; drag to scrub.
 private struct WavySeekBar: View {
     var accent: Color
+    /// how far the track sits in from the screen's edges
+    var side: CGFloat = 32
+    /// a plain straight line instead of the wave
+    var flat = false
 
     @State private var scrubbing: Double?
     /// how far the bar has opened under a finger (0 to 1), and how much it waves (0 flat, 1 full)
@@ -830,7 +912,7 @@ private struct WavySeekBar: View {
 
     var body: some View {
         let total = max(player.duration, 1)
-        let waving = player.isPlaying && !player.isLoading && scrubbing == nil
+        let waving = !flat && player.isPlaying && !player.isLoading && scrubbing == nil
         VStack(spacing: 0) {
             TimelineView(.animation(minimumInterval: nil, paused: !(waving || moving))) { context in
                 let now = moving || waving ? context.date : Date.distantFuture
@@ -842,8 +924,8 @@ private struct WavySeekBar: View {
                 .padding(.horizontal, -Self.overhang)
             }
             .frame(height: 28)
-            .padding(.horizontal, 32)
-            .onGeometryChange(for: CGFloat.self) { max($0.size.width - 64, 1) } action: { width = $0 }
+            .padding(.horizontal, side)
+            .onGeometryChange(for: CGFloat.self) { [side] in max($0.size.width - side * 2, 1) } action: { width = $0 }
             .contentShape(Rectangle())
             .gesture(
                 DragGesture(minimumDistance: 0)
@@ -852,7 +934,7 @@ private struct WavySeekBar: View {
                             open.aim(at: 1, feel: Self.pressFeel, now: Date())
                             kick()
                         }
-                        let x = drag.location.x - 32
+                        let x = drag.location.x - side
                         scrubbing = Double(min(max(x / width, 0), 1)) * total
                     }
                     .onEnded { _ in
@@ -892,7 +974,7 @@ private struct WavySeekBar: View {
         .font(.inter(12, .semibold).monospacedDigit())
         .tracking(-0.6)
         .foregroundStyle(Color.white.opacity(scrubbing == nil ? 0.85 : 1))
-        .padding(.horizontal, 36)
+        .padding(.horizontal, flat ? side : side + 4)
         .frame(height: 16)
         .accessibilityHidden(true)
     }

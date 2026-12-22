@@ -35,7 +35,9 @@ enum AppTab: String, Hashable, CaseIterable {
 struct RootView: View {
     @State private var tab: AppTab = .home
     @State private var showReport = false
-    @State private var intro = LaunchIntro.shouldPlay
+    @State private var intro = LaunchIntro.shouldPlay && !FirstOpen.asks
+    /// a new install picks its look and brings its playlists before anything else
+    @State private var welcome = FirstOpen.asks
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("rp.shakeToReport") private var shakeToReport = true
 
@@ -65,10 +67,12 @@ struct RootView: View {
         }
         .tint(Theme.accent)
         // the playing song's colour lighting the room, under the floating glass (Settings → Customisation)
-        .overlay { AmbientLightView() }
+        .overlay {
+            if !AppStyle.shared.isSimple(.effects) { AmbientLightView() }
+        }
         // Mochy's floating glass: the mini player riding on the tab bar
         .overlay {
-            floatingBar
+            if AppStyle.shared.isSimple(.bars) { dockedBar } else { floatingBar }
         }
         .overlay(alignment: .top) {
             ToastView()
@@ -79,12 +83,25 @@ struct RootView: View {
                 LaunchIntro { intro = false }
             }
         }
+        .overlay {
+            if welcome {
+                WelcomeView { welcome = false }
+            }
+        }
         // what the DJ is saying, just above the mini player
         .overlay(alignment: .bottom) {
             DJCaptionView()
                 .padding(.bottom, player.current == nil ? 72 : small ? 66 : 144)
                 .animation(.spring(duration: 0.35), value: DJ.shared.caption == nil)
         }
+    }
+
+    /// the Simple look's tabs and mini player
+    private var dockedBar: some View {
+        SimpleBars(tab: $tab, friendsBadge: social.pendingIncoming.count)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+            // a keyboard covers it instead of pushing it up the page
+            .ignoresSafeArea(.keyboard, edges: .bottom)
     }
 
     /// Mochy's floating glass at the bottom
@@ -289,12 +306,19 @@ struct RootView: View {
 /// Leaves room at the bottom of every tab so the floating bar and mini player never hide the last row,
 /// and puts the stock tab bar away for good.
 private struct BottomBarSpace: ViewModifier {
+    /// how much the tabs take, and the mini player when there's a song
+    @MainActor static var height: CGFloat {
+        let playing = Player.shared.current != nil
+        if AppStyle.shared.isSimple(.bars) { return SimpleBars.room(playing: playing) }
+        return playing ? 134 : 62
+    }
+
     func body(content: Content) -> some View {
         content
             .toolbar(.hidden, for: .tabBar)
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 Color.clear
-                    .frame(height: Player.shared.current != nil ? 134 : 62)
+                    .frame(height: BottomBarSpace.height)
                     .allowsHitTesting(false)
             }
     }
@@ -308,7 +332,7 @@ private struct BarRoom: ViewModifier {
     @State private var safeBottom: CGFloat = 0
 
     func body(content: Content) -> some View {
-        let bars: CGFloat = Player.shared.current != nil ? 134 : 62
+        let bars: CGFloat = BottomBarSpace.height
         content
             .contentMargins(.bottom, extra + (safeBottom >= bars ? 0 : bars), for: .scrollContent)
             .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { safeBottom = $0 }

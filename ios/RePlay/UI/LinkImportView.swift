@@ -28,6 +28,18 @@ struct PlaylistImportSheet: View {
         _step = State(initialValue: start.map { ImportStep.account($0) } ?? .providers)
     }
 
+    /// Opened from the welcome screen, where the service was picked already: straight to what comes after that, and
+    /// going back from there closes this instead of asking for the service again.
+    private var fromWelcome = false
+
+    init(entry: ImportEntry) {
+        fromWelcome = true
+        switch entry {
+        case .link: _step = State(initialValue: .link)
+        case .provider(let provider): _step = State(initialValue: .opening(provider))
+        }
+    }
+
     var body: some View {
         ZStack {
             ImportLook.page.ignoresSafeArea()
@@ -37,6 +49,14 @@ struct PlaylistImportSheet: View {
             } else if case .account(let provider) = step {
                 accountPage(provider)
                     .transition(.move(edge: .trailing).combined(with: .opacity))
+            } else if case .opening(let provider) = step {
+                ProgressView()
+                    .tint(.white)
+                    .task {
+                        // the sign-in is a sheet of its own, and can only come up once this one is all the way up
+                        if !connected(provider), provider != .appleMusic { try? await Task.sleep(for: .milliseconds(550)) }
+                        if case .opening = step, signIn == nil { pick(provider) }
+                    }
             } else if step == .appleChoice {
                 appleChoice
                     .transition(.move(edge: .trailing).combined(with: .opacity))
@@ -54,7 +74,11 @@ struct PlaylistImportSheet: View {
         .preferredColorScheme(.dark)
         .sheet(item: $signIn, onDismiss: {
             // signed in: straight on to that account's lists
-            if let provider = signingInto, connected(provider) { openAccount(provider) }
+            if let provider = signingInto, connected(provider) {
+                openAccount(provider)
+            } else if case .opening = step {
+                dismiss()
+            }
             signingInto = nil
         }) { provider in
             switch provider {
@@ -206,7 +230,7 @@ struct PlaylistImportSheet: View {
                 }
             }
         } footer: {
-            ImportButton(title: "hell nah, go back", style: .secondary) { step = .providers }
+            ImportButton(title: "hell nah, go back", style: .secondary) { home() }
         }
     }
 
@@ -401,7 +425,7 @@ struct PlaylistImportSheet: View {
         } else if job.stage != .idle {
             job.reset()
         } else {
-            step = .providers
+            home()
         }
     }
 
@@ -679,12 +703,29 @@ struct PlaylistImportSheet: View {
             return
         }
         typing = false
-        step = .providers
+        home()
+    }
+
+    private func home() {
+        if fromWelcome { dismiss() } else { step = .providers }
+    }
+}
+
+/// what was tapped on the welcome screen
+enum ImportEntry: Identifiable {
+    case provider(ImportProvider), link
+
+    var id: String {
+        switch self {
+        case .provider(let provider): return provider.id
+        case .link: return "link"
+        }
     }
 }
 
 private enum ImportStep: Equatable {
     case providers, link, appleChoice
+    case opening(ImportProvider)
     case account(ImportProvider)
 }
 

@@ -10,6 +10,8 @@ struct RePlayApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
     init() {
+        // before anything saves something of its own: is this a new install?
+        FirstOpen.check()
         // covers are cached on disk so scrolling back never downloads them twice
         URLCache.shared = URLCache(memoryCapacity: 64 * 1024 * 1024, diskCapacity: 512 * 1024 * 1024)
         // sets up background audio and the lock screen controls right away

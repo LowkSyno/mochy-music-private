@@ -66,10 +66,18 @@ struct MoodTileView: View {
     var icon: String?
 
     var body: some View {
+        if AppStyle.shared.isSimple(.search) {
+            SimpleMoodTile(title: title, color: Self.paint(color)[0], cover: covers.first)
+        } else {
+            bigTile
+        }
+    }
+
+    private var bigTile: some View {
         let paint = Self.paint(color)
         let art: CGFloat = height * 0.62
         let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
-        ZStack(alignment: .topLeading) {
+        return ZStack(alignment: .topLeading) {
             LinearGradient(colors: paint, startPoint: .topLeading, endPoint: .bottomTrailing)
             ZStack {
                 cover(covers[safe: 1], size: art * 0.9)

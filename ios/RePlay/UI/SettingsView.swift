@@ -27,6 +27,7 @@ struct SettingsView: View {
         .init(title: "Live lyrics on the Lock Screen", group: .lockScreen), .init(title: "Dynamic Island", group: .lockScreen),
         .init(title: "Moving covers", group: .lockScreen), .init(title: "Music videos in the player", group: .lockScreen),
         .init(title: "Canvas", group: .lockScreen),
+        .init(title: "App style", group: .customisation), .init(title: "Simple mode", group: .customisation),
         .init(title: "Light & dark mode", group: .customisation), .init(title: "Match my phone", group: .customisation),
         .init(title: "Ambient light", group: .customisation), .init(title: "Breathe with the music", group: .customisation),
         .init(title: "Dim when paused", group: .customisation), .init(title: "Ambient brightness", group: .customisation), .init(title: "Smooth mode", group: .customisation),
@@ -916,6 +917,9 @@ struct SettingsGroupPage: View {
 
     /// like Android's Customisation page
     @ViewBuilder private var customisationSection: some View {
+        SettingsGroupCard(label: "App style", note: "Re:Play is big cards and moving colours, Simple is plain and flat. Take one whole, or pick for each part.") {
+            SettingsLinkRow(icon: "iphone", title: "App style", detail: AppStylePage.summary) { AppStylePage() }
+        }
         LookCard()
         ThemePickerCard()
         SettingsGroupCard(label: "Look", note: "Smooth mode keeps the live card finishes and moving banners still, for a smoother, cooler phone.") {
