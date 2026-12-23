@@ -76,7 +76,7 @@ enum LinkReader {
     private static let browser = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
 
     /// the most songs one import brings over
-    static let most = 2000
+    static let most = 10_000
 
     private static let spotifyPattern = #"(?:open\.spotify\.com/(?:intl-[a-zA-Z-]+/)?(?:embed/)?(?:user/[^/?#]+/)?|spotify:(?:user:[^:]+:)?)(playlist|album|track)[/:]([A-Za-z0-9]{22})"#
     private static let applePattern = #"(?:music|geo\.music|beta\.music|classical\.music|itunes)\.apple\.com/(?:([a-zA-Z]{2})/)?(playlist|album|song)/(?:[^/?#]+/)?(pl\.[A-Za-z0-9._-]+|\d+)"#
@@ -249,7 +249,7 @@ enum LinkReader {
             var triedItems = false
             var pages = 0
             var cut = false
-            while let page = next, pages < 40, tracks.count < most {
+            while let page = next, pages < 110, tracks.count < most {
                 pages += 1
                 let answer = await spotifyJSON(page, token: token)
                 // newer playlists can live under /items instead
@@ -514,7 +514,7 @@ enum LinkReader {
         var tracks: [ImportTrack] = []
         var next: String? = "https://api.deezer.com/\(kind)/\(id)/tracks?limit=100"
         var pages = 0
-        while let page = next, pages < 20, tracks.count < most {
+        while let page = next, pages < 110, tracks.count < most {
             let json = try await deezerJSON(page)
             for row in json["data"].array {
                 guard let title = row["title"].string, !title.isEmpty else { continue }
@@ -908,7 +908,7 @@ extension LinkReader {
         var tracks: [ImportTrack] = []
         var next: String? = "\(spotifyAPIBase)/me/tracks?limit=50"
         var pages = 0
-        while let page = next, pages < 40, tracks.count < most {
+        while let page = next, pages < 210, tracks.count < most {
             pages += 1
             let answer = await spotifyJSON(page, token: token)
             if answer.code == 401 { throw AccountImportError.signedOut("Spotify") }

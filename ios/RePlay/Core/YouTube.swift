@@ -382,7 +382,7 @@ actor YouTube {
     // MARK: - playlists and songs by link (the import sheet)
 
     /// A public or unlisted YouTube / YouTube Music playlist by its id (the part after list=), with its name, owner and
-    /// cover. Follows YouTube's "more" pages up to 2,000 songs; `more` says there were still songs left after that.
+    /// cover. Follows YouTube's "more" pages up to an import's limit; `more` says there were still songs left after that.
     /// `signed`: read as the signed-in YouTube Music account, for its private playlists and Liked Music
     func publicPlaylist(_ id: String, signed: Bool = false) async throws -> (name: String, by: String?, cover: String?, songs: [Song], more: Bool) {
         let browseId = id.hasPrefix("VL") ? id : "VL\(id)"
@@ -397,7 +397,7 @@ actor YouTube {
         let shelf = json.first("musicPlaylistShelfRenderer")
         var token = YouTube.nextPage(in: shelf.exists ? shelf : json)
         var pages = 0
-        while let next = token, pages < 40, songs.count < 2000 {
+        while let next = token, pages < 110, songs.count < LinkReader.most {
             json = try await post("browse", client: .web, body: ["continuation": next], signed: signed)
             let more = YouTube.songs(in: json)
             if more.isEmpty {
