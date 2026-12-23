@@ -20,14 +20,14 @@ permissions:
 jobs:
   build:
     name: Build unsigned IPA
-    runs-on: macos-15
+    runs-on: xcode-27
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
-      # Xcode 26 knows iOS 26's Liquid Glass; older iPhones still get the app (it targets iOS 17+)
-      - name: Use Xcode 26
-        run: sudo xcode-select -s /Applications/Xcode_26.3.app
+      # Xcode 27 knows iOS 27's Now Playing framework; older iPhones still get the app (it targets iOS 17+)
+      - name: Use Xcode 27
+        run: sudo xcode-select -s /Applications/Xcode_27.2.app
 
       - name: Xcode version
         run: xcodebuild -version
@@ -124,13 +124,13 @@ jobs:
   screens:
     name: Simulator screenshots
     if: contains(github.event.head_commit.message, '[screens]')
-    runs-on: macos-15
+    runs-on: xcode-27
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
 
-      - name: Use Xcode 26
-        run: sudo xcode-select -s /Applications/Xcode_26.3.app
+      - name: Use Xcode 27
+        run: sudo xcode-select -s /Applications/Xcode_27.2.app
 
       - name: Install XcodeGen
         env:
