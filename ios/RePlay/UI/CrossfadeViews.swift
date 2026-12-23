@@ -9,6 +9,12 @@ struct CrossfadeSettingsView: View {
 
     private var style: FadeStyle { FadeStyle(rawValue: styleName) ?? .smooth }
 
+    private var beatNote: String {
+        SongBeatFinder.works
+            ? "Downloaded songs: your iPhone listens to the song itself, so the fade starts right on a bar or a new part. Other songs get their tempo from Deezer, and the few without one fade normally. "
+            : "Tempos come from Deezer, so a few songs won't have one; those fade normally. "
+    }
+
     var body: some View {
         SettingsPage(title: "Crossfade", searchable: false) {
             CrossfadeHero(style: style, seconds: seconds, beatMatch: beatMatch)
@@ -41,7 +47,7 @@ struct CrossfadeSettingsView: View {
                 .padding(12)
             }
             .opacity(seconds == 0 ? 0.5 : 1)
-            SettingsGroupCard(label: "Beat", note: "Tempos come from Deezer, so a few songs won't have one; those fade normally. Match the beat bends the ending song's speed by up to 8% toward the next one's tempo while they overlap, keeping it in key. It lines up the tempo, not every single beat. Same-beat picks only move songs around on shuffle or radio, so albums and playlists keep their order.") {
+            SettingsGroupCard(label: "Beat", note: beatNote + "Match the beat bends the ending song's speed by up to 8% toward the next one's tempo while they overlap, keeping it in key. It lines up the tempo, not every single beat. Same-beat picks only move songs around on shuffle or radio, so albums and playlists keep their order.") {
                 SettingsToggleRow(icon: "metronome.fill", title: "Match the beat", detail: "Eases into the next song's tempo", isOn: $beatMatch)
                 SettingsToggleRow(icon: "waveform.path.ecg", title: "Pick songs with the same beat", detail: "Moves the closest tempo out of the next 5 up", isOn: $beatPick)
             }

@@ -160,6 +160,13 @@ final class Tempo {
         return value
     }
 
+    /// worked out from the song itself (SongBeats), which beats Deezer's number
+    func measured(_ bpm: Double, for song: Song) {
+        guard bpm > 40, bpm < 250 else { return }
+        known[song.id] = bpm
+        UserDefaults.standard.set(known, forKey: key)
+    }
+
     func lookUp(_ song: Song) async {
         guard known[song.id] == nil, !asking.contains(song.id) else { return }
         asking.insert(song.id)

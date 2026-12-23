@@ -1,3 +1,4 @@
+import Accessibility
 import AVFoundation
 import Foundation
 import MediaPlayer
@@ -17,6 +18,9 @@ final class LockCanvas {
     /// how many shapes (square, tall) the last song handed iOS, and how many iOS takes on this iPhone
     private(set) var shapesHanded = 0
     private(set) var shapesSupported = 0
+
+    /// iOS 27: whether Re:Play got the Lock Screen's player; nil before the first song
+    var sessionReady: Bool?
 
     func note(_ text: String) {
         lastNote = text
@@ -67,9 +71,15 @@ final class LockCanvas {
         list.append(Check(title: "Reduce Motion", detail: reduce ? "On: iOS keeps the cover still. Settings → Accessibility → Motion" : "Off", ok: !reduce))
         let autoplay = UIAccessibility.isVideoAutoplayEnabled
         list.append(Check(title: "Auto-Play Video Previews", detail: autoplay ? "On" : "Off: iOS keeps the cover still. Settings → Accessibility → Motion", ok: autoplay))
+        let pictures = AccessibilitySettings.animatedImagesEnabled
+        list.append(Check(title: "Auto-Play Animated Images", detail: pictures ? "On" : "Off: iOS keeps the cover still. Settings → Accessibility → Motion", ok: pictures))
         let hot = ProcessInfo.processInfo.thermalState
         let cool = hot == .nominal || hot == .fair
         list.append(Check(title: "Phone temperature", detail: cool ? "Fine" : "Too warm: iOS pauses moving covers until it cools down", ok: cool))
+        if #available(iOS 27.0, *) {
+            list.append(Check(title: "iOS 27 Lock Screen player", detail: sessionReady == nil
+                ? "Not started yet: play a song" : sessionReady == true ? "Running" : "iPhone turned it down. Press play again", ok: sessionReady != false))
+        }
         if ios26 {
             list.append(Check(title: "Lock Screen takes app covers", detail: shapesSupported > 0 || shapesHanded > 0
                 ? "Yes" : "Not seen yet: play a song with a canvas", ok: shapesSupported > 0 || shapesHanded > 0))

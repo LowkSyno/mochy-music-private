@@ -65,6 +65,9 @@ final class Player {
     @ObservationIgnored private var fadingIn = false
     @ObservationIgnored private var crossing = false
     @ObservationIgnored private var tempoAskedFor: String?
+    @ObservationIgnored private var beatsAskedFor: String?
+    /// how long the booked fade lasts, when it was moved onto a bar
+    @ObservationIgnored private var fadeLength: Double?
     @ObservationIgnored private var itemObservation: NSKeyValueObservation?
     @ObservationIgnored private var statusObservation: NSKeyValueObservation?
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
@@ -93,6 +96,9 @@ final class Player {
     /// the iOS 26 Lock Screen's moving cover entries, made once per song (the now playing info is
     /// refreshed often, and a new cover object every time could restart the video)
     @ObservationIgnored private var lockMotion: (entries: [String: Any], songId: String)?
+    /// iOS 27: the same wallpaper, for LockSession
+    @ObservationIgnored private var lockLoop: (loop: LockLoops.Loop, songId: String)?
+    @ObservationIgnored private var infoTask: Task<Void, Never>?
     /// iOS 26: the song a moving Lock Screen wallpaper is wanted for (LockLoops), with its canvas if it has one
     @ObservationIgnored private var lockWanted: (songId: String, canvas: URL?)?
     /// the LockLoops wallpaper on the Lock Screen now, so the same one isn't handed over again (that restarts it)
@@ -305,6 +311,7 @@ final class Player {
         movingCoverSquare = nil
         movingCoverBackup = nil
         lockMotion = nil
+        lockLoop = nil
         lockWanted = nil
         lockLoopKey = nil
         lockLoopTask?.cancel()
@@ -748,6 +755,7 @@ final class Player {
         movingCoverSquare = nil
         movingCoverBackup = nil
         lockMotion = nil
+        lockLoop = nil
         lockWanted = nil
         lockLoopKey = nil
         let on = UserDefaults.standard.object(forKey: Self.movingCoversKey) as? Bool ?? true
@@ -835,8 +843,13 @@ final class Player {
     private func showLockLoop(_ made: LockLoops.Loop, for song: Song) {
         guard #available(iOS 26.0, *), current?.id == song.id, lockWanted?.songId == song.id else { return }
         // the same one again stays as it is, so the video on the Lock Screen doesn't start over
-        if lockLoopKey == made.key, lockMotion?.songId == song.id { return }
+        if lockLoopKey == made.key, lockMotion?.songId == song.id || lockLoop?.songId == song.id { return }
         lockLoopKey = made.key
+        if #available(iOS 27.0, *) {
+            lockLoop = (made, song.id)
+            updateNowPlaying()
+            return
+        }
         var entries: [String: Any] = [:]
         Player.addMovingCover(to: &entries, loop: made, cover: cover, id: "\(song.id)-\(made.key)")
         lockMotion = (entries, song.id)
@@ -1016,7 +1029,19 @@ final class Player {
         guard fade > 0, !isPodcast, repeatMode != .one, !sleepAtEnd, !seeking, fadeBoundary == nil,
               let song = current, let stream = currentStream, let end = songEnd,
               index + 1 < queue.count || (repeatMode == .all && queue.count > 1) else { return }
-        let start = end - fade
+        var start = end - fade
+        if Crossfade.beatMatch, SongBeatFinder.works {
+            // downloaded songs: the phone listens to this one and the next early on, so it's done well before the fade
+            if beatsAskedFor != song.id, position > 3 {
+                beatsAskedFor = song.id
+                let two = [song] + Array(upNext.prefix(1))
+                Task { for one in two { await SongBeatFinder.shared.find(one) } }
+            }
+            // the fade starts right on a bar, or where a new part of the song begins
+            if let spot = SongBeatFinder.shared.beats(song)?.spot(near: start, earliest: max(start - 3, 1), latest: start + min(fade / 3, 2)) {
+                start = spot
+            }
+        }
         if (Crossfade.beatMatch || Crossfade.beatPick), position >= start - 45, tempoAskedFor != song.id {
             tempoAskedFor = song.id
             let ahead = [song] + Array(upNext.prefix(Crossfade.beatPick ? 5 : 1))
@@ -1025,6 +1050,7 @@ final class Player {
         guard position >= start - 10, position < start - 0.5 else { return }
         if Crossfade.beatPick, mayReorder { pickSameBeat(after: song) }
         crossfade.arm(songId: song.id, stream: stream, at: start)
+        fadeLength = min(end - start, fade + 3)
         let id = song.id
         fadeBoundary = player.addBoundaryTimeObserver(forTimes: [NSValue(time: CMTime(seconds: start, preferredTimescale: 600))],
                                                       queue: .main) { [weak self] in
@@ -1061,7 +1087,7 @@ final class Player {
     /// the fade starts: the ending song carries on fading out on its own player, the next one loads and fades in
     private func crossfadeNow(from id: String) {
         clearFadeBoundary()
-        let fade = Crossfade.seconds
+        let fade = Crossfade.seconds > 0 ? fadeLength ?? Crossfade.seconds : 0
         let style = Crossfade.style
         let nextSong = index + 1 < queue.count ? queue[index + 1] : queue.first
         let bend = Crossfade.beatMatch ? Crossfade.bend(from: current.flatMap { Tempo.shared.bpm($0) },
@@ -1113,7 +1139,13 @@ final class Player {
         }
     }
 
+    /// play and pause from the Lock Screen, headphones and the car
+    func remotePlay() { resume() }
+    func remotePause() { player.pause() }
+
     private func configureRemote() {
+        // iOS 27 gets its buttons from LockSession, and the two must not be mixed
+        if #available(iOS 27.0, *) { return }
         let center = MPRemoteCommandCenter.shared()
         onRemote(center.playCommand) { $0.player.play() }
         onRemote(center.pauseCommand) { $0.player.pause() }
@@ -1146,10 +1178,50 @@ final class Player {
         }
     }
 
+    /// tells the Lock Screen, the live lyrics card and a listen together room what's playing
     private func updateNowPlaying() {
+        if #available(iOS 27.0, *) {
+            updateLockSession()
+        } else {
+            // a song change calls this many times in a row, and iOS ignores an app (covers included) that sends too
+            // much at once: only the last of a burst goes out
+            infoTask?.cancel()
+            infoTask = Task { [weak self] in
+                try? await Task.sleep(nanoseconds: 120_000_000)
+                guard !Task.isCancelled else { return }
+                self?.updateInfoCenter()
+            }
+        }
+        guard let song = current else {
+            LiveLyrics.shared.update(song: nil, position: 0, duration: 0, isPlaying: false)
+            return
+        }
+        LiveLyrics.shared.update(song: song, position: position, duration: duration, isPlaying: isPlaying)
+        // a listen together host tells the room
+        ListenTogether.shared.playerChanged()
+    }
+
+    @available(iOS 27.0, *)
+    private func updateLockSession() {
+        #if canImport(NowPlaying)
+        guard let song = current else { return LockSession.shared.show(nil) }
+        let state: LockCard.Moment.State
+        switch player.timeControlStatus {
+        case .playing: state = .playing
+        case .waitingToPlayAtSpecifiedRate: state = .loading
+        default: state = isLoading ? .loading : .paused
+        }
+        LockSession.shared.move(LockCard.Moment(state: state, speed: currentSpeed, seconds: position))
+        LockSession.shared.show(LockCard.Item(
+            songId: song.id, title: song.title, artist: song.artist, album: song.album ?? "", seconds: duration, podcast: isPodcast,
+            cover: coverFor == song.id ? cover : nil, loop: lockLoop?.songId == song.id ? lockLoop?.loop : nil))
+        #endif
+    }
+
+    /// iOS 26 and older
+    private func updateInfoCenter() {
         guard let song = current else {
             MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
-            LiveLyrics.shared.update(song: nil, position: 0, duration: 0, isPlaying: false)
             return
         }
         var info: [String: Any] = [
@@ -1176,9 +1248,6 @@ final class Player {
             center.nextTrackCommand.isEnabled = !podcast
             center.previousTrackCommand.isEnabled = !podcast
         }
-        LiveLyrics.shared.update(song: song, position: position, duration: duration, isPlaying: isPlaying)
-        // a listen together host tells the room
-        ListenTogether.shared.playerChanged()
     }
 
     // built outside the main actor: the system asks for the picture from its own thread

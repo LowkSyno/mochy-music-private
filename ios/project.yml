@@ -9,8 +9,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "14.4.0"
-    CURRENT_PROJECT_VERSION: "32"
+    MARKETING_VERSION: "15.0.0"
+    CURRENT_PROJECT_VERSION: "33"
 targets:
   RePlay:
     type: application
@@ -34,8 +34,8 @@ targets:
         CODE_SIGN_STYLE: Manual
         CODE_SIGN_IDENTITY: ""
         DEVELOPMENT_TEAM: ""
-        # Apple Intelligence and alarms only exist on iOS 26: linked weakly so older iPhones still open the app
-        OTHER_LDFLAGS: ["$(inherited)", "-weak_framework", "FoundationModels", "-weak_framework", "AlarmKit"]
+        # Apple Intelligence and alarms only exist on iOS 26, Now Playing and Music Understanding on iOS 27: linked weakly so older iPhones still open the app
+        OTHER_LDFLAGS: ["$(inherited)", "-weak_framework", "FoundationModels", "-weak_framework", "AlarmKit", "-weak_framework", "NowPlaying", "-weak_framework", "MusicUnderstanding"]
         # filled in by the GitHub build from the repository's secrets; empty means friends are switched off
         SUPABASE_URL: ""
         SUPABASE_ANON_KEY: ""
