@@ -1,11 +1,8 @@
-Update 15.5: Faster imports
+Update 15.6: Autoplay stays on topic
 
-- Imports speed themselves up. They start gently, look up more songs at once while YouTube keeps answering, and slow down by themselves when it doesn't.
-- Songs that are hard to find take fewer searches.
+- Autoplay sticks closer to what you started. It looks for songs like several of yours instead of just the last one, and plays the ones that fit best first.
+- A song's radio always goes back to the song you picked, so it doesn't wander off the longer it plays.
+- Android Auto: tapping a song in the Songs list now plays songs like it. Before, it went through your whole library in the order you added it.
+- Android Auto: songs from what you played earlier no longer sneak in after a list you start in the car.
 
-New since 15.4.2:
-
-- Big lists, like 2,000 liked songs, no longer get stuck. If an import stops or the app closes, start it again and it carries on where it was.
-- Liked songs show up in your library as they're found.
-
-Re:Play is a friend-sized version of Mochy Music. The hard work underneath is realidkroo's, and it's free for everyone to read and use: github.com/realidkroo/mochy-music
+Re:Play has Mochy Music at its core. If you enjoy it, give realidkroo's original a look and a star: github.com/realidkroo/mochy-music

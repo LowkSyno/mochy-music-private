@@ -240,6 +240,7 @@ import com.mochyy.mochymusic.constants.HapticSensitivity
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.os.VibrationEffect
+import com.mochyy.mochymusic.playback.queues.AutoplayPicks
 import com.mochyy.mochymusic.playback.queues.EmptyQueue
 import com.mochyy.mochymusic.playback.queues.ListQueue
 import kotlinx.coroutines.cancel
@@ -274,6 +275,7 @@ import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -492,8 +494,8 @@ class MusicService :
     private var initialQueueLoading = false
     private var runwayJob: Job? = null
 
-    // Radio source used to keep the queue going once the current queue runs out (infinite queue).
-    private var infiniteSource: Queue? = null
+    // The radios of the songs that were started, used to keep the queue going once it runs out (infinite queue).
+    private var infiniteSources: List<Queue> = emptyList()
     private val usedInfiniteSeeds = HashSet<String>()
     // Seeds whose radio couldn't be loaded (usually a network error), given another go on a retry.
     private val failedInfiniteSeeds = HashSet<String>()
@@ -2771,7 +2773,7 @@ class MusicService :
         runwayRetryJob?.cancel()
         runwayRetryJob = null
         runwayRetries = 0
-        infiniteSource = null
+        infiniteSources = emptyList()
         usedInfiniteSeeds.clear()
         failedInfiniteSeeds.clear()
         autoplayPreviewRetryAt = 0L
@@ -3015,7 +3017,8 @@ class MusicService :
         return com.mochyy.mochymusic.playback.queues.QueueRecommendations.next(
             context = this,
             database = database,
-            seed = player.currentMetadata,
+            // any of the songs that were started, not the one playing: that may be an autoplay pick already
+            seed = startedSongs().randomOrNull()?.metadata ?: player.currentMetadata,
             keep = { items -> items.filter { it.mediaId !in queued && it.mediaId !in hidden && !(hideAi && AiMusicFilter.looksAi(it)) } },
             catalog = ::loadCatalogRadio,
         )
@@ -3032,7 +3035,7 @@ class MusicService :
         fun List<MediaItem>.fresh() = filter { it.mediaId !in queued && !it.unwanted() }
 
         // an album's own radio goes first, it follows the whole album better than a radio of its last song
-        (infiniteSource ?: currentQueue.takeIf { it.continuesAsRadio })?.takeIf { it.hasNextPage() }?.let { source ->
+        currentQueue.takeIf { it.continuesAsRadio && it.hasNextPage() }?.let { source ->
             runCatching { withContext(Dispatchers.IO) { source.nextPage() } }
                 .onFailure { Timber.tag(TAG).w(it, "Failed to load next infinite queue page") }
                 .getOrNull()
@@ -3041,22 +3044,42 @@ class MusicService :
                 ?.let { return it }
         }
 
-        // seed a fresh radio from the latest online song not seeded yet, so the queue keeps moving forward
-        val seedItem = (player.mediaItemCount - 1 downTo 0)
-            .asSequence()
-            .map { player.getMediaItemAt(it) }
-            .firstOrNull { !it.mediaId.startsWith("LOCAL_") && it.mediaId !in usedInfiniteSeeds && !it.unwanted() }
+        val started = startedSongs().filterNot { it.unwanted() }
+        val artists = started.flatMapTo(HashSet()) { item -> item.metadata?.artists.orEmpty().map { it.name } }
+        fun List<List<MediaItem>>.blended() =
+            AutoplayPicks.blend(map { it.fresh() }, artists, idOf = { it.mediaId }, artistsOf = { item -> item.metadata?.artists.orEmpty().map { it.name } })
+
+        // a few of the songs that were started, never autoplay's own picks: seeding from those took it one step further away each time
+        val seeds = AutoplayPicks.seeds(
+            started.map { item -> AutoplayPicks.Started(item.mediaId, item.metadata?.artists.orEmpty().map { it.name }) },
+            usedInfiniteSeeds,
+        )
+        if (seeds.isNotEmpty()) {
+            usedInfiniteSeeds += seeds
+            val radios = seeds.map { YouTubeQueue.radio(it) }
+            val picks = radios.loadAll { it.getInitialStatus().items }.blended()
+            infiniteSources = radios
+            if (picks.isNotEmpty()) return picks
+        }
+
+        // every song that was started has been asked about, so their radios carry on
+        val more = infiniteSources.filter { it.hasNextPage() }.loadAll { it.nextPage() }.blended()
+        if (more.isNotEmpty()) return more
+
+        // nothing left near what was started: the latest online song not asked about yet, so the music doesn't stop
+        val seedItem = seeds.firstOrNull()?.let { id -> started.firstOrNull { it.mediaId == id } }
+            ?: (player.mediaItemCount - 1 downTo 0)
+                .asSequence()
+                .map { player.getMediaItemAt(it) }
+                .firstOrNull { !it.mediaId.startsWith("LOCAL_") && it.mediaId !in usedInfiniteSeeds && !it.unwanted() }
             ?: return emptyList()
         val seed = seedItem.mediaId
-        usedInfiniteSeeds += seed
-
-        val radio = YouTubeQueue(WatchEndpoint(videoId = seed, playlistId = "RDAMVM$seed"))
-        val radioItems = runCatching { withContext(Dispatchers.IO) { radio.getInitialStatus().items } }
-            .onFailure { Timber.tag(TAG).w(it, "Failed to start infinite queue radio for $seed") }
-            .getOrDefault(emptyList())
-            .fresh()
-        infiniteSource = radio
-        if (radioItems.isNotEmpty()) return radioItems
+        if (usedInfiniteSeeds.add(seed)) {
+            val radio = YouTubeQueue.radio(seed)
+            val picks = listOf(radio).loadAll { it.getInitialStatus().items }.blended()
+            infiniteSources = listOf(radio)
+            if (picks.isNotEmpty()) return picks
+        }
 
         val relatedItems = runCatching {
             withContext(Dispatchers.IO) {
@@ -3081,8 +3104,41 @@ class MusicService :
         if (artistItems.isNotEmpty()) return artistItems
 
         // nothing came back for this seed, so skip it this round but let a retry use it again
-        failedInfiniteSeeds += seed
+        failedInfiniteSeeds += seeds + seed
         return emptyList()
+    }
+
+    // the online songs someone chose themselves: the one a radio was started from, or the list that was played, without what autoplay added
+    private fun startedSongs(): List<MediaItem> {
+        val radioSeed = currentQueue.radioSeedId
+        return (0 until player.mediaItemCount)
+            .map { player.getMediaItemAt(it) }
+            .filter { if (radioSeed != null) it.mediaId == radioSeed else !it.isAutoplay }
+            .filterNot { it.mediaId.startsWith("LOCAL_") }
+            .distinctBy { it.mediaId }
+    }
+
+    // reads several radios at once; one that fails is left out
+    private suspend fun List<Queue>.loadAll(read: suspend (Queue) -> List<MediaItem>): List<List<MediaItem>> =
+        withContext(Dispatchers.IO) {
+            map { source ->
+                async {
+                    runCatching { read(source) }
+                        .onFailure { Timber.tag(TAG).w(it, "An infinite queue radio didn't load") }
+                        .getOrDefault(emptyList())
+                }
+            }.awaitAll()
+        }
+
+    // the car (or another controller) is about to put its own list on the player: without this the queue from before counted as still playing, and its next songs landed behind the car's
+    fun controllerQueueStarted(items: List<MediaItem>) {
+        pausedRestore = null
+        currentQueue = ListQueue(items = items)
+        radioByChoice = false
+        observeActivePlaylistMixIt(null)
+        queueTitle = null
+        resetQueueRunway()
+        initialQueueLoading = false
     }
 
     fun setInfiniteQueueEnabled(enabled: Boolean) {
@@ -3160,11 +3216,11 @@ class MusicService :
 
         // the radio can succeed with just the seed song, so fall through to related songs and then artist songs
         if (radioItems.isEmpty()) {
-            moreFrom = EmptyQueue
+            moreFrom = YouTubeQueue.radio(currentMediaId)
             radioItems = relatedSongs(currentMediaId, hideExplicit, hideVideoSongs).cleanRadio()
         }
         if (radioItems.isEmpty() && currentArtistId != null) {
-            moreFrom = EmptyQueue
+            moreFrom = YouTubeQueue.radio(currentMediaId)
             radioItems = runCatching {
                 withContext(Dispatchers.IO) {
                     CatalogBackend.artist(currentArtistId).getOrNull()?.sections.orEmpty()

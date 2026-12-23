@@ -47,9 +47,11 @@ import com.mochyy.mochymusic.extensions.toMediaItem
 import com.mochyy.mochymusic.extensions.toggleRepeatMode
 import com.mochyy.mochymusic.importer.LocalArtwork
 import com.mochyy.mochymusic.models.toMediaMetadata
+import com.mochyy.mochymusic.playback.queues.YouTubeQueue
 import com.mochyy.mochymusic.playback.voice.VoicePicker
 import com.mochyy.mochymusic.playback.voice.VoiceRequest
 import com.mochyy.mochymusic.playback.voice.VoiceSearch
+import com.mochyy.mochymusic.utils.OfflineMode
 import com.mochyy.mochymusic.utils.dataStore
 import com.mochyy.mochymusic.utils.get
 import com.mochyy.mochymusic.utils.reportException
@@ -484,12 +486,13 @@ constructor(
         if (controller.packageName == OriginCard.Package) {
             mediaItems.singleOrNull()?.let { playFromOriginCard(mediaSession, it.mediaId) }?.let { return it }
         }
+        mediaItems.firstOrNull()?.mediaId?.let { playSongRadio(it) }?.let { return it }
         return scope.future {
             val defaultResult = MediaItemsWithStartPosition(emptyList(), startIndex, startPositionMs)
             val path = mediaItems.firstOrNull()?.mediaId?.split("/")
                 ?: return@future defaultResult
 
-            when (path.firstOrNull()) {
+            val result = when (path.firstOrNull()) {
                 MusicService.SONG -> {
                     val songId = path.getOrNull(1) ?: return@future defaultResult
                     val allSongs = database.songsByCreateDateAsc().first()
@@ -671,7 +674,29 @@ constructor(
 
                 else -> defaultResult
             }
+            if (result.mediaItems.isNotEmpty()) service.controllerQueueStarted(result.mediaItems)
+            result
         }
+    }
+
+    // a song from the car's Songs list plays with its own radio behind it, like a song tapped on the phone; it used to queue the whole library in the order it was added, so the next song could be anything
+    // null when there's no radio to be had (offline, or a file on the phone), then the library still plays
+    private fun playSongRadio(mediaId: String): ListenableFuture<MediaItemsWithStartPosition>? {
+        val songId = mediaId.removePrefix("${MusicService.SONG}/")
+        if (songId == mediaId || songId.startsWith("LOCAL_") || OfflineMode.isOn || !CatalogBackend.isAvailable.value) return null
+        val answer = SettableFuture.create<MediaItemsWithStartPosition>()
+        scope.launch {
+            try {
+                database.song(songId).first()?.let { service.playQueue(YouTubeQueue.radio(it.toMediaMetadata())) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                reportException(e)
+            } finally {
+                answer.cancel(false)
+            }
+        }
+        return answer
     }
 
     // a song tapped in the card's queue plays where it already is in the queue instead of a new queue being built round it, and the card's nothing here entry does nothing, both answer cancelled so media3 leaves the player be, null for anything else

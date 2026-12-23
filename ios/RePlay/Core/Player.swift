@@ -90,6 +90,8 @@ final class Player {
     /// a link that never starts (YouTube can leave it hanging) counts as refused after a while
     @ObservationIgnored private var stallTask: Task<Void, Never>?
     @ObservationIgnored private var radioOn = false
+    /// what the radio was started from, so it stays close to that song however long it plays
+    @ObservationIgnored private var radioTrail: RadioTrail?
     @ObservationIgnored private var coverFor: String?
     @ObservationIgnored private var motionTask: Task<Void, Never>?
     @ObservationIgnored private var albumCoverTask: Task<Void, Never>?
@@ -124,6 +126,7 @@ final class Player {
 
     /// plays a song; with a list it plays through that list, without one YouTube Music radio follows it
     func play(_ song: Song, in list: [Song]? = nil) {
+        stopRadio()
         if let list, let start = list.firstIndex(where: { $0.id == song.id }) {
             queue = list
             index = start
@@ -132,7 +135,8 @@ final class Player {
             queue = [song]
             index = 0
             radioOn = true
-            fetchRadio(after: song.id)
+            radioTrail = RadioTrail(start: song)
+            fetchRadio()
         }
         // Settings → Playback → Keep shuffle on: tapping a song in a list keeps shuffle going, the rest comes after it mixed up
         if shuffled, PlaybackPrefs.keepShuffle, list != nil, index + 1 < queue.count || index > 0 {
@@ -148,9 +152,9 @@ final class Player {
 
     func playAll(_ list: [Song], shuffle: Bool = false) {
         guard !list.isEmpty else { return }
+        stopRadio()
         queue = shuffle ? list.shuffled() : list
         index = 0
-        radioOn = false
         shuffled = shuffle
         load(0)
     }
@@ -158,8 +162,8 @@ final class Player {
     /// podcast episodes: plays one from a list, picking up where you stopped
     func playEpisodes(_ list: [Song], from id: String, at start: Double?) {
         guard let i = list.firstIndex(where: { $0.id == id }) else { return }
+        stopRadio()
         queue = list
-        radioOn = false
         shuffled = false
         load(i)
         if let start { resumeAt = start }
@@ -292,7 +296,7 @@ final class Player {
         crossfade.cancel()
         clearFadeBoundary()
         loadTask?.cancel()
-        radioTask?.cancel()
+        stopRadio()
         stallTask?.cancel()
         endWatch?.cancel()
         motionTask?.cancel()
@@ -303,7 +307,6 @@ final class Player {
         position = 0
         duration = 0
         isLoading = false
-        radioOn = false
         shuffled = false
         showFullPlayer = false
         cover = nil
@@ -459,7 +462,7 @@ final class Player {
             await self?.start(song)
         }
         if radioOn, queue.count - i <= 4 {
-            fetchRadio(after: song.id)
+            fetchRadio()
         }
     }
 
@@ -629,16 +632,39 @@ final class Player {
         }
     }
 
-    private func fetchRadio(after videoId: String) {
-        guard radioTask == nil, !MyFiles.isFile(videoId) else { return }
+    /// lines up more songs like the one the radio was started from
+    private func fetchRadio() {
+        guard radioTask == nil, var trail = radioTrail, !MyFiles.isFile(trail.start.id) else { return }
+        let opening = trail.near.isEmpty
+        let seeds = opening ? [trail.start.id] : trail.seeds()
+        let artists = Set(AutoplayPicks.names(trail.start.artist))
+        radioTrail = trail
         radioTask = Task { [weak self] in
-            let more = (try? await YouTube.shared.radio(after: videoId)) ?? []
-            guard let self else { return }
+            async let first = YouTubeRadio.songs(seeds.first)
+            async let second = YouTubeRadio.songs(seeds.dropFirst().first)
+            async let third = YouTubeRadio.songs(seeds.dropFirst(2).first)
+            let stations = await [first, second, third]
+            // something else was started meanwhile: these songs belong to the radio before it
+            guard let self, !Task.isCancelled else { return }
             let known = Set(self.queue.map(\.id))
-            self.queue.append(contentsOf: more.filter { !known.contains($0.id) })
+            if opening {
+                // the song's own station plays in YouTube's order
+                self.radioTrail?.opened(with: stations[0])
+                self.queue.append(contentsOf: stations[0].filter { !known.contains($0.id) })
+            } else {
+                self.queue.append(contentsOf: AutoplayPicks.blend(stations, artists: artists, without: known))
+            }
             self.radioTask = nil
             self.save()
         }
+    }
+
+    /// the radio is over: songs still on their way for it don't land in whatever plays next
+    private func stopRadio() {
+        radioTask?.cancel()
+        radioTask = nil
+        radioTrail = nil
+        radioOn = false
     }
 
     /// How long the song really is. The phone works the length out from the audio file and with YouTube's files

@@ -28,6 +28,10 @@ class YouTubeQueue(
 
     override val isSongRadio: Boolean get() = isSongRadioEndpoint(endpoint)
 
+    // kept from the start, the endpoint moves along with every page
+    override val radioSeedId: String? =
+        if (isSongRadioEndpoint(endpoint)) preloadItem?.id ?: endpoint.videoId else null
+
     override suspend fun getInitialStatus(): Queue.Status {
         return withContext(IO) {
             val seedId = preloadItem?.id ?: endpoint.videoId
