@@ -3,6 +3,7 @@
 package com.mochyy.mochymusic.importer
 
 import com.mochyy.mochymusic.backend.CatalogBackend
+import com.mochyy.mochymusic.module.catalog.CatalogItem
 import com.mochyy.mochymusic.module.catalog.SongItem
 import com.mochyy.mochymusic.module.catalog.WatchEndpoint.Companion.MUSIC_VIDEO_TYPE_ATV
 import com.mochyy.mochymusic.module.catalog.WatchEndpoint.Companion.MUSIC_VIDEO_TYPE_UGC
@@ -93,18 +94,20 @@ class TrackMatcher(
             }?.first?.let { return it }
         }
 
-        // Fallback query with album or raw unstripped title when localized/bracketed names prevented a match
-        val altQuery = fallbackSearchQuery(track, query)
-        val altSongs = if (altQuery != null) {
-            search(altQuery, com.mochyy.mochymusic.module.catalog.SearchFilter.FILTER_SONG).map { it to score(track, it) }
-        } else emptyList()
-        pick(track, altSongs, SONG_ACCEPT)?.let { return it }
-
-        // some tracks only exist as uploads/videos on youtube
-        val videos = search(query, com.mochyy.mochymusic.module.catalog.SearchFilter.FILTER_VIDEO).map { it to score(track, it) }
+        // one search over everything covers both what the song filter missed (asked with the raw title or the album when
+        // that's a different question) and tracks that are only on youtube as uploads or videos
+        val everything = searchEverything(fallbackSearchQuery(track, query) ?: query).map { it to score(track, it) }
+        val (otherSongs, videos) = everything.partition { (song, _) -> song.musicVideoType == MUSIC_VIDEO_TYPE_ATV || song.album != null }
+        pick(track, otherSongs, SONG_ACCEPT)?.let { return it }
         pick(track, videos, VIDEO_ACCEPT)?.let { return it }
 
-        return pick(track, songs + altSongs, SONG_FALLBACK_ACCEPT)
+        // it hardly showed any videos, so they get a search of their own
+        if (videos.size < ENOUGH_VIDEOS) {
+            val more = search(query, com.mochyy.mochymusic.module.catalog.SearchFilter.FILTER_VIDEO).map { it to score(track, it) }
+            pick(track, more, VIDEO_ACCEPT)?.let { return it }
+        }
+
+        return pick(track, songs + otherSongs, SONG_FALLBACK_ACCEPT)
     }
 
     private fun fallbackSearchQuery(track: ImportedTrack, primary: String): String? {
@@ -133,11 +136,17 @@ class TrackMatcher(
     }
 
     private suspend fun search(query: String, filter: com.mochyy.mochymusic.module.catalog.SearchFilter): List<SongItem> {
-        if (pace != null) return pacedSearch(pace, query, filter)
+        return tried { CatalogBackend.search(query, filter).map { it.items } }
+    }
+
+    private suspend fun searchEverything(query: String): List<SongItem> =
+        tried { CatalogBackend.searchSummary(query).map { page -> page.summaries.flatMap { it.items }.distinctBy { it.id } } }
+
+    private suspend fun tried(ask: suspend () -> Result<List<CatalogItem>>): List<SongItem> {
+        if (pace != null) return pacedSearch(pace, ask)
         repeat(3) { attempt ->
             try {
-                val result = CatalogBackend.search(query, filter).getOrThrow()
-                return result.items.filterIsInstance<SongItem>().take(10)
+                return ask().getOrThrow().filterIsInstance<SongItem>().take(10)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -148,13 +157,17 @@ class TrackMatcher(
     }
 
     /** an import's search: when youtube turns everything away it waits and asks again, so a song is only "not found" after youtube really answered */
-    private suspend fun pacedSearch(pace: ImportPace, query: String, filter: com.mochyy.mochymusic.module.catalog.SearchFilter): List<SongItem> {
+    private suspend fun pacedSearch(pace: ImportPace, ask: suspend () -> Result<List<CatalogItem>>): List<SongItem> {
         val workedBefore = pace.worked
         var tries = 0
         while (true) {
             pace.turn()
             // a search that never comes back would hold the whole import up
-            val result = withTimeoutOrNull(SEARCH_TIMEOUT_MS) { CatalogBackend.search(query, filter) }
+            val result = try {
+                withTimeoutOrNull(SEARCH_TIMEOUT_MS) { ask() }
+            } finally {
+                pace.done()
+            }
             // stopped by the user; a search that ran out of time on its own also ends in a cancellation, and just counts as failed
             currentCoroutineContext().ensureActive()
             // no use waiting for these to pass
@@ -162,7 +175,7 @@ class TrackMatcher(
             (result?.exceptionOrNull() as? NoBackendInstalledException)?.let { throw ImportStalledException(it.message.orEmpty()) }
             result?.getOrNull()?.let {
                 pace.succeeded()
-                return it.items.filterIsInstance<SongItem>().take(10)
+                return it.filterIsInstance<SongItem>().take(10)
             }
             tries++
             // others get through and only this one doesn't: it's the search itself
@@ -237,6 +250,7 @@ class TrackMatcher(
     }
 
     companion object {
+        private const val ENOUGH_VIDEOS = 3
         private const val SEARCH_TIMEOUT_MS = 20_000L
         private const val SONG_ACCEPT = 0.62
         private const val VIDEO_ACCEPT = 0.7

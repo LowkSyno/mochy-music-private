@@ -132,6 +132,14 @@ final class Library {
         save()
     }
 
+    /// a running import's next songs, onto the end; ones it already has are left where they are
+    func fillImport(_ id: String, with songs: [Song]) {
+        guard let i = playlists.firstIndex(where: { $0.id == id }) else { return }
+        playlists[i].songs = Library.unique(playlists[i].songs + songs)
+        playlists[i].updated = Date()
+        save()
+    }
+
     /// Manage imports: everything that came over from one service leaves the library
     func deleteImports(from source: ImportSource) {
         playlists.removeAll { $0.importedFrom == source.rawValue }

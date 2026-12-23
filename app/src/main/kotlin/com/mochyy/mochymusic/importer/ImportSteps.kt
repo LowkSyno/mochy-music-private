@@ -325,7 +325,7 @@ internal class ImportSteps(
     }
 
     private companion object {
-        const val MATCH_PARALLELISM = 4
+        const val MATCH_PARALLELISM = ImportPace.MOST_AT_ONCE
         const val SONGS_AT_ONCE = 50
         const val LIKE_DELAY_MS = 120L
     }

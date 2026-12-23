@@ -31,20 +31,23 @@ enum TrackMatch {
     private static func look(for track: ImportTrack, pace: ImportPace) async throws -> Song? {
         let query = searchQuery(track)
 
-        let songs = try await search(query, videos: false, pace: pace).map { ($0, score(track, $0)) }
+        let songs = try await search(query, in: .songs, pace: pace).map { ($0, score(track, $0)) }
         if let hit = pick(track, songs, accept: songAccept) { return hit }
 
-        // the title exactly as written, when cleaning it up lost what made it findable
-        var others: [(Song, Double)] = []
-        if let second = fallbackQuery(track, primary: query) {
-            others = try await search(second, videos: false, pace: pace).map { ($0, score(track, $0)) }
-            if let hit = pick(track, others, accept: songAccept) { return hit }
-        }
-
-        // some songs are only on YouTube as uploads or videos
-        let videos = try await search(query, videos: true, pace: pace).map { ($0, score(track, $0)) }
+        // one search over everything covers both what the song search missed (asked with the title exactly as written when
+        // that's different) and songs that are only on YouTube as uploads or videos
+        let everything = try await search(fallbackQuery(track, primary: query) ?? query, in: .everything, pace: pace)
+            .map { ($0, score(track, $0)) }
+        let others = everything.filter { $0.0.album?.isEmpty == false }
+        let videos = everything.filter { $0.0.album?.isEmpty != false }
+        if let hit = pick(track, others, accept: songAccept) { return hit }
         if let hit = pick(track, videos, accept: videoAccept) { return hit }
 
+        // it hardly showed any videos, so they get a search of their own
+        if videos.count < 3 {
+            let more = try await search(query, in: .videos, pace: pace).map { ($0, score(track, $0)) }
+            if let hit = pick(track, more, accept: videoAccept) { return hit }
+        }
         return pick(track, songs + others, accept: fallbackAccept)
     }
 
@@ -73,21 +76,18 @@ enum TrackMatch {
 
     /// one search at the import's pace: when YouTube turns everything away it waits and asks again, so a song is only
     /// "not found" after YouTube really answered
-    private static func search(_ query: String, videos: Bool, pace: ImportPace) async throws -> [Song] {
+    private static func search(_ query: String, in place: YouTube.SearchPlace, pace: ImportPace) async throws -> [Song] {
         let workedBefore = await pace.worked
         var tries = 0
         while true {
             try await pace.turn()
             do {
-                let found: [Song]
-                if videos {
-                    found = try await YouTube.shared.searchVideos(query)
-                } else {
-                    found = try await YouTube.shared.search(query)
-                }
+                let found = try await YouTube.shared.search(query, in: place)
+                await pace.done()
                 await pace.succeeded()
                 return Array(found.prefix(10))
             } catch {
+                await pace.done()
                 try Task.checkCancellation()
                 tries += 1
                 // others get through and only this one doesn't: it's the search itself

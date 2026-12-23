@@ -602,6 +602,10 @@ final class PlaylistImport {
         case failed(String)
     }
 
+    /// one import at a time, and it goes on when its page is closed
+    static let shared = PlaylistImport()
+    @ObservationIgnored var pageOpen = false
+
     private(set) var stage: Stage = .idle
     private(set) var list: ImportedList?
     /// the songs nothing close enough was found for, to show at the end
@@ -664,12 +668,18 @@ final class PlaylistImport {
         job = Task { [weak self] in
             guard let self else { return }
             let songs: [Song?]
+            var playlistId: String?
             do {
-                songs = try await self.findAll(list.tracks)
+                if list.single {
+                    songs = try await self.findAll(list.tracks)
+                } else {
+                    (songs, playlistId) = try await self.fill(from: list)
+                }
             } catch {
                 guard !Task.isCancelled else { return }
                 self.paused = error.localizedDescription
                 self.stage = .ready
+                self.tellOutside("Import paused", detail: "Open Import to carry on")
                 return
             }
             guard !Task.isCancelled else { return }
@@ -681,14 +691,8 @@ final class PlaylistImport {
                 self.stage = .finished(playlistId: nil, found: found.isEmpty ? 0 : 1, of: 1)
                 return
             }
-            var playlistId: String?
-            if !found.isEmpty {
-                let made = Library.shared.createPlaylist(list.name, with: found)
-                // remembered for the Library's Imported page
-                Library.shared.markImported(made.id, from: list.source, album: list.isAlbum)
-                playlistId = made.id
-            }
             self.stage = .finished(playlistId: playlistId, found: found.count, of: list.tracks.count)
+            self.tellOutside("Import finished", detail: "\(found.count) of \(list.tracks.count) songs in \(list.name)")
             AppLog.note("link import: \(found.count) of \(list.tracks.count) found")
         }
     }
@@ -718,10 +722,12 @@ final class PlaylistImport {
                 if Task.isCancelled { return }
                 self.list = read
                 let songs: [Song?]
+                let playlistId: String?
                 do {
-                    songs = try await self.findAll(read.tracks)
+                    (songs, playlistId) = try await self.fill(from: read)
                 } catch {
                     if Task.isCancelled { return }
+                    self.tellOutside("Import paused", detail: "Open Import to see why")
                     let made = self.batch?.made ?? 0
                     self.batch = nil
                     self.list = nil
@@ -733,17 +739,16 @@ final class PlaylistImport {
                 self.missing += zip(read.tracks, songs).filter { $0.1 == nil }.map { $0.0 }
                 found += matched.count
                 total += read.tracks.count
-                if matched.isEmpty {
+                if playlistId == nil {
                     self.batch?.failed.append(one.name)
                 } else {
-                    let made = Library.shared.createPlaylist(read.name, with: matched)
-                    Library.shared.markImported(made.id, from: read.source, album: read.isAlbum)
                     self.batch?.made += 1
                 }
             }
             guard let self, !Task.isCancelled else { return }
             self.list = nil
             self.stage = .finished(playlistId: nil, found: found, of: total)
+            self.tellOutside("Import finished", detail: "\(self.batch?.made ?? 0) of \(lists.count) playlists came over")
             AppLog.note("import: \(self.batch?.made ?? 0) of \(lists.count) lists, \(found) of \(total) songs")
         }
     }
@@ -765,6 +770,7 @@ final class PlaylistImport {
     func reset() {
         job?.cancel()
         job = nil
+        letSleep()
         batch = nil
         list = nil
         missing = []
@@ -772,8 +778,44 @@ final class PlaylistImport {
         stage = .idle
     }
 
-    /// four at a time, keeping the playlist's order
-    private func findAll(_ tracks: [ImportTrack]) async throws -> [Song?] {
+    /// The playlist shows up after its first few songs and fills as more are found, in the list's order, so there's
+    /// something to listen to while the rest comes. One that was stopped halfway carries on in the same playlist.
+    private func fill(from list: ImportedList) async throws -> (songs: [Song?], playlistId: String?) {
+        // the last track tells two lists with the same name apart; the first ones change with every new like
+        let key = [list.source.rawValue, list.name, list.tracks.last?.title ?? "", list.tracks.last?.artists.first ?? ""].joined(separator: "|")
+        var halfway = UserDefaults.standard.dictionary(forKey: Self.halfwayKey) as? [String: String] ?? [:]
+        var playlistId = halfway[key].flatMap { Library.shared.playlist($0)?.id }
+        func bringIn(_ songs: [Song]) {
+            guard !songs.isEmpty else { return }
+            if let id = playlistId {
+                // thrown away while it was filling: they don't want it, so the import stops too
+                guard Library.shared.playlist(id) != nil else { return reset() }
+                Library.shared.fillImport(id, with: songs)
+                return
+            }
+            let made = Library.shared.createPlaylist(list.name, with: songs)
+            // remembered for the Library's Imported page
+            Library.shared.markImported(made.id, from: list.source, album: list.isAlbum)
+            playlistId = made.id
+            halfway[key] = made.id
+            UserDefaults.standard.set(halfway, forKey: Self.halfwayKey)
+        }
+        let songs = try await findAll(list.tracks, onNext: bringIn)
+        try Task.checkCancellation()
+        halfway[key] = nil
+        UserDefaults.standard.set(halfway, forKey: Self.halfwayKey)
+        return (songs, playlistId)
+    }
+
+    private static let halfwayKey = "rp.import.halfway"
+
+    /// a word at the top of the app when the import page is closed
+    private func tellOutside(_ title: String, detail: String) {
+        if !pageOpen { Toaster.shared.show(title, detail: detail, icon: "square.and.arrow.down") }
+    }
+
+    /// as many at a time as ImportPace allows. `onNext` gets the songs found so far in the list's order, a few at a time
+    private func findAll(_ tracks: [ImportTrack], onNext: (([Song]) -> Void)? = nil) async throws -> [Song?] {
         let pace = ImportPace()
         ImportRest.shared.clear()
         stayAwake()
@@ -783,10 +825,12 @@ final class PlaylistImport {
         }
         var results = [Song?](repeating: nil, count: tracks.count)
         var done = 0
+        var came = [Bool](repeating: false, count: tracks.count)
+        var handed = 0
         stage = .matching(done: 0, of: tracks.count)
         try await withThrowingTaskGroup(of: (Int, Song?).self) { group in
             var next = 0
-            while next < min(4, tracks.count) {
+            while next < min(ImportPace.mostAtOnce, tracks.count) {
                 let index = next, track = tracks[index]
                 group.addTask { (index, try await LinkReader.match(track, pace: pace)) }
                 next += 1
@@ -794,7 +838,18 @@ final class PlaylistImport {
             for try await (index, song) in group {
                 try Task.checkCancellation()
                 results[index] = song
+                came[index] = true
                 done += 1
+                if let onNext {
+                    // everything before the first one still being looked for
+                    var ready = handed
+                    while ready < tracks.count, came[ready] { ready += 1 }
+                    if ready - handed >= (handed == 0 ? 10 : 25) || ready == tracks.count {
+                        onNext(results[handed..<ready].compactMap { $0 })
+                        handed = ready
+                        try Task.checkCancellation()
+                    }
+                }
                 stage = .matching(done: done, of: tracks.count)
                 if next < tracks.count {
                     let more = next, track = tracks[more]

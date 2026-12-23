@@ -46,11 +46,37 @@ class BigImportTest {
 
     @Test
     fun givesUpAfterEveryRestFailed() = runBlocking {
-        ImportPace.RESTS.forEach { _ -> fail(4); pace.turn() }
+        ImportPace.RESTS.forEach { _ -> fail(4); pace.turn(); pace.done() }
         assertEquals(ImportPace.RESTS, rests)
         fail(3)
         assertThrows(ImportStalledException::class.java) { fail(1) }
         Unit
+    }
+
+    @Test
+    fun speedsUpWhileSearchesWorkAndStaysUnderWhatWasTooMuch() {
+        fun work(times: Int) = repeat(times) { pace.succeeded() }
+        assertEquals(4, pace.atOnce)
+        work(15)
+        assertEquals(5, pace.atOnce)
+        work(200)
+        assertEquals(8, pace.atOnce)
+        fail(4)
+        assertEquals(2, pace.atOnce)
+        clock += 15_000
+        work(300)
+        assertEquals(7, pace.atOnce)
+    }
+
+    @Test
+    fun waitsForAFreeSpot() = runBlocking {
+        lateinit var full: ImportPace
+        // one comes back while the fifth waits
+        full = ImportPace(now = { clock }, sleep = { clock += it; full.done() })
+        repeat(4) { full.turn() }
+        assertEquals(0L, clock)
+        full.turn()
+        assertEquals(25L, clock)
     }
 
     @Test

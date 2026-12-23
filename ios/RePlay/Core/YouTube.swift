@@ -237,6 +237,19 @@ actor YouTube {
         return YouTube.unique(songs)
     }
 
+    enum SearchPlace { case songs, videos, everything }
+
+    /// one search and no more, for imports, which count every one
+    func search(_ query: String, in place: SearchPlace) async throws -> [Song] {
+        var body: [String: Any] = ["query": query]
+        switch place {
+        case .songs: body["params"] = YouTube.songsFilter
+        case .videos: body["params"] = YouTube.videosFilter
+        case .everything: break
+        }
+        return YouTube.unique(YouTube.songs(in: try await post("search", client: .web, body: body)))
+    }
+
     func suggestions(_ text: String) async -> [String] {
         guard let json = try? await post("music/get_search_suggestions", client: .web, body: ["input": text]) else { return [] }
         let words = json.findAll("searchSuggestionRenderer").map { $0["suggestion"].runsText }

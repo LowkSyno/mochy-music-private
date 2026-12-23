@@ -7,7 +7,7 @@ struct PlaylistImportSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var step: ImportStep = .providers
     @State private var link = ""
-    @State private var job = PlaylistImport()
+    private var job: PlaylistImport { .shared }
     @State private var soon: String?
     @State private var showMissing = false
     @State private var lists: [AccountList] = []
@@ -25,7 +25,7 @@ struct PlaylistImportSheet: View {
 
     /// `start` opens a signed-in account's lists straight away
     init(start: ImportProvider? = nil) {
-        _step = State(initialValue: start.map { ImportStep.account($0) } ?? .providers)
+        _step = State(initialValue: Self.underway ?? start.map { ImportStep.account($0) } ?? .providers)
     }
 
     /// Opened from the welcome screen, where the service was picked already: straight to what comes after that, and
@@ -35,9 +35,19 @@ struct PlaylistImportSheet: View {
     init(entry: ImportEntry) {
         fromWelcome = true
         switch entry {
-        case .link: _step = State(initialValue: .link)
-        case .provider(let provider): _step = State(initialValue: .opening(provider))
+        case .link: _step = State(initialValue: Self.underway ?? .link)
+        case .provider(let provider): _step = State(initialValue: Self.underway ?? .opening(provider))
         }
+    }
+
+    /// an import still going, stopped halfway or finished while this was closed opens on its own page
+    private static var underway: ImportStep? {
+        let job = PlaylistImport.shared
+        switch job.stage {
+        case .finished, .failed: return .running
+        default: break
+        }
+        return job.busy || job.paused != nil ? .running : nil
     }
 
     var body: some View {
@@ -57,6 +67,9 @@ struct PlaylistImportSheet: View {
                         if !connected(provider), provider != .appleMusic { try? await Task.sleep(for: .milliseconds(550)) }
                         if case .opening = step, signIn == nil { pick(provider) }
                     }
+            } else if step == .running {
+                running
+                    .transition(.opacity)
             } else if step == .appleChoice {
                 appleChoice
                     .transition(.move(edge: .trailing).combined(with: .opacity))
@@ -70,7 +83,24 @@ struct PlaylistImportSheet: View {
         .presentationDragIndicator(.visible)
         .presentationCornerRadius(32)
         .presentationBackground(ImportLook.page)
-        .interactiveDismissDisabled(job.busy)
+        .interactiveDismissDisabled(job.stage == .reading)
+        .onAppear {
+            guard !job.pageOpen else { return }
+            job.pageOpen = true
+            // something read last time but never brought over
+            if step != .running, !job.busy { job.reset() }
+        }
+        .onDisappear {
+            job.pageOpen = false
+            // seen now, so it isn't shown again next time
+            switch job.stage {
+            case .finished, .failed: job.reset()
+            default: break
+            }
+        }
+        .onChange(of: job.stage) { _, stage in
+            if step == .running, stage == .idle { home() }
+        }
         .preferredColorScheme(.dark)
         .sheet(item: $signIn, onDismiss: {
             // signed in: straight on to that account's lists
@@ -394,7 +424,7 @@ struct PlaylistImportSheet: View {
         case .ready:
             ImportButton(title: importTitle) { job.bringOver() }
         case .matching:
-            ImportButton(title: "Bringing it over…", enabled: false) {}
+            ImportButton(title: "Close and keep listening") { dismiss() }
         case .finished(let playlistId, _, _):
             if let playlistId {
                 ImportButton(title: "Play it") {
@@ -456,6 +486,16 @@ struct PlaylistImportSheet: View {
                 return try await LinkReader.appleAccountRead(list)
             case .tidal: throw AccountImportError.nothing
             }
+        }
+    }
+
+    // MARK: - an import from before
+
+    private var running: some View {
+        ImportPage(icon: "square.and.arrow.down", title: "Your import") {
+            VStack(alignment: .leading, spacing: 16) { status }
+        } footer: {
+            footerButtons
         }
     }
 
@@ -565,7 +605,7 @@ struct PlaylistImportSheet: View {
                     .font(.inter(12).monospacedDigit())
                     .foregroundStyle(ImportLook.muted)
                 if total > 100 {
-                    Text("Keep Re:Play open for this one. If it does close, start the import again and it carries on where it stopped.")
+                    Text("The playlist is in your Library already and fills up as songs are found, so you can close this page and listen. If Re:Play itself closes, start the import again and it carries on where it stopped.")
                         .font(.inter(12))
                         .foregroundStyle(ImportLook.faint)
                         .padding(.top, 4)
@@ -664,7 +704,7 @@ struct PlaylistImportSheet: View {
                 job.bringOver()
             }
         case .matching:
-            ImportButton(title: "Bringing it over…", enabled: false) {}
+            ImportButton(title: "Close and keep listening") { dismiss() }
         case .finished(let playlistId, _, _):
             if let playlistId {
                 ImportButton(title: "Play it") {
@@ -679,6 +719,8 @@ struct PlaylistImportSheet: View {
                     job.reset()
                 }
             }
+        case _ where step == .running:
+            EmptyView()
         default:
             ImportButton(title: job.stage == .reading ? "Reading…" : "Read playlist", enabled: recognised && !job.busy) {
                 typing = false
@@ -712,6 +754,7 @@ struct PlaylistImportSheet: View {
             return
         }
         typing = false
+        if step == .running { job.reset() }
         home()
     }
 
@@ -750,7 +793,7 @@ enum ImportEntry: Identifiable {
 }
 
 private enum ImportStep: Equatable {
-    case providers, link, appleChoice
+    case providers, link, appleChoice, running
     case opening(ImportProvider)
     case account(ImportProvider)
 }

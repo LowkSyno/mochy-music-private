@@ -21,12 +21,20 @@ final class ImportRest {
 
 /// Keeps a big import at a speed YouTube puts up with, the same way Android does. Thousands of searches in a row get a
 /// phone turned away for a while, so when they start failing every search rests together, a little longer each time,
-/// and goes gentler afterwards.
+/// and goes gentler afterwards. While they keep working it slowly runs more of them side by side.
 actor ImportPace {
+    static let mostAtOnce = 8
+    private static let afterRest = 2
+    private static let streakToSpeedUp = 15
     private static let failuresBeforeRest = 4
     /// seconds, one after another while nothing gets through: about 12 minutes in all
     private static let rests = [15, 30, 60, 90, 120, 180, 240]
 
+    /// how many searches may run side by side right now, and the most it goes up to
+    private var atOnce = 4
+    private var ceiling = ImportPace.mostAtOnce
+    private var running = 0
+    private var streak = 0
     private var failedInRow = 0
     private var restsTaken = 0
     private var restUntil = Date.distantPast
@@ -35,24 +43,37 @@ actor ImportPace {
     /// how many searches have worked, to see whether others got through while one kept failing
     private(set) var worked = 0
 
-    /// waits for the rest to end and for this search's turn
+    /// waits for the rest to end and for this search's turn. Every turn ends with done()
     func turn() async throws {
         while true {
             try Task.checkCancellation()
             let now = Date()
             let start = max(restUntil, nextStart)
-            if start <= now {
+            if start > now {
+                try await Task.sleep(for: .seconds(start.timeIntervalSince(now)))
+            } else if running >= atOnce {
+                try await Task.sleep(for: .milliseconds(25))
+            } else {
+                running += 1
                 nextStart = now.addingTimeInterval(gap)
                 return
             }
-            try await Task.sleep(for: .seconds(start.timeIntervalSince(now)))
         }
     }
+
+    /// the search came back, whatever it brought
+    func done() { running -= 1 }
 
     func succeeded() async {
         worked += 1
         failedInRow = 0
         restsTaken = 0
+        streak += 1
+        if streak >= Self.streakToSpeedUp {
+            streak = 0
+            if atOnce < ceiling { atOnce += 1 }
+            gap = gap <= 0.25 ? 0 : gap / 2
+        }
         await ImportRest.shared.clear()
     }
 
@@ -61,11 +82,15 @@ actor ImportPace {
         // searches that were already on their way when the rest began
         guard Date() >= restUntil else { return }
         failedInRow += 1
+        streak = 0
         guard failedInRow >= Self.failuresBeforeRest else { return }
         guard restsTaken < Self.rests.count else { throw ImportStalled() }
         let rest = Self.rests[restsTaken]
         restsTaken += 1
         failedInRow = 0
+        // this many was too many, so it stays under that from here on
+        if atOnce > Self.afterRest { ceiling = max(atOnce - 1, Self.afterRest + 1) }
+        atOnce = Self.afterRest
         gap = min(max(gap * 2, 0.25), 1.5)
         restUntil = Date().addingTimeInterval(Double(rest))
         await AppLog.note("import: resting \(rest) s")
