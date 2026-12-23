@@ -71,8 +71,10 @@ final class LockCanvas {
         list.append(Check(title: "Reduce Motion", detail: reduce ? "On: iOS keeps the cover still. Settings → Accessibility → Motion" : "Off", ok: !reduce))
         let autoplay = UIAccessibility.isVideoAutoplayEnabled
         list.append(Check(title: "Auto-Play Video Previews", detail: autoplay ? "On" : "Off: iOS keeps the cover still. Settings → Accessibility → Motion", ok: autoplay))
-        let pictures = AccessibilitySettings.animatedImagesEnabled
-        list.append(Check(title: "Auto-Play Animated Images", detail: pictures ? "On" : "Off: iOS keeps the cover still. Settings → Accessibility → Motion", ok: pictures))
+        if #available(iOS 18.0, *) {
+            let pictures = AccessibilitySettings.animatedImagesEnabled
+            list.append(Check(title: "Auto-Play Animated Images", detail: pictures ? "On" : "Off: iOS keeps the cover still. Settings → Accessibility → Motion", ok: pictures))
+        }
         let hot = ProcessInfo.processInfo.thermalState
         let cool = hot == .nominal || hot == .fair
         list.append(Check(title: "Phone temperature", detail: cool ? "Fine" : "Too warm: iOS pauses moving covers until it cools down", ok: cool))
