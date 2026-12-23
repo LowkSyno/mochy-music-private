@@ -7,7 +7,7 @@ import UIKit
 ///
 /// Apple sends a moving cover as a stream cut into short mp4 pieces. Laid end to end those pieces are
 /// one ordinary video file, so that's all this does: pick a sensible size, fetch the pieces, join them.
-/// It saves on Wi-Fi only (never mobile data or Low Data Mode), keeps the last dozen files and throws the rest away.
+/// On mobile data it takes a much smaller size, in Low Data Mode none at all. It keeps the last dozen files and throws the rest away.
 actor MovingCoverFiles {
     static let shared = MovingCoverFiles()
 
@@ -25,7 +25,7 @@ actor MovingCoverFiles {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let config = URLSessionConfiguration.default
         config.timeoutIntervalForRequest = 20
-        // each one is 10-30 MB, so Wi-Fi only: no mobile data, no Low Data Mode
+        // full quality is 10-30 MB, so this one is for Wi-Fi
         config.allowsConstrainedNetworkAccess = false
         config.allowsExpensiveNetworkAccess = false
         session = URLSession(configuration: config)
@@ -35,12 +35,11 @@ actor MovingCoverFiles {
         cellularSession = URLSession(configuration: cellular)
     }
 
-    /// Settings → Lock Screen → Use mobile data: off keeps these 10-30 MB downloads to Wi-Fi
+    /// Settings → Lock Screen → Full quality on mobile data: off takes a small size there instead
     static let cellularKey = "rp.lockLoops.cellular"
     private let cellularSession: URLSession
-    private var net: URLSession {
-        UserDefaults.standard.bool(forKey: Self.cellularKey) ? cellularSession : session
-    }
+    /// the biggest small size
+    private let biggestSmall = 12 * 1024 * 1024
 
     /// the cover as a video file on the phone, made once and kept; nil when it can't be made
     func file(for stream: URL) async -> URL? {
@@ -60,7 +59,7 @@ actor MovingCoverFiles {
 
     /// a still picture, like the moving cover's first frame
     func picture(_ url: URL?) async -> UIImage? {
-        guard let url, let (data, response) = try? await net.data(from: url),
+        guard let url, let (data, response) = try? await cellularSession.data(from: url),
               (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
         return UIImage(data: data)
     }
@@ -69,14 +68,24 @@ actor MovingCoverFiles {
 
     private func build(_ stream: URL, into target: URL) async -> URL? {
         let started = Date()
-        guard let top = await text(stream) else { return await give("list didn't load") }
+        var net = UserDefaults.standard.bool(forKey: Self.cellularKey) ? cellularSession : session
+        var small = false
+        var first = await text(stream, net)
+        if first == nil, net === session {
+            // not on Wi-Fi: the same video in a small size
+            net = cellularSession
+            small = true
+            first = await text(stream, net)
+        }
+        guard let top = first else { return await give("list didn't load") }
+        let biggest = small ? biggestSmall : self.biggest
         // the first list names the same video in several sizes; the second lists that size's pieces
         var media = stream
         var list = top
         if top.contains("#EXT-X-STREAM-INF") {
-            guard let pick = Self.pickSize(top, base: stream) else { return await give("no size to use") }
+            guard let pick = Self.pickSize(top, base: stream, widest: small ? 720 : 1200) else { return await give("no size to use") }
             media = pick
-            guard let picked = await text(pick) else { return await give("pieces list didn't load") }
+            guard let picked = await text(pick, net) else { return await give("pieces list didn't load") }
             list = picked
         }
         if list.contains("#EXT-X-KEY"), !list.contains("METHOD=NONE") { return await give("locked") }
@@ -125,7 +134,7 @@ actor MovingCoverFiles {
             return await give("joined file runs \(Int(seconds)) s of \(Int(listed)) s")
         }
         clearOut()
-        await AppLog.note("moving cover saved: \(pieces.count) pieces, \(written / 1024) KB, \(Int(seconds)) s, \(Int(Date().timeIntervalSince(started) * 1000)) ms")
+        await AppLog.note("moving cover saved\(small ? " small" : ""): \(pieces.count) pieces, \(written / 1024) KB, \(Int(seconds)) s, \(Int(Date().timeIntervalSince(started) * 1000)) ms")
         return target
     }
 
@@ -134,7 +143,7 @@ actor MovingCoverFiles {
         return nil
     }
 
-    private func text(_ url: URL) async -> String? {
+    private func text(_ url: URL, _ net: URLSession) async -> String? {
         guard let (data, response) = try? await net.data(from: url),
               (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
         return String(data: data, encoding: .utf8)
@@ -156,8 +165,8 @@ actor MovingCoverFiles {
 
     // MARK: - reading the lists
 
-    /// a size that's sharp on a phone without being huge: the widest up to 1200 px, ordinary colour (not HDR)
-    static func pickSize(_ list: String, base: URL) -> URL? {
+    /// a size that's sharp on a phone without being huge: the widest up to `widest`, ordinary colour (not HDR)
+    static func pickSize(_ list: String, base: URL, widest: Int) -> URL? {
         let lines = list.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }
         var options: [(url: URL, width: Int, bandwidth: Int)] = []
         for (i, line) in lines.enumerated() where line.hasPrefix("#EXT-X-STREAM-INF:") {
@@ -171,7 +180,7 @@ actor MovingCoverFiles {
             let bandwidth = attribute("BANDWIDTH", in: line).flatMap { Int($0) } ?? 0
             options.append((url, width, bandwidth))
         }
-        let fits = options.filter { $0.width > 0 && $0.width <= 1200 }
+        let fits = options.filter { $0.width > 0 && $0.width <= widest }
         if let best = fits.max(by: { ($0.width, -$0.bandwidth) < ($1.width, -$1.bandwidth) }) { return best.url }
         return options.min(by: { ($0.width, $0.bandwidth) < ($1.width, $1.bandwidth) })?.url
     }

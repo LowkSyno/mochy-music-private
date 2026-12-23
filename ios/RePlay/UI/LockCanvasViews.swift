@@ -27,7 +27,7 @@ struct LockCanvasCheckView: View {
             .background(Theme.ink.opacity(0.05), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
             .padding(.horizontal, 20)
             .id(refresh)
-            SettingsGroupCard(note: "The Lock Screen only moves for songs with a canvas (an Apple Music moving cover, or a Spotify or Tidal canvas). iOS only lets Re:Play cut it to shape while the app is open, so the song playing when you lock the phone moves from the next song on if it wasn't ready.") {
+            SettingsGroupCard(note: "The Lock Screen only moves for songs with a canvas (an Apple Music moving cover, or a Spotify or Tidal canvas). Re:Play gets the next three songs ready ahead of time. Some canvases have to be cut to shape first, and iOS only allows that while the app is open.") {
                 ForEach(canvas.checks) { check in
                     HStack(alignment: .top, spacing: 12) {
                         Image(systemName: check.ok ? "checkmark.circle.fill" : "xmark.circle.fill")

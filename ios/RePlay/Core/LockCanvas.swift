@@ -23,13 +23,23 @@ final class LockCanvas {
         lastWhen = Date()
     }
 
-    func handedOver(shapes: Int, supported: Int) {
+    /// nil until iOS comes for the last song's video, then whether the file was there for it
+    private(set) var videoTaken: Bool?
+
+    /// iOS asked for the video itself, which it does when it's about to play it
+    func asked(there: Bool) {
+        videoTaken = there
+        AppLog.note("lock screen video asked for: \(there ? "there" : "gone")")
+    }
+
+    func handedOver(shapes: Int, supported: Int, exact: Bool) {
+        videoTaken = nil
         shapesHanded = shapes
         shapesSupported = supported
         if supported == 0 {
             note("This iPhone doesn't take moving covers from apps")
         } else if shapes > 0 {
-            note("Handed to the Lock Screen (\(shapes == 2 ? "square + tall" : "1 shape"))")
+            note("Handed to the Lock Screen (\(shapes == 2 ? "square + tall" : "1 shape"), \(exact ? "cut to fit" : "as it came"))")
         }
     }
 
@@ -63,6 +73,9 @@ final class LockCanvas {
         if ios26 {
             list.append(Check(title: "Lock Screen takes app covers", detail: shapesSupported > 0 || shapesHanded > 0
                 ? "Yes" : "Not seen yet: play a song with a canvas", ok: shapesSupported > 0 || shapesHanded > 0))
+            list.append(Check(title: "iPhone picked up the video", detail: videoTaken == nil
+                ? "Not yet: lock the phone while the song plays, then look here again"
+                : videoTaken == true ? "Yes, for the last song" : "It came for it, but the file was gone", ok: videoTaken != false))
         }
         return list
     }

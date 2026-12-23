@@ -788,24 +788,13 @@ final class Player {
             self.movingCoverSquare = found.square
             self.movingCover = stream
             guard #available(iOS 26.0, *) else { return }
-            // the tall one fills the Lock Screen, the square one the smaller spots
-            var tall: URL?
-            var square: URL?
-            if let link = found.tall { tall = await MovingCoverFiles.shared.file(for: link) }
-            if let link = found.square { square = await MovingCoverFiles.shared.file(for: link) }
-            let preview = await MovingCoverFiles.shared.picture(found.preview)
+            // the Lock Screen only ever gets LockLoops' clean copy, never Apple's file of joined pieces
+            guard let stream else { return }
+            self.wantLockLoop(for: song, canvas: stream)
+            // the saved copy stands by for the player in case the stream won't play
+            let saved = await MovingCoverFiles.shared.file(for: stream)
             guard !Task.isCancelled, self.current?.id == song.id else { return }
-            // the saved copy stands by in case the stream won't play; if it couldn't be saved the Lock Screen keeps the still cover
-            self.movingCoverBackup = tall ?? square
-            if tall != nil || square != nil {
-                var entries: [String: Any] = [:]
-                Player.addMovingCover(to: &entries, square: square, tall: tall, preview: preview ?? self.cover, id: song.id)
-                self.lockMotion = (entries, song.id)
-                self.updateNowPlaying()
-            }
-            // Apple's own files can be a hair off 3:4 or stored in pieces; a clean copy cut to the exact shapes
-            // replaces it when there's one (made while the app is open), and the next songs get ready
-            self.wantLockLoop(for: song, canvas: found.tall ?? found.square)
+            self.movingCoverBackup = saved
         }
     }
 
@@ -816,34 +805,29 @@ final class Player {
         makeLockLoop()
     }
 
-    /// Shows the song's canvas on the Lock Screen: one cut before straight away, else (with the app open) cut now, then
-    /// the next songs' canvases got ready ahead. A locked phone can't cut any (iOS keeps the video encoder from apps in
-    /// the background), so the ones made ahead are what it gets.
+    /// Shows the song's canvas on the Lock Screen: one made before straight away, else the best that can be made now
+    /// (LockLoops), then the next songs' canvases get ready ahead.
     private func makeLockLoop() {
         guard #available(iOS 26.0, *), let wanted = lockWanted, let song = current, song.id == wanted.songId else { return }
-        let open = UIApplication.shared.applicationState == .active
         lockLoopTask?.cancel()
         lockLoopTask = Task { [weak self] in
             if let canvas = wanted.canvas {
-                if let made = await LockLoops.shared.ready(for: song, canvas: canvas) {
+                var made = await LockLoops.shared.ready(for: song, canvas: canvas)
+                if made == nil {
+                    // a moment first, so skipping through songs doesn't make one for each
+                    try? await Task.sleep(nanoseconds: 700_000_000)
                     guard !Task.isCancelled else { return }
+                    LockCanvas.shared.note("Getting this song's canvas ready…")
+                    made = await LockLoops.shared.make(for: song, canvas: canvas)
+                }
+                guard !Task.isCancelled else { return }
+                if let made {
                     self?.showLockLoop(made, for: song)
-                } else if open {
-                    // a moment first, so skipping through songs doesn't cut one for each
-                    try? await Task.sleep(nanoseconds: 1_200_000_000)
-                    guard !Task.isCancelled else { return }
-                    LockCanvas.shared.note("Cutting this song's canvas to the Lock Screen's shape…")
-                    if let made = await LockLoops.shared.loop(for: song, canvas: canvas) {
-                        guard !Task.isCancelled else { return }
-                        self?.showLockLoop(made, for: song)
-                    } else if !Task.isCancelled {
-                        LockCanvas.shared.note("This song's canvas wouldn't download or play" + (UserDefaults.standard.bool(forKey: MovingCoverFiles.cellularKey) ? "" : " (Apple covers wait for Wi-Fi)"))
-                    }
                 } else {
-                    LockCanvas.shared.note("Not cut yet: iOS only lets Re:Play make it while the app is open")
+                    LockCanvas.shared.note("This song's canvas didn't download, or can only be cut with Re:Play open")
                 }
             }
-            guard open, !Task.isCancelled, let next = self?.upNext.prefix(3) else { return }
+            guard !Task.isCancelled, let next = self?.upNext.prefix(3) else { return }
             await LockLoops.shared.prepare(Array(next))
         }
     }
@@ -854,8 +838,7 @@ final class Player {
         if lockLoopKey == made.key, lockMotion?.songId == song.id { return }
         lockLoopKey = made.key
         var entries: [String: Any] = [:]
-        let still = UIImage(contentsOfFile: made.still.path) ?? cover
-        Player.addMovingCover(to: &entries, square: made.square, tall: made.tall, preview: still, id: "\(song.id)-\(made.key)")
+        Player.addMovingCover(to: &entries, loop: made, cover: cover, id: "\(song.id)-\(made.key)")
         lockMotion = (entries, song.id)
         updateNowPlaying()
     }
@@ -1203,31 +1186,33 @@ final class Player {
         MPMediaItemArtwork(boundsSize: image.size) { _ in image }
     }
 
-    /// iOS 26's moving Lock Screen cover: the system asks for a still and the video file when it shows it
-    /// iOS throws a moving cover away when its still isn't the exact same shape as its spot (1:1 or 3:4), so each
-    /// spot gets its own still cut from the middle of the picture, ready before iOS asks for it
+    /// iOS 26's moving Lock Screen cover: the system asks for a still and the video file when it shows it. It throws a
+    /// moving cover away when the still isn't the same shape as its spot (1:1 or 3:4), so each video brings the still of
+    /// its own first frame, ready before iOS asks for it
     @available(iOS 26.0, *)
-    nonisolated private static func addMovingCover(to info: inout [String: Any], square: URL?, tall: URL?, preview: UIImage?, id: String) {
+    nonisolated private static func addMovingCover(to info: inout [String: Any], loop: LockLoops.Loop, cover: UIImage?, id: String) {
         let supported = MPNowPlayingInfoCenter.supportedAnimatedArtworkKeys
-        if let square, supported.contains(MPNowPlayingInfoProperty1x1AnimatedArtwork) {
-            let still = preview.map { LockCanvas.crop($0, wide: 1, high: 1) }
-            info[MPNowPlayingInfoProperty1x1AnimatedArtwork] = MPMediaItemAnimatedArtwork(
-                artworkID: "\(id)-square",
-                previewImageRequestHandler: { _ in still },
-                videoAssetFileURLRequestHandler: { _ in FileManager.default.fileExists(atPath: square.path) ? square : nil }
+        var shown = 0
+        func add(_ key: String, _ video: URL?, _ still: URL?, wide: CGFloat, high: CGFloat, name: String) {
+            guard let video, supported.contains(key) else { return }
+            let picture = (still.flatMap { UIImage(contentsOfFile: $0.path) } ?? cover).map { LockCanvas.crop($0, wide: wide, high: high) }
+            info[key] = MPMediaItemAnimatedArtwork(
+                artworkID: "\(id)-\(name)",
+                previewImageRequestHandler: { _ in picture },
+                videoAssetFileURLRequestHandler: { _ in
+                    let there = FileManager.default.fileExists(atPath: video.path)
+                    Task { @MainActor in LockCanvas.shared.asked(there: there) }
+                    return there ? video : nil
+                }
             )
+            shown += 1
         }
-        if let tall, supported.contains(MPNowPlayingInfoProperty3x4AnimatedArtwork) {
-            let still = preview.map { LockCanvas.crop($0, wide: 3, high: 4) }
-            info[MPNowPlayingInfoProperty3x4AnimatedArtwork] = MPMediaItemAnimatedArtwork(
-                artworkID: "\(id)-tall",
-                previewImageRequestHandler: { _ in still },
-                videoAssetFileURLRequestHandler: { _ in FileManager.default.fileExists(atPath: tall.path) ? tall : nil }
-            )
-        }
-        let shown = (info[MPNowPlayingInfoProperty1x1AnimatedArtwork] != nil ? 1 : 0) + (info[MPNowPlayingInfoProperty3x4AnimatedArtwork] != nil ? 1 : 0)
+        add(MPNowPlayingInfoProperty1x1AnimatedArtwork, loop.square, loop.squareStill, wide: 1, high: 1, name: "square")
+        add(MPNowPlayingInfoProperty3x4AnimatedArtwork, loop.tall, loop.tallStill, wide: 3, high: 4, name: "tall")
+        let handed = shown
+        let exact = loop.exact
         Task { @MainActor in
-            LockCanvas.shared.handedOver(shapes: shown, supported: supported.count)
+            LockCanvas.shared.handedOver(shapes: handed, supported: supported.count, exact: exact)
         }
     }
 

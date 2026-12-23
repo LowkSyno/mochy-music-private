@@ -992,9 +992,9 @@ struct SettingsGroupPage: View {
         }
         if #available(iOS 26.0, *) {
             SettingsGroupCard(label: "Moving wallpaper",
-                              note: "While a song plays, your Lock Screen moves with the song's real canvas: the album's moving cover, or its Spotify or Tidal canvas. A song with none keeps its still cover. Made on your iPhone while Re:Play is open, the next songs ahead of time, so they're ready once it's locked. Starts from the next song; off in Low Power Mode.") {
+                              note: "While a song plays, your Lock Screen moves with the song's real canvas: the album's moving cover, or its Spotify or Tidal canvas. A song with none keeps its still cover. The next songs get ready ahead of time. Works the same with the Re:Play look and Simple mode; off in Low Power Mode and Low Data Mode.") {
                 SettingsToggleRow(icon: "sparkles", title: "Moving Lock Screen", isOn: $lockLoops)
-                SettingsToggleRow(icon: "antenna.radiowaves.left.and.right", title: "Use mobile data", detail: "Apple moving covers are 10-30 MB each", isOn: $lockCellular)
+                SettingsToggleRow(icon: "antenna.radiowaves.left.and.right", title: "Full quality on mobile data", detail: "10-30 MB a song. Off uses a smaller video", isOn: $lockCellular)
                 SettingsLinkRow(icon: "stethoscope", title: "Canvas check", detail: "Why it's moving or not") { LockCanvasCheckView() }
             }
         }

@@ -1,18 +1,18 @@
 import AVFoundation
 import CoreGraphics
+import CoreVideo
 import Foundation
 import UIKit
 import VideoToolbox
 
 /// iOS 26 plays a moving wallpaper on the Lock Screen while a song plays, when the app hands it a short video saved on
-/// the phone: a tall 3:4 one that fills the top of the Lock Screen and a square one for the smaller spots. Apple Music's
-/// own moving covers are saved by MovingCoverFiles; this cuts every other song's real canvas (Tidal, Spotify or the
-/// album's loop) to those two shapes. A song with no canvas keeps its still cover. The Lock Screen loops it until the
-/// song ends.
+/// the phone: a tall 3:4 one that fills the Lock Screen and a square one for the smaller spots, each with a still that
+/// is its first frame. This makes those out of the song's real canvas (Apple Music's moving cover, or a Tidal or
+/// Spotify canvas). A song with no canvas keeps its still cover.
 ///
-/// They're made on the phone, a few seconds each, once per cover or canvas; the newest ones are kept. iOS doesn't let an
-/// app in the background use the video encoder, so they're only made while Re:Play is open, with the next songs in the
-/// queue made ahead of time so they're ready once the phone is locked.
+/// The best copy is cut to the exact shapes, which takes the phone's video encoder, and iOS keeps that from an app in
+/// the background. So with the phone locked, a canvas that already has the right shape is packed again as it is, with no
+/// encoding; that works any time. The next songs in the queue are made ahead either way.
 actor LockLoops {
     static let shared = LockLoops()
     static let onKey = "rp.lockLoops"
@@ -22,13 +22,19 @@ actor LockLoops {
         UserDefaults.standard.object(forKey: onKey) as? Bool ?? true
     }
 
-    /// one moving wallpaper: the tall video, the square one and a still of its first frame
+    /// one moving wallpaper: its videos, and a still of each one's first frame
     struct Loop: Sendable, Equatable {
         /// what it was made from, so the Lock Screen can tell a new one from the one it's showing
         let key: String
-        let tall: URL
-        let square: URL
-        let still: URL
+        var tall: URL?
+        var square: URL?
+        var tallStill: URL?
+        var squareStill: URL?
+        /// cut to the exact shapes, not just packed again
+        var exact = true
+
+        var videos: [URL] { [tall, square].compactMap { $0 } }
+        var stills: [URL] { [tallStill, squareStill].compactMap { $0 } }
     }
 
     private let folder: URL
@@ -36,10 +42,10 @@ actor LockLoops {
     private var working: [String: Task<Loop?, Never>] = [:]
     /// song id → the last wallpaper made for it, for a locked phone when the song's cover changed since
     private var bySong: [String: String] = [:]
-    /// canvases that wouldn't come down or play, so they aren't tried again and again
-    private var badCanvases: Set<String> = []
-    /// the most wallpapers kept, about 3-4 MB each
-    private let keep = 14
+    /// how often a canvas couldn't be cut with the app open. One the phone was locked in the middle of doesn't count
+    private var failures: [String: Int] = [:]
+    /// the most wallpapers kept, up to about 20 MB each
+    private let keep = 10
 
     init() {
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
@@ -52,55 +58,75 @@ actor LockLoops {
         session = URLSession(configuration: config)
     }
 
-    /// one made before for this song, without making anything: what a locked phone can use
+    /// one cut before for this song, without making anything
     func ready(for song: Song, canvas: URL) -> Loop? {
         if let made = existing(Self.canvasKey(canvas)) { return made }
-        if let key = bySong[song.id], key.hasPrefix("v") { return existing(key) }
+        if let key = bySong[song.id] { return existing(key) }
         return nil
     }
 
-    /// the song's own canvas cut to the Lock Screen's shapes. Only while the app is open. A song with no canvas gets
-    /// no moving wallpaper at all (its still cover stays), never a made-up zoom of the cover.
-    func loop(for song: Song, canvas: URL) async -> Loop? {
-        let key = Self.canvasKey(canvas)
-        guard !badCanvases.contains(key) else { return nil }
-        let folder = self.folder
-        let session = self.session
-        let made = await once(key, { target in
-            guard let fetched = await LoopMaker.fetch(canvas, into: folder, session: session) else { return false }
-            let done = await LoopMaker.cut(fetched.file, into: target)
-            if fetched.temporary { try? FileManager.default.removeItem(at: fetched.file) }
-            return done
-        })
-        if made != nil {
-            bySong[song.id] = key
-        } else {
-            badCanvases.insert(key)
-        }
-        return made
+    /// the best one there can be right now: cut to the exact shapes with the app open, else packed again as it is
+    func make(for song: Song, canvas: URL) async -> Loop? {
+        if let made = ready(for: song, canvas: canvas) { return made }
+        if await Self.appOpen, let made = await cut(for: song, canvas: canvas) { return made }
+        guard !Task.isCancelled else { return nil }
+        return await pack(canvas)
     }
 
-    /// gets the next songs' real canvases ready ahead of time, for when the phone is locked: Apple Music's moving cover
-    /// saved, or another source's canvas cut to shape
+    /// gets the next songs' canvases ready ahead of time, so they move straight away on a locked phone
     func prepare(_ songs: [Song]) async {
         let appleFirst = CanvasOrder.enabled.first == .apple
         for song in songs {
             guard !Task.isCancelled else { return }
-            if appleFirst,
-               let apple = await AppleMusicArt.shared.motion(title: song.title, album: song.album, artist: song.artist) {
-                // saved now, so the Lock Screen has it straight away even when it's locked
-                if let link = apple.tall { _ = await MovingCoverFiles.shared.file(for: link) }
-                if let link = apple.square { _ = await MovingCoverFiles.shared.file(for: link) }
-                // and cut to the Lock Screen's exact shapes, so it still moves once the phone is locked
-                if let link = apple.tall ?? apple.square, existing(Self.canvasKey(link)) == nil {
-                    _ = await loop(for: song, canvas: link)
-                }
-                continue
-            }
-            guard !Task.isCancelled, let canvas = await CanvasSources.shared.find(for: song) else { continue }
-            guard !Task.isCancelled, existing(Self.canvasKey(canvas)) == nil else { continue }
-            _ = await loop(for: song, canvas: canvas)
+            var canvas: URL?
+            if appleFirst { canvas = await Self.appleCanvas(song) }
+            if canvas == nil { canvas = await CanvasSources.shared.find(for: song) }
+            if canvas == nil, !appleFirst, CanvasOrder.isOn(.apple) { canvas = await Self.appleCanvas(song) }
+            guard !Task.isCancelled else { return }
+            if let canvas { _ = await make(for: song, canvas: canvas) }
         }
+    }
+
+    private static func appleCanvas(_ song: Song) async -> URL? {
+        let found = await AppleMusicArt.shared.motion(title: song.title, album: song.album, artist: song.artist)
+        return found?.tall ?? found?.square
+    }
+
+    @MainActor private static var appOpen: Bool { UIApplication.shared.applicationState != .background }
+
+    private func cut(for song: Song, canvas: URL) async -> Loop? {
+        let key = Self.canvasKey(canvas)
+        guard failures[key, default: 0] < 2,
+              let fetched = await LoopMaker.fetch(canvas, into: folder, session: session) else { return nil }
+        defer { if fetched.temporary { try? FileManager.default.removeItem(at: fetched.file) } }
+        let made = await once(key) { target in await LoopMaker.cut(fetched.file, into: target) }
+        if made != nil {
+            bySong[song.id] = key
+        } else if await Self.appOpen {
+            failures[key, default: 0] += 1
+        }
+        return made
+    }
+
+    /// a canvas that already has the Lock Screen's shape, packed again into one clean file with nothing encoded
+    private func pack(_ canvas: URL) async -> Loop? {
+        let key = "p" + Self.hash(canvas.absoluteString)
+        for tall in [true, false] {
+            let kept = packed(key, tall: tall)
+            if kept.videos.allSatisfy({ FileManager.default.fileExists(atPath: $0.path) }) { return kept }
+        }
+        guard let fetched = await LoopMaker.fetch(canvas, into: folder, session: session) else { return nil }
+        defer { if fetched.temporary { try? FileManager.default.removeItem(at: fetched.file) } }
+        guard let tall = await LoopMaker.isTall(fetched.file) else { return nil }
+        let target = packed(key, tall: tall)
+        guard let video = target.videos.first, let still = target.stills.first,
+              await LoopMaker.pack(fetched.file, into: video, still: still) else {
+            await AppLog.note("lock screen wallpaper not packed")
+            return nil
+        }
+        clearOut()
+        await AppLog.note("lock screen wallpaper packed")
+        return target
     }
 
     // MARK: - the files
@@ -110,7 +136,7 @@ actor LockLoops {
         if let made = existing(key) { return made }
         if let task = working[key] { return await task.value }
         let target = paths(for: key)
-        let task = Task.detached(priority: .utility) { () -> Loop? in
+        let task = Task.detached(priority: .userInitiated) { () -> Loop? in
             let started = Date()
             let done = await make(target)
             await AppLog.note(done
@@ -127,12 +153,12 @@ actor LockLoops {
 
     private func existing(_ key: String) -> Loop? {
         let loop = paths(for: key)
-        let files = FileManager.default
-        // the still is written last, so a wallpaper cut off halfway isn't used
-        guard files.fileExists(atPath: loop.still.path), files.fileExists(atPath: loop.tall.path),
-              files.fileExists(atPath: loop.square.path) else { return nil }
+        // the stills are written last, so a wallpaper cut off halfway isn't used
+        guard (loop.videos + loop.stills).allSatisfy({ FileManager.default.fileExists(atPath: $0.path) }) else { return nil }
         // used again: it moves to the back of the line for clearing out
-        try? files.setAttributes([.modificationDate: Date()], ofItemAtPath: loop.tall.path)
+        for video in loop.videos {
+            try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: video.path)
+        }
         return loop
     }
 
@@ -140,37 +166,45 @@ actor LockLoops {
         Loop(key: key,
              tall: folder.appendingPathComponent("\(key)-tall.mp4"),
              square: folder.appendingPathComponent("\(key)-square.mp4"),
-             still: folder.appendingPathComponent("\(key)-still.jpg"))
+             tallStill: folder.appendingPathComponent("\(key)-tall.jpg"),
+             squareStill: folder.appendingPathComponent("\(key)-square.jpg"))
     }
 
-    /// keeps the newest wallpapers, the oldest go first
+    private func packed(_ key: String, tall: Bool) -> Loop {
+        var loop = Loop(key: key, exact: false)
+        let video = folder.appendingPathComponent("\(key)-\(tall ? "tall" : "square").mp4")
+        let still = video.deletingPathExtension().appendingPathExtension("jpg")
+        if tall { (loop.tall, loop.tallStill) = (video, still) } else { (loop.square, loop.squareStill) = (video, still) }
+        return loop
+    }
+
+    /// keeps the newest wallpapers, the oldest go first. A wallpaper's files all start with its key
     private func clearOut() {
-        let keys: [URLResourceKey] = [.contentModificationDateKey]
-        guard let found = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: keys) else { return }
-        let ending = "-tall.mp4"
-        let talls = found.filter { $0.lastPathComponent.hasSuffix(ending) }
-        guard talls.count > keep else { return }
-        let dated = talls.map { file in
-            (file, (try? file.resourceValues(forKeys: Set(keys)).contentModificationDate) ?? .distantPast)
-        }
-        for (file, _) in dated.sorted(by: { $0.1 > $1.1 }).dropFirst(keep) {
+        let dates: [URLResourceKey] = [.contentModificationDateKey]
+        guard let found = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: dates) else { return }
+        var newest: [String: Date] = [:]
+        func owner(_ file: URL) -> String? {
             let name = file.lastPathComponent
-            let old = paths(for: String(name.dropLast(ending.count)))
-            for url in [old.tall, old.square, old.still] {
-                try? FileManager.default.removeItem(at: url)
-            }
+            // a canvas still coming down has a plain random name, and is somebody else's to clear
+            guard ["-tall.mp4", "-square.mp4", "-tall.jpg", "-square.jpg", "-still.jpg"].contains(where: { name.hasSuffix($0) }) else { return nil }
+            return name.split(separator: "-").first.map(String.init)
+        }
+        for file in found {
+            guard let key = owner(file) else { continue }
+            let date = (try? file.resourceValues(forKeys: Set(dates)).contentModificationDate) ?? .distantPast
+            newest[key] = max(newest[key] ?? .distantPast, date)
+        }
+        let old = Set(newest.sorted { $0.value > $1.value }.dropFirst(keep).map(\.key))
+        for file in found {
+            if let key = owner(file), old.contains(key), working[key] == nil { try? FileManager.default.removeItem(at: file) }
         }
     }
 
     // MARK: - names
 
-    /// the same cover makes the same wallpaper, so a whole album shares one
-    private static func coverKey(_ song: Song) -> String {
-        "c" + hash(song.artwork ?? "\(song.album ?? song.title)|\(song.artist)")
-    }
-
+    /// "w" since 14.3: older ones were softer and shared one still
     private static func canvasKey(_ canvas: URL) -> String {
-        "v" + hash(canvas.absoluteString)
+        "w" + hash(canvas.absoluteString)
     }
 
     /// a short stable name for a text
@@ -183,108 +217,10 @@ actor LockLoops {
     }
 }
 
-/// How a Lock Screen wallpaper gets made, a frame at a time, away from the main thread.
+/// How a Lock Screen wallpaper gets made, away from the main thread.
 enum LoopMaker {
-    static let tallSize = CGSize(width: 900, height: 1200)
-    static let squareSize = CGSize(width: 720, height: 720)
-    static let fps: Int32 = 30
-    /// how long a cover's loop runs before it comes round again
-    static let coverSeconds = 10
-    static let srgb: CGColorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
-
-    // MARK: from the cover
-
-    /// The cover filling the frame, breathing slowly in and out, swaying side to side and bobbing a little, with soft
-    /// specks of light rising through it. Every movement comes back to where it started as the loop ends, so the Lock
-    /// Screen's repeat is seamless.
-    static func drift(_ cover: CGImage, into target: LockLoops.Loop) async -> Bool {
-        // drawn once at about the size it's shown, so each frame only moves it
-        guard let big = resized(cover, side: 1340), let small = resized(cover, side: 820) else { return false }
-        let sprite = speckSprite()
-        let specks = Speck.field(28)
-        guard let tall = LoopWriter(url: target.tall, size: tallSize, bitrate: 2_400_000) else { return failed(target) }
-        guard let square = LoopWriter(url: target.square, size: squareSize, bitrate: 1_200_000) else {
-            tall.cancel()
-            return failed(target)
-        }
-        let frames = coverSeconds * Int(fps)
-        for frame in 0..<frames {
-            let t = Double(frame) / Double(frames)
-            let time = CMTime(value: CMTimeValue(frame), timescale: fps)
-            let tallDrawn = await tall.append(at: time) { context in
-                paint(big, specks: specks, sprite: sprite, at: t, in: context, size: tallSize)
-            }
-            let squareDrawn = await square.append(at: time) { context in
-                paint(small, specks: specks, sprite: sprite, at: t, in: context, size: squareSize)
-            }
-            guard tallDrawn, squareDrawn else {
-                tall.cancel()
-                square.cancel()
-                return failed(target)
-            }
-        }
-        let end = CMTime(value: CMTimeValue(frames), timescale: fps)
-        let tallDone = await tall.finish(at: end)
-        let squareDone = await square.finish(at: end)
-        let stillSaved = saveStill(target.still, size: tallSize) { context in
-            paint(big, specks: specks, sprite: sprite, at: 0, in: context, size: tallSize)
-        }
-        guard tallDone, squareDone, stillSaved else { return failed(target) }
-        return true
-    }
-
-    /// one frame of a cover's loop; `t` runs from 0 to 1 round the loop
-    private static func paint(_ cover: CGImage, specks: [Speck], sprite: CGImage?, at t: Double, in context: CGContext, size: CGSize) {
-        let w = Double(size.width)
-        let h = Double(size.height)
-        let turn = 2 * Double.pi * t
-        // 6% to 11% past the frame's edges, so the sway never shows an edge
-        let side = max(w, h) * (1.06 + 0.05 * (1 - cos(turn)) / 2)
-        let sway = min((side - w) / 2, w * 0.045) * sin(turn)
-        let bob = min((side - h) / 2, h * 0.018) * sin(2 * turn)
-        context.setBlendMode(.normal)
-        context.setAlpha(1)
-        context.setFillColor(gray: 0, alpha: 1)
-        context.fill(CGRect(x: 0, y: 0, width: w, height: h))
-        context.interpolationQuality = .medium
-        context.draw(cover, in: CGRect(x: (w - side) / 2 + sway, y: (h - side) / 2 + bob, width: side, height: side))
-        guard let sprite else { return }
-        let unit = w / 900
-        context.setBlendMode(.screen)
-        for speck in specks {
-            // each one fades in, rises a little way and fades out, a whole number of times round the loop
-            let life = (speck.offset + Double(speck.lives) * t).truncatingRemainder(dividingBy: 1)
-            let glow = speck.alpha * sin(Double.pi * life)
-            guard glow > 0.01 else { continue }
-            let x = speck.x * w + speck.sway * unit * sin(2 * Double.pi * life + speck.phase)
-            let y = speck.y * h + speck.rise * unit * life
-            let r = speck.radius * unit * 3
-            context.setAlpha(CGFloat(glow))
-            context.draw(sprite, in: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2))
-        }
-        context.setAlpha(1)
-        context.setBlendMode(.normal)
-    }
-
-    /// a soft round speck of warm white light, drawn once and reused for every speck
-    private static func speckSprite() -> CGImage? {
-        let side = 64
-        let warm = [CGColor(red: 1, green: 0.98, blue: 0.94, alpha: 1),
-                    CGColor(red: 1, green: 0.98, blue: 0.94, alpha: 0.3),
-                    CGColor(red: 1, green: 0.98, blue: 0.94, alpha: 0)] as CFArray
-        let stops: [CGFloat] = [0, 0.3, 1]
-        guard let context = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0, space: srgb,
-                                      bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue),
-              let gradient = CGGradient(colorsSpace: srgb, colors: warm, locations: stops) else { return nil }
-        let middle = CGPoint(x: 32, y: 32)
-        context.drawRadialGradient(gradient, startCenter: middle, startRadius: 0, endCenter: middle, endRadius: 32, options: [])
-        return context.makeImage()
-    }
-
-    // MARK: from a canvas
-
-    /// a canvas brought down to the phone: an mp4 as it is, Apple's stream of pieces joined by MovingCoverFiles
-    /// (Wi-Fi only); `temporary` when it's this download's own copy, thrown away after
+    /// a canvas brought down to the phone: an mp4 as it is, Apple's stream of pieces joined by MovingCoverFiles;
+    /// `temporary` when it's this download's own copy, thrown away after
     static func fetch(_ canvas: URL, into folder: URL, session: URLSession) async -> (file: URL, temporary: Bool)? {
         if canvas.absoluteString.lowercased().contains(".m3u8") {
             guard let joined = await MovingCoverFiles.shared.file(for: canvas) else { return nil }
@@ -301,35 +237,81 @@ enum LoopMaker {
         return (kept, true)
     }
 
-    /// a canvas cut to the two shapes, the middle of it filling each, up to 20 seconds of it
+    // MARK: packed again as it is
+
+    /// true for a 3:4 video, false for a square one, nil for any other shape
+    static func isTall(_ file: URL) async -> Bool? {
+        guard let track = try? await AVURLAsset(url: file).loadTracks(withMediaType: .video).first,
+              let size = try? await track.load(.naturalSize), size.width > 0, size.height > 0 else { return nil }
+        let shape = size.width / size.height
+        if abs(shape - 0.75) < 0.01 { return true }
+        if abs(shape - 1) < 0.01 { return false }
+        return nil
+    }
+
+    /// the same pictures in one ordinary file. A joined stream is stored in pieces, which not every player takes
+    static func pack(_ file: URL, into target: URL, still: URL) async -> Bool {
+        let asset = AVURLAsset(url: file)
+        guard let export = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetPassthrough) else { return false }
+        // written beside it first, so one cut off halfway is never used
+        let part = target.deletingLastPathComponent().appendingPathComponent(UUID().uuidString).appendingPathExtension("mp4")
+        export.outputURL = part
+        export.outputFileType = .mp4
+        export.shouldOptimizeForNetworkUse = true
+        await export.export()
+        guard export.status == .completed else {
+            try? FileManager.default.removeItem(at: part)
+            return false
+        }
+        // no still is fine: the song's cover stands in for it
+        let frames = AVAssetImageGenerator(asset: AVURLAsset(url: part))
+        if let first = try? await frames.image(at: .zero).image { _ = save(first, to: still) }
+        try? FileManager.default.removeItem(at: target)
+        return (try? FileManager.default.moveItem(at: part, to: target)) != nil
+    }
+
+    // MARK: cut to the exact shapes
+
+    /// The canvas cut to both shapes, the middle of it filling each, up to 40 seconds of it. The phone's video chip does
+    /// the scaling and the encoding, frame by frame, so nothing goes through a slow drawing step.
     static func cut(_ file: URL, into target: LockLoops.Loop) async -> Bool {
+        guard let tallFile = target.tall, let squareFile = target.square,
+              let tallStill = target.tallStill, let squareStill = target.squareStill else { return false }
         let asset = AVURLAsset(url: file)
         guard let track = try? await asset.loadTracks(withMediaType: .video).first,
-              let turn = try? await track.load(.preferredTransform) else { return false }
-        // a video stored on its side would need turning; the cover's own loop is the safer bet then
-        guard abs(turn.b) < 0.01, abs(turn.c) < 0.01 else { return false }
-        guard let reader = try? AVAssetReader(asset: asset) else { return false }
-        reader.timeRange = CMTimeRange(start: .zero, duration: CMTime(seconds: 20, preferredTimescale: 600))
+              let turn = try? await track.load(.preferredTransform),
+              let natural = try? await track.load(.naturalSize), natural.width > 0, natural.height > 0,
+              // a video stored on its side would need turning
+              abs(turn.b) < 0.01, abs(turn.c) < 0.01,
+              let reader = try? AVAssetReader(asset: asset) else { return false }
+        reader.timeRange = CMTimeRange(start: .zero, duration: CMTime(seconds: 40, preferredTimescale: 600))
         let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
-            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
         ])
         output.alwaysCopiesSampleData = false
         guard reader.canAdd(output) else { return false }
         reader.add(output)
         guard reader.startReading() else { return false }
-        guard let tall = LoopWriter(url: target.tall, size: tallSize, bitrate: 2_400_000) else {
+
+        // as sharp as the canvas is and no bigger; 48 x 64 blocks keep it exactly 3:4
+        let blocks = min(max(Int(min(natural.width, natural.height * 0.75)) / 48, 10), 22)
+        let side = min(max(Int(min(natural.width, natural.height)) / 16, 30), 45) * 16
+        guard let tall = LoopWriter(url: tallFile, width: blocks * 48, height: blocks * 64),
+              let square = LoopWriter(url: squareFile, width: side, height: side) else {
             reader.cancelReading()
             return failed(target)
         }
-        guard let square = LoopWriter(url: target.square, size: squareSize, bitrate: 1_200_000) else {
+        func stop() -> Bool {
             reader.cancelReading()
             tall.cancel()
+            square.cancel()
             return failed(target)
         }
+
         var first: CMTime?
         var last = CMTime.zero
-        var step = CMTime(value: 1, timescale: fps)
-        var still: CGImage?
+        var step = CMTime(value: 1, timescale: 30)
+        var firsts: (tall: CGImage, square: CGImage)?
         var count = 0
         while let sample = output.copyNextSampleBuffer() {
             guard let pixels = CMSampleBufferGetImageBuffer(sample) else { continue }
@@ -342,123 +324,55 @@ enum LoopMaker {
                 guard CMTimeCompare(time, last) > 0 else { continue }
                 step = CMTimeSubtract(time, last)
             }
-            var made: CGImage?
-            VTCreateCGImageFromCVPixelBuffer(pixels, options: nil, imageOut: &made)
-            guard let picture = made else { continue }
-            let tallDrawn = await tall.append(at: time) { context in
-                fill(picture, in: context, size: tallSize)
-            }
-            let squareDrawn = await square.append(at: time) { context in
-                fill(picture, in: context, size: squareSize)
-            }
-            guard tallDrawn, squareDrawn else {
-                reader.cancelReading()
-                tall.cancel()
-                square.cancel()
-                return failed(target)
-            }
-            if still == nil { still = picture }
+            guard let tallFrame = await tall.append(pixels, at: time),
+                  let squareFrame = await square.append(pixels, at: time) else { return stop() }
+            if firsts == nil, let one = picture(tallFrame), let two = picture(squareFrame) { firsts = (one, two) }
             last = time
             count += 1
         }
-        guard reader.status == .completed, count >= 8, let still else {
-            tall.cancel()
-            square.cancel()
-            return failed(target)
-        }
+        guard reader.status == .completed, count >= 8, let stills = firsts else { return stop() }
         let end = CMTimeAdd(last, step)
         let tallDone = await tall.finish(at: end)
         let squareDone = await square.finish(at: end)
-        let stillSaved = saveStill(target.still, size: tallSize) { context in
-            fill(still, in: context, size: tallSize)
-        }
-        guard tallDone, squareDone, stillSaved else { return failed(target) }
+        guard tallDone, squareDone, save(stills.tall, to: tallStill), save(stills.square, to: squareStill) else { return failed(target) }
         return true
     }
 
-    /// a picture filling the frame from its middle, its edges cut off where it's the wrong shape
-    private static func fill(_ image: CGImage, in context: CGContext, size: CGSize) {
-        let w = Double(size.width)
-        let h = Double(size.height)
-        let iw = Double(image.width)
-        let ih = Double(image.height)
-        guard iw > 0, ih > 0 else { return }
-        let scale = max(w / iw, h / ih)
-        let dw = iw * scale
-        let dh = ih * scale
-        context.interpolationQuality = .medium
-        context.draw(image, in: CGRect(x: (w - dw) / 2, y: (h - dh) / 2, width: dw, height: dh))
+    // MARK: helpers
+
+    private static func picture(_ pixels: CVPixelBuffer) -> CGImage? {
+        var made: CGImage?
+        VTCreateCGImageFromCVPixelBuffer(pixels, options: nil, imageOut: &made)
+        return made
     }
 
-    // MARK: - helpers
-
-    private static func resized(_ image: CGImage, side: Int) -> CGImage? {
-        guard let context = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0, space: srgb,
-                                      bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return nil }
-        context.interpolationQuality = .high
-        context.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
-        return context.makeImage()
-    }
-
-    /// the first frame as a picture, shown while the video gets going
-    private static func saveStill(_ url: URL, size: CGSize, draw: (CGContext) -> Void) -> Bool {
-        guard let context = CGContext(data: nil, width: Int(size.width), height: Int(size.height), bitsPerComponent: 8, bytesPerRow: 0,
-                                      space: srgb,
-                                      bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return false }
-        draw(context)
-        guard let image = context.makeImage(), let data = UIImage(cgImage: image).jpegData(compressionQuality: 0.85) else { return false }
+    private static func save(_ image: CGImage, to url: URL) -> Bool {
+        guard let data = UIImage(cgImage: image).jpegData(compressionQuality: 0.9) else { return false }
         return (try? data.write(to: url, options: .atomic)) != nil
     }
 
     private static func failed(_ target: LockLoops.Loop) -> Bool {
-        for url in [target.tall, target.square, target.still] {
+        for url in target.videos + target.stills {
             try? FileManager.default.removeItem(at: url)
         }
         return false
     }
 }
 
-/// one soft speck of light in a cover's loop: it fades in, rises a little way and fades out
-struct Speck {
-    let x: Double
-    let y: Double
-    let radius: Double
-    let alpha: Double
-    /// how far it rises in one life, at a 900-wide frame
-    let rise: Double
-    let sway: Double
-    let phase: Double
-    /// where in its life it is as the loop starts
-    let offset: Double
-    /// whole lives per loop, so it's back where it started when the loop comes round
-    let lives: Int
-
-    static func field(_ count: Int) -> [Speck] {
-        (0..<count).map { _ in
-            Speck(x: Double.random(in: 0.04...0.96),
-                  y: Double.random(in: 0.02...0.9),
-                  radius: Double.random(in: 1.1...3.2),
-                  alpha: Double.random(in: 0.18...0.55),
-                  rise: Double.random(in: 50...170),
-                  sway: Double.random(in: 3...12),
-                  phase: Double.random(in: 0...6.28),
-                  offset: Double.random(in: 0...1),
-                  lives: Int.random(in: 1...2))
-        }
-    }
-}
-
-/// writes frames drawn with Core Graphics into a small H.264 video
+/// writes frames into an H.264 video of one size, each one scaled to fill it with the overhang cut off
 private final class LoopWriter {
     private let writer: AVAssetWriter
     private let input: AVAssetWriterInput
     private let adaptor: AVAssetWriterInputPixelBufferAdaptor
+    private let scaler: VTPixelTransferSession
 
-    init?(url: URL, size: CGSize, bitrate: Int) {
+    init?(url: URL, width: Int, height: Int) {
         try? FileManager.default.removeItem(at: url)
-        guard let writer = try? AVAssetWriter(outputURL: url, fileType: .mp4) else { return nil }
-        let width = Int(size.width)
-        let height = Int(size.height)
+        var session: VTPixelTransferSession?
+        guard VTPixelTransferSessionCreate(allocator: nil, pixelTransferSessionOut: &session) == noErr, let session,
+              VTSessionSetProperty(session, key: kVTPixelTransferPropertyKey_ScalingMode, value: kVTScalingMode_Trim) == noErr,
+              let writer = try? AVAssetWriter(outputURL: url, fileType: .mp4) else { return nil }
+        writer.shouldOptimizeForNetworkUse = true
         let settings: [String: Any] = [
             AVVideoCodecKey: AVVideoCodecType.h264,
             AVVideoWidthKey: width,
@@ -469,7 +383,8 @@ private final class LoopWriter {
                 AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2,
             ],
             AVVideoCompressionPropertiesKey: [
-                AVVideoAverageBitRateKey: bitrate,
+                // about 4.5 Mbit/s for the biggest tall one
+                AVVideoAverageBitRateKey: width * height * 3,
                 AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel,
                 AVVideoMaxKeyFrameIntervalKey: 60,
             ],
@@ -477,10 +392,9 @@ private final class LoopWriter {
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
         input.expectsMediaDataInRealTime = false
         let attributes: [String: Any] = [
-            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
             kCVPixelBufferWidthKey as String: width,
             kCVPixelBufferHeightKey as String: height,
-            kCVPixelBufferCGBitmapContextCompatibilityKey as String: true,
             kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any](),
         ]
         let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: attributes)
@@ -491,32 +405,21 @@ private final class LoopWriter {
         self.writer = writer
         self.input = input
         self.adaptor = adaptor
+        scaler = session
     }
 
-    /// draws one frame into a fresh picture and adds it at `time`
-    func append(at time: CMTime, draw: (CGContext) -> Void) async -> Bool {
+    /// scales one frame and adds it at `time`; hands back the frame as it went in
+    func append(_ pixels: CVPixelBuffer, at time: CMTime) async -> CVPixelBuffer? {
         while !input.isReadyForMoreMediaData {
-            guard writer.status == .writing else { return false }
-            try? await Task.sleep(nanoseconds: 3_000_000)
+            guard writer.status == .writing else { return nil }
+            try? await Task.sleep(nanoseconds: 2_000_000)
         }
-        guard writer.status == .writing, let pool = adaptor.pixelBufferPool else { return false }
+        guard writer.status == .writing, let pool = adaptor.pixelBufferPool else { return nil }
         var made: CVPixelBuffer?
         CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &made)
-        guard let buffer = made else { return false }
-        CVPixelBufferLockBaseAddress(buffer, [])
-        let context = CGContext(data: CVPixelBufferGetBaseAddress(buffer),
-                                width: CVPixelBufferGetWidth(buffer),
-                                height: CVPixelBufferGetHeight(buffer),
-                                bitsPerComponent: 8,
-                                bytesPerRow: CVPixelBufferGetBytesPerRow(buffer),
-                                space: LoopMaker.srgb,
-                                bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
-        if let context {
-            draw(context)
-        }
-        CVPixelBufferUnlockBaseAddress(buffer, [])
-        guard context != nil else { return false }
-        return adaptor.append(buffer, withPresentationTime: time)
+        guard let buffer = made, VTPixelTransferSessionTransferImage(scaler, from: pixels, to: buffer) == noErr,
+              adaptor.append(buffer, withPresentationTime: time) else { return nil }
+        return buffer
     }
 
     func finish(at end: CMTime) async -> Bool {
