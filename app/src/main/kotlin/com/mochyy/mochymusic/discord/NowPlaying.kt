@@ -38,10 +38,29 @@ data class NowPlaying(
         return lines.lines[index].text.replace('\n', ' ').trim().ifEmpty { null }
     }
 
+    /** whether this song has timed lyrics to follow */
+    val hasLiveLyrics: Boolean get() = lyrics?.let { it.mediaId == mediaId && it.synced } == true
+
+    /** how long after [nowMs] the words on show can next change, at most [maxMs] */
+    fun nextLyricInMs(nowMs: Long, maxMs: Long): Long =
+        if (!hasLiveLyrics || !isPlaying) maxMs else lyrics!!.nextChangeInMs(positionAt(nowMs), speed, maxMs = maxMs)
+
     fun progressAt(nowMs: Long): Float =
         if (durationMs <= 0) 0f else positionAt(nowMs).toFloat() / durationMs
 
     companion object {
+        /** made-up words for the preview, one every four seconds */
+        private fun sampleLyrics() = com.mochyy.mochymusic.car.CarLyricLines(
+            mediaId = "",
+            lines = List(72) { i ->
+                com.mochyy.mochymusic.lyrics.LyricsEntry(time = i * 4_000L, text = SampleWords[i % SampleWords.size])
+            },
+            offsetMs = 0,
+            synced = true,
+        )
+
+        private val SampleWords = listOf("The words show up right here", "Line by line as they're sung", "So your friends can sing along")
+
         /** for the preview when nothing is playing: a song that started 96 seconds ago */
         fun sample(nowMs: Long) = NowPlaying(
             mediaId = "",
@@ -57,6 +76,7 @@ data class NowPlaying(
             isPlaying = true,
             quality = "OPUS · 160 kbps",
             isYouTube = false,
+            lyrics = sampleLyrics(),
         )
     }
 }

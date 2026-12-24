@@ -27,6 +27,8 @@ data class PresenceActivity(
     val startMs: Long?,
     val endMs: Long?,
     val buttons: List<Link>,
+    /** beside the user's name in member and friend lists: the state line rather than the activity's name */
+    val stateBesideName: Boolean = false,
 ) {
     data class Link(val label: String, val url: String)
 
@@ -46,6 +48,7 @@ data class PresenceActivity(
         details?.let { put("details", it) }
         detailsUrl?.let { put("details_url", it) }
         state?.let { put("state", it) }
+        if (stateBesideName && state != null) put("status_display_type", DisplayState)
         if (startMs != null) {
             putJsonObject("timestamps") {
                 put("start", startMs)
@@ -74,25 +77,42 @@ data class PresenceActivity(
     companion object {
         private const val TimeSlackMs = 2_500L
 
+        /** Discord's status display type for "show the state" */
+        private const val DisplayState = 1
+
         fun build(track: NowPlaying, settings: PresenceSettings, nowMs: Long): PresenceActivity {
             val (start, end) = timesOf(track, settings.kind, nowMs)
+            // each line of words leaves a little early, the time it takes to reach other people
+            val wordsAt = nowMs + LiveLyrics.LeadMs
+            fun text(template: String, maxLength: Int = 128) = PresenceText.line(template, track, maxLength, wordsAt)
+            // a song without timed lyrics keeps its usual lines
+            val spot = if (track.hasLiveLyrics) settings.lyricsSpot else LyricsSpot.OFF
+            val sung = if (spot == LyricsSpot.OFF) null else text(PresenceText.Lyric)
+            val usualState = text(settings.state)
+            val usualLarge = text(settings.largeText)
             return PresenceActivity(
                 kind = settings.kind,
                 // the name is the one line Discord insists on
-                name = PresenceText.line(settings.name, track) ?: PresenceText.AppName,
-                details = PresenceText.line(settings.details, track),
+                name = text(settings.name) ?: PresenceText.AppName,
+                details = text(settings.details),
                 detailsUrl = PresenceButtonTarget.YOUTUBE_MUSIC.linkFor(track).takeIf { track.isYouTube },
-                state = PresenceText.line(settings.state, track),
+                state = if (spot == LyricsSpot.UNDER_NAME) sung else usualState,
                 largeImage = PresenceImages.pick(settings.largeImage, track, nowMs, settings.spin, settings.largeCustomImage, settings.canvasFps, settings.canvasSize) ?: PresencePicture.Logo,
-                largeText = PresenceText.line(settings.largeText, track),
+                largeText = when (spot) {
+                    LyricsSpot.OFF -> usualLarge
+                    LyricsSpot.OWN_LINE -> sung
+                    // the words took the artist's line, so the artist moves down when there's room
+                    LyricsSpot.UNDER_NAME -> usualLarge ?: usualState
+                },
                 smallImage = PresenceImages.pick(settings.smallImage, track, nowMs, settings.spin, settings.smallCustomImage, settings.canvasFps, settings.canvasSize),
-                smallText = PresenceText.line(settings.smallText, track),
+                smallText = text(settings.smallText),
                 startMs = start,
                 endMs = end,
                 buttons = listOf(settings.button1, settings.button2).mapNotNull { button ->
-                    PresenceText.line(button.text, track, maxLength = 32)
+                    text(button.text, maxLength = 32)
                         ?.let { Link(label = it, url = button.target.linkFor(track)) }
                 },
+                stateBesideName = spot == LyricsSpot.UNDER_NAME,
             )
         }
 

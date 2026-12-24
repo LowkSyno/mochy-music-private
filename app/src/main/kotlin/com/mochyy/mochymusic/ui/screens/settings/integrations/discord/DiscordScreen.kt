@@ -8,6 +8,7 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -48,11 +49,13 @@ import androidx.navigation.NavController
 import com.mochyy.mochymusic.LocalPlayerAwareWindowInsets
 import com.mochyy.mochymusic.R
 import com.mochyy.mochymusic.discord.DiscordLogin
+import com.mochyy.mochymusic.discord.LyricsSpot
 import com.mochyy.mochymusic.discord.NowPlaying
 import com.mochyy.mochymusic.discord.PresenceConnection
 import com.mochyy.mochymusic.discord.PresenceImage
 import com.mochyy.mochymusic.discord.PresenceKind
 import com.mochyy.mochymusic.discord.PresenceSettings
+import com.mochyy.mochymusic.discord.PresenceText
 import com.mochyy.mochymusic.ui.component.SubSettingsScaffold
 import com.mochyy.mochymusic.ui.screens.settings.integrations.IntegrationPageSubtitle
 import com.mochyy.mochymusic.ui.theme.CircleShape
@@ -285,6 +288,36 @@ private fun CustomizeSection(
         onCheckedChange = { on -> edit { copy(clearOnPause = on) } },
     )
 
+    DiscordSectionTitle(stringResource(R.string.discord_section_lyrics))
+    DiscordSwitchCard(
+        title = stringResource(R.string.discord_live_lyrics),
+        description = stringResource(R.string.discord_live_lyrics_desc),
+        checked = settings.lyricsSpot != LyricsSpot.OFF,
+        onCheckedChange = { on -> edit { copy(lyricsSpot = if (on) LyricsSpot.OWN_LINE else LyricsSpot.OFF) } },
+    )
+    AnimatedVisibility(settings.lyricsSpot != LyricsSpot.OFF) {
+        DiscordCard(Modifier.padding(top = 12.dp)) {
+            DiscordCardTitle(stringResource(R.string.discord_lyrics_where))
+            Spacer(Modifier.height(10.dp))
+            DiscordSegmented(
+                options = listOf(LyricsSpot.OWN_LINE, LyricsSpot.UNDER_NAME),
+                selected = settings.lyricsSpot,
+                label = {
+                    context.getString(if (it == LyricsSpot.UNDER_NAME) R.string.discord_lyrics_by_name else R.string.discord_lyrics_own_line)
+                },
+                onSelect = { spot -> edit { copy(lyricsSpot = spot) } },
+            )
+            Text(
+                text = stringResource(
+                    if (settings.lyricsSpot == LyricsSpot.UNDER_NAME) R.string.discord_lyrics_by_name_note else R.string.discord_lyrics_own_line_note,
+                ),
+                color = DiscordColors.Secondary,
+                fontSize = 12.sp,
+                modifier = Modifier.padding(top = 10.dp),
+            )
+        }
+    }
+
     DiscordSectionTitle(stringResource(R.string.discord_section_activity))
     DiscordCard {
         DiscordCardTitle(stringResource(R.string.discord_select_activity_type))
@@ -302,7 +335,7 @@ private fun CustomizeSection(
         )
     }
     Spacer(gap)
-    DiscordTextCard(stringResource(R.string.discord_activity_name_title), settings.name, { text -> edit { copy(name = text) } }, hint = "Mochy")
+    DiscordTextCard(stringResource(R.string.discord_activity_name_title), settings.name, { text -> edit { copy(name = text) } }, hint = PresenceText.AppName)
 
     DiscordSectionTitle(stringResource(R.string.discord_section_strings))
     DiscordNoticeCard(stringResource(R.string.discord_empty_to_hide))

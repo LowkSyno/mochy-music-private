@@ -457,6 +457,8 @@ val DiscordButton1TargetKey = stringPreferencesKey("discordPresenceButton1Target
 val DiscordButton2TextKey = stringPreferencesKey("discordPresenceButton2Text")
 val DiscordButton2TargetKey = stringPreferencesKey("discordPresenceButton2Target")
 // the status comes down the moment the music pauses, instead of staying up frozen for ten minutes
+// where the line being sung shows on the status, a LyricsSpot name
+val DiscordLyricsSpotKey = stringPreferencesKey("discordPresenceLyricsSpot")
 val DiscordClearOnPauseKey = booleanPreferencesKey("discordPresenceClearOnPause")
 
 val EnableGoogleCastKey = booleanPreferencesKey("enableGoogleCast")

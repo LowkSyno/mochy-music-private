@@ -175,7 +175,7 @@ class DiscordPresence @Inject constructor(
                 _connection.value = PresenceConnection.Idle
                 return
             }
-            send(PresenceActivity.build(track, settings, now), settings.refreshSeconds)
+            send(track, settings)
             // sleep once until the paused timeout instead of waking every refresh interval
             delay(remaining)
             hide()
@@ -183,18 +183,32 @@ class DiscordPresence @Inject constructor(
             return
         }
         while (true) {
-            val now = System.currentTimeMillis()
-            send(PresenceActivity.build(track, settings, now), settings.refreshSeconds)
-            delay(settings.refreshSeconds * 1000L)
+            send(track, settings)
+            val refreshMs = settings.refreshSeconds * 1000L
+            // with words on the status, wake for the next line instead of whenever the refresh interval lands
+            delay(if (followsLyrics(track, settings)) track.nextLyricInMs(System.currentTimeMillis() + LiveLyrics.LeadMs, refreshMs) else refreshMs)
         }
     }
 
-    private suspend fun send(activity: PresenceActivity, refreshSeconds: Int) {
-        if (!worthSending(activity, lastSent)) return
+    private fun followsLyrics(track: NowPlaying, settings: PresenceSettings) =
+        settings.usesLyrics && track.isPlaying && track.hasLiveLyrics
 
-        waitForTurn(refreshSeconds)
+    private suspend fun send(track: NowPlaying, settings: PresenceSettings) {
+        val first = PresenceActivity.build(track, settings, System.currentTimeMillis())
+        if (!worthSending(first, lastSent)) return
+        val linesChanged = !first.looksLike(lastSent?.activity)
+
+        val lyrics = followsLyrics(track, settings)
+        waitForTurn(settings.refreshSeconds, lyrics)
         val live = connect() ?: return
         val token = auth.accessToken() ?: return
+        if (lyrics) {
+            val left = track.nextLyricInMs(System.currentTimeMillis() + LiveLyrics.LeadMs, Long.MAX_VALUE)
+            LiveLyrics.holdMs(left).takeIf { it > 0 }?.let { delay(it) }
+        }
+        // worked out again after the wait, or the words would be from before it
+        val activity = PresenceActivity.build(track, settings, System.currentTimeMillis())
+        if (linesChanged && activity.looksLike(lastSent?.activity)) return
         val (large, small) = assetsFor(activity, token)
         val payload = activity.toJson(DiscordAuth.ClientId, large, small)
         if (live.sendPresence(payload)) {
@@ -233,11 +247,13 @@ class DiscordPresence @Inject constructor(
     }
 
     // spaces messages by the user's refresh interval and keeps under discord's own limit of five status updates in twenty seconds, which closes the connection when crossed
-    private suspend fun waitForTurn(refreshSeconds: Int) {
+    private suspend fun waitForTurn(refreshSeconds: Int, lyrics: Boolean) {
         val now = System.currentTimeMillis()
         val sinceLast = recentSends.lastOrNull()?.let { now - it } ?: Long.MAX_VALUE
-        val intervalWait = refreshSeconds * 1000L - sinceLast
         while (recentSends.isNotEmpty() && now - recentSends.first() > BurstWindowMs) recentSends.removeFirst()
+        // words can't wait for a slow interval, they get their own pace inside discord's limit
+        val gap = if (lyrics) LiveLyrics.gapMs(recentSends.size) else refreshSeconds * 1000L
+        val intervalWait = gap - sinceLast
         val burstWait = if (recentSends.size >= BurstLimit) recentSends.first() + BurstWindowMs - now else 0L
         val wait = maxOf(intervalWait, burstWait)
         if (wait > 0) delay(wait)

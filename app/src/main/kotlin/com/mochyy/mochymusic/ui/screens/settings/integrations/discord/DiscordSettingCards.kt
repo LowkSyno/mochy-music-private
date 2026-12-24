@@ -681,6 +681,7 @@ internal fun DiscordPlaceholderCard() {
             "{app}" to stringResource(R.string.discord_ph_app),
             "{quality}" to stringResource(R.string.discord_ph_quality),
             "{apple}" to stringResource(R.string.discord_ph_apple),
+            "{lyric}" to stringResource(R.string.discord_ph_lyric),
         )
     DiscordCard {
         Text(

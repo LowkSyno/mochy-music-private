@@ -100,12 +100,14 @@ data class PresenceSettings(
     // the canvas and apple music animated cover gif: frames per second and pixels, one of CanvasFpsSteps and CanvasSizeSteps
     val canvasFps: Int = DefaultCanvasFps,
     val canvasSize: Int = DefaultCanvasSize,
+    /** the line being sung, live on the status */
+    val lyricsSpot: LyricsSpot = LyricsSpot.OFF,
 ) {
     val spin: SpinStyle get() = SpinStyle(spinSeconds, spinFps)
 
     /** whether any line or button shows the lyric being sung, so the service knows to load the song's lyrics */
     val usesLyrics: Boolean
-        get() = listOf(name, details, state, largeText, smallText, button1.text, button2.text)
+        get() = lyricsSpot != LyricsSpot.OFF || listOf(name, details, state, largeText, smallText, button1.text, button2.text)
             .any { PresenceText.Lyric in it }
 
     fun writeTo(prefs: MutablePreferences) {
@@ -130,6 +132,7 @@ data class PresenceSettings(
         prefs[DiscordSmallCustomImageKey] = smallCustomImage
         prefs[com.mochyy.mochymusic.constants.DiscordCanvasFpsKey] = canvasFps
         prefs[com.mochyy.mochymusic.constants.DiscordCanvasSizeKey] = canvasSize
+        prefs[com.mochyy.mochymusic.constants.DiscordLyricsSpotKey] = lyricsSpot.name
     }
 
     companion object {
@@ -181,6 +184,7 @@ data class PresenceSettings(
             smallCustomImage = prefs[DiscordSmallCustomImageKey] ?: Defaults.smallCustomImage,
             canvasFps = prefs[com.mochyy.mochymusic.constants.DiscordCanvasFpsKey]?.takeIf { it in CanvasFpsSteps } ?: Defaults.canvasFps,
             canvasSize = prefs[com.mochyy.mochymusic.constants.DiscordCanvasSizeKey]?.takeIf { it in CanvasSizeSteps } ?: Defaults.canvasSize,
+            lyricsSpot = enumOf(prefs[com.mochyy.mochymusic.constants.DiscordLyricsSpotKey], Defaults.lyricsSpot),
         )
 
         private inline fun <reified T : Enum<T>> enumOf(name: String?, fallback: T): T =

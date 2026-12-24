@@ -4,7 +4,7 @@ package com.mochyy.mochymusic.discord
 
 /** The words the user can drop into any status line or button, and Discord's length rules. */
 object PresenceText {
-    const val AppName = "Mochy"
+    const val AppName = "Re:Play"
 
     /** the placeholder, and what it means, in the order the Discord page lists them */
     val Placeholders = listOf(
@@ -21,7 +21,7 @@ object PresenceText {
     const val Lyric = "{lyric}"
 
     /** what {lyric} shows between lines, in a long instrumental part, or for a song without synced lyrics */
-    private const val NoLyric = "♪"
+    internal const val NoLyric = "♪"
 
     fun fill(template: String, track: NowPlaying, nowMs: Long = System.currentTimeMillis()): String = template
         // worked out first, so a lyric that happens to contain "{name}" isn't filled in again
@@ -34,8 +34,8 @@ object PresenceText {
         .replace("{apple}", "")
 
     // a filled in line as discord takes it, null when there's nothing left to show so the line is left off, padded when it's one letter since discord turns those down, and cut at discord's limit
-    fun line(template: String, track: NowPlaying, maxLength: Int = 128): String? {
-        val text = fill(template, track).trim().replace(Whitespace, " ")
+    fun line(template: String, track: NowPlaying, maxLength: Int = 128, nowMs: Long = System.currentTimeMillis()): String? {
+        val text = fill(template, track, nowMs).trim().replace(Whitespace, " ")
         return when {
             text.isEmpty() -> null
             text.length == 1 -> text + Blank
