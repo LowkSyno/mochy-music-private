@@ -6,6 +6,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -44,11 +45,14 @@ import androidx.datastore.preferences.core.edit
 import coil3.compose.AsyncImage
 import com.mochyy.mochymusic.R
 import com.mochyy.mochymusic.constants.ProfileBannerKey
+import com.mochyy.mochymusic.constants.ProfileBannerOwnKey
 import com.mochyy.mochymusic.ui.component.RemoteFocus
 import com.mochyy.mochymusic.ui.screens.setup.onboarding.Onb
 import com.mochyy.mochymusic.ui.screens.setup.onboarding.OnbButton
 import com.mochyy.mochymusic.ui.screens.setup.onboarding.OnbButtonStyle
 import com.mochyy.mochymusic.ui.theme.RoundedCornerShape
+import com.mochyy.mochymusic.utils.ChristmasBanner
+import com.mochyy.mochymusic.utils.ChristmasDrop
 import com.mochyy.mochymusic.utils.dataStore
 import com.mochyy.mochymusic.utils.rememberPreference
 import kotlinx.coroutines.Dispatchers
@@ -94,14 +98,57 @@ object ProfileBanner {
         file.absolutePath
     }.onFailure { Timber.w(it, "Couldn't keep the profile banner") }.getOrNull()
 
-    /** sets (or with null removes) the banner, deleting the old file */
+    /** sets (or with null removes) the banner, deleting the old file; taking a christmas one off brings your own back */
     suspend fun set(context: Context, path: String?) {
-        var old: String? = null
+        val done = mutableListOf<String>()
         context.dataStore.edit { prefs ->
-            old = prefs[ProfileBannerKey]
-            if (path == null) prefs.remove(ProfileBannerKey) else prefs[ProfileBannerKey] = path
+            done.clear()
+            val old = prefs[ProfileBannerKey]
+            val own = prefs[ProfileBannerOwnKey]
+            val next = path ?: own?.takeIf { christmasOn(old) != null && File(it).exists() }
+            if (next == null) prefs.remove(ProfileBannerKey) else prefs[ProfileBannerKey] = next
+            prefs.remove(ProfileBannerOwnKey)
+            listOfNotNull(old, own).filterTo(done) { it != next }
         }
-        old?.takeIf { it != path }?.let { File(it) }?.takeIf { it.parentFile == context.filesDir && it.name.startsWith(Prefix) }?.delete()
+        done.forEach { drop(context, it) }
+    }
+
+    private const val ChristmasPrefix = "${Prefix}xmas_"
+
+    /** the christmas banner in [path], null for one of your own */
+    fun christmasOn(path: String?): ChristmasBanner? {
+        val name = path?.let { File(it).name }?.takeIf { it.startsWith(ChristmasPrefix) } ?: return null
+        return ChristmasBanner.entries.firstOrNull { name.startsWith("$ChristmasPrefix${it.name}_") }
+    }
+
+    /** puts a christmas banner on and keeps your own one for afterwards; false when it couldn't be saved */
+    suspend fun wearChristmas(context: Context, banner: ChristmasBanner): Boolean {
+        // moving pictures play on android 9+, older ones get the still
+        val moves = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+        val file = File(context.filesDir, "$ChristmasPrefix${banner.name}_${System.currentTimeMillis()}.${if (moves) "webp" else "jpg"}")
+        val saved = withContext(Dispatchers.IO) {
+            runCatching {
+                context.resources.openRawResource(if (moves) banner.loop else banner.still).use { input -> file.outputStream().use { input.copyTo(it) } }
+            }.onFailure {
+                Timber.w(it, "Couldn't save the christmas banner")
+                file.delete()
+            }.isSuccess
+        }
+        if (!saved) return false
+        var last: String? = null
+        context.dataStore.edit { prefs ->
+            val old = prefs[ProfileBannerKey]?.takeIf { it.isNotBlank() }
+            last = old?.takeIf { christmasOn(it) != null }
+            if (old != null && last == null) prefs[ProfileBannerOwnKey] = old
+            prefs[ProfileBannerKey] = file.absolutePath
+        }
+        last?.let { drop(context, it) }
+        ChristmasDrop.keep(context, ChristmasDrop.bannerId(banner))
+        return true
+    }
+
+    private fun drop(context: Context, path: String) {
+        File(path).takeIf { it.parentFile == context.filesDir && it.name.startsWith(Prefix) }?.delete()
     }
 }
 

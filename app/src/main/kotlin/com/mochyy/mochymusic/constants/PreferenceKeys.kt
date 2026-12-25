@@ -908,6 +908,8 @@ val FanartApiKeyKey = stringPreferencesKey("fanartApiKey")
 val ImmersiveRealGlassKey = booleanPreferencesKey("immersiveRealGlass")
 // the path of the banner picture behind the id card on the profile page; blank means none
 val ProfileBannerKey = stringPreferencesKey("profileBanner")
+// your own banner while a christmas one is on, so taking that off brings it back
+val ProfileBannerOwnKey = stringPreferencesKey("profileBannerOwn")
 // every song starts at the part people replay most (youtube's "most replayed" graph), like a clip on tiktok
 val BestPartModeKey = booleanPreferencesKey("bestPartMode")
 // a gold check beside your own name on your profile

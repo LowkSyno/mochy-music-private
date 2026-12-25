@@ -63,7 +63,6 @@ import androidx.compose.ui.unit.dp
 import com.mochyy.mochymusic.R
 import com.mochyy.mochymusic.ui.component.pressBounce
 import com.mochyy.mochymusic.ui.component.rememberResourcePainter
-import com.mochyy.mochymusic.ui.player.findActivity
 import com.mochyy.mochymusic.ui.screens.audiolab.LabColors
 import com.mochyy.mochymusic.ui.theme.CircleShape
 import com.mochyy.mochymusic.ui.theme.RoundedCornerShape
@@ -72,8 +71,8 @@ import com.mochyy.mochymusic.utils.AppIcon
 import com.mochyy.mochymusic.utils.AppIconColor
 import com.mochyy.mochymusic.utils.AppIconFamily
 import com.mochyy.mochymusic.utils.AppIcons
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
+import com.mochyy.mochymusic.utils.ChristmasDrop
+import com.mochyy.mochymusic.ui.screens.profile.ChristmasBannerRow
 import com.mochyy.mochymusic.ui.component.RemoteFocus
 
 private val TileSize = 66.dp
@@ -91,7 +90,7 @@ internal fun IconsSection() {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
-    var picked by remember { mutableStateOf(AppIcons.current(context)) }
+    val picked = AppIcons.current(context)
     var expanded by rememberSaveable { mutableStateOf(false) }
     // the family whose colours are open under its customize button
     var customizing by remember { mutableStateOf<AppIconFamily?>(null) }
@@ -104,11 +103,7 @@ internal fun IconsSection() {
         icon.color?.let { customColors[icon.family] = it }
         if (icon == picked) return
         haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
-        picked = icon
-        // the next launch's splash goes with it: the icon itself for an anime one, the bare mark for the rest
-        context.findActivity()?.let { AppIcons.syncSplash(it, icon) }
-        // the package manager is a call to the system, kept off the main thread
-        scope.launch(Dispatchers.IO) { AppIcons.apply(context.applicationContext, icon) }
+        AppIcons.wear(context, scope, icon)
     }
 
     Column(
@@ -127,6 +122,7 @@ internal fun IconsSection() {
             val art = rememberIconArt()
             Column {
                 AppIconFamily.entries.forEach { family ->
+                    if (family == AppIconFamily.Christmas && ChristmasDrop.icons(context).isEmpty()) return@forEach
                     FamilyIcons(
                         family = family,
                         picked = picked,
@@ -145,6 +141,62 @@ internal fun IconsSection() {
                 )
             }
         }
+    }
+}
+
+// customisation's christmas card while the drop is on: its icons and its moving banners, one tap each
+@Composable
+internal fun ChristmasSection() {
+    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val icons = ChristmasDrop.icons(context)
+    val picked = AppIcons.current(context)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(CardShape)
+            .background(LabColors.card)
+            .padding(top = CardTextInset, bottom = 20.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = CardTextInset)) {
+            Icon(painterResource(R.drawable.re_snow), contentDescription = null, tint = Ink.copy(alpha = 0.9f), modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(text = stringResource(R.string.christmas_title), style = CardLabelStyle, color = Ink.copy(alpha = 0.9f))
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = stringResource(ChristmasDrop.note()),
+            style = CaptionStyle,
+            color = Ink.copy(alpha = 0.5f),
+            modifier = Modifier.padding(horizontal = CardTextInset),
+        )
+        if (icons.isNotEmpty()) {
+            Spacer(Modifier.height(18.dp))
+            Text(stringResource(R.string.christmas_icons), style = CaptionStyle, color = Ink.copy(alpha = 0.5f), modifier = Modifier.padding(horizontal = CardTextInset))
+            Spacer(Modifier.height(10.dp))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(PaddingValues(horizontal = CardTextInset)),
+            ) {
+                val art = icons.associate { it.foreground to rememberResourcePainter(it.foreground) }
+                icons.forEach { icon ->
+                    IconTile(icon = icon, art = art, picked = icon == picked, onClick = {
+                        if (icon != picked) {
+                            haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                            AppIcons.wear(context, scope, icon)
+                        }
+                    }) { TileLabel(text = stringResource(icon.label), picked = icon == picked) }
+                }
+            }
+        }
+        Spacer(Modifier.height(18.dp))
+        Text(stringResource(R.string.christmas_banners), style = CaptionStyle, color = Ink.copy(alpha = 0.5f), modifier = Modifier.padding(horizontal = CardTextInset))
+        Spacer(Modifier.height(10.dp))
+        ChristmasBannerRow(ink = Ink, edge = CardTextInset)
     }
 }
 
@@ -238,7 +290,8 @@ private fun FamilyIcons(
             .horizontalScroll(rememberScrollState())
             .padding(PaddingValues(horizontal = CardTextInset)),
     ) {
-        AppIcon.presets.filter { it.family == family }.forEach { icon ->
+        val icons = if (family == AppIconFamily.Christmas) ChristmasDrop.icons(LocalContext.current) else AppIcon.presets.filter { it.family == family }
+        icons.forEach { icon ->
             IconTile(icon = icon, art = art, picked = icon == picked, onClick = { onPick(icon) }) {
                 TileLabel(text = stringResource(icon.label), picked = icon == picked)
             }
@@ -301,6 +354,15 @@ private fun IconArt(icon: AppIcon, painter: Painter, picked: Boolean, modifier: 
             }
             .border(if (picked) 2.dp else 1.dp, ring, TileShape),
     ) {
+        // a christmas icon's background is a picture, sized like its art so both layers line up
+        if (icon.gradient == null && icon.backdrop != null) {
+            Image(
+                painter = rememberResourcePainter(icon.backdrop),
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.requiredSize(TileSize * 1.5f),
+            )
+        }
         Image(
             painter = painter,
             contentDescription = null,

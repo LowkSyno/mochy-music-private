@@ -344,6 +344,11 @@ private fun ProfileStudio(currentName: String, currentPhoto: Any?, profileId: St
                                     scope.launch { ProfileBanner.set(context.applicationContext, null) }
                                 }
                             }
+                            if (own && com.mochyy.mochymusic.utils.ChristmasDrop.banners(context).isNotEmpty()) {
+                                StudioGroup(stringResource(R.string.christmas_title), stringResource(com.mochyy.mochymusic.utils.ChristmasDrop.note())) {
+                                    ChristmasBannerRow(ink = Color.White)
+                                }
+                            }
                         }
                         StudioTab.Card -> {
                             Text("Pick a finish, it changes on the card above right away", color = Onb.Muted, fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp))

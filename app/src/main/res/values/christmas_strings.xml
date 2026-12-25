@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- the christmas drop: icons and moving banners that are only here from december 1 to january 7 -->
+    <string name="christmas_title">Christmas</string>
+    <string name="christmas_note_live">Only here until January 7. Put one on and it\'s yours to keep.</string>
+    <string name="christmas_note_kept">The ones you kept from Christmas.</string>
+    <string name="christmas_icons">Icons</string>
+    <string name="christmas_banners">Moving banners for your profile</string>
+    <string name="christmas_banner_set">Banner updated</string>
+    <string name="christmas_banner_failed">That banner couldn\'t be saved. Check that your phone has space left</string>
+    <string name="app_icon_xmas_santa">Santa</string>
+    <string name="app_icon_xmas_snowfall">Snowfall</string>
+    <string name="app_icon_xmas_candycane">Candy cane</string>
+    <string name="app_icon_xmas_lights">Lights</string>
+    <string name="app_icon_xmas_anime">Mochy Santa</string>
+    <string name="xmas_banner_snowy_night">Snowy night</string>
+    <string name="xmas_banner_fairy_lights">Fairy lights</string>
+    <string name="xmas_banner_northern_lights">Northern lights</string>
+    <string name="xmas_banner_candy_cane">Candy cane</string>
+</resources>

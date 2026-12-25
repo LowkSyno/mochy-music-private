@@ -1,8 +1,8 @@
-Update 15.8: Music that fits
+Update 15.9: The Christmas drop
 
-- Autoplay stays with what you put on. Every song is checked against the artist you started from, artists close to them and the kind of music, so a gospel song doesn't land after dancehall anymore.
-- What's hot goes by your taste: your own artists, plus the biggest songs from artists like them.
-- Home drops the rows that have nothing to do with what you play. The more you listen, the better it gets.
-- Someone you only played once or twice doesn't count as a favourite anymore.
+- Five Christmas app icons: Santa, Snowfall, Candy cane, Lights and Mochy Santa. Find them at the top of Customisation.
+- Four moving Christmas banners for your profile: Snowy night, Fairy lights, Northern lights and Candy cane.
+- They're only here until January 7. Put one on before then and it's yours to keep.
+- Your own banner is kept safe while a Christmas one is on. Remove the Christmas one and yours comes back.
 
-Re:Play is built around Mochy Music. Thank you to realidkroo, whose work makes all of this possible: github.com/realidkroo/mochy-music
+Merry Christmas from Re:Play, and an extra big one to realidkroo, who made the Mochy Music app this one comes from: github.com/realidkroo/mochy-music

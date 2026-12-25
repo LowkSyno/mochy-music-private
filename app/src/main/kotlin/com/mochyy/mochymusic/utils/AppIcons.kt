@@ -13,6 +13,10 @@ import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.core.content.edit
 import com.mochyy.mochymusic.R
+import com.mochyy.mochymusic.ui.player.findActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 
 enum class AppIconFamily(@StringRes val title: Int) {
     Mark(R.string.app_icon_family_mark),
@@ -20,10 +24,12 @@ enum class AppIconFamily(@StringRes val title: Int) {
     Anime(R.string.app_icon_family_anime),
     // act 2: the mark on a gradient, ready-made only
     Glow(R.string.app_icon_family_glow),
+    // finished pictures, only offered around christmas, see ChristmasDrop
+    Christmas(R.string.christmas_title),
     ;
 
-    /** whether this family comes on the custom colours too; the glow ones are gradients of their own */
-    val customizable: Boolean get() = this != Glow
+    /** whether this family comes on the custom colours too; the glow and christmas ones have backgrounds of their own */
+    val customizable: Boolean get() = this != Glow && this != Christmas
 
     // the art this family wears on a custom colour: the outline goes dark on a pale one, like on white
     @DrawableRes
@@ -31,7 +37,7 @@ enum class AppIconFamily(@StringRes val title: Int) {
         Mark -> R.drawable.ic_launcher_mark
         Outline -> if (color.pale) R.drawable.ic_launcher_outline_dark else R.drawable.ic_launcher_monochrome
         Anime -> R.drawable.ic_launcher_anime
-        Glow -> R.drawable.ic_launcher_mark
+        Glow, Christmas -> R.drawable.ic_launcher_mark
     }
 }
 
@@ -61,7 +67,7 @@ class AppIcon private constructor(
     @ColorRes val background: Int?,
     @StringRes val label: Int,
     val color: AppIconColor? = null,
-    /** a gradient background drawable, for the glow icons, in place of [background] */
+    /** a background drawable, a gradient for the glow icons and a picture for the christmas ones, in place of [background] */
     @DrawableRes val backdrop: Int? = null,
     /** the same gradient's colours as ARGB, top left to bottom right, for drawing the preview */
     val gradient: List<Int>? = null,
@@ -93,6 +99,11 @@ class AppIcon private constructor(
             AppIcon("GlowLilac", "IconGlowLilac", AppIconFamily.Glow, R.drawable.ic_launcher_mark, null, R.string.app_icon_glow_lilac, backdrop = R.drawable.app_icon_glow_lilac, gradient = listOf(0xFFC471F5, 0xFFFA71CD).map { it.toInt() }),
             AppIcon("GlowMidnight", "IconGlowMidnight", AppIconFamily.Glow, R.drawable.ic_launcher_mark, null, R.string.app_icon_glow_midnight, backdrop = R.drawable.app_icon_glow_midnight, gradient = listOf(0xFF0F2027, 0xFF203A43, 0xFF2C5364).map { it.toInt() }),
             AppIcon("GlowHolo", "IconGlowHolo", AppIconFamily.Glow, R.drawable.ic_launcher_mark, null, R.string.app_icon_glow_holo, backdrop = R.drawable.app_icon_glow_holo, gradient = listOf(0xFFA1C4FD, 0xFFC2E9FB, 0xFFFBC2EB).map { it.toInt() }),
+            AppIcon("XmasSanta", "IconXmasSanta", AppIconFamily.Christmas, R.drawable.app_icon_xmas_santa_fg, null, R.string.app_icon_xmas_santa, backdrop = R.drawable.app_icon_xmas_santa_bg),
+            AppIcon("XmasSnowfall", "IconXmasSnowfall", AppIconFamily.Christmas, R.drawable.app_icon_xmas_snowfall_fg, null, R.string.app_icon_xmas_snowfall, backdrop = R.drawable.app_icon_xmas_snowfall_bg),
+            AppIcon("XmasCandyCane", "IconXmasCandyCane", AppIconFamily.Christmas, R.drawable.app_icon_xmas_candycane_fg, null, R.string.app_icon_xmas_candycane, backdrop = R.drawable.app_icon_xmas_candycane_bg),
+            AppIcon("XmasLights", "IconXmasLights", AppIconFamily.Christmas, R.drawable.app_icon_xmas_lights_fg, null, R.string.app_icon_xmas_lights, backdrop = R.drawable.app_icon_xmas_lights_bg),
+            AppIcon("XmasAnime", "IconXmasAnime", AppIconFamily.Christmas, R.drawable.app_icon_xmas_anime_fg, null, R.string.app_icon_xmas_anime, backdrop = R.drawable.app_icon_xmas_anime_bg),
         )
 
         // every family on every custom colour, named MarkRed with the alias IconMarkRed, as the manifest has them
@@ -117,8 +128,8 @@ class AppIcon private constructor(
 }
 
 object AppIcons {
-    @Volatile
-    private var cached: AppIcon? = null
+    // compose state, so every page that shows the icon in use changes with it
+    private var cached: AppIcon? by androidx.compose.runtime.mutableStateOf(null)
 
     fun current(context: Context): AppIcon = cached ?: (
         prefs(context).getString(Key, null)?.let { name -> AppIcon.entries.firstOrNull { it.name == name } } ?: AppIcon.Default
@@ -138,6 +149,16 @@ object AppIcons {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
         val theme = if (icon.family == AppIconFamily.Anime) R.style.Theme_App_Starting_Icon else R.style.Theme_App_Starting
         runCatching { activity.splashScreen.setSplashScreenTheme(theme) }
+    }
+
+    /** puts [icon] on: the pages show it right away and the launcher follows, off the main thread */
+    fun wear(context: Context, scope: kotlinx.coroutines.CoroutineScope, icon: AppIcon) {
+        cached = icon
+        ChristmasDrop.keep(context, icon.takeIf { it.family == AppIconFamily.Christmas }?.name)
+        // the next launch's splash goes with it: the icon itself for an anime one, the bare mark for the rest
+        context.findActivity()?.let { syncSplash(it, icon) }
+        // the package manager is a call to the system
+        scope.launch(kotlinx.coroutines.Dispatchers.IO) { apply(context.applicationContext, icon) }
     }
 
     /** switches the launcher to [icon]; the launcher redraws it on its own time, a few seconds on some phones */

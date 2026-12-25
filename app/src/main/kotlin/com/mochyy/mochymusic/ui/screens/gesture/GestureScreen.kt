@@ -132,6 +132,7 @@ fun GestureScreen(navController: NavController) = CustomisationScreen(navControl
 
 // the customize page's parts in order, with what a search or a settings result can find each one by
 private enum class CustomiseSection(@StringRes val titleRes: Int, val keys: List<String>, val words: String) {
+    CHRISTMAS(R.string.christmas_title, listOf("Christmas"), "christmas xmas holiday santa snow icon icons banner banners limited"),
     FLAGSHIP_THEMES(R.string.customise_flagship_themes, listOf(FlagshipThemesHighlightKey), "flagship themes theme colour color look aurora sunset gold midnight ocean sakura neon tokyo emerald titanium crimson glow re:play replay"),
     THEME(R.string.customise_theme, listOf(ThemeHighlightKey), "light dark mode theme night day sun moon white black bright appearance follow phone system"),
     SMOOTH(R.string.customise_smooth_mode, listOf("Smooth mode"), "smooth mode performance lag stutter fast speed battery lite light frames fps"),
@@ -151,7 +152,12 @@ private enum class CustomiseSection(@StringRes val titleRes: Int, val keys: List
     GESTURE(R.string.customise_gesture, listOf("Gesture", "Swipe right", "Swipe left", "Swipe down anywhere to close"), "gesture swipe left right slide songs player close down");
 
     // launcher icons only switch on android 8+, where launchers draw adaptive icons
-    val available: Boolean get() = this != ICONS || android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O
+    val available: Boolean get() = when (this) {
+        ICONS -> android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O
+        // afterwards the ones you kept sit with the other icons and in edit profile
+        CHRISTMAS -> com.mochyy.mochymusic.utils.ChristmasDrop.live
+        else -> true
+    }
 
     // every word typed has to show up in the section's english words, its names, or its title in the app's language
     fun matches(query: String, shownTitle: String): Boolean {
@@ -319,6 +325,7 @@ fun CustomisationScreen(navController: NavController) {
 private fun CustomiseSectionContent(section: CustomiseSection, fontSectionState: FontSectionState, bleedPager: Boolean = true) {
     val pagerBleed = if (bleedPager) Modifier.bleedHorizontally(CustomisePageMargin) else Modifier
     when (section) {
+        CustomiseSection.CHRISTMAS -> ChristmasSection()
         CustomiseSection.FLAGSHIP_THEMES -> FlagshipThemesSection(rowModifier = pagerBleed)
         CustomiseSection.THEME -> ThemeSection()
         CustomiseSection.SMOOTH -> SmoothSection()

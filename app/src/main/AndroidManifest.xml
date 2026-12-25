@@ -1189,6 +1189,86 @@
                 android:name="android.app.shortcuts"
                 android:resource="@xml/shortcuts" />
         </activity-alias>
+        <activity-alias
+            android:name=".IconXmasSanta"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/app_icon_xmas_santa"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/app_icon_xmas_santa"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias
+            android:name=".IconXmasSnowfall"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/app_icon_xmas_snowfall"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/app_icon_xmas_snowfall"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias
+            android:name=".IconXmasCandyCane"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/app_icon_xmas_candycane"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/app_icon_xmas_candycane"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias
+            android:name=".IconXmasLights"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/app_icon_xmas_lights"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/app_icon_xmas_lights"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias
+            android:name=".IconXmasAnime"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/app_icon_xmas_anime"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/app_icon_xmas_anime"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
+        </activity-alias>
 
         <provider
             android:name="androidx.core.content.FileProvider"
