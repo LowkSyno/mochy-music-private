@@ -133,6 +133,7 @@ final class Player {
     func play(_ song: Song, in list: [Song]? = nil) {
         stopRadio()
         forgetOrder()
+        Taste.shared.chose([song] + (list ?? []))
         if let list, let start = list.firstIndex(where: { $0.id == song.id }) {
             queue = list
             index = start
@@ -161,6 +162,7 @@ final class Player {
         guard !list.isEmpty else { return }
         stopRadio()
         forgetOrder()
+        Taste.shared.chose(list)
         if shuffle { plainOrder = list }
         queue = shuffle ? SmartShuffle.deal(list) : list
         index = 0
@@ -242,6 +244,7 @@ final class Player {
     /// plays the song at a spot in the queue; the queue page can hold the same song twice, so it goes by spot
     func play(at spot: Int) {
         guard queue.indices.contains(spot) else { return }
+        Taste.shared.chose([queue[spot]])
         load(spot)
     }
 
@@ -361,6 +364,7 @@ final class Player {
     }
 
     func next() {
+        if let song = current, !isPodcast, position > 1, position < 25, !Taste.shared.wasPicked(song) { Taste.shared.skipped(song) }
         if index + 1 < queue.count {
             load(index + 1)
         } else if repeatMode == .all, !queue.isEmpty {
@@ -716,26 +720,59 @@ final class Player {
         guard radioTask == nil, var trail = radioTrail, !MyFiles.isFile(trail.start.id) else { return }
         let opening = trail.near.isEmpty
         let seeds = opening ? [trail.start.id] : trail.seeds()
-        let artists = Set(AutoplayPicks.names(trail.start.artist))
         radioTrail = trail
+        let start = trail.start
         radioTask = Task { [weak self] in
-            async let first = YouTubeRadio.songs(seeds.first)
-            async let second = YouTubeRadio.songs(seeds.dropFirst().first)
-            async let third = YouTubeRadio.songs(seeds.dropFirst(2).first)
-            let stations = await [first, second, third]
-            // something else was started meanwhile: these songs belong to the radio before it
-            guard let self, !Task.isCancelled else { return }
-            let known = Set(self.queue.map(\.id))
             if opening {
-                // the song's own station plays in YouTube's order
-                self.radioTrail?.opened(with: stations[0])
-                self.queue.append(contentsOf: stations[0].filter { !known.contains($0.id) })
+                // YouTube's own list goes on right away so there's always a next song, minus what's known not to fit...
+                let station = await YouTubeRadio.songs(start.id)
+                guard let self, !Task.isCancelled else { return }
+                let known = Set(self.queue.map(\.id))
+                let added = station.filter { !known.contains($0.id) && !Taste.shared.clashes($0, with: start) }
+                self.queue.append(contentsOf: added)
+                Taste.shared.cameOnByThemselves(added)
+                self.save()
+                // ...and a moment later it's put in order by what really goes with the song
+                let picked = await Taste.shared.line([station], after: start, wide: true)
+                guard !Task.isCancelled else { return }
+                self.settle(added, as: picked)
+                self.radioTrail?.opened(with: picked.isEmpty ? added : picked)
+                AppLog.note("autoplay: \(station.count) from the station, \(picked.count) fit")
             } else {
-                self.queue.append(contentsOf: AutoplayPicks.blend(stations, artists: artists, without: known))
+                async let first = YouTubeRadio.songs(seeds.first)
+                async let second = YouTubeRadio.songs(seeds.dropFirst().first)
+                async let third = YouTubeRadio.songs(seeds.dropFirst(2).first)
+                let stations = await [first, second, third]
+                guard let self, !Task.isCancelled else { return }
+                let had = Set(self.queue.map(\.id))
+                let picked = await Taste.shared.line(stations.map { $0.filter { !had.contains($0.id) } }, after: start)
+                // something else was started meanwhile: these songs belong to the radio before it
+                guard !Task.isCancelled else { return }
+                let known = Set(self.queue.map(\.id))
+                let added = picked.filter { !known.contains($0.id) }
+                self.queue.append(contentsOf: added)
+                Taste.shared.cameOnByThemselves(added)
             }
-            self.radioTask = nil
-            self.save()
+            self?.radioTask = nil
+            self?.save()
         }
+    }
+
+    /// swaps the songs autoplay just added for the better picks; what you queued yourself stays, and so does the next song
+    /// when the fade into it is set up already
+    private func settle(_ added: [Song], as picked: [Song]) {
+        let from = index + (fadeBoundary == nil ? 1 : 2)
+        guard !picked.isEmpty, from <= queue.count else { return }
+        let ours = Set(added.map(\.id)).subtracting(pinned)
+        let rest = Array(queue[from...])
+        let first = Array(rest.prefix { !ours.contains($0.id) })
+        let last = rest.dropFirst(first.count).filter { !ours.contains($0.id) }
+        let taken = Set((queue[..<from] + first + last).map(\.id))
+        let fresh = picked.filter { !taken.contains($0.id) }
+        guard !fresh.isEmpty else { return }
+        queue.replaceSubrange(from..., with: first + fresh + last)
+        Taste.shared.cameOnByThemselves(fresh)
+        prefetchNext()
     }
 
     /// the radio is over: songs still on their way for it don't land in whatever plays next

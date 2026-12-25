@@ -226,7 +226,8 @@ final class Library {
         let now = Date()
         var stat = plays[song.id] ?? PlayStat(song: song, count: 0, heat: 0, first: now, last: now)
         stat.song = song
-        stat.heat = stat.heat(at: now) + 1
+        // a song autoplay put on says less about you than one you picked
+        stat.heat = stat.heat(at: now) + (Taste.shared.wasPicked(song) ? 1 : 0.3)
         stat.count += 1
         stat.last = now
         plays[song.id] = stat

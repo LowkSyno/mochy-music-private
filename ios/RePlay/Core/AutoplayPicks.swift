@@ -38,52 +38,6 @@ struct RadioTrail {
 }
 
 enum AutoplayPicks {
-    /// puts several stations together: songs more than one of them agrees on first, then ones by `artists`, then the rest
-    /// in the stations' own order, without the same artist back to back when there's a choice
-    static func blend(_ stations: [[Song]], artists: Set<String>, without known: Set<String>, limit: Int = 25) -> [Song] {
-        struct Pick {
-            let song: Song
-            var stations: Int
-            var place: Int
-            var score: Int
-            let order: Int
-        }
-        var picks: [String: Pick] = [:]
-        for station in stations {
-            var seen: Set<String> = []
-            for (place, song) in station.enumerated() where !known.contains(song.id) && seen.insert(song.id).inserted {
-                if var pick = picks[song.id] {
-                    pick.stations += 1
-                    pick.place = min(pick.place, place)
-                    picks[song.id] = pick
-                } else {
-                    picks[song.id] = Pick(song: song, stations: 1, place: place, score: 0, order: picks.count)
-                }
-            }
-        }
-        var left: [Pick] = picks.values.map { found in
-            var pick = found
-            let byThem = !artists.isDisjoint(with: names(found.song.artist))
-            pick.score = (found.stations - 1) * 2 + (byThem ? 1 : 0)
-            return pick
-        }
-        left.sort { a, b in
-            if a.score != b.score { return a.score > b.score }
-            if a.place != b.place { return a.place < b.place }
-            return a.order < b.order
-        }
-        var result: [Song] = []
-        var lately: [String] = []
-        while !left.isEmpty, result.count < limit {
-            let spot = left.firstIndex { !lately.contains(names($0.song.artist).first ?? "") } ?? 0
-            let next = left.remove(at: spot).song
-            result.append(next)
-            lately.append(names(next.artist).first ?? "")
-            if lately.count > 2 { lately.removeFirst() }
-        }
-        return result
-    }
-
     /// "Drake, 21 Savage & Travis Scott" as its separate names, in small letters
     static func names(_ artist: String) -> [String] {
         artist.lowercased()

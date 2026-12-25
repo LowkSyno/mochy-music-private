@@ -42,10 +42,24 @@ struct HomeView: View {
         }
     }
 
+    /// YouTube's rows, only the ones near your music
+    private var near: [Shelf] { Taste.shared.near(shelves) }
+
+    /// the big pictures at the top: yours first, YouTube's while there's nothing of yours to go by
+    private var heroShelves: [Shelf] {
+        var out: [Shelf] = []
+        let hot = WhatsHot.shared
+        if hot.personal, !hot.picks.isEmpty { out.append(Shelf(title: "What's hot", items: hot.picks.map { .song($0.song) })) }
+        for row in forYou.rows where row.kind == .mix || row.kind == .because {
+            out.append(Shelf(title: row.reason.map { "\($0) \(row.title)" } ?? row.title, items: row.songs.map { .song($0) }))
+        }
+        return out + near
+    }
+
     /// Home in the Simple look
     private var simplePage: some View {
         ScrollView {
-            SimpleHome(shelves: shelves, loading: loading, problem: problem, retry: { Task { await load() } })
+            SimpleHome(shelves: near, loading: loading, problem: problem, retry: { Task { await load() } })
         }
         .scrollIndicators(.hidden)
         // the phone's own spinner here, held until it's done; in a task of its own so a redraw can't cancel it
@@ -55,7 +69,7 @@ struct HomeView: View {
     /// Home as Re:Play draws it: the big cover, then the cards and rows
     private var bigPage: some View {
         ScrollView {
-            HomeHero(tab: $tab, shelves: shelves, turn: turn)
+            HomeHero(tab: $tab, shelves: heroShelves, turn: turn)
                 // pulled down, the cover stretches with your finger instead of leaving a gap
                 .visualEffect { content, proxy in
                     let pull = max(proxy.frame(in: .named("homeScroll")).minY, 0)
@@ -94,8 +108,9 @@ struct HomeView: View {
                 }
                 PodcastHomeShelf()
                 // "Because you played …" rows dealt out between YouTube's own, like Spotify mixes them in
-                let because: [ForYou.Row] = forYou.rows(of: .because)
-                ForEach(Array(shelves.enumerated()), id: \.element.id) { index, shelf in
+                let because: [ForYou.Row] = forYou.grown
+                let near: [Shelf] = self.near
+                ForEach(Array(near.enumerated()), id: \.element.id) { index, shelf in
                     if index % 2 == 0, let row = because[safe: index / 2] {
                         ForYouShelf(row: row)
                     }
@@ -107,8 +122,8 @@ struct HomeView: View {
                     }
                 }
                 // the rows there weren't enough of YouTube's to deal out between (offline, or still loading)
-                let leftover: [ForYou.Row] = Array(because.dropFirst((shelves.count + 1) / 2))
-                    + (shelves.count >= 3 ? [] : forYou.rows(of: .forgotten))
+                let leftover: [ForYou.Row] = Array(because.dropFirst((near.count + 1) / 2))
+                    + (near.count >= 3 ? [] : forYou.rows(of: .forgotten))
                 ForEach(leftover) { row in
                     ForYouShelf(row: row)
                 }
@@ -298,7 +313,7 @@ struct ForYouShelf: View {
                     HStack(spacing: 8) {
                         Artwork(url: seed.artworkSmall, corner: 5)
                             .frame(width: 22, height: 22)
-                        Text(seed.title)
+                        Text(row.title)
                             .font(.inter(16, .bold))
                             .tracking(-0.96)
                             .foregroundStyle(Theme.label)

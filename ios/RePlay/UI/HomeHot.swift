@@ -98,7 +98,7 @@ struct WhatsHotSection: View {
                         .font(.inter(24, .black))
                         .tracking(-0.9)
                         .foregroundStyle(Theme.ink)
-                    Text(hot.personal || hot.picks.isEmpty ? "Around the artists you play" : "Today's charts, until it knows your taste")
+                    Text(hot.personal || hot.picks.isEmpty ? "Your artists, and ones like them" : "Today's charts, until it knows your taste")
                         .font(.inter(13, .medium))
                         .foregroundStyle(Theme.muted)
                         .lineLimit(1)

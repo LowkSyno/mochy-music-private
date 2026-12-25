@@ -44,7 +44,7 @@ final class WhatsHot {
         var at: Date
     }
 
-    private static let storeKey = "rp.whatsHot"
+    private static let storeKey = "rp.whatsHot.2"
 
     private init() {
         guard let data = UserDefaults.standard.data(forKey: Self.storeKey),
@@ -70,11 +70,15 @@ final class WhatsHot {
             if names[key] == nil { names[key] = name }
         }
         for stat in library.plays.values { add(stat.song, stat.heat(at: now)) }
-        for song in library.recent.prefix(40) { add(song, 0.25) }
+        // what merely came on isn't what you're into, so history only counts while there's nothing better
+        if heat.count < 3 { for song in library.recent.prefix(40) where Taste.shared.wasPicked(song) { add(song, 0.25) } }
         for song in library.liked.prefix(200) { add(song, 0.15) }
-        let top = heat.sorted { $0.value > $1.value }.prefix(7)
+        var top = Array(heat.sorted { $0.value > $1.value }.prefix(8))
         guard let most = top.first?.value, most > 0 else { return [] }
-        return top.compactMap { entry in names[entry.key].map { ($0, max(entry.value / most, 0.35)) } }
+        // a song or two by somebody doesn't make them a favourite
+        let real = top.filter { $0.value >= most * 0.1 }
+        if real.count >= 3 { top = real }
+        return top.compactMap { entry in names[entry.key].map { ($0, max(entry.value / most, 0.25)) } }
     }
 
     func refresh(force: Bool = false) async {
@@ -97,13 +101,13 @@ final class WhatsHot {
             for (index, favourite) in favourites.enumerated() {
                 let name = favourite.name
                 group.addTask {
-                    guard let found = await YouTube.shared.findArtist(named: name) else { return (index, nil) }
-                    return (index, try? await YouTube.shared.artist(found.id))
+                    (index, await Taste.shared.page(of: name))
                 }
             }
             for await (index, page) in group { pages[index] = page }
         }
         let newest = await releases(of: pages)
+        let found = await discoveries(around: pages, weights: favourites.map { $0.weight }, more: force)
         let chart = await charting
         guard !pages.isEmpty || !chart.isEmpty else { return }
 
@@ -117,7 +121,7 @@ final class WhatsHot {
             for other in page.similar.prefix(12) where similar[other.name.lowercased()] == nil {
                 similar[other.name.lowercased()] = (page.artist.name, weight)
             }
-            for (rank, song) in page.topSongs.prefix(force ? 10 : 4).enumerated() {
+            for (rank, song) in page.topSongs.prefix(force ? 8 : 2).enumerated() {
                 let why = rank == 0 ? "\(page.artist.name)'s biggest right now" : "Big from \(page.artist.name)"
                 scored.append((Pick(song: song, kind: .top, why: why), weight * max(1 - Double(rank) * 0.16, 0.3), key))
             }
@@ -125,6 +129,7 @@ final class WhatsHot {
                 scored.append((Pick(song: song, kind: .fresh, why: "New from \(page.artist.name)"), 0.55 + weight * 0.75, key))
             }
         }
+        for one in found { scored.append((Pick(song: one.song, kind: .top, why: one.why), one.score, one.artist)) }
         for (rank, song) in chart.enumerated() {
             let lead = ArtistParse.leadArtist(song.artist).lowercased()
             let height = 1 - Double(rank) / Double(max(chart.count, 1)) * 0.5
@@ -151,7 +156,7 @@ final class WhatsHot {
         var titles = Set<String>()
         var perArtist: [String: Int] = [:]
         for entry in scored.sorted(by: { $0.score > $1.score }) {
-            guard out.count < 15, perArtist[entry.artist, default: 0] < 3,
+            guard out.count < 15, perArtist[entry.artist, default: 0] < 2,
                   titles.insert(YouTube.plain(entry.pick.song.title) + "|" + entry.artist).inserted else { continue }
             perArtist[entry.artist, default: 0] += 1
             out.append(entry.pick)
@@ -159,6 +164,7 @@ final class WhatsHot {
         guard !out.isEmpty else { return }
         picks = out
         personal = !mine.isEmpty
+        if personal { Taste.shared.drawCircle(around: Array(pages.values)) }
         stars = pages.sorted { $0.key < $1.key }.map { Star(artist: $0.value.artist, fresh: newest[$0.key] != nil) }
         madeFrom = from
         madeAt = Date()
@@ -166,6 +172,49 @@ final class WhatsHot {
             UserDefaults.standard.set(data, forKey: Self.storeKey)
         }
         AppLog.note("what's hot: \(out.count) songs around \(pages.count) artists")
+    }
+
+    /// what's biggest by the artists next to yours: the ones several of your artists share first
+    private func discoveries(around pages: [Int: ArtistPage], weights: [Double], more: Bool) async -> [(song: Song, why: String, score: Double, artist: String)] {
+        let taste = Taste.shared
+        let mine = Set(pages.values.map { Taste.key($0.artist.name) })
+        var near: [String: (artist: ArtistRef, like: String, score: Double)] = [:]
+        for (index, page) in pages.sorted(by: { $0.key < $1.key }) {
+            for (place, other) in page.similar.prefix(10).enumerated() {
+                let key = Taste.key(other.name)
+                guard !key.isEmpty, !mine.contains(key) else { continue }
+                let score = weights[index] * (1 - Double(place) * 0.05)
+                if let had = near[key] {
+                    near[key] = (had.artist, had.like, had.score + score * 0.6)
+                } else {
+                    near[key] = (other, page.artist.name, score)
+                }
+            }
+        }
+        var order = near.values.sorted { $0.score > $1.score }
+        if more { order = Array(order.prefix(20)).shuffled() }
+        let chosen = Array(order.prefix(9))
+        guard let most = chosen.map({ $0.score }).max(), most > 0 else { return [] }
+        await taste.learn(pages.values.map { $0.artist.name } + chosen.map { $0.artist.name }, limit: 14)
+
+        var tops: [Int: [Song]] = [:]
+        await withTaskGroup(of: (Int, [Song]).self) { group in
+            for (index, one) in chosen.enumerated() {
+                let id = one.artist.id
+                group.addTask { (index, (try? await YouTube.shared.artist(id))?.topSongs ?? []) }
+            }
+            for await (index, songs) in group { tops[index] = songs }
+        }
+        // gospel only turns up here for somebody who plays gospel
+        let plays = Set(pages.values.compactMap { $0.topSongs.first }.compactMap { taste.family(of: $0) })
+        var out: [(song: Song, why: String, score: Double, artist: String)] = []
+        for (index, one) in chosen.enumerated() {
+            let songs = (tops[index] ?? []).prefix(more ? 4 : 1)
+            guard let song = songs.randomElement() else { continue }
+            if let family = taste.family(of: song), family.apart, !plays.contains(family) { continue }
+            out.append((song, "Because of \(one.like)", 0.35 + one.score / most * 0.55, Taste.key(one.artist.name)))
+        }
+        return out
     }
 
     /// today's chart songs: the ones listed on the charts page, or the songs of its first playlist

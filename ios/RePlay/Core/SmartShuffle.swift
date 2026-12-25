@@ -50,6 +50,7 @@ enum SmartShuffle {
                 let gap = min(abs(theirs - bpm), abs(theirs / 2 - bpm), abs(theirs * 2 - bpm))
                 if gap < 8 { score += 0.5 } else if gap > 30 { score -= 0.3 }
             }
+            if Taste.shared.clashes(one, with: song) { score -= 2 }
             if let last = plays[one.id]?.last, now.timeIntervalSince(last) < 3 * 3600 { score -= 1.5 }
             scored.append((offset, name, score))
         }
