@@ -241,6 +241,7 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import android.os.VibrationEffect
 import com.mochyy.mochymusic.playback.queues.AutoplayPicks
+import com.mochyy.mochymusic.playback.queues.TasteGuard
 import com.mochyy.mochymusic.playback.queues.EmptyQueue
 import com.mochyy.mochymusic.playback.queues.ListQueue
 import kotlinx.coroutines.cancel
@@ -2690,6 +2691,42 @@ class MusicService :
         }
     }
 
+    // youtube's list for a song is lined up right away so there's always a next one; a moment later it's put in order by what really goes with the song
+    private fun settleRadio(queue: Queue, station: List<MediaItem>, generation: Int) {
+        val start = queue.preloadItem?.takeIf { queue.isSongRadio } ?: return
+        if (roomGuestMode.value || station.size < 2) return
+        scope.launch(SilentHandler) {
+            val hideExplicit = dataStore.get(HideExplicitKey, false)
+            val hideVideos = dataStore.get(HideVideoSongsKey, false)
+            val hidden = NotRecommended.songs
+            val hideAi = AiMusicFilter.isOn
+            val picked = TasteGuard.line(this@MusicService, listOf(station.filter { it.mediaId != start.id }), listOf(start), wide = true) { item ->
+                item.mediaId !in hidden && !(hideAi && AiMusicFilter.looksAi(item))
+            }.filterExplicit(hideExplicit).filterVideoSongs(hideVideos)
+            if (generation != queueGeneration || picked.isEmpty() || player.mediaItemCount == 0) return@launch
+
+            val ours = station.mapTo(HashSet()) { it.mediaId }
+            val current = player.currentMediaItemIndex
+            val old = (current + 1 until player.mediaItemCount).filter { index ->
+                val item = player.getMediaItemAt(index)
+                item.mediaId in ours && !item.isManualQueued && !item.isAutoplay
+            }
+            if (old.isEmpty()) return@launch
+            // in shuffle the order is the shuffle's own, so what doesn't fit only leaves
+            if (player.shuffleModeEnabled) {
+                val fits = picked.mapTo(HashSet()) { it.mediaId }
+                old.asReversed().filter { player.getMediaItemAt(it).mediaId !in fits }.forEach(player::removeMediaItem)
+                return@launch
+            }
+            val staying = (0 until player.mediaItemCount).filter { it !in old }.mapTo(HashSet()) { player.getMediaItemAt(it).mediaId }
+            val fresh = picked.filter { it.mediaId !in staying }
+            if (fresh.isEmpty()) return@launch
+            // the new ones go in before the old ones leave, so the queue never looks empty in between
+            player.addMediaItems(old.first(), fresh)
+            old.asReversed().forEach { player.removeMediaItem(it + fresh.size) }
+        }
+    }
+
     private suspend fun loadInitialQueue(
         queue: Queue,
         generation: Int,
@@ -2754,6 +2791,8 @@ class MusicService :
                 player.playWhenReady = playWhenReady
             }
         }
+
+        settleRadio(queue, initialStatus.items, generation)
 
         if (player.shuffleModeEnabled) {
             val shufflePlaylistFirst = dataStore.get(ShufflePlaylistFirstKey, false)
@@ -2997,7 +3036,10 @@ class MusicService :
                 .getOrDefault(emptyList())
                 .filterExplicit(hideExplicit)
             val page = rawPage.filterVideoSongs(hideVideos).ifEmpty { rawPage }
-            if (page.isNotEmpty()) return page to false
+            // a radio wanders off the further it goes, so every page of it is checked too
+            val start = queue.preloadItem?.takeIf { queue.isSongRadio }
+            val kept = if (start != null && page.isNotEmpty()) TasteGuard.line(this, listOf(page), listOf(start)).ifEmpty { page } else page
+            if (kept.isNotEmpty()) return kept to false
         }
 
         if (!keepsFindingMore() || player.repeatMode != REPEAT_MODE_OFF) return null
@@ -3045,9 +3087,12 @@ class MusicService :
         }
 
         val started = startedSongs().filterNot { it.unwanted() }
-        val artists = started.flatMapTo(HashSet()) { item -> item.metadata?.artists.orEmpty().map { it.name } }
-        fun List<List<MediaItem>>.blended() =
-            AutoplayPicks.blend(map { it.fresh() }, artists, idOf = { it.mediaId }, artistsOf = { item -> item.metadata?.artists.orEmpty().map { it.name } })
+        val chosen = started.mapNotNull { it.metadata }
+        suspend fun List<List<MediaItem>>.blended(): List<MediaItem> {
+            val stations = map { it.fresh() }
+            if (stations.all { it.isEmpty() }) return emptyList()
+            return TasteGuard.line(this@MusicService, stations, chosen)
+        }
 
         // a few of the songs that were started, never autoplay's own picks: seeding from those took it one step further away each time
         val seeds = AutoplayPicks.seeds(

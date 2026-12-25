@@ -20,13 +20,15 @@ object AutoplayPicks {
         return (onePerArtist + left).distinctBy { it.id }.take(count).map { it.id }
     }
 
-    // puts several stations together: songs more than one of them agrees on first, then ones by [artists], then the rest in the stations' own order, without the same artist back to back when there's a choice
+    // puts several stations together: songs more than one of them agrees on, by [artists] or by artists [close] to them first, then the rest in the stations' own order; [fit] moves a song up or down, null leaves it out, without the same artist back to back when there's a choice
     fun <T> blend(
         stations: List<List<T>>,
         artists: Set<String>,
         limit: Int = BatchSize,
         idOf: (T) -> String,
         artistsOf: (T) -> List<String>,
+        close: Set<String> = emptySet(),
+        fit: (T) -> Double? = { 0.0 },
     ): List<T> {
         class Pick(val item: T, var place: Int) {
             var stations = 0
@@ -34,6 +36,7 @@ object AutoplayPicks {
         }
 
         val known = artists.mapTo(HashSet(), ::plain)
+        val nearby = close.mapTo(HashSet(), ::plain)
         val picks = LinkedHashMap<String, Pick>()
         stations.forEach { station ->
             station.distinctBy(idOf).forEachIndexed { place, item ->
@@ -43,11 +46,14 @@ object AutoplayPicks {
             }
         }
         val left = picks.values
-            .sortedWith(
-                compareByDescending<Pick> { (it.stations - 1) * 2 + if (it.names.any(known::contains)) 1 else 0 }
-                    .thenBy { it.place },
-            )
-            .toMutableList()
+            .mapNotNull { pick ->
+                val fits = fit(pick.item) ?: return@mapNotNull null
+                val by = if (pick.names.any(known::contains)) 1.0 else 0.0
+                val beside = if (pick.names.any(nearby::contains)) 1.6 else 0.0
+                pick to (pick.stations - 1) * 2 + by + beside + fits - minOf(pick.place, 50) * 0.02
+            }
+            .sortedWith(compareByDescending<Pair<Pick, Double>> { it.second }.thenBy { it.first.place })
+            .mapTo(ArrayList()) { it.first }
 
         val result = ArrayList<T>()
         val lately = ArrayDeque<String>()

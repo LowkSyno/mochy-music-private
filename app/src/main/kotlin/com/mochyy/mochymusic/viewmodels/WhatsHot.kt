@@ -15,6 +15,8 @@ import com.mochyy.mochymusic.module.catalog.ChartsPage
 import com.mochyy.mochymusic.module.catalog.PlaylistItem
 import com.mochyy.mochymusic.module.catalog.SearchFilter
 import com.mochyy.mochymusic.module.catalog.SongItem
+import com.mochyy.mochymusic.playback.queues.TasteRules
+import com.mochyy.mochymusic.utils.ListeningGenres
 import com.mochyy.mochymusic.utils.NotRecommended
 import com.mochyy.mochymusic.utils.SongVersions
 import kotlinx.coroutines.Dispatchers
@@ -50,6 +52,8 @@ data class HotShelf(
     val personal: Boolean,
     val from: String,
     val at: Long,
+    /** the artists you play and the ones close to them, lowercased: youtube's own rows are measured against it */
+    val circle: List<String> = emptyList(),
 )
 
 class WhatsHotFinder(
@@ -57,6 +61,9 @@ class WhatsHotFinder(
     private val artistPage: suspend (String) -> ArtistPage?,
 ) {
     private class Favourite(val name: String, val id: String?, val weight: Double)
+
+    // every artist you play, set by [favourites]
+    private var playedArtists: List<String> = emptyList()
 
     private class Scored(val pick: HotPick, var score: Double, val artist: String)
 
@@ -69,7 +76,7 @@ class WhatsHotFinder(
         val favourites = favourites()
         val from = favourites.map { it.name.lowercase() }.sorted().joinToString(",")
         val now = System.currentTimeMillis()
-        if (!force && old != null && old.picks.isNotEmpty()) {
+        if (!force && old != null && old.picks.isNotEmpty() && (old.circle.isNotEmpty() || !old.personal)) {
             val age = now - old.at
             // a new favourite counts after half an hour; otherwise it's looked up again every four hours
             if (age in 0..FourHours && (from == old.from || age < HalfHour)) return@coroutineScope null
@@ -88,6 +95,7 @@ class WhatsHotFinder(
         val newest = pages.take(5).map { (favourite, page) ->
             async(Dispatchers.IO) { favourite.name.lowercase() to newestSong(page) }
         }.awaitAll().mapNotNull { (name, song) -> song?.let { name to it } }.toMap()
+        val found = discoveries(pages, force)
         val chart = charting.await()
         if (pages.isEmpty() && chart.isEmpty()) return@coroutineScope null
 
@@ -101,7 +109,7 @@ class WhatsHotFinder(
             page.sections.flatMap { it.items }.filterIsInstance<ArtistItem>().take(12).forEach { other ->
                 similar.putIfAbsent(other.title.lowercase(), name to favourite.weight)
             }
-            topSongs(page).take(if (force) 10 else 4).forEachIndexed { rank, song ->
+            topSongs(page).take(if (force) 8 else 2).forEachIndexed { rank, song ->
                 val why = if (rank == 0) "$name's biggest right now" else "Big from $name"
                 scored += Scored(HotPick(song, HotPick.Kind.Top, why), favourite.weight * maxOf(1 - rank * 0.16, 0.3), key)
             }
@@ -109,6 +117,7 @@ class WhatsHotFinder(
                 scored += Scored(HotPick(song, HotPick.Kind.Fresh, "New from $name"), 0.55 + favourite.weight * 0.75, key)
             }
         }
+        scored += found
         chart.forEachIndexed { rank, song ->
             val lead = song.artists.firstOrNull()?.name?.lowercase().orEmpty()
             val height = 1 - rank.toDouble() / maxOf(chart.size, 1) * 0.5
@@ -136,7 +145,7 @@ class WhatsHotFinder(
         val perArtist = HashMap<String, Int>()
         val picked = scored.sortedByDescending { it.score }.filter { entry ->
             val song = entry.pick.song
-            if (song.id in NotRecommended || !allowed(song) || (perArtist[entry.artist] ?: 0) >= 3) return@filter false
+            if (song.id in NotRecommended || !allowed(song) || (perArtist[entry.artist] ?: 0) >= 2) return@filter false
             if (!titles.add(plain(song.title) + "|" + entry.artist)) return@filter false
             perArtist.merge(entry.artist, 1, Int::plus)
             true
@@ -155,7 +164,39 @@ class WhatsHotFinder(
             personal = mine.isNotEmpty(),
             from = from,
             at = now,
+            circle = if (mine.isEmpty()) emptyList() else (mine.keys + similar.keys + playedArtists).distinct(),
         )
+    }
+
+    /** what's biggest by the artists next to yours, the ones several of your artists share first */
+    private suspend fun discoveries(pages: List<Pair<Favourite, ArtistPage>>, more: Boolean): List<Scored> = coroutineScope {
+        class Near(val artist: ArtistItem, val like: String, var score: Double)
+
+        val mine = pages.mapTo(HashSet()) { (favourite, _) -> favourite.name.lowercase() }
+        val near = LinkedHashMap<String, Near>()
+        pages.forEach { (favourite, page) ->
+            page.sections.flatMap { it.items }.filterIsInstance<ArtistItem>().take(10).forEachIndexed { place, other ->
+                val key = other.title.lowercase()
+                if (key in mine) return@forEachIndexed
+                val score = favourite.weight * (1 - place * 0.05)
+                val had = near[key]
+                if (had != null) had.score += score * 0.6 else near[key] = Near(other, page.artist.title.ifBlank { favourite.name }, score)
+            }
+        }
+        val order = near.values.sortedByDescending { it.score }
+        val chosen = (if (more) order.take(20).shuffled() else order).take(9)
+        val most = chosen.maxOfOrNull { it.score }?.takeIf { it > 0 } ?: return@coroutineScope emptyList()
+        // gospel only turns up here for somebody who plays gospel
+        val yours = mine.mapNotNullTo(HashSet()) { TasteRules.family(ListeningGenres.artistGenre(it)) }
+        chosen.map { one ->
+            async(Dispatchers.IO) {
+                val name = one.artist.title
+                val family = TasteRules.marked("", listOf(name), null) ?: TasteRules.family(ListeningGenres.artistGenre(name))
+                if (TasteRules.clash(yours, family)) return@async null
+                val song = artistPage(one.artist.id)?.let(::topSongs)?.take(if (more) 4 else 1)?.randomOrNull() ?: return@async null
+                Scored(HotPick(song, HotPick.Kind.Top, "Because of ${one.like}"), 0.35 + one.score / most * 0.55, name.lowercase())
+            }
+        }.awaitAll().filterNotNull()
     }
 
     /** the artists you're into right now, strongest first, weighed against the first (0 to 1) */
@@ -179,9 +220,13 @@ class WhatsHotFinder(
             if (song.song.isLocal) return@forEach
             song.artists.firstOrNull()?.let { add(it.name, it.id.takeIf { id -> id.startsWith("UC") }, 0.15) }
         }
-        val top = heat.entries.sortedByDescending { it.value }.take(7)
-        val most = top.firstOrNull()?.value?.takeIf { it > 0 } ?: return emptyList()
-        return top.mapNotNull { (key, value) -> names[key]?.let { (name, id) -> Favourite(name, id, maxOf(value / most, 0.35)) } }
+        // twice lately or liked a few times: enough to call them yours
+        playedArtists = heat.filterValues { it >= 0.3 }.keys.toList()
+        val all = heat.entries.sortedByDescending { it.value }.take(8)
+        val most = all.firstOrNull()?.value?.takeIf { it > 0 } ?: return emptyList()
+        // a song or two by somebody doesn't make them a favourite
+        val top = all.filter { it.value >= most * 0.1 }.takeIf { it.size >= 3 } ?: all
+        return top.mapNotNull { (key, value) -> names[key]?.let { (name, id) -> Favourite(name, id, maxOf(value / most, 0.25)) } }
     }
 
     /** the first row of songs on an artist's page is their biggest ones today */

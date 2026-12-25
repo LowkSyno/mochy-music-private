@@ -8,6 +8,7 @@ import com.mochyy.mochymusic.db.MusicDatabase
 import com.mochyy.mochymusic.db.entities.Artist
 import com.mochyy.mochymusic.db.entities.Song
 import com.mochyy.mochymusic.models.MediaMetadata
+import com.mochyy.mochymusic.playback.queues.TasteRules
 import com.mochyy.mochymusic.utils.ListeningGenres
 import com.mochyy.mochymusic.utils.NotRecommended
 import com.mochyy.mochymusic.backend.CatalogBackend
@@ -236,7 +237,9 @@ class HomeRecommender(
             weights[tile] = (weights[tile] ?: 0L) + (artist.timeListened ?: 0).coerceAtLeast(1)
         }
         val yours = weights.entries.sortedByDescending { it.value }.take(3).map { it.key }
-        val fresh = genres.filter { it !in yours && ListeningGenres.isGenre(it.title) }.shuffled().take(5 - yours.size)
+        // one row of something new is plenty once it knows you, and never one of the worlds of their own
+        val fresh = genres.filter { it !in yours && ListeningGenres.isGenre(it.title) && TasteRules.family(it.title)?.apart != true }
+            .shuffled().take(if (yours.isEmpty()) 4 else 1)
 
         return coroutineScope {
             (yours.map { it to HomeCategory.Kind.YourGenre } + fresh.map { it to HomeCategory.Kind.NewGenre })

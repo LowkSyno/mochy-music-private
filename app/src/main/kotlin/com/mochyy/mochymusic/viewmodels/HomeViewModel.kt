@@ -612,8 +612,9 @@ class HomeViewModel @Inject constructor(
         // a chart is a list of songs here, even when YouTube ranks the videos
         val hits = section?.items?.distinctBy { it.id }?.withoutAi(hidesAi())?.take(20)?.let { SongVersions.preferSongs(it) }
         if (!hits.isNullOrEmpty()) {
-            allTimeHits.value = hits
-            homeFeedCache.saveAllTimeHits(hits)
+            val near = hitsNearYou(hits)
+            allTimeHits.value = near
+            homeFeedCache.saveAllTimeHits(near)
         }
     }
 
@@ -630,6 +631,12 @@ class HomeViewModel @Inject constructor(
             if (found != null) {
                 hot.value = found
                 homeFeedCache.saveHot(found)
+                // the feed may have landed first, before it was known who's near you
+                homePage.value?.takeIf { activeHomeServiceName.value == null && selectedChip.value == null }?.let { page ->
+                    homePage.value = page.copy(sections = nearYou(page.sections))
+                    refreshUserRecommendations()
+                }
+                allTimeHits.value = allTimeHits.value?.let { hitsNearYou(it) }
             } else if (hot.value == null && old != null) {
                 hot.value = old
             }
@@ -637,6 +644,36 @@ class HomeViewModel @Inject constructor(
             findingHot.value = false
             hotLanded = true
         }
+    }
+
+    // signed out, youtube's home is the same for everybody here, so only what's near your music stays. somebody new, or signed in, sees all of it
+    private fun nearYou(sections: List<HomePage.Section>): List<HomePage.Section> {
+        val circle = circle() ?: return sections
+        return sections.mapNotNull { section ->
+            if (section.isSpeedDial) return@mapNotNull section
+            val items = section.items.filter { it.isBy(circle) }
+            if (items.size >= 3) section.copy(items = items) else null
+        }
+    }
+
+    private fun hitsNearYou(hits: List<CatalogItem>): List<CatalogItem> {
+        val circle = circle() ?: return hits
+        return hits.filter { it.isBy(circle) }.takeIf { it.size >= 5 }.orEmpty()
+    }
+
+    private fun circle(): Set<String>? {
+        if (CatalogBackend.cookie != null) return null
+        return (hot.value ?: homeFeedCache.loadHot())?.circle?.takeIf { it.size >= 8 }?.toHashSet()
+    }
+
+    private fun CatalogItem.isBy(circle: Set<String>): Boolean = when (this) {
+        is SongItem -> artists.any { it.name.lowercase() in circle }
+        is AlbumItem -> artists.orEmpty().any { it.name.lowercase() in circle }
+        is ArtistItem -> title.lowercase() in circle
+        // "Drake, 21 Savage & more" under a playlist's name
+        is com.mochyy.mochymusic.module.catalog.PlaylistItem ->
+            author?.name.orEmpty().lowercase().split(", ", " & ", " and ").any { it.trim() in circle }
+        else -> false
     }
 
     private suspend fun loadPulse() {
@@ -1028,7 +1065,7 @@ class HomeViewModel @Inject constructor(
                             .filterNot { it.id in hidden }
                         if (filteredItems.isEmpty()) null else section.copy(items = filteredItems)
                     }
-                    homePage.value = page.copy(sections = songVersionsOf(filteredSections))
+                    homePage.value = page.copy(sections = songVersionsOf(nearYou(filteredSections)))
                     homeFeedCache.saveHomePage(homePage.value!!)
                     refreshUserRecommendations()
                     feedLanded = true
@@ -1271,7 +1308,7 @@ class HomeViewModel @Inject constructor(
             }
             homePage.value = nextSections.copy(
                 chips = homePage.value?.chips,
-                sections = homePage.value?.sections.orEmpty() + filteredNext,
+                sections = homePage.value?.sections.orEmpty() + if (selectedChip.value == null) nearYou(filteredNext) else filteredNext,
             )
             _isLoadingMore.value = false
         }
