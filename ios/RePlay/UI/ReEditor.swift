@@ -383,8 +383,8 @@ struct ReEditorSheet: View {
                 $0.logoBlend = .noBlack
                 if purpose == .cutIn, $0.logoFrame == .none { $0.logoFrame = .slant }
             case .artwork:
-                $0.artVideo = pick.videoId
-                $0.artLoop = nil
+                $0.artVideo = pick.loop == nil ? pick.videoId : nil
+                $0.artLoop = pick.loop
                 $0.artFile = nil
                 $0.artMoving = false
             }
@@ -960,7 +960,7 @@ struct ReEditorSheet: View {
             PhotosPicker(selection: $pickedArt, matching: .images) {
                 ReBig(icon: "photo", text: "Photo or GIF", on: look.artFile != nil)
             }
-            Button { finder = .artwork } label: { ReBig(icon: "play.rectangle.fill", text: "YouTube clip", on: look.artVideo != nil) }
+            Button { finder = .artwork } label: { ReBig(icon: "play.rectangle.fill", text: "Find moving", on: look.artVideo != nil) }
             Button { pickingLoop = true } label: { ReBig(icon: "music.note.tv", text: "Song loop", on: look.artLoop != nil) }
             Button {
                 apply {

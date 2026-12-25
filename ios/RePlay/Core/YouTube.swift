@@ -41,6 +41,12 @@ actor YouTube {
             userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
             host: "https://music.youtube.com"
         )
+        /// youtube.com itself, for searching all videos and not just the music ones
+        static let plainWeb = Client(
+            name: "WEB", id: "1", version: "2.20251208.01.00",
+            userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+            host: "https://www.youtube.com"
+        )
         static let ios = Client(
             name: "IOS", id: "5", version: "20.10.4",
             userAgent: "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
@@ -499,6 +505,96 @@ actor YouTube {
     func searchVideos(_ query: String) async throws -> [Song] {
         let json = try await post("search", client: .web, body: ["query": query, "params": YouTube.videosFilter])
         return YouTube.unique(YouTube.songs(in: json))
+    }
+
+    /// Videos for the canvas and clip finders. Asks youtube.com and YouTube Music at the same time, since one often answers
+    /// when the other doesn't, and once more a second later. Only throws when both stayed silent twice.
+    func searchClips(_ query: String) async throws -> [Song] {
+        var trouble: Error = YouTubeError.http(0)
+        for attempt in 0..<2 {
+            if attempt > 0 { try await Task.sleep(nanoseconds: 1_200_000_000) }
+            async let plain = attemptClips(query, plain: true)
+            async let music = attemptClips(query, plain: false)
+            var found: [Song] = []
+            var answered = false
+            for result in [await plain, await music] {
+                switch result {
+                case .success(let songs):
+                    answered = true
+                    found += songs
+                case .failure(let error):
+                    trouble = error
+                    await AppLog.note("clip search failed: \(error.localizedDescription)")
+                }
+            }
+            try Task.checkCancellation()
+            if answered { return YouTube.unique(found) }
+        }
+        throw trouble
+    }
+
+    private func attemptClips(_ query: String, plain: Bool) async -> Result<[Song], Error> {
+        do {
+            if plain { return .success(try await plainVideos(query)) }
+            return .success(try await searchVideos(query))
+        } catch {
+            return .failure(error)
+        }
+    }
+
+    /// youtube.com's own search, videos only
+    private func plainVideos(_ query: String) async throws -> [Song] {
+        let json = try await post("search", client: .plainWeb, body: ["query": query, "params": "EgIQAQ=="])
+        return json.findAll("videoRenderer").compactMap { row in
+            guard let id = row["videoId"].string, id.count == 11 else { return nil }
+            let title = row["title"].runsText
+            guard !title.isEmpty else { return nil }
+            var artist = row["ownerText"].runsText
+            if artist.isEmpty { artist = row["longBylineText"].runsText }
+            // no length means it's live right now
+            guard let length = Song.seconds(row["lengthText"].runsText) else { return nil }
+            return Song(id: id, title: title, artist: artist, duration: length)
+        }
+    }
+
+    /// a video's picture as one plain file (no sound) that can be saved to the phone, for cutting a canvas out of it
+    func clipLink(for videoId: String, skipping: Set<String> = []) async throws -> DownloadLink {
+        var reason = "This video can't be saved right now. Try another one"
+        let biggest: Int64 = 80 * 1024 * 1024
+        for client in [Client.visionOS, .visionOSNew, .iosMusic, .vr] where !skipping.contains(client.tag) {
+            if client.musicOrigin { await ensureVisitorId() }
+            do {
+                let json = try await post("player", client: client, body: [
+                    "videoId": videoId,
+                    "contentCheckOk": true,
+                    "racyCheckOk": true,
+                ])
+                let status = json["playabilityStatus"]["status"].string ?? ""
+                guard status == "OK" else {
+                    reason = json["playabilityStatus"]["reason"].string ?? reason
+                    continue
+                }
+                func bytes(_ format: J) -> Int64 { format["contentLength"].string.flatMap { Int64($0) } ?? 0 }
+                func lines(_ format: J) -> Int { min(format["width"].int ?? 0, format["height"].int ?? 0) }
+                let pictures = json["streamingData"]["adaptiveFormats"].array.filter { format in
+                    let kind = format["mimeType"].string ?? ""
+                    return kind.hasPrefix("video/mp4") && kind.contains("avc1") && format["url"].string != nil && bytes(format) > 0
+                }
+                guard pictures.isEmpty || pictures.contains(where: { bytes($0) <= biggest }) else {
+                    throw YouTubeError.noStream("This video is too long to save. Pick a shorter one")
+                }
+                // the sharpest one that isn't a huge download, else the small file with sound
+                let best = pictures.filter { bytes($0) <= biggest && lines($0) <= 1080 }.max { lines($0) < lines($1) }
+                    ?? json["streamingData"]["formats"].array.first { $0["url"].string != nil }
+                if let link = best?["url"].string, let url = URL(string: YouTube.withPlaybackNonce(link)) {
+                    let size = best?["contentLength"].string.flatMap { Int64($0) }
+                    return DownloadLink(url: url, userAgent: client.userAgent, client: client.tag, size: size)
+                }
+            } catch {
+                reason = error.localizedDescription
+            }
+        }
+        throw YouTubeError.noStream(reason)
     }
 
     /// The music video that goes with a song: the song itself when it already is a video, the official video YouTube

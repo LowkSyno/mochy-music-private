@@ -595,6 +595,7 @@ struct PlayerView: View {
         case .fullVideo: landscape = true
         case .artist: ArtistPresenter.show(named: song.artist)
         case .wakeUp: WakeAlarmPresenter.show(song)
+        case .canvas: CanvasPickerPresenter.show(song)
         case .tapShare:
             TapShare.shared.open(song)
             tapShare = true
@@ -663,6 +664,9 @@ struct PlayerView: View {
             Toggle(isOn: Binding(get: { EightD.shared.isOn }, set: { EightD.shared.setOn($0) })) {
                 Label(EightD.shared.isOn && !EightD.shared.reachesSong ? "8D audio (not on this song)" : "8D audio",
                       systemImage: "arrow.triangle.2.circlepath")
+            }
+            Button { CanvasPickerPresenter.show(song) } label: {
+                Label("Find a canvas", systemImage: "sparkles.rectangle.stack")
             }
             videoMenu(song)
         }

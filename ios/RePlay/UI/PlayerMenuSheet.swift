@@ -6,7 +6,7 @@ import SwiftUI
 
 /// the menu's actions that open another page; the player runs them once the menu has closed
 enum PlayerMenuAction {
-    case about, lyricsCard, wallpaper, karaoke, wrongVideo, fullVideo, artist, wakeUp, tapShare
+    case about, lyricsCard, wallpaper, karaoke, wrongVideo, fullVideo, artist, wakeUp, tapShare, canvas
 }
 
 struct PlayerMenuSheet: View {
@@ -46,6 +46,7 @@ struct PlayerMenuSheet: View {
                     if VideoMode.shared.isOn {
                         row("Full screen video", "rectangle.landscape.rotate", closes: .fullVideo)
                     }
+                    row("Find a canvas", "sparkles.rectangle.stack", closes: .canvas)
                     row("Wrong video?", "film.stack", closes: .wrongVideo)
                     if VideoMode.shared.isOn {
                         HStack(spacing: 0) {

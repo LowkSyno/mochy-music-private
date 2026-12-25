@@ -27,7 +27,7 @@ struct LockCanvasCheckView: View {
             .background(Theme.ink.opacity(0.05), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
             .padding(.horizontal, 20)
             .id(refresh)
-            SettingsGroupCard(note: "The Lock Screen only moves for songs with a canvas (an Apple Music moving cover, or a Spotify or Tidal canvas). Re:Play gets the next three songs ready ahead of time. Some canvases have to be cut to shape first, and iOS only allows that while the app is open.") {
+            SettingsGroupCard(note: "The Lock Screen only moves for songs with a canvas (an Apple Music moving cover, a Spotify or Tidal canvas, or one you pick with Find a canvas). Re:Play gets the next three songs ready ahead of time. Some canvases have to be cut to shape first, and iOS only allows that while the app is open.") {
                 ForEach(canvas.checks) { check in
                     HStack(alignment: .top, spacing: 12) {
                         Image(systemName: check.ok ? "checkmark.circle.fill" : "xmark.circle.fill")
@@ -44,6 +44,10 @@ struct LockCanvasCheckView: View {
                 }
             }
             SettingsGroupCard {
+                if let song = Player.shared.current, !Player.shared.isPodcast {
+                    SettingsButtonRow(icon: "sparkles.rectangle.stack", title: "Find a canvas", detail: "For \(song.title)",
+                                      action: { CanvasPickerPresenter.show(song) })
+                }
                 SettingsButtonRow(icon: "arrow.clockwise", title: "Check again", action: { refresh += 1 })
             }
         }

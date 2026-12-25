@@ -16,8 +16,8 @@ actor SpotifyCanvas {
         return URLSession(configuration: config)
     }()
 
-    /// song id → its loop, or nil when Spotify has none, so a song isn't looked up twice
-    private var known: [String: URL?] = [:]
+    /// song id → its loop, or nil when Spotify has none, so a song isn't looked up twice (a nil counts for ten minutes)
+    private var known: [String: (url: URL?, at: Date)] = [:]
     /// Spotify asked us to slow down: no lookups until then
     private var quietUntil = Date.distantPast
 
@@ -26,7 +26,7 @@ actor SpotifyCanvas {
     }
 
     func find(for song: Song) async -> URL? {
-        if let hit = known[song.id] { return hit }
+        if let hit = known[song.id], hit.url != nil || Date().timeIntervalSince(hit.at) < 600 { return hit.url }
         guard Date() >= quietUntil, !song.title.isEmpty, !song.artist.isEmpty else { return nil }
         for attempt in 0..<2 {
             guard let token = await SpotifyLink.shared.accessToken() else { return nil }
@@ -52,8 +52,8 @@ actor SpotifyCanvas {
     }
 
     private func remember(_ url: URL?, for song: Song) {
-        known[song.id] = url
         if known.count > 400 { known.removeAll() }
+        known[song.id] = (url, Date())
     }
 
     private enum Outcome {
@@ -90,29 +90,82 @@ actor SpotifyCanvas {
     // MARK: - finding the song on Spotify
 
     private func trackId(for song: Song, token: String) async -> Track {
-        guard var parts = URLComponents(string: "https://api.spotify.com/v1/search") else { return .status(0) }
+        let (code, rows) = await search("\(CanvasAsk.clean(song.title)) \(song.artist)", token: token)
+        guard code == 200 else { return .status(code) }
+        // the same song at another length: a music video runs longer than the album version Spotify has
+        var otherLength: String?
+        for row in rows {
+            guard let name = row["name"].string, CanvasSources.sameSong(name, wanted: song.title) else { continue }
+            let artists = row["artists"].array.compactMap { $0["name"].string }
+            guard artists.contains(where: { CanvasSources.sameArtist($0, wanted: song.artist) }) else { continue }
+            guard let id = row["id"].string, !id.isEmpty else { continue }
+            if let length = row["duration_ms"].double, length > 0, song.duration > 0,
+               abs(length / 1000 - Double(song.duration)) > 4 {
+                otherLength = otherLength ?? id
+                continue
+            }
+            return .found(id)
+        }
+        return otherLength.map { .found($0) } ?? .missing
+    }
+
+    /// every canvas Spotify has for songs that could fit, for the finder; nil when it didn't answer
+    func loops(_ ask: CanvasAsk) async -> [CanvasOption]? {
+        for attempt in 0..<2 {
+            guard Date() >= quietUntil, let token = await SpotifyLink.shared.accessToken() else { return nil }
+            let (code, rows) = await search(ask.words, token: token)
+            if code == 401, attempt == 0 {
+                await SpotifyLink.shared.dropToken()
+                continue
+            }
+            if code == 429 { quietUntil = Date().addingTimeInterval(10 * 60) }
+            guard code == 200 else { return nil }
+            var found: [CanvasOption] = []
+            var asked = 0
+            var refused = false
+            for row in rows where asked < 6 {
+                guard !Task.isCancelled else { return nil }
+                let name = row["name"].string ?? ""
+                let artists = row["artists"].array.compactMap { $0["name"].string }
+                let fits = artists.contains { CanvasSources.sameArtist($0, wanted: ask.artist) }
+                    && CanvasSources.sameSong(name, wanted: ask.title)
+                guard ask.typed != nil || fits, let id = row["id"].string, !id.isEmpty else { continue }
+                asked += 1
+                switch await canvas(id: id, token: token) {
+                case .found(let url):
+                    let picture = row["album"]["images"][0]["url"].string.flatMap { URL(string: $0) }
+                    let option = CanvasOption(source: .spotify, url: url, still: picture, title: name)
+                    if !found.contains(where: { $0.url == url }) { found.append(option) }
+                case .slowDown:
+                    quietUntil = Date().addingTimeInterval(10 * 60)
+                    return found.isEmpty ? nil : found
+                case .expired, .failed:
+                    refused = true
+                case .nothing:
+                    break
+                }
+            }
+            return found.isEmpty && refused ? nil : found
+        }
+        return nil
+    }
+
+    private func search(_ words: String, token: String) async -> (Int, [J]) {
+        guard var parts = URLComponents(string: "https://api.spotify.com/v1/search") else { return (0, []) }
         parts.queryItems = [
-            URLQueryItem(name: "q", value: "\(song.title) \(song.artist)"),
+            URLQueryItem(name: "q", value: words),
             URLQueryItem(name: "type", value: "track"),
             URLQueryItem(name: "limit", value: "10"),
         ]
         // a "+" left as it is reads as a space on the other end
         parts.percentEncodedQuery = parts.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
-        guard let url = parts.url else { return .status(0) }
+        guard let url = parts.url else { return (0, []) }
         var request = URLRequest(url: url)
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         let (code, data) = await Self.send(request)
-        guard code == 200, let data else { return .status(code) }
-        for row in J(data: data)["tracks"]["items"].array {
-            guard let name = row["name"].string, CanvasSources.sameSong(name, wanted: song.title) else { continue }
-            let artists = row["artists"].array.compactMap { $0["name"].string }
-            guard artists.contains(where: { CanvasSources.sameArtist($0, wanted: song.artist) }) else { continue }
-            if let length = row["duration_ms"].double, length > 0, song.duration > 0,
-               abs(length / 1000 - Double(song.duration)) > 4 { continue }
-            if let id = row["id"].string, !id.isEmpty { return .found(id) }
-        }
-        return .missing
+        guard code == 200, let data else { return (code == 200 ? 0 : code, []) }
+        return (200, J(data: data)["tracks"]["items"].array)
     }
 
     // MARK: - the canvas itself

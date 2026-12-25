@@ -37,6 +37,8 @@ actor AppleMusicArt {
     private var found: [String: AppleArtistArt?] = [:]
     /// moving album covers, by album and artist; nil means Apple has none for that album
     private var motions: [String: CoverMotion?] = [:]
+    /// albums Apple had no moving cover for, and when: asked again after ten minutes, new releases get theirs later
+    private var motionMisses: [String: Date] = [:]
     /// Apple Music's notes on albums, by album and artist; nil means Apple has none
     private var notes: [String: String?] = [:]
     private var tokenTask: Task<String?, Never>?
@@ -286,10 +288,11 @@ extension AppleMusicArt {
         let lead = Self.leadArtist(artist)
         let key = Self.plain((album.map { "album:" + $0 } ?? "song:" + title) + "|" + lead)
         if let kept = motions[key] { return kept }
+        if let missed = motionMisses[key], Date().timeIntervalSince(missed) < 600 { return nil }
         guard let token = await currentToken() else { return nil }
         do {
             let found = try await lookUpMotion(title: title, album: album, artist: lead, token: token)
-            motions[key] = .some(found)
+            if found == nil { motionMisses[key] = Date() } else { motions[key] = .some(found) }
             return found
         } catch AppleArtError.expired {
             self.token = nil
@@ -355,6 +358,70 @@ extension AppleMusicArt {
         else if let frame = tall?.frame { preview = Self.sized(frame, width: 900, height: 1200, format: "jpg") }
         let tallPreview = tall?.frame.flatMap { Self.sized($0, width: 900, height: 1200, format: "jpg") }
         return CoverMotion(square: square?.url, tall: tall?.url, preview: preview, tallPreview: tallPreview)
+    }
+
+    func forgetMisses() { motionMisses.removeAll() }
+
+    /// every moving cover Apple has that could fit, for the finder: the song is often on a single, an album and a deluxe
+    /// one, and only one of those may move. The artist's own moving banner comes last. nil when Apple didn't answer
+    func loops(_ ask: CanvasAsk) async -> [CanvasOption]? {
+        for _ in 0..<2 {
+            guard !Task.isCancelled, let token = await currentToken() else { return nil }
+            do {
+                var found = try await lookUpLoops(ask, token: token)
+                if ask.typed == nil, let banner = await art(for: Self.leadArtist(ask.artist)), let motion = banner.motion {
+                    found.append(CanvasOption(source: .apple, url: motion, still: banner.still, title: "Artist video"))
+                }
+                return found
+            } catch AppleArtError.expired {
+                self.token = nil
+                UserDefaults.standard.removeObject(forKey: Self.tokenKey)
+            } catch {
+                await note("finder: lookup failed")
+            }
+        }
+        return nil
+    }
+
+    private func lookUpLoops(_ ask: CanvasAsk, token: String) async throws -> [CanvasOption] {
+        let lead = Self.leadArtist(ask.artist)
+        let wanted = Self.plain(lead)
+        func fits(_ item: J) -> Bool {
+            let theirs = Self.plain(item["attributes"]["artistName"].string ?? "")
+            return ask.typed != nil || (!theirs.isEmpty && (theirs.contains(wanted) || wanted.contains(theirs)))
+        }
+        var ids: [String] = []
+        let (songs, front) = try await search(types: "songs", term: ask.words, front: storefront, token: token)
+        for item in songs["results"]["songs"]["data"].array where fits(item) {
+            guard ask.typed != nil || Self.sameTitle(item["attributes"]["name"].string, ask.title),
+                  let link = item["attributes"]["url"].string, let path = URLComponents(string: link)?.path,
+                  let id = path.split(separator: "/").last.map(String.init) else { continue }
+            if !ids.contains(id) { ids.append(id) }
+        }
+        let term = ask.typed ?? "\(ask.album ?? ask.title) \(lead)"
+        let (albums, _) = try await search(types: "albums", term: term, front: front, token: token)
+        for item in albums["results"]["albums"]["data"].array where fits(item) {
+            if let id = item["id"].string, !ids.contains(id) { ids.append(id) }
+        }
+        guard !ids.isEmpty else { return [] }
+        var page = URLComponents(string: Self.api + front + "/albums")
+        page?.queryItems = [.init(name: "ids", value: ids.prefix(16).joined(separator: ",")),
+                            .init(name: "extend", value: "editorialVideo"), .init(name: "platform", value: "web")]
+        let answer = try await get(page?.url, token: token)
+        var found: [CanvasOption] = []
+        for album in answer["data"].array {
+            let video = album["attributes"]["editorialVideo"]
+            // tall first: it's the one made for the Lock Screen
+            for key in ["motionDetailTall", "motionTallVideo3x4", "motionDetailSquare", "motionSquareVideo1x1"] {
+                guard let link = video[key]["video"].string, let url = URL(string: link) else { continue }
+                let tall = key.lowercased().contains("tall")
+                let still = video[key]["previewFrame"]["url"].string
+                    .flatMap { Self.sized($0, width: tall ? 600 : 800, height: 800, format: "jpg") }
+                found.append(CanvasOption(source: .apple, url: url, still: still, title: album["attributes"]["name"].string ?? ""))
+                break
+            }
+        }
+        return found
     }
 
     /// a catalog search, asking the US catalog when this country has no Apple Music

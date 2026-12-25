@@ -910,6 +910,19 @@ final class Player {
             // moving covers are off: the Lock Screen keeps the still cover too
             return
         }
+        // the one you picked for this song (player menu → Find a canvas) comes before anything Re:Play finds
+        if CanvasPicks.shared.keepsStill(song.id) {
+            LockCanvas.shared.note("You kept the still cover for this song")
+            return
+        }
+        if let own = CanvasPicks.shared.url(for: song.id) {
+            motionTask = Task { [weak self] in
+                guard !Task.isCancelled, let self, self.current?.id == song.id else { return }
+                self.movingCover = own
+                self.wantLockLoop(for: song, canvas: own)
+            }
+            return
+        }
         // Apple Music first unless Settings → Canvas puts another source ahead of it or switches it off
         let appleFirst = CanvasOrder.enabled.first == .apple
         let appleLater = !appleFirst && CanvasOrder.isOn(.apple)
@@ -946,6 +959,13 @@ final class Player {
             guard !Task.isCancelled, self.current?.id == song.id else { return }
             self.movingCoverBackup = saved
         }
+    }
+
+    /// another canvas was picked for a song: when it's the one playing, it changes right away
+    func canvasChanged(for songId: String) {
+        guard let song = current, song.id == songId else { return }
+        loadMovingCover(for: song)
+        updateNowPlaying()
     }
 
     /// iOS 26: asks LockLoops for the song's canvas cut to the Lock Screen's shape (nil: no canvas, the still cover stays)

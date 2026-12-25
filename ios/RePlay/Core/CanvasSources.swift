@@ -7,8 +7,9 @@ import Foundation
 actor CanvasSources {
     static let shared = CanvasSources()
 
-    /// song id → what was found, nil for nothing, so a song isn't looked up twice
-    private var known: [String: URL?] = [:]
+    /// song id → what was found, nil for nothing, so a song isn't looked up twice. "Nothing" only counts for ten
+    /// minutes: a server may just have been down, and new releases get their canvas later
+    private var known: [String: (url: URL?, at: Date)] = [:]
 
     private static let monochrome = [
         "https://eu-central.monochrome.tf/",
@@ -23,7 +24,10 @@ actor CanvasSources {
     }
 
     func find(for song: Song) async -> URL? {
-        if let hit = known[song.id] { return hit }
+        // the one you picked yourself comes before anything found
+        if let own = await CanvasPicks.shared.url(for: song.id) { return own }
+        if await CanvasPicks.shared.keepsStill(song.id) { return nil }
+        if let hit = known[song.id], hit.url != nil || Date().timeIntervalSince(hit.at) < 600 { return hit.url }
         let album = song.album.flatMap { $0.isEmpty ? nil : $0 }
         var found: URL?
         // in the order picked in Settings → Canvas, skipping the ones switched off
@@ -38,8 +42,9 @@ actor CanvasSources {
             }
             if found != nil { break }
         }
-        known[song.id] = found
         if known.count > 400 { known.removeAll() }
+        // stopped halfway (the song was skipped) says nothing about the song
+        if found != nil || !Task.isCancelled { known[song.id] = (found, Date()) }
         await AppLog.note(found == nil ? "canvas: none" : "canvas: found one")
         return found
     }
@@ -72,10 +77,37 @@ actor CanvasSources {
                 if let length = track["duration"].double, length > 0, seconds > 0, abs(length - Double(seconds)) > 4 { continue }
                 if let cover = track["album"]["videoCover"].string, let url = videoURL(cover) { return url }
             }
-            // that server answered; the others would say the same
-            return nil
+            // that server knew the song; the others would say the same
+            if !items.isEmpty { return nil }
         }
         return nil
+    }
+
+    /// every video cover Tidal has that could fit, for the finder; nil when no server answered
+    static func tidalLoops(_ ask: CanvasAsk) async -> [CanvasOption]? {
+        var answered = false
+        for base in monochrome {
+            guard !Task.isCancelled else { return nil }
+            guard let json = await LyricSources.getJSON(base + "search/", ["s": ask.words]) else { continue }
+            answered = true
+            let tracks = json.first("tracks")
+            let items = tracks["items"].exists ? tracks["items"].array : json.first("items").array
+            var found: [CanvasOption] = []
+            for track in items {
+                let artists = track["artists"].array.compactMap { $0["name"].string }
+                guard ask.typed != nil || artists.contains(where: { sameArtist($0, wanted: ask.artist) }),
+                      let cover = track["album"]["videoCover"].string, let url = videoURL(cover) else { continue }
+                let picture = track["album"]["cover"].string.flatMap { id in
+                    URL(string: "https://resources.tidal.com/images/\(id.replacingOccurrences(of: "-", with: "/"))/640x640.jpg")
+                }
+                let option = CanvasOption(source: .tidal, url: url, still: picture,
+                                          title: track["album"]["title"].string ?? track["title"].string ?? "")
+                if !found.contains(where: { $0.url == url }) { found.append(option) }
+            }
+            // an empty answer may just be that server having a bad day
+            if !items.isEmpty { return found }
+        }
+        return answered ? [] : nil
     }
 
     /// "a-b-c-d-e" → Tidal's square mp4 of that video cover

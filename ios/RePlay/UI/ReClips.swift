@@ -11,17 +11,18 @@ import SwiftUI
 @MainActor
 enum ReClipStreams {
     private static var known: [String: Stream] = [:]
-    private static var failed: Set<String> = []
+    /// when a clip last didn't answer: asked again half a minute later, one bad moment isn't the end of it
+    private static var failed: [String: Date] = [:]
 
     static func stream(_ videoId: String) async -> Stream? {
         if let hit = known[videoId] { return hit }
-        if failed.contains(videoId) { return nil }
+        if let last = failed[videoId], Date().timeIntervalSince(last) < 30 { return nil }
         do {
             let stream = try await YouTube.shared.videoStream(for: videoId)
             known[videoId] = stream
             return stream
         } catch {
-            failed.insert(videoId)
+            if !Task.isCancelled { failed[videoId] = Date() }
             return nil
         }
     }
@@ -297,6 +298,8 @@ enum ReClipPurpose: String, Identifiable {
 struct ReClipPick {
     let videoId: String
     let length: Double
+    /// a moving cover instead of a YouTube clip: a stand-in song that carries it, like a song loop
+    var loop: Song? = nil
 }
 
 /// search YouTube's videos (or paste a link), watch one, use it
@@ -312,6 +315,11 @@ struct ReClipFinder: View {
     @State private var searching = false
     @State private var problem: String?
     @State private var picked: Song?
+    /// Apple Music, Tidal and Spotify, for artwork only
+    @State private var finder = CanvasSearch()
+    @State private var loop: CanvasOption?
+    @State private var signingIn = false
+    @State private var searchTask: Task<Void, Never>?
     @State private var previewFailed = false
     @State private var previewReady = false
     @FocusState private var fieldFocused: Bool
@@ -335,15 +343,38 @@ struct ReClipFinder: View {
                 preview(picked)
                     .padding(.horizontal, 18)
                     .padding(.top, 14)
+            } else if let loop {
+                loopPreview(loop)
+                    .padding(.horizontal, 18)
+                    .padding(.top, 14)
             }
 
             ScrollView {
+                if purpose == .artwork {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("Moving covers").font(.inter(17, .bold))
+                        CanvasLoopGrid(finder: finder, picked: loop) { option in
+                            Haptics.tap()
+                            fieldFocused = false
+                            picked = nil
+                            previewFailed = false
+                            previewReady = false
+                            loop = option
+                        }
+                        CanvasSourceNotes(finder: finder, signIn: { signingIn = true })
+                        Text("From YouTube").font(.inter(17, .bold)).padding(.top, 6)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 18)
+                    .padding(.top, 16)
+                }
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 12) {
                     ForEach(results) { song in
                         Button {
                             Haptics.tap()
                             previewFailed = false
                             previewReady = false
+                            loop = nil
                             picked = song
                             fieldFocused = false
                         } label: {
@@ -358,12 +389,15 @@ struct ReClipFinder: View {
                 if searching {
                     ProgressView().tint(.white).padding(.top, 20)
                 } else if let problem {
-                    Text(problem)
-                        .font(.inter(13, .medium))
-                        .foregroundStyle(.white.opacity(0.55))
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal, 30)
-                        .padding(.top, 20)
+                    VStack(spacing: 10) {
+                        Text(problem)
+                            .font(.inter(13, .medium))
+                            .foregroundStyle(.white.opacity(0.55))
+                            .multilineTextAlignment(.center)
+                        Button("Try again") { runSearch() }.font(.inter(14, .bold))
+                    }
+                    .padding(.horizontal, 30)
+                    .padding(.vertical, 20)
                 }
             }
             .scrollDismissesKeyboard(.immediately)
@@ -373,10 +407,65 @@ struct ReClipFinder: View {
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
         .darkSheet()
+        .sheet(isPresented: $signingIn, onDismiss: findLoops) { SpotifySignInSheet().darkSheet() }
         .task {
             guard query.isEmpty else { return }
             query = purpose.query(album: album, artist: artist)
-            await search()
+            if purpose == .artwork { findLoops() }
+            runSearch()
+        }
+        .onDisappear {
+            finder.stop()
+            searchTask?.cancel()
+        }
+    }
+
+    private func findLoops() { finder.start(CanvasAsk(album: album, artist: artist)) }
+
+    private func runSearch() {
+        searchTask?.cancel()
+        searchTask = Task { await search() }
+    }
+
+    private func loopPreview(_ option: CanvasOption) -> some View {
+        HStack(spacing: 16) {
+            ZStack {
+                Color.black
+                if previewFailed {
+                    Image(systemName: "exclamationmark.triangle").foregroundStyle(.white.opacity(0.7))
+                } else {
+                    LoopingVideo(url: option.url, onReady: { previewReady = true }, onFail: { previewFailed = true })
+                        .id(option.id)
+                    if !previewReady { ProgressView().tint(.white) }
+                }
+            }
+            .frame(width: 135, height: 180)
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            VStack(alignment: .leading, spacing: 4) {
+                Text(option.title).font(.inter(15, .bold)).lineLimit(2)
+                Text(option.source.title).font(.inter(12, .medium)).foregroundStyle(.white.opacity(0.55))
+                Button { useLoop(option) } label: {
+                    Text("Use this").font(.inter(14, .bold)).foregroundStyle(.black)
+                        .padding(.horizontal, 18).frame(height: 38)
+                        .background(Capsule().fill(Color.white))
+                }
+                .buttonStyle(Pressable())
+                .disabled(previewFailed)
+                .opacity(previewFailed ? 0.4 : 1)
+                .padding(.top, 8)
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func useLoop(_ option: CanvasOption) {
+        Haptics.tap()
+        let carrier = Song(id: "loop-" + UUID().uuidString, title: album, artist: artist, album: album,
+                           artwork: option.still?.absoluteString)
+        Task {
+            await CanvasPicks.shared.use(link: option.url, for: carrier.id)
+            use(ReClipPick(videoId: "", length: 0, loop: carrier))
+            dismiss()
         }
     }
 
@@ -389,7 +478,7 @@ struct ReClipFinder: View {
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
                 .focused($fieldFocused)
-                .onSubmit { Task { await search() } }
+                .onSubmit { runSearch() }
             if !query.isEmpty {
                 Button { query = "" } label: {
                     Image(systemName: "xmark.circle.fill").foregroundStyle(.white.opacity(0.45))
@@ -489,22 +578,28 @@ struct ReClipFinder: View {
         // a pasted link goes straight to the preview
         if let id = ReClipStreams.videoId(in: text), text.contains("/") || text.count == 11 {
             let song = (try? await YouTube.shared.song(id)) ?? Song(id: id, title: "YouTube video", artist: "")
+            guard !Task.isCancelled else { return }
+            searching = false
             previewFailed = false
             previewReady = false
+            loop = nil
             picked = song
             if !results.contains(where: { $0.id == id }) { results.insert(song, at: 0) }
             return
         }
         searching = true
         problem = nil
-        defer { searching = false }
         do {
-            let found = try await YouTube.shared.searchVideos(text)
+            let found = try await YouTube.shared.searchClips(text)
+            // a newer search took over, and has the spinner
+            guard !Task.isCancelled else { return }
             results = found
             if found.isEmpty { problem = "Nothing came up. Try other words, or paste a YouTube link." }
         } catch {
-            problem = "YouTube didn't answer. Check your connection and try again."
+            guard !Task.isCancelled else { return }
+            problem = ClipTrouble.words(for: error)
         }
+        searching = false
     }
 }
 

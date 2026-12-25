@@ -73,13 +73,19 @@ actor LockLoops {
         return await pack(canvas)
     }
 
+    /// the song's canvas was changed by hand: the wallpaper made from the old one isn't its own any more
+    func forget(_ songId: String) {
+        bySong[songId] = nil
+    }
+
     /// gets the next songs' canvases ready ahead of time, so they move straight away on a locked phone
     func prepare(_ songs: [Song]) async {
         let appleFirst = CanvasOrder.enabled.first == .apple
         for song in songs {
             guard !Task.isCancelled else { return }
-            var canvas: URL?
-            if appleFirst { canvas = await Self.appleCanvas(song) }
+            if await CanvasPicks.shared.keepsStill(song.id) { continue }
+            var canvas = await CanvasPicks.shared.url(for: song.id)
+            if canvas == nil, appleFirst { canvas = await Self.appleCanvas(song) }
             if canvas == nil { canvas = await CanvasSources.shared.find(for: song) }
             if canvas == nil, !appleFirst, CanvasOrder.isOn(.apple) { canvas = await Self.appleCanvas(song) }
             guard !Task.isCancelled else { return }
@@ -110,7 +116,7 @@ actor LockLoops {
 
     /// a canvas that already has the Lock Screen's shape, packed again into one clean file with nothing encoded
     private func pack(_ canvas: URL) async -> Loop? {
-        let key = "p" + Self.hash(canvas.absoluteString)
+        let key = "p" + Self.hash(Self.name(canvas))
         for tall in [true, false] {
             let kept = packed(key, tall: tall)
             if kept.videos.allSatisfy({ FileManager.default.fileExists(atPath: $0.path) }) { return kept }
@@ -202,9 +208,14 @@ actor LockLoops {
 
     // MARK: - names
 
-    /// "w" since 14.3: older ones were softer and shared one still
+    /// "x" since 15.4: older ones kept black bars that were baked into the canvas
     private static func canvasKey(_ canvas: URL) -> String {
-        "w" + hash(canvas.absoluteString)
+        "x" + hash(name(canvas))
+    }
+
+    /// a clip saved on the phone goes by its file name, since the app's folder moves with every update
+    private static func name(_ canvas: URL) -> String {
+        canvas.isFileURL ? canvas.lastPathComponent : canvas.absoluteString
     }
 
     /// a short stable name for a text
@@ -222,6 +233,7 @@ enum LoopMaker {
     /// a canvas brought down to the phone: an mp4 as it is, Apple's stream of pieces joined by MovingCoverFiles;
     /// `temporary` when it's this download's own copy, thrown away after
     static func fetch(_ canvas: URL, into folder: URL, session: URLSession) async -> (file: URL, temporary: Bool)? {
+        if canvas.isFileURL { return (canvas, false) }
         if canvas.absoluteString.lowercased().contains(".m3u8") {
             guard let joined = await MovingCoverFiles.shared.file(for: canvas) else { return nil }
             return (joined, false)
@@ -293,11 +305,14 @@ enum LoopMaker {
         reader.add(output)
         guard reader.startReading() else { return false }
 
+        // black bars baked into the video would leave the Lock Screen half empty
+        let picture = await withoutBars(asset, size: natural)
+        let seen = picture ?? natural
         // as sharp as the canvas is and no bigger; 48 x 64 blocks keep it exactly 3:4
-        let blocks = min(max(Int(min(natural.width, natural.height * 0.75)) / 48, 10), 22)
-        let side = min(max(Int(min(natural.width, natural.height)) / 16, 30), 45) * 16
-        guard let tall = LoopWriter(url: tallFile, width: blocks * 48, height: blocks * 64),
-              let square = LoopWriter(url: squareFile, width: side, height: side) else {
+        let blocks = min(max(Int(min(seen.width, seen.height * 0.75)) / 48, 10), 22)
+        let side = min(max(Int(min(seen.width, seen.height)) / 16, 30), 45) * 16
+        guard let tall = LoopWriter(url: tallFile, width: blocks * 48, height: blocks * 64, seen: picture),
+              let square = LoopWriter(url: squareFile, width: side, height: side, seen: picture) else {
             reader.cancelReading()
             return failed(target)
         }
@@ -326,7 +341,7 @@ enum LoopMaker {
             }
             guard let tallFrame = await tall.append(pixels, at: time),
                   let squareFrame = await square.append(pixels, at: time) else { return stop() }
-            if firsts == nil, let one = picture(tallFrame), let two = picture(squareFrame) { firsts = (one, two) }
+            if firsts == nil, let one = still(of: tallFrame), let two = still(of: squareFrame) { firsts = (one, two) }
             last = time
             count += 1
         }
@@ -338,9 +353,148 @@ enum LoopMaker {
         return true
     }
 
+    // MARK: a piece of a longer video
+
+    /// `seconds` of a video from `start` on, in its own shape but without black bars, saved as one small silent file
+    static func clip(_ file: URL, from start: Double, seconds: Double, into target: URL) async -> Bool {
+        let asset = AVURLAsset(url: file)
+        guard let track = try? await asset.loadTracks(withMediaType: .video).first,
+              let natural = try? await track.load(.naturalSize), natural.width > 0, natural.height > 0,
+              let reader = try? AVAssetReader(asset: asset) else { return false }
+        reader.timeRange = CMTimeRange(start: CMTime(seconds: max(start, 0), preferredTimescale: 600),
+                                       duration: CMTime(seconds: seconds, preferredTimescale: 600))
+        let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+        ])
+        output.alwaysCopiesSampleData = false
+        guard reader.canAdd(output) else { return false }
+        reader.add(output)
+        let picture = await withoutBars(asset, size: natural)
+        let seen = picture ?? natural
+        let scale = min(1, 1080 / min(seen.width, seen.height))
+        let width = max(Int(seen.width * scale) / 16, 10) * 16
+        let height = max(Int(seen.height * scale) / 16, 10) * 16
+        guard reader.startReading() else { return false }
+        guard let writer = LoopWriter(url: target, width: width, height: height, seen: picture) else {
+            reader.cancelReading()
+            return false
+        }
+        var first: CMTime?
+        var last = CMTime.zero
+        var step = CMTime(value: 1, timescale: 30)
+        var count = 0
+        var fine = true
+        while let sample = output.copyNextSampleBuffer() {
+            guard let pixels = CMSampleBufferGetImageBuffer(sample) else { continue }
+            let stamp = CMSampleBufferGetPresentationTimeStamp(sample)
+            let begin = first ?? stamp
+            first = begin
+            let time = CMTimeSubtract(stamp, begin)
+            if count > 0 {
+                guard CMTimeCompare(time, last) > 0 else { continue }
+                step = CMTimeSubtract(time, last)
+            }
+            guard !Task.isCancelled, await writer.append(pixels, at: time) != nil else { fine = false; break }
+            last = time
+            count += 1
+        }
+        var done = false
+        if fine, reader.status == .completed, count >= 8 {
+            done = await writer.finish(at: CMTimeAdd(last, step))
+        }
+        if !done {
+            reader.cancelReading()
+            writer.cancel()
+            try? FileManager.default.removeItem(at: target)
+        }
+        return done
+    }
+
+    // MARK: black bars
+
+    /// How big the picture is without the black bars baked into the video, or nil when there are none. Only counts bars
+    /// that are even on both sides and end in a hard edge, in every frame looked at, so dark artwork isn't cut into.
+    static func withoutBars(_ asset: AVURLAsset, size: CGSize) async -> CGSize? {
+        let length = (try? await asset.load(.duration)).map(CMTimeGetSeconds) ?? 0
+        guard length.isFinite, length > 0 else { return nil }
+        let frames = AVAssetImageGenerator(asset: asset)
+        frames.maximumSize = CGSize(width: 320, height: 320)
+        var upDown: [Edge] = []
+        var sides: [Edge] = []
+        for part in [0.1, 0.3, 0.5, 0.7, 0.9] {
+            guard let image = try? await frames.image(at: CMTime(seconds: length * part, preferredTimescale: 600)).image,
+                  let light = Light(image) else { continue }
+            // a black frame says nothing
+            guard let rows = light.edge(rows: true), let columns = light.edge(rows: false) else { continue }
+            upDown.append(rows)
+            sides.append(columns)
+        }
+        guard upDown.count >= 3 else { return nil }
+        let top = bar(upDown), side = bar(sides)
+        guard top > 0 || side > 0 else { return nil }
+        return CGSize(width: size.width * (1 - 2 * side), height: size.height * (1 - 2 * top))
+    }
+
+    /// the bar's share of the whole on each side, 0 for none
+    private static func bar(_ edges: [Edge]) -> CGFloat {
+        guard let least = edges.min(by: { min($0.before, $0.after) < min($1.before, $1.after) }) else { return 0 }
+        let before = edges.map(\.before).min() ?? 0, after = edges.map(\.after).min() ?? 0
+        guard least.hard, abs(before - after) <= 0.03 else { return 0 }
+        let size = max(before, after)
+        // a little extra, so no thin dark line is left at the edge
+        return size >= 0.02 && size <= 0.4 ? size + 0.006 : 0
+    }
+
+    /// how much black there is before and after the picture, and whether the picture starts at a hard edge
+    struct Edge {
+        let before: CGFloat
+        let after: CGFloat
+        let hard: Bool
+    }
+
+    /// a small grey copy of a frame, to look for black rows and columns in
+    private struct Light {
+        let width: Int
+        let height: Int
+        let dots: [UInt8]
+
+        init?(_ image: CGImage) {
+            let w = image.width, h = image.height
+            guard w >= 40, h >= 40 else { return nil }
+            var dots = [UInt8](repeating: 0, count: w * h)
+            let drawn = dots.withUnsafeMutableBytes { raw -> Bool in
+                guard let page = CGContext(data: raw.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w,
+                                           space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return false }
+                page.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+                return true
+            }
+            guard drawn else { return nil }
+            width = w
+            height = h
+            self.dots = dots
+        }
+
+        /// how much of one row or column isn't black, 0 to 1
+        private func lit(_ line: Int, rows: Bool) -> Double {
+            let count = rows ? width : height
+            var bright = 0
+            for i in 0..<count where dots[rows ? line * width + i : i * width + line] > 24 { bright += 1 }
+            return Double(bright) / Double(count)
+        }
+
+        func edge(rows: Bool) -> Edge? {
+            let count = rows ? height : width
+            guard let first = (0..<count).first(where: { lit($0, rows: rows) > 0.01 }),
+                  let last = (0..<count).last(where: { lit($0, rows: rows) > 0.01 }), last > first else { return nil }
+            let inside = min(first + 2, count - 1), outside = max(last - 2, 0)
+            let hard = lit(inside, rows: rows) > 0.5 && lit(outside, rows: rows) > 0.5
+            return Edge(before: CGFloat(first) / CGFloat(count), after: CGFloat(count - 1 - last) / CGFloat(count), hard: hard)
+        }
+    }
+
     // MARK: helpers
 
-    private static func picture(_ pixels: CVPixelBuffer) -> CGImage? {
+    private static func still(of pixels: CVPixelBuffer) -> CGImage? {
         var made: CGImage?
         VTCreateCGImageFromCVPixelBuffer(pixels, options: nil, imageOut: &made)
         return made
@@ -365,12 +519,20 @@ private final class LoopWriter {
     private let input: AVAssetWriterInput
     private let adaptor: AVAssetWriterInputPixelBufferAdaptor
     private let scaler: VTPixelTransferSession
+    /// the middle part of each frame that's used, when the edges are black bars; already in the target's shape
+    private var middle: CGSize?
 
-    init?(url: URL, width: Int, height: Int) {
+    init?(url: URL, width: Int, height: Int, seen: CGSize? = nil) {
+        if let seen {
+            let shape = CGFloat(width) / CGFloat(height)
+            middle = seen.width / seen.height > shape
+                ? CGSize(width: (seen.height * shape).rounded(.down), height: seen.height.rounded(.down))
+                : CGSize(width: seen.width.rounded(.down), height: (seen.width / shape).rounded(.down))
+        }
         try? FileManager.default.removeItem(at: url)
         var session: VTPixelTransferSession?
         guard VTPixelTransferSessionCreate(allocator: nil, pixelTransferSessionOut: &session) == noErr, let session,
-              VTSessionSetProperty(session, key: kVTPixelTransferPropertyKey_ScalingMode, value: kVTScalingMode_Trim) == noErr,
+              VTSessionSetProperty(session, key: kVTPixelTransferPropertyKey_ScalingMode, value: seen == nil ? kVTScalingMode_Trim : kVTScalingMode_CropSourceToCleanAperture) == noErr,
               let writer = try? AVAssetWriter(outputURL: url, fileType: .mp4) else { return nil }
         writer.shouldOptimizeForNetworkUse = true
         let settings: [String: Any] = [
@@ -417,8 +579,23 @@ private final class LoopWriter {
         guard writer.status == .writing, let pool = adaptor.pixelBufferPool else { return nil }
         var made: CVPixelBuffer?
         CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &made)
-        guard let buffer = made, VTPixelTransferSessionTransferImage(scaler, from: pixels, to: buffer) == noErr,
-              adaptor.append(buffer, withPresentationTime: time) else { return nil }
+        guard let buffer = made else { return nil }
+        if let middle {
+            let part: [CFString: Any] = [
+                kCVImageBufferCleanApertureWidthKey: middle.width,
+                kCVImageBufferCleanApertureHeightKey: middle.height,
+                kCVImageBufferCleanApertureHorizontalOffsetKey: 0,
+                kCVImageBufferCleanApertureVerticalOffsetKey: 0,
+            ]
+            CVBufferSetAttachment(pixels, kCVImageBufferCleanApertureKey, part as CFDictionary, .shouldNotPropagate)
+        }
+        guard VTPixelTransferSessionTransferImage(scaler, from: pixels, to: buffer) == noErr else { return nil }
+        if middle != nil {
+            // both are whole frames again: the mark was only for the scaler
+            CVBufferRemoveAttachment(pixels, kCVImageBufferCleanApertureKey)
+            CVBufferRemoveAttachment(buffer, kCVImageBufferCleanApertureKey)
+        }
+        guard adaptor.append(buffer, withPresentationTime: time) else { return nil }
         return buffer
     }
 
