@@ -260,6 +260,8 @@ struct ProfileStudio: View {
                 }
                 .buttonStyle(Pressable(scale: 0.98))
             }
+            ChristmasBannerRow(ink: .white)
+                .padding(.top, 6)
         }
     }
 

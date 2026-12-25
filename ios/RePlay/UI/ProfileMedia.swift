@@ -18,6 +18,9 @@ final class ProfileMedia {
     private(set) var loop: Data?
     /// changes whenever one of them does, so the views showing them know to start over
     private(set) var version = 0
+    /// the Christmas banner that's on, by its name in the app's assets; your own one waits underneath
+    private(set) var holiday: String?
+    private static let holidayKey = "rp.banner.holiday"
 
     /// a moving banner is kept as it is, so it has to stay small enough to play smoothly
     static let maxMovingBytes = 10 * 1024 * 1024
@@ -27,6 +30,7 @@ final class ProfileMedia {
     private init() {
         banner = try? Data(contentsOf: Self.file("profile-banner"))
         loop = try? Data(contentsOf: Self.file("profile-loop"))
+        holiday = banner == nil ? nil : UserDefaults.standard.string(forKey: Self.holidayKey)
     }
 
     private static func file(_ name: String) -> URL {
@@ -54,8 +58,33 @@ final class ProfileMedia {
         return UIImage(cgImage: image).jpegData(compressionQuality: 0.85)
     }
 
-    /// returns a problem to show, or nil when the banner was saved
+    /// returns a problem to show, or nil when the banner was saved; taking a Christmas one off brings yours back
     func setBanner(_ data: Data?) -> String? {
+        guard holiday != nil else { return store(data) }
+        let own = Self.file("profile-banner-own")
+        if let problem = store(data ?? (try? Data(contentsOf: own))) { return problem }
+        try? FileManager.default.removeItem(at: own)
+        holiday = nil
+        UserDefaults.standard.removeObject(forKey: Self.holidayKey)
+        return nil
+    }
+
+    /// puts a Christmas banner on and keeps your own one for afterwards
+    func wearHoliday(_ name: String, _ data: Data) -> String? {
+        if holiday == nil {
+            let own = Self.file("profile-banner-own")
+            try? FileManager.default.removeItem(at: own)
+            if let banner {
+                do { try banner.write(to: own, options: .atomic) } catch { return "Couldn't keep your own banner safe" }
+            }
+        }
+        if let problem = store(data) { return problem }
+        holiday = name
+        UserDefaults.standard.set(name, forKey: Self.holidayKey)
+        return nil
+    }
+
+    private func store(_ data: Data?) -> String? {
         guard let data else {
             banner = nil
             try? FileManager.default.removeItem(at: Self.file("profile-banner"))
@@ -215,6 +244,8 @@ struct ProfileBannerPicker: View {
                 }
                 .buttonStyle(Pressable(scale: 0.97))
             }
+            ChristmasBannerRow()
+                .padding(.top, 14)
         }
         .onChange(of: picked) { _, item in
             guard let item else { return }

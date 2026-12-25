@@ -31,11 +31,11 @@ struct SettingsView: View {
         .init(title: "Light & dark mode", group: .customisation), .init(title: "Match my phone", group: .customisation),
         .init(title: "Ambient light", group: .customisation), .init(title: "Breathe with the music", group: .customisation),
         .init(title: "Dim when paused", group: .customisation), .init(title: "Ambient brightness", group: .customisation), .init(title: "Smooth mode", group: .customisation),
-        .init(title: "App icon", group: .customisation), .init(title: "Card finish", group: .customisation),
+        .init(title: "App icon", group: .customisation), .init(title: "Christmas", group: .customisation), .init(title: "Card finish", group: .customisation),
         .init(title: "Banner", group: .customisation), .init(title: "Gold card", group: .customisation),
         .init(title: "Play alongside other apps", group: .playback), .init(title: "Resume on Bluetooth", group: .playback),
         .init(title: "Pause when muted", group: .playback), .init(title: "Remember what was playing", group: .playback),
-        .init(title: "Keep shuffle on", group: .playback), .init(title: "Gesture", group: .playback),
+        .init(title: "Keep shuffle on", group: .playback), .init(title: "Smart shuffle", group: .playback), .init(title: "Gesture", group: .playback),
         .init(title: "Swipe right", group: .playback), .init(title: "Swipe left", group: .playback),
         .init(title: "The DJ talks", group: .dj), .init(title: "DJ voice", group: .dj),
         .init(title: "Apple Intelligence", group: .dj), .init(title: "The DJ writes its own lines", group: .dj),
@@ -808,6 +808,7 @@ struct SettingsGroupPage: View {
     @AppStorage(PlaybackPrefs.pauseWhenMutedKey) private var pauseWhenMuted = false
     @AppStorage(PlaybackPrefs.rememberQueueKey) private var rememberQueue = true
     @AppStorage(PlaybackPrefs.keepShuffleKey) private var keepShuffle = false
+    @AppStorage(SmartShuffle.key) private var smartShuffle = true
     @AppStorage(YouTube.bestQualityKey) private var bestQuality = true
     @AppStorage(YouTube.regionKey) private var musicRegion = ""
     @AppStorage(YouTube.languageKey) private var musicLanguage = ""
@@ -920,6 +921,12 @@ struct SettingsGroupPage: View {
         SettingsGroupCard(label: "App style", note: "Re:Play is big cards and moving colours, Simple is plain and flat. Take one whole, or pick for each part.") {
             SettingsLinkRow(icon: "iphone", title: "App style", detail: AppStylePage.summary) { AppStylePage() }
         }
+        if ChristmasDrop.live {
+            SettingsGroupCard(label: "Christmas", note: ChristmasDrop.note) {
+                SettingsLinkRow(icon: "snowflake", title: "Christmas icons", detail: "Five for your Home Screen") { AppIconPicker() }
+                SettingsLinkRow(icon: "gift", title: "Christmas banners", detail: "Four that move, behind your card") { BannerPage() }
+            }
+        }
         LookCard()
         ThemePickerCard()
         SettingsGroupCard(label: "Look", note: "Smooth mode keeps the live card finishes and moving banners still, for a smoother, cooler phone.") {
@@ -971,6 +978,7 @@ struct SettingsGroupPage: View {
         }
         SettingsGroupCard(label: "Queue") {
             SettingsToggleRow(icon: "clock.arrow.circlepath", title: "Remember what was playing", detail: "Picks up your queue after a restart", isOn: $rememberQueue)
+            SettingsToggleRow(icon: "sparkles", title: "Smart shuffle", detail: "Picks songs that go with what's playing, and keeps going when the list ends", isOn: $smartShuffle)
             SettingsToggleRow(icon: "shuffle", title: "Keep shuffle on", detail: "Tapping a song doesn't turn shuffle off", isOn: $keepShuffle)
         }
         SettingsGroupCard(label: "Gestures & covers") {

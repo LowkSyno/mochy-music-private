@@ -51,6 +51,8 @@ struct AppIconChoice: Identifiable, Hashable {
     let label: String
     let family: AppIconFamily
     let background: String
+    /// a finished picture for the picker, for icons that aren't art on a plain colour
+    var picture: String? = nil
 
     var id: String { iconName ?? "default" }
 
@@ -81,6 +83,19 @@ struct AppIconChoice: Identifiable, Hashable {
         .init(iconName: "IconAnimeMaterial", label: "Material", family: .anime, background: "#4E7D55"),
     ]
 
+    /// here for Christmas only, see ChristmasDrop
+    static let christmas: [AppIconChoice] = [
+        festive("Santa", "Santa", .mark),
+        festive("Snowfall", "Snowfall", .mark),
+        festive("CandyCane", "Candy cane", .outline),
+        festive("Lights", "Lights", .mark),
+        festive("Anime", "Anime Santa", .anime),
+    ]
+
+    private static func festive(_ name: String, _ label: String, _ family: AppIconFamily) -> AppIconChoice {
+        .init(iconName: "IconXmas\(name)", label: label, family: family, background: "#A80F1F", picture: "iconArtXmas\(name)")
+    }
+
     static func custom(_ family: AppIconFamily, _ colour: AppIconColour) -> AppIconChoice {
         .init(iconName: "Icon\(family.rawValue)\(colour.rawValue)", label: colour.rawValue, family: family, background: colour.hex)
     }
@@ -94,7 +109,7 @@ struct AppIconPreview: View {
     var body: some View {
         ZStack {
             Color(hexString: choice.background)
-            Image(choice.art)
+            Image(choice.picture ?? choice.art)
                 .resizable()
                 .scaledToFit()
         }
@@ -112,6 +127,15 @@ struct AppIconPicker: View {
     var body: some View {
         SettingsPage(title: "App icon", searchable: false) {
             VStack(alignment: .leading, spacing: 22) {
+                let christmas = ChristmasDrop.shared.icons
+                if !christmas.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        row("Christmas", christmas)
+                        Text(ChristmasDrop.note)
+                            .font(.inter(12, .medium))
+                            .foregroundStyle(SettingsLook.path)
+                    }
+                }
                 ForEach(AppIconFamily.allCases) { family in
                     row(family.title, AppIconChoice.presets.filter { $0.family == family })
                 }
@@ -181,6 +205,7 @@ struct AppIconPicker: View {
             do {
                 try await UIApplication.shared.setAlternateIconName(choice.iconName)
                 current = choice.iconName
+                if AppIconChoice.christmas.contains(choice) { ChristmasDrop.shared.keep(choice.id) }
             } catch {
                 Toaster.shared.show("Icon not changed", detail: "iOS said no, try again in a moment", icon: "app.badge")
             }

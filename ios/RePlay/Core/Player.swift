@@ -21,6 +21,11 @@ final class Player {
     private(set) var isLoading = false
     private(set) var duration: Double = 0
     private(set) var shuffled = false
+    /// the list as it was before shuffle, so turning shuffle off puts it back in order
+    @ObservationIgnored private var plainOrder: [Song] = []
+    /// songs you queued or moved by hand: smart shuffle leaves them where you put them
+    @ObservationIgnored private var pinned: Set<String> = []
+    @ObservationIgnored private var shuffleTask: Task<Void, Never>?
     private(set) var sleepAt: Date?
     /// the sleep timer waits for the song (or episode) that's playing to end
     private(set) var sleepAtEnd = false
@@ -127,6 +132,7 @@ final class Player {
     /// plays a song; with a list it plays through that list, without one YouTube Music radio follows it
     func play(_ song: Song, in list: [Song]? = nil) {
         stopRadio()
+        forgetOrder()
         if let list, let start = list.firstIndex(where: { $0.id == song.id }) {
             queue = list
             index = start
@@ -140,9 +146,10 @@ final class Player {
         }
         // Settings → Playback → Keep shuffle on: tapping a song in a list keeps shuffle going, the rest comes after it mixed up
         if shuffled, PlaybackPrefs.keepShuffle, list != nil, index + 1 < queue.count || index > 0 {
+            plainOrder = queue
             var rest = queue
             rest.remove(at: index)
-            queue = [song] + rest.shuffled()
+            queue = [song] + mixed(rest, after: song)
             index = 0
         } else {
             shuffled = false
@@ -153,7 +160,9 @@ final class Player {
     func playAll(_ list: [Song], shuffle: Bool = false) {
         guard !list.isEmpty else { return }
         stopRadio()
-        queue = shuffle ? list.shuffled() : list
+        forgetOrder()
+        if shuffle { plainOrder = list }
+        queue = shuffle ? SmartShuffle.deal(list) : list
         index = 0
         shuffled = shuffle
         load(0)
@@ -163,6 +172,7 @@ final class Player {
     func playEpisodes(_ list: [Song], from id: String, at start: Double?) {
         guard let i = list.firstIndex(where: { $0.id == id }) else { return }
         stopRadio()
+        forgetOrder()
         queue = list
         shuffled = false
         load(i)
@@ -200,6 +210,7 @@ final class Player {
             if existing < index { index -= 1 }
         }
         queue.insert(song, at: min(index + 1, queue.count))
+        pinned.insert(song.id)
         Toaster.shared.show("Plays next", detail: song.title, icon: "text.line.first.and.arrowtriangle.forward")
     }
 
@@ -209,6 +220,7 @@ final class Player {
             queue.remove(at: existing)
         }
         queue.append(song)
+        pinned.insert(song.id)
         Toaster.shared.show("Added to queue", detail: song.title, icon: "text.append")
     }
 
@@ -267,6 +279,8 @@ final class Player {
     func moveUpNext(from source: IndexSet, to destination: Int) {
         var rest = upNext
         rest.move(fromOffsets: source, toOffset: destination)
+        // everything down to where you dropped it is how you want it now
+        pinned.formUnion(rest.prefix(max(destination, 1)).map(\.id))
         queue.replaceSubrange((index + 1)..., with: rest)
         save()
     }
@@ -297,6 +311,7 @@ final class Player {
         clearFadeBoundary()
         loadTask?.cancel()
         stopRadio()
+        forgetOrder()
         stallTask?.cancel()
         endWatch?.cancel()
         motionTask?.cancel()
@@ -377,12 +392,72 @@ final class Player {
 
     func toggleShuffle() {
         shuffled.toggle()
-        if shuffled, index + 1 < queue.count {
-            let rest = queue[(index + 1)...].shuffled()
-            queue.replaceSubrange((index + 1)..., with: rest)
+        if shuffled {
+            plainOrder = queue
+            if let song = current, index + 1 < queue.count {
+                queue.replaceSubrange((index + 1)..., with: mixed(upNext, after: song))
+                tuneShuffle()
+            }
+        } else {
+            shuffleTask?.cancel()
+            backInOrder()
         }
         Haptics.tap()
         save()
+    }
+
+    private func forgetOrder() {
+        shuffleTask?.cancel()
+        plainOrder = []
+        pinned = []
+    }
+
+    /// shuffled, with the songs that go with `song` first when smart shuffle is on; ones you queued next stay next
+    private func mixed(_ rest: [Song], after song: Song) -> [Song] {
+        let next = Array(rest.prefix { pinned.contains($0.id) })
+        let others = rest.dropFirst(next.count).shuffled()
+        guard SmartShuffle.on, !isPodcast else { return next + others }
+        return SmartShuffle.arrange(next + others, after: song, station: [], pinned: pinned)
+    }
+
+    /// shuffle went off: the list goes on from this song the way it was, after anything you queued to play next
+    private func backInOrder() {
+        guard let song = current, let place = plainOrder.firstIndex(where: { $0.id == song.id }), index + 1 < queue.count else {
+            plainOrder = []
+            return
+        }
+        let next = Array(upNext.prefix { pinned.contains($0.id) })
+        let waiting = Set(next.map(\.id))
+        let after = plainOrder[(place + 1)...].filter { !waiting.contains($0.id) }
+        // songs that joined later (added by hand, or by autoplay) go to the end
+        let listed = Set(plainOrder.map(\.id))
+        let joined = upNext.filter { !listed.contains($0.id) && !waiting.contains($0.id) }
+        queue.replaceSubrange((index + 1)..., with: next + after + joined)
+        plainOrder = []
+    }
+
+    /// a new song on shuffle: YouTube Music's station for it says which songs of the list fit, and those move up next
+    private func tuneShuffle() {
+        shuffleTask?.cancel()
+        // the DJ lines its own sets up, and its talking belongs to that order
+        guard shuffled, SmartShuffle.on, !isPodcast, !DJ.shared.isOn, let song = current, index + 2 < queue.count else { return }
+        shuffleTask = Task { [weak self] in
+            let station = MyFiles.isFile(song.id) ? [] : await YouTubeRadio.songs(song.id)
+            guard let self, !Task.isCancelled, self.shuffled, self.current?.id == song.id,
+                  self.index + 2 < self.queue.count, self.fadeBoundary == nil else { return }
+            let rest = SmartShuffle.arrange(self.upNext, after: song, station: station, pinned: self.pinned)
+            self.queue.replaceSubrange((self.index + 1)..., with: rest)
+            self.save()
+            self.prefetchNext()
+        }
+    }
+
+    /// the shuffled list is about to run out: songs like this one carry on after it, as autoplay
+    private func keepShuffling(after song: Song) {
+        guard shuffled, SmartShuffle.on, !radioOn, repeatMode == .off, !isPodcast, !DJ.shared.isOn,
+              !MyFiles.isFile(song.id), queue.count > 2, queue.count - index <= 2 else { return }
+        radioOn = true
+        radioTrail = RadioTrail(start: song)
     }
 
     func cycleRepeat() {
@@ -432,6 +507,7 @@ final class Player {
                 player.volume = 1
             }
         }
+        let wentBack = i < index
         index = i
         song = withAlbumCover(song)
         position = 0
@@ -461,9 +537,12 @@ final class Player {
         loadTask = Task { [weak self] in
             await self?.start(song)
         }
+        keepShuffling(after: song)
         if radioOn, queue.count - i <= 4 {
             fetchRadio()
         }
+        // going back keeps what comes next, so Next returns to the song you were on
+        if wentBack { shuffleTask?.cancel() } else { tuneShuffle() }
     }
 
     private func start(_ song: Song) async {
