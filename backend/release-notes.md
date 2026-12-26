@@ -1,12 +1,10 @@
-Update 15.10: A whole new Friends tab
+Update 15.11: Guess the Song in 3D
 
-- Whoever's listening now fills the top of the screen with their cover. Swipe between friends, play along, join their room or send a reaction.
-- Friends, Together and You are three real pages, always one tap away at the top.
-- Hot with your friends: the songs your friends play most, with who loves each one. Play them all in one tap.
-- Songs friends sent you now have their own row, so you don't lose them.
-- This week is a race now, and it tells you how far behind the next friend you are.
-- Open rooms show up on Together, ready to join. You can start your own room right there too.
-- Change your status in one tap on the You page.
-- Pull down to refresh.
+- Guess the Song has all new artwork. Every icon is now a real 3D picture, made for Re:Play.
+- Every category has its own: a boombox for the 90s, a cassette for throwbacks, a guitar for rock and more.
+- The record that spins while you guess looks like real vinyl now.
+- A big 3D countdown before each round, and a trophy and crown for the winner.
+- Easier to read text on every page of the game.
+- From 15.10: a whole new Friends tab, with big covers of whoever's listening, songs that are hot with your friends and a weekly race.
 
-Behind every new page here there's still Mochy Music. Thanks to realidkroo for building it: github.com/realidkroo/mochy-music
+realidkroo's Mochy Music is the app all of this is made from, so thank you once more: github.com/realidkroo/mochy-music

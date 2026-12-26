@@ -11,6 +11,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -23,7 +24,10 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.nativeCanvas
+import com.mochyy.mochymusic.R
 import com.mochyy.mochymusic.constants.SmoothModeKey
 import com.mochyy.mochymusic.utils.rememberPreference
 import kotlin.math.PI
@@ -112,40 +116,52 @@ internal fun AuroraBackdrop(colors: List<Color>, modifier: Modifier = Modifier, 
     )
 }
 
-/** a record: dark grooves, a coloured label, and a shine that sweeps round as it turns by [angle] degrees */
+/**
+ * A record under a lamp. The disc is a rendered picture that never turns, since light stays put on a real one;
+ * only the label in [colors] goes round, by [angle] degrees.
+ */
 @Composable
 internal fun Vinyl(colors: List<Color>, angle: () -> Float, modifier: Modifier = Modifier) {
-    Canvas(modifier) {
-        val r = size.minDimension / 2f
-        val c = Offset(size.width / 2f, size.height / 2f)
-        drawCircle(Color(0xFF0C0C0E), r, c)
-        // the grooves
-        var g = r * 0.96f
-        while (g > r * 0.42f) {
-            drawCircle(Color.White.copy(alpha = 0.045f), g, c, style = Stroke(1f))
-            g -= r * 0.045f
+    val words = remember {
+        android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.WHITE
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            letterSpacing = 0.16f
         }
-        rotate(angle(), c) {
-            // the shine, two opposite wedges of light like a real record under a lamp
-            drawCircle(
-                Brush.sweepGradient(
-                    0f to Color.Transparent,
-                    0.08f to Color.White.copy(alpha = 0.12f),
-                    0.16f to Color.Transparent,
-                    0.5f to Color.Transparent,
-                    0.58f to Color.White.copy(alpha = 0.12f),
-                    0.66f to Color.Transparent,
-                    1f to Color.Transparent,
-                    center = c,
-                ),
-                r * 0.97f,
-                c,
-            )
-            drawCircle(Brush.linearGradient(colors.ifEmpty { FriendsFx.Guess }, start = Offset(c.x - r, c.y - r), end = Offset(c.x + r, c.y + r)), r * 0.36f, c)
-            // a mark on the label so the turning shows
-            drawCircle(Color.White.copy(alpha = 0.55f), r * 0.045f, Offset(c.x, c.y - r * 0.22f))
-        }
-        drawCircle(Color.Black, r * 0.05f, c)
+    }
+    Box(modifier) {
+        // a plain dark disc until the picture is in
+        Canvas(Modifier.matchParentSize()) { drawCircle(Color(0xFF0B0A10), size.minDimension / 2f * 0.985f) }
+        GameArt(R.drawable.game_record, Modifier.matchParentSize())
+        Spacer(
+            Modifier.matchParentSize().drawWithCache {
+                val r = size.minDimension / 2f
+                val c = Offset(size.width / 2f, size.height / 2f)
+                val label = r * 0.355f
+                val fill = Brush.linearGradient(colors.ifEmpty { FriendsFx.Guess }, start = Offset(c.x - label, c.y - label), end = Offset(c.x + label, c.y + label))
+                val gloss = Brush.linearGradient(0f to Color.White.copy(alpha = 0.3f), 0.5f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.14f), start = Offset(c.x - label, c.y - label), end = Offset(c.x + label, c.y + label))
+                val line = (r * 0.008f).coerceAtLeast(1f)
+                // the name printed round the edge twice
+                val round = r * 0.262f
+                val path = android.graphics.Path().apply { addCircle(c.x, c.y, round, android.graphics.Path.Direction.CW) }
+                words.textSize = r * 0.062f
+                val half = (PI * round).toFloat()
+                onDrawBehind {
+                    rotate(angle(), c) {
+                        drawCircle(fill, label, c)
+                        drawCircle(Color.White.copy(alpha = 0.75f), r * 0.335f, c, style = Stroke(line))
+                        drawCircle(Color.White.copy(alpha = 0.35f), r * 0.15f, c, style = Stroke(line))
+                        drawIntoCanvas {
+                            it.nativeCanvas.drawTextOnPath("RE:PLAY MUSIC", path, 0f, 0f, words)
+                            it.nativeCanvas.drawTextOnPath("RE:PLAY MUSIC", path, half, 0f, words)
+                        }
+                    }
+                    drawCircle(gloss, label, c)
+                    drawCircle(Color(0xFF0B0A10), r * 0.035f, c)
+                    drawCircle(Color.White.copy(alpha = 0.7f), r * 0.035f, c, style = Stroke(line))
+                }
+            },
+        )
     }
 }
 
