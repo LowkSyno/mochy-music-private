@@ -142,7 +142,7 @@ internal fun DevicesStage(song: ScreenSong?, playing: Boolean) {
             },
         ) {
             Standing(DeviceKind.Tv, 212.dp, x = (-4).dp, y = 2.dp, order = 0, song, float)
-            Standing(DeviceKind.Desktop, 148.dp, x = (-98).dp, y = 84.dp, order = 1, song, float)
+            Standing(DeviceKind.Tablet, 136.dp, x = (-104).dp, y = 80.dp, order = 1, song, float)
             Standing(DeviceKind.Phone, 128.dp, x = 104.dp, y = 90.dp, order = 2, song, float)
         }
         Text(

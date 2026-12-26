@@ -263,7 +263,7 @@ internal fun DevicesPage(look: DevicesLook, actions: DevicesDo) {
                         KindTile(DeviceKind.Phone, R.string.devices_phone_or_tablet, R.string.devices_phone_use, Modifier.weight(1f)) { actions.add(DeviceKind.Phone) }
                     }
                     Row(Modifier.height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        KindTile(DeviceKind.Desktop, R.string.devices_kind_computer, R.string.devices_computer_use, Modifier.weight(1f)) { actions.add(DeviceKind.Desktop) }
+                        KindTile(DeviceKind.Desktop, R.string.devices_kind_computer, R.string.devices_coming_soon, Modifier.weight(1f), onClick = null)
                         KindTile(DeviceKind.Car, R.string.devices_kind_car, R.string.devices_car_use, Modifier.weight(1f)) { actions.add(DeviceKind.Car) }
                     }
                 }
@@ -271,10 +271,10 @@ internal fun DevicesPage(look: DevicesLook, actions: DevicesDo) {
             // once something is linked the devices matter more, so adding shrinks to one line of them
             else -> {
                 SectionHead(stringResource(R.string.devices_add_another))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SmallKind(DeviceKind.Tv, R.string.devices_kind_tv, Modifier.weight(1f)) { actions.add(DeviceKind.Tv) }
                     SmallKind(DeviceKind.Phone, R.string.devices_kind_phone, Modifier.weight(1f)) { actions.add(DeviceKind.Phone) }
-                    SmallKind(DeviceKind.Desktop, R.string.devices_kind_computer, Modifier.weight(1f)) { actions.add(DeviceKind.Desktop) }
+                    SmallKind(DeviceKind.Desktop, R.string.devices_kind_computer, Modifier.weight(1f), onClick = null)
                     SmallKind(DeviceKind.Car, R.string.devices_kind_car, Modifier.weight(1f)) { actions.add(DeviceKind.Car) }
                 }
             }
@@ -403,9 +403,10 @@ internal fun statusOf(device: PairedDevice, live: LiveDevice?, steering: Boolean
     }
 }
 
-// a kind of device to add: its picture, its name and what you get from it
+// a kind of device to add: its picture, its name and what you get from it; without a click it's greyed out, for one that's still to come
 @Composable
-private fun KindTile(kind: DeviceKind, name: Int, use: Int, modifier: Modifier, onClick: () -> Unit) {
+private fun KindTile(kind: DeviceKind, name: Int, use: Int, modifier: Modifier, onClick: (() -> Unit)?) {
+    val soon = onClick == null
     val interaction = remember { MutableInteractionSource() }
     Box(
         modifier
@@ -413,16 +414,16 @@ private fun KindTile(kind: DeviceKind, name: Int, use: Int, modifier: Modifier, 
             .pressBounce(interaction, pressedScale = 0.96f)
             .clip(CardShape)
             .background(TileGrey)
-            .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick),
+            .clickable(interactionSource = interaction, indication = null, role = Role.Button, enabled = !soon, onClick = { onClick?.invoke() }),
     ) {
         Column(Modifier.fillMaxWidth().heightIn(min = 176.dp).padding(start = 14.dp, end = 12.dp, bottom = 14.dp, top = 8.dp)) {
-            DevicePicture(kind, Modifier.offset(x = if (kind == DeviceKind.Phone) (-24).dp else (-6).dp).size(94.dp))
+            DevicePicture(kind, Modifier.offset(x = if (kind == DeviceKind.Phone) (-24).dp else (-6).dp).size(94.dp), away = soon)
             Spacer(Modifier.height(6.dp))
-            Text(stringResource(name), fontFamily = InterFontFamily, fontWeight = FontWeight.Bold, fontSize = 15.sp, letterSpacing = (-0.2).sp, color = Color.White)
+            Text(stringResource(name), fontFamily = InterFontFamily, fontWeight = FontWeight.Bold, fontSize = 15.sp, letterSpacing = (-0.2).sp, color = Color.White.copy(alpha = if (soon) 0.5f else 1f))
             Spacer(Modifier.height(2.dp))
             Text(stringResource(use), fontFamily = InterFontFamily, fontSize = 12.sp, lineHeight = 16.sp, color = Muted)
         }
-        Box(
+        if (!soon) Box(
             Modifier.align(Alignment.TopEnd).padding(12.dp).size(26.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.14f)),
             contentAlignment = Alignment.Center,
         ) {
@@ -432,19 +433,22 @@ private fun KindTile(kind: DeviceKind, name: Int, use: Int, modifier: Modifier, 
 }
 
 @Composable
-private fun SmallKind(kind: DeviceKind, name: Int, modifier: Modifier, onClick: () -> Unit) {
+private fun SmallKind(kind: DeviceKind, name: Int, modifier: Modifier, onClick: (() -> Unit)?) {
+    val soon = onClick == null
     val interaction = remember { MutableInteractionSource() }
     Column(
         modifier
+            .fillMaxHeight()
             .pressBounce(interaction, pressedScale = 0.94f)
             .clip(CardShape)
             .background(TileGrey)
-            .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
+            .clickable(interactionSource = interaction, indication = null, role = Role.Button, enabled = !soon, onClick = { onClick?.invoke() })
             .padding(top = 8.dp, bottom = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        DevicePicture(kind, Modifier.size(56.dp))
+        DevicePicture(kind, Modifier.size(56.dp), away = soon)
         Spacer(Modifier.height(4.dp))
-        Text(stringResource(name), fontFamily = InterFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+        Text(stringResource(name), fontFamily = InterFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = Color.White.copy(alpha = if (soon) 0.5f else 1f), maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+        if (soon) Text(stringResource(R.string.devices_soon), fontFamily = InterFontFamily, fontSize = 11.sp, lineHeight = 13.sp, color = Muted)
     }
 }

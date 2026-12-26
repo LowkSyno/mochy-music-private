@@ -162,8 +162,8 @@ private fun ColumnScope.AddDeviceContent(link: DevicesLink, sheets: PopupSheetSt
 internal fun AddSteps(kind: DeviceKind) {
     val (title, steps) = when (kind) {
         DeviceKind.Tv -> R.string.devices_add_tv to listOf(R.string.devices_step_tv_open, R.string.devices_step_tv_code, R.string.devices_step_type)
-        DeviceKind.Phone, DeviceKind.Tablet -> R.string.devices_add_phone to listOf(R.string.devices_step_phone_open, R.string.devices_step_phone_same, R.string.devices_step_type)
-        DeviceKind.Desktop -> R.string.devices_add_computer to listOf(R.string.devices_step_computer_open, R.string.devices_step_computer_code, R.string.devices_step_type)
+        // a computer can't be picked to add yet
+        DeviceKind.Phone, DeviceKind.Tablet, DeviceKind.Desktop -> R.string.devices_add_phone to listOf(R.string.devices_step_phone_open, R.string.devices_step_phone_same, R.string.devices_step_type)
         DeviceKind.Car -> R.string.devices_add_car to listOf(R.string.devices_step_car_open, R.string.devices_step_car_wifi, R.string.devices_step_car_type)
     }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

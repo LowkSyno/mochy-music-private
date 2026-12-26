@@ -11,7 +11,8 @@
     <string name="devices_phone_or_tablet">Phone or tablet</string>
     <string name="devices_tv_use">Your likes, playlists and downloads on the big screen</string>
     <string name="devices_phone_use">Control one Android device from the other</string>
-    <string name="devices_computer_use">Skip and turn it up from the couch</string>
+    <string name="devices_coming_soon">Coming soon</string>
+    <string name="devices_soon">Soon</string>
     <string name="devices_car_use">Let a passenger pick the songs</string>
     <string name="devices_full">That\'s 10 devices, the most one phone keeps. Unlink one to add another.</string>
     <string name="devices_options">Options</string>
@@ -56,14 +57,11 @@
     <!-- adding a device -->
     <string name="devices_add_tv">Add your TV</string>
     <string name="devices_add_phone">Add a phone or tablet</string>
-    <string name="devices_add_computer">Add your computer</string>
     <string name="devices_add_car">Add the car</string>
     <string name="devices_step_tv_open">Open Re:Play on your TV. It\'s the same app file you put on this phone.</string>
     <string name="devices_step_tv_code">On the TV, go to the page for linking your phone. A 6-digit code shows up.</string>
     <string name="devices_step_phone_open">Open Re:Play on the other one. Android only for now, iPhones can\'t link yet.</string>
     <string name="devices_step_phone_same">Go to this same page there. It shows a 6-digit code too.</string>
-    <string name="devices_step_computer_open">Open the Mochy app on your computer. There\'s no Re:Play version of it yet.</string>
-    <string name="devices_step_computer_code">Go to Device integration there. A 6-digit code shows up.</string>
     <string name="devices_step_type">Pick it under Detected below and type the code it shows.</string>
     <string name="devices_step_car_open">Driver: plug your phone into Android Auto, open Re:Play and tap Remote. A code shows on the car\'s screen.</string>
     <string name="devices_step_car_wifi">Passenger: get on the same Wi-Fi or hotspot as the driver\'s phone.</string>
