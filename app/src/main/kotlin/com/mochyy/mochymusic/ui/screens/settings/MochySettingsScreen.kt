@@ -78,11 +78,11 @@ import com.mochyy.mochymusic.utils.rememberPreference
 
 // wait for an actual search before loading the catalog, then resolve the labels off the keyboard frame
 @Composable
-internal fun rememberSettingsSearch(query: String): List<SettingsEntry> {
+internal fun rememberSettingsSearch(query: String): List<SettingsEntry>? {
     if (query.isBlank()) return emptyList()
     val context = LocalContext.current
     val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales.toLanguageTags()
-    return androidx.compose.runtime.produceState<List<SettingsEntry>>(emptyList(), context, locale, query) {
+    return androidx.compose.runtime.produceState<List<SettingsEntry>?>(null, context, locale, query) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { searchSettings(context, query) }
     }.value
 }
@@ -305,6 +305,9 @@ private fun MochySettingsPage(navController: NavController, pane: SettingsPane?)
                                 }
                             }
                         }
+                    } else if (results == null) {
+                        // still looking: saying nothing matches now would be wrong a moment later
+                        item(key = "searching") { Spacer(Modifier.height(1.dp)) }
                     } else if (results.isEmpty()) {
                         item(key = "search_empty") {
                             Text(

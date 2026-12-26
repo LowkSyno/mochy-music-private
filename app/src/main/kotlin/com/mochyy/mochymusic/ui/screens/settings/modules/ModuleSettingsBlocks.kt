@@ -121,7 +121,7 @@ internal fun PageSettingsSearchBlock(block: PageBlock.SettingsSearch, page: Page
     val sheets = LocalZoomOutOverlayState.current
     val devices = rememberDevicesLink()
     var query by remember { mutableStateOf("") }
-    val results = rememberSettingsSearch(query).take(20)
+    val results = rememberSettingsSearch(query).orEmpty().take(20)
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SettingsBlockSurface(

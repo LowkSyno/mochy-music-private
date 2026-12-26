@@ -167,7 +167,7 @@ private val RecommendedOptions = listOf(
     ),
     RecommendedSetting(
         titleRes = R.string.settings_rec_audio_quality,
-        pageRes = R.string.settings_audio_lab_category,
+        pageRes = R.string.aq_page_title,
         route = "audio_quality",
         icon = { rememberVectorPainter(Icons.Rounded.HighQuality) },
         applies = untouched(AudioQualityKey),

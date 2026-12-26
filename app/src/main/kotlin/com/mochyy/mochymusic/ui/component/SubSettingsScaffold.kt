@@ -124,9 +124,9 @@ fun SubSettingsScaffold(
     val bottomInset = LocalPlayerAwareWindowInsets.current.asPaddingValues()
     val statusBarTop = WindowInsets.stableStatusBars.asPaddingValues().calculateTopPadding()
     val totalHeaderHeight = statusBarTop + ExpandedHeaderHeight
-    // a highlighted row lands a little under the collapsed header, where it's in plain view
+    // a highlighted row lands under the whole header, whose blur reaches past the collapsed title
     val settingsScroll = remember(scrollState, statusBarTop) {
-        SettingsScroll(state = scrollState, clearTop = statusBarTop + HeaderTopPadding + BackButtonSize + 20.dp)
+        SettingsScroll(state = scrollState, clearTop = totalHeaderHeight + 10.dp)
     }
 
     Box(modifier = modifier.fillMaxSize()) {
@@ -184,7 +184,7 @@ fun LazySubSettingsScaffold(
     val statusBarTop = WindowInsets.stableStatusBars.asPaddingValues().calculateTopPadding()
     val totalHeaderHeight = statusBarTop + ExpandedHeaderHeight
     val settingsScroll = remember(listState, statusBarTop) {
-        SettingsScroll(lazyState = listState, clearTop = statusBarTop + HeaderTopPadding + BackButtonSize + 20.dp)
+        SettingsScroll(lazyState = listState, clearTop = totalHeaderHeight + 10.dp)
     }
 
     Box(modifier = modifier.fillMaxSize()) {

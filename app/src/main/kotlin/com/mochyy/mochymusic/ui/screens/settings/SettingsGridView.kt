@@ -754,7 +754,7 @@ internal fun SettingsGridCard(
                 fontSize = 14.5.sp,
                 lineHeight = 18.sp,
                 color = Ink.copy(alpha = 0.94f),
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
         }

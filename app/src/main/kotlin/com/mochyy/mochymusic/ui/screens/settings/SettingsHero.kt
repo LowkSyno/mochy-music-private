@@ -13,6 +13,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -45,6 +47,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -63,6 +66,7 @@ import com.mochyy.mochymusic.ui.theme.rememberCoverThemeColor
 import com.mochyy.mochymusic.utils.rememberPreference
 
 private val HeroShape = RoundedCornerShape(30.dp)
+private val HeroPadding = 18.dp
 private val HeroFallback = listOf(Color(0xFFB3A6EC), Color(0xFFFF8FB8))
 
 @Composable
@@ -114,7 +118,7 @@ internal fun SettingsHero(open: (String) -> Unit, modifier: Modifier = Modifier)
             softWrap = false,
             modifier = Modifier.align(Alignment.TopEnd).padding(top = 2.dp).width(420.dp),
         )
-        Column(Modifier.padding(18.dp)) {
+        Column(Modifier.padding(HeroPadding)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     Modifier
@@ -159,16 +163,28 @@ internal fun SettingsHero(open: (String) -> Unit, modifier: Modifier = Modifier)
                 }
             }
             Spacer(Modifier.height(16.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                HeroChip(Icons.Rounded.Palette, "Themes", Modifier.weight(1f)) {
+            // each as wide as its word; when a small screen can't fit all three they slide off the card's own edge
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .layout { measurable, constraints ->
+                        val edge = HeroPadding.roundToPx()
+                        val width = constraints.maxWidth + edge * 2
+                        val row = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
+                        layout(constraints.maxWidth, row.height) { row.place(-edge, 0) }
+                    }
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = HeroPadding),
+            ) {
+                HeroChip(Icons.Rounded.Palette, "Themes") {
                     SettingsHighlight.pending = "Re:Play themes"
                     open("customisation_settings")
                 }
-                HeroChip(Icons.Rounded.AutoAwesome, "Ambient", Modifier.weight(1f)) {
+                HeroChip(Icons.Rounded.AutoAwesome, "Ambient") {
                     SettingsHighlight.pending = "Ambient light"
                     open("customisation_settings")
                 }
-                HeroChip(Icons.Rounded.TextFields, "Lyrics font", Modifier.weight(1.15f)) {
+                HeroChip(Icons.Rounded.TextFields, "Lyrics font") {
                     SettingsHighlight.pending = "Lyrics font"
                     open(NowPlayingSettingsRoute)
                 }
@@ -178,19 +194,19 @@ internal fun SettingsHero(open: (String) -> Unit, modifier: Modifier = Modifier)
 }
 
 @Composable
-private fun HeroChip(icon: ImageVector, text: String, modifier: Modifier, onClick: () -> Unit) {
+private fun HeroChip(icon: ImageVector, text: String, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
-        modifier = modifier
+        modifier = Modifier
             .pressBounce(interaction, pressedScale = 0.95f)
             .height(40.dp)
             .clip(CircleShape)
             .background(Color.White.copy(alpha = 0.12f))
             .border(1.dp, Color.White.copy(alpha = 0.1f), CircleShape)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-            .padding(horizontal = 10.dp),
+            .padding(horizontal = 13.dp),
     ) {
         Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
         Spacer(Modifier.width(6.dp))
