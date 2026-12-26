@@ -7,6 +7,15 @@ import com.mochyy.mochymusic.ui.screens.profile.showEditProfileSheet
 import androidx.compose.material.icons.rounded.WorkspacePremium
 import android.content.ClipData
 import android.content.Intent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.material3.pulltorefresh.pullToRefresh
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import com.mochyy.mochymusic.viewmodels.HomePull
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
@@ -148,13 +157,6 @@ fun statusColor(wire: String): Color = when (wire) {
     else -> StatusOffline
 }
 
-private fun SocialStatus.label(): String = when (this) {
-    SocialStatus.ONLINE -> "Online"
-    SocialStatus.IDLE -> "Idle"
-    SocialStatus.DND -> "Do not disturb"
-    SocialStatus.INVISIBLE -> "Appear offline"
-}
-
 private fun SocialStatus.hint(): String = when (this) {
     SocialStatus.ONLINE -> "Friends see you and your music"
     SocialStatus.IDLE -> "Shown as away"
@@ -172,8 +174,8 @@ private val Muted = Color(0xFFB5B5B5)
 private val Faint = Color(0xFF7A7A7A)
 private val Title = TextStyle(fontWeight = FontWeight.Bold, fontSize = 23.sp, letterSpacing = (-0.6).sp, color = Color.White)
 private val Mono = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = Muted, letterSpacing = 0.6.sp)
-private val Body = TextStyle(fontSize = 15.sp, color = Color.White)
-private val Small = TextStyle(fontSize = 13.sp, color = Muted)
+private val Body: TextStyle get() = NameText.copy(fontSize = 15.sp, fontWeight = FontWeight.Medium)
+private val Small: TextStyle get() = LineText.copy(color = Muted)
 
 /** set while the friends page is opening out of the profile page's id card, so your card here can be where the photo and name land */
 internal class FriendsMorphLink(val state: com.mochyy.mochymusic.ui.screens.profile.ProfileMorphState) {
@@ -184,6 +186,7 @@ internal class FriendsMorphLink(val state: com.mochyy.mochymusic.ui.screens.prof
 internal val LocalFriendsMorph = androidx.compose.runtime.staticCompositionLocalOf<FriendsMorphLink?> { null }
 
 /** [onClose] puts a back button by the title, for when the page opens over the profile page instead of as its tab */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun FriendsScreen(navController: NavController, onClose: (() -> Unit)? = null) {
     val context = LocalContext.current
@@ -213,116 +216,173 @@ fun FriendsScreen(navController: NavController, onClose: (() -> Unit)? = null) {
         if (state is SocialState.Ready && localName.isNotBlank()) Social.syncDisplayName(localName)
     }
 
-    val listState = rememberLazyListState()
-    com.mochyy.mochymusic.ui.component.RingFollows(listState)
     val scope = rememberCoroutineScope()
     val friends by Social.friends.collectAsState()
     var openFriend by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
-    var tab by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(FriendsTab.People) }
+    // opened by tapping the id card on the profile page: your photo and name are flying to your card here, so that's the page to open on
+    val openedFromCard = LocalFriendsMorph.current != null
+    var tab by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(if (openedFromCard) FriendsTab.You else FriendsTab.People) }
+    // each page keeps its own place
+    val listStates = FriendsTab.entries.map { rememberLazyListState() }
+    val listState = listStates[tab.ordinal]
+    com.mochyy.mochymusic.ui.component.RingFollows(listState)
     val requests by Social.requests.collectAsState()
     val waiting = requests.count { it.incoming }
     // the friends a Blend is open with, and whether the group Blend picker is up
     var blendWith by remember { mutableStateOf<List<String>?>(null) }
     var pickingBlend by remember { mutableStateOf(false) }
-    // the add friend and listen together sheets, opened from the story row and the big tiles
     var adding by remember { mutableStateOf(false) }
-    var roomSheet by remember { mutableStateOf(false) }
     val room by ListenTogether.session.collectAsState()
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    // 0 with the hero's title in place, 1 once it has scrolled up into the little pill that stays at the top
-    val collapse = remember(listState, density) {
-        {
-            if (listState.firstVisibleItemIndex > 0) 1f
-            else with(density) { ((listState.firstVisibleItemScrollOffset - 6.dp.toPx()) / 54.dp.toPx()).coerceIn(0f, 1f) }
+    val headerRoom = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + FriendsHeaderHeight
+    var allAway by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+
+    // pulling down asks for everything again: your friends, the week and what's hot
+    val database = com.mochyy.mochymusic.LocalDatabase.current
+    val pullState = androidx.compose.material3.pulltorefresh.rememberPullToRefreshState()
+    var pull by remember { mutableStateOf(HomePull.Idle) }
+    fun refresh() {
+        if (pull != HomePull.Idle) return
+        pull = HomePull.Busy
+        scope.launch {
+            try {
+                val started = System.currentTimeMillis()
+                val ok = Social.refreshFriends()
+                if (ok) {
+                    Social.uploadWeeks(context, database)
+                    Social.refreshBoard()
+                    com.mochyy.mochymusic.social.FriendsHot.load(Social.friends.value.map { it.profile.id }, force = true)
+                }
+                // a turn of the ring at least, so it doesn't just blink
+                kotlinx.coroutines.delay((700 - (System.currentTimeMillis() - started)).coerceAtLeast(0))
+                pull = if (ok) HomePull.Done else HomePull.Failed
+                kotlinx.coroutines.delay(700)
+            } finally {
+                pull = HomePull.Idle
+            }
         }
     }
 
-    Box(Modifier.fillMaxSize()) {
-    LazyColumn(
-        state = listState,
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Bottom).asPaddingValues(),
+    Box(
+        Modifier
+            .fillMaxSize()
+            .pullToRefresh(
+                // the mark holds itself up while it works, so the page is free as soon as you let go
+                isRefreshing = false,
+                state = pullState,
+                enabled = state is SocialState.Ready && pull == HomePull.Idle,
+                threshold = com.mochyy.mochymusic.ui.screens.HomePullDistance,
+                onRefresh = ::refresh,
+            ),
     ) {
-        // once signed in, the top is a hero like home's; before that, a plain title
-        if (state !is SocialState.Ready) item {
-            Column(Modifier.windowInsetsPadding(WindowInsets.statusBars)) {
-                if (onClose != null) Pill("Back", icon = R.drawable.arrow_back, modifier = Modifier.padding(start = HomeContentInset - 12.dp, top = 12.dp), onClick = onClose)
-                Text(
-                    "Friends",
-                    style = Title,
-                    modifier = Modifier
-                        .padding(start = HomeContentInset, end = HomeContentInset, top = if (onClose != null) 20.dp else 56.dp, bottom = 18.dp),
-                )
-            }
-        }
-        when (val s = state) {
-            SocialState.NotSetUp -> item { Notice("Friends isn't set up in this build", "Re:Play needs its friends server address. Ask whoever gave you the app for a new build.") }
-            SocialState.Connecting -> item {
-                LeaningIdCard(localName, photo, "··········", "connecting…")
-                Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(22.dp))
+        val ready = state as? SocialState.Ready
+        if (ready == null) LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Bottom).asPaddingValues()) {
+            // before you're signed in it's a plain title and what's needed next
+            item {
+                Column(Modifier.windowInsetsPadding(WindowInsets.statusBars)) {
+                    if (onClose != null) Pill("Back", icon = R.drawable.arrow_back, modifier = Modifier.padding(start = HomeContentInset - 12.dp, top = 12.dp), onClick = onClose)
+                    Text(
+                        "Friends",
+                        style = Title,
+                        modifier = Modifier
+                            .padding(start = HomeContentInset, end = HomeContentInset, top = if (onClose != null) 20.dp else 56.dp, bottom = 18.dp),
+                    )
                 }
             }
-            is SocialState.Failed -> item {
-                Notice("Couldn't connect", s.message) { Pill("Try again", primary = true) { Social.start(context) } }
-            }
-            SocialState.NeedsProfile -> item { ClaimUsername(localName, photo) }
-            is SocialState.Ready -> {
-                // the people come first now: your card, anyone waiting on you, then your friends; the week and rooms after
-                item(key = "hero") { FriendsHero(s.me, titleCollapse = collapse, onClose = onClose) }
-                item(key = "hero-gap") { Spacer(Modifier.height(12.dp)) }
-                // who's around, as story bubbles: listening first with a spinning ring
-                item(key = "live") { LiveStrip(friends, onAdd = { adding = true }) { openFriend = it.profile.id } }
-                // whoever's playing something, one big swipeable card at a time
-                item(key = "now") { ListeningNow(friends) { openFriend = it.profile.id } }
-                // a room you're in stays on top whatever part you're on; starting one lives in its tile's sheet
-                if (room != null) item(key = "rooms") { ListenTogetherSection() }
-                // the rest of the page in three parts instead of one long scroll
-                item(key = "tabs") { FriendsTabBar(tab, waiting = waiting) { tab = it } }
-                when (tab) {
-                    FriendsTab.People -> {
-                        item(key = "requests") { RequestsSection() }
-                        friendsList(friends) { openFriend = it.profile.id }
-                    }
-                    FriendsTab.Together -> {
-                        // the four big tiles for everything you can do together
-                        item(key = "actions") {
-                            QuickActions(
-                                friendsCount = friends.size,
-                                roomLine = when {
-                                    room?.hosting == true -> "Hosting room ${room?.code.orEmpty()}"
-                                    room != null -> "You're in a room"
-                                    else -> "Same song, same second"
-                                },
-                                onRoom = { roomSheet = true },
-                                onGuess = { navController.navigate(GuessGameRoute) },
-                                onBlend = { pickingBlend = true },
-                                onAdd = { adding = true },
-                            )
-                        }
-                        if (friends.isNotEmpty()) item(key = "blends") {
-                            BlendsSection(friends, onOpen = { blendWith = it }, onGroup = { pickingBlend = true })
-                        }
-                        item(key = "games") { GamesSection { navController.navigate(GuessGameRoute) } }
-                    }
-                    FriendsTab.You -> {
-                        item(key = "card") { MyCard(s.me, localName, photo) }
-                        item(key = "week") { WeekBoard() }
+            when (val s = state) {
+                SocialState.NotSetUp -> item { Notice("Friends isn't set up in this build", "Re:Play needs its friends server address. Ask whoever gave you the app for a new build.") }
+                SocialState.Connecting -> item {
+                    LeaningIdCard(localName, photo, "··········", "connecting…")
+                    Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(22.dp))
                     }
                 }
-                item(key = "end") { Spacer(Modifier.height(24.dp)) }
+                is SocialState.Failed -> item {
+                    Notice("Couldn't connect", s.message) { Pill("Try again", primary = true) { Social.start(context) } }
+                }
+                SocialState.NeedsProfile -> item { ClaimUsername(localName, photo) }
+                is SocialState.Ready -> Unit
             }
+        } else {
+            androidx.compose.animation.AnimatedContent(
+                targetState = tab,
+                transitionSpec = {
+                    // the pages sit side by side, so they come in from the side you're heading to
+                    val side = if (targetState.ordinal > initialState.ordinal) 1 else -1
+                    (slideInHorizontally(tween(320)) { side * it / 6 } + fadeIn(tween(260))) togetherWith
+                        (slideOutHorizontally(tween(260)) { -side * it / 6 } + fadeOut(tween(160)))
+                },
+                label = "friendsPage",
+            ) { page ->
+                LazyColumn(
+                    state = listStates[page.ordinal],
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Bottom).asPaddingValues(),
+                ) {
+                    // the stage runs up under the header; the other pages start below it
+                    if (page != FriendsTab.People) item(key = "room") { Spacer(Modifier.height(headerRoom + 10.dp)) }
+                    when (page) {
+                        FriendsTab.People -> {
+                            item(key = "stage") {
+                                FriendsStage(
+                                    me = ready.me,
+                                    friends = friends,
+                                    seen = { listStates[FriendsTab.People.ordinal].firstVisibleItemIndex == 0 },
+                                    onOpen = { openFriend = it.profile.id },
+                                    onAdd = { adding = true },
+                                    onRoom = { tab = FriendsTab.Together },
+                                )
+                            }
+                            // each friend is in one place: on the stage while they listen, then around, then offline
+                            item(key = "requests") { RequestCards(requests) }
+                            item(key = "around") { AroundRow(friends) { openFriend = it.profile.id } }
+                            item(key = "sent") { SentShelf(friends) }
+                            item(key = "hot") { HotShelf(friends) }
+                            if (friends.isNotEmpty()) item(key = "week") { WeekRace(photo) }
+                            awayList(friends, all = allAway, onAll = { allAway = true }) { openFriend = it.profile.id }
+                        }
+                        FriendsTab.Together -> {
+                            if (room != null) item(key = "rooms") { ListenTogetherSection() }
+                            else {
+                                item(key = "open") { OpenRooms(friends) }
+                                item(key = "start") { RoomCard(friends) }
+                            }
+                            item(key = "games") { GamesSection { navController.navigate(GuessGameRoute) } }
+                            if (friends.isNotEmpty()) item(key = "blends") {
+                                BlendsSection(friends, onOpen = { blendWith = it }, onGroup = { pickingBlend = true })
+                            }
+                        }
+                        FriendsTab.You -> item(key = "card") { MyCard(ready.me, localName, photo, friends.size) }
+                    }
+                    item(key = "end") { Spacer(Modifier.height(24.dp)) }
+                }
+            }
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            FriendsHeader(
+                tab = tab,
+                waiting = waiting,
+                lift = {
+                    // over the stage it waits until the cover is nearly gone, on the other pages it comes in right away
+                    if (listState.firstVisibleItemIndex > 0) 1f
+                    else with(density) {
+                        val from = if (tab == FriendsTab.People) 220.dp.toPx() else 4.dp.toPx()
+                        (listState.firstVisibleItemScrollOffset - from) / 60.dp.toPx()
+                    }
+                },
+                onClose = onClose,
+                onAdd = { adding = true },
+                onSelect = { picked ->
+                    // the page you're already on goes back to its top
+                    if (picked == tab) scope.launch { listState.animateScrollToItem(0) } else tab = picked
+                },
+            )
         }
-    }
-    if (state is SocialState.Ready) CollapsedFriendsPill(friends, collapse) {
-        scope.launch { listState.animateScrollToItem(0) }
-    }
+        com.mochyy.mochymusic.ui.screens.HomeRefreshMark(pullState, pull, Modifier.align(Alignment.TopCenter))
+        ReactionsRain()
     }
     openFriend?.let { id ->
         FriendSheet(id, onBlend = { openFriend = null; blendWith = listOf(id) }) { openFriend = null }
     }
     if (adding) AddFriendSheet(onDismiss = { adding = false })
-    if (roomSheet) RisingSheet(onDismiss = { roomSheet = false }) { ListenTogetherSection() }
     if (pickingBlend) BlendPicker(friends, onDismiss = { pickingBlend = false }) { picked ->
         pickingBlend = false
         blendWith = picked
@@ -339,67 +399,21 @@ fun FriendsScreen(navController: NavController, onClose: (() -> Unit)? = null) {
     }
 }
 
-/**
- * The hero's "Friends" turns into this as you scroll: the friends icon, the faces of whoever's online and how many,
- * in a small pill that stays at the top. Tap it to fly back up.
- */
-@Composable
-private fun CollapsedFriendsPill(friends: List<Friend>, collapse: () -> Float, onClick: () -> Unit) {
-    val haptics = LocalHapticFeedback.current
-    val shown by remember { androidx.compose.runtime.derivedStateOf { collapse() > 0.5f } }
-    val online = friends.filter { it.shownStatus != "offline" }
-    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .windowInsetsPadding(WindowInsets.statusBars)
-            .padding(start = HomeContentInset - 6.dp, top = 8.dp)
-            .graphicsLayer {
-                val c = collapse()
-                alpha = c
-                // grows out of where the title was, from its left edge
-                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f)
-                scaleX = 0.7f + 0.3f * c
-                scaleY = 0.7f + 0.3f * c
-                translationY = (1f - c) * 10.dp.toPx()
-            }
-            .pressBounce(interaction, pressedScale = 0.9f)
-            .clip(CircleShape)
-            .background(Color(0xFF1C1C1E).copy(alpha = 0.92f))
-            .border(1.dp, Color.White.copy(alpha = 0.08f), CircleShape)
-            .clickable(interactionSource = interaction, indication = null, enabled = shown) {
-                haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
-                onClick()
-            }
-            .padding(start = 12.dp, end = 14.dp, top = 7.dp, bottom = 7.dp),
-    ) {
-        Icon(painterResource(R.drawable.nav_friends_filled), contentDescription = "Friends, back to top", tint = Color.White, modifier = Modifier.size(20.dp))
-        if (online.isNotEmpty()) {
-            Spacer(Modifier.width(8.dp))
-            // up to three faces, overlapping like a group chat's
-            Box {
-                online.take(3).forEachIndexed { i, f ->
-                    Box(Modifier.padding(start = (i * 14).dp)) {
-                        Avatar(f.profile.displayName.ifBlank { f.profile.username }, null, 22.dp, userId = f.profile.id)
-                    }
-                }
-            }
-            Spacer(Modifier.width(8.dp))
-            Text("${online.size} online", style = Body.copy(fontWeight = FontWeight.SemiBold, fontSize = 13.sp))
-        }
-    }
-}
-
 // ---- pieces in the profile page's style --------------------------------------------------------------------------
 
+/** a section's title; [trailing] is a small word at its end, a button when it does something */
 @Composable
-internal fun SectionLabel(text: String, trailing: String? = null) {
+internal fun SectionLabel(text: String, trailing: String? = null, onTrailing: (() -> Unit)? = null) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.padding(start = HomeContentInset, end = HomeContentInset, top = 26.dp, bottom = 10.dp),
+        modifier = Modifier.padding(start = FriendsEdge, end = FriendsEdge, top = 30.dp, bottom = 12.dp),
     ) {
-        Text(text.uppercase(), style = Mono, modifier = Modifier.weight(1f))
-        if (trailing != null) Text(trailing, style = Mono.copy(color = Faint))
+        Text(text, style = com.mochyy.mochymusic.ui.component.HomeTitleStyle.copy(fontSize = 21.sp, lineHeight = 25.sp), color = Color.White, modifier = Modifier.weight(1f))
+        if (trailing != null) Text(
+            trailing,
+            style = Small.copy(color = if (onTrailing != null) Color.White else Faint, fontWeight = FontWeight.SemiBold),
+            modifier = if (onTrailing == null) Modifier else Modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.1f)).clickable(onClick = onTrailing).padding(horizontal = 14.dp, vertical = 8.dp),
+        )
     }
 }
 
@@ -729,13 +743,11 @@ private fun ClaimUsername(localName: String, photo: Any?) {
 }
 
 @Composable
-private fun MyCard(me: SocialProfile, localName: String, photo: Any?) {
+private fun MyCard(me: SocialProfile, localName: String, photo: Any?, friendCount: Int) {
     val context = LocalContext.current
     val (statusName, setStatus) = rememberPreference(SocialStatusKey, SocialStatus.ONLINE.name)
     val (share, setShare) = rememberPreference(SocialShareListeningKey, true)
     val status = SocialStatus.of(statusName)
-    var menu by remember { mutableStateOf(false) }
-    var adding by remember { mutableStateOf(false) }
     val haptics = LocalHapticFeedback.current
     // tap the card and it turns over to your qr code; the front just shows your @ big enough to type in
     var flipped by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
@@ -789,35 +801,31 @@ private fun MyCard(me: SocialProfile, localName: String, photo: Any?) {
     )
     // your picture, banner, card finish and name, all in one editor
     val popup = com.mochyy.mochymusic.ui.component.LocalZoomOutOverlayState.current
-    Pill("Edit profile", modifier = Modifier.fillMaxWidth().padding(top = 12.dp), icon = R.drawable.edit) {
-        popup.showEditProfileSheet(localName.ifBlank { me.displayName.ifBlank { me.username } }, photo)
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(start = FriendsEdge, end = FriendsEdge, top = 18.dp)) {
+        BigPill("Edit profile", R.drawable.edit, Modifier.weight(1f)) { popup.showEditProfileSheet(localName.ifBlank { me.displayName.ifBlank { me.username } }, photo) }
+        GlassButton(R.drawable.share, "Invite a friend") { inviteFriend(context, me) }
     }
-    if (adding) AddFriendSheet(onDismiss = { adding = false })
-    // the status pill changes your status, like the dot on discord
-    if (menu) StatusPicker(status, onDismiss = { menu = false }) { option ->
-        menu = false
+    val board by Social.board.collectAsState()
+    val mine = board.firstOrNull { it.isMe }
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(start = FriendsEdge, end = FriendsEdge, top = 12.dp)) {
+        YouNumber("$friendCount", if (friendCount == 1) "Friend" else "Friends", Modifier.weight(1f))
+        YouNumber(mine?.let { placeOf(it.rank) } ?: "–", "This week", Modifier.weight(1f))
+        YouNumber(mine?.let { listenedShort(it.minutes) } ?: "–", "Listened", Modifier.weight(1f))
+    }
+
+    SectionLabel("Your status")
+    StatusRow(status) { option ->
         setStatus(option.name)
         Social.republish(context)
     }
-
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.padding(start = HomeContentInset - 12.dp, end = HomeContentInset - 12.dp, top = 18.dp),
-    ) {
-        StatusPill(status) { menu = true }
-        Pill("Add friend", icon = R.drawable.group_add, modifier = Modifier.weight(1f)) { adding = true }
-        Pill("Invite", icon = R.drawable.share, primary = true) {
-            context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, Social.inviteText(me)), "Invite a friend"))
-        }
-    }
-
+    SectionLabel("What friends see")
     // what friends can see of you, both switches in one card
     val (pings, setPings) = rememberPreference(com.mochyy.mochymusic.social.SocialPingsKey, true)
     Column(
         Modifier
-            .padding(start = HomeContentInset - 12.dp, end = HomeContentInset - 12.dp, top = 10.dp)
+            .padding(horizontal = FriendsEdge)
             .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
+            .clip(RoundedCornerShape(28.dp))
             .background(Surface),
     ) {
         PrivacyRow(
@@ -859,78 +867,60 @@ private fun PrivacyRow(icon: Int, colors: List<Color>, title: String, body: Stri
     }
 }
 
+private fun listenedShort(minutes: Int): String = if (minutes < 60) "${minutes}m" else "${minutes / 60}h"
+
 @Composable
-private fun RowScope.StatusPill(status: SocialStatus, onClick: () -> Unit) {
-    val haptics = LocalHapticFeedback.current
-    val statusInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .pressBounce(statusInteraction, pressedScale = 0.92f)
-            .height(44.dp)
-            .clip(CircleShape)
-            .background(SurfaceHi)
-            .clickable(interactionSource = statusInteraction, indication = androidx.compose.material3.ripple()) {
-                haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
-                onClick()
-            }
-            .padding(horizontal = 16.dp),
-    ) {
-        Box(Modifier.size(10.dp).clip(CircleShape).background(statusColor(status.wire)))
-        Spacer(Modifier.width(8.dp))
-        Text(status.label(), style = Body.copy(fontWeight = FontWeight.SemiBold, fontSize = 14.sp), maxLines = 1)
+private fun YouNumber(value: String, label: String, modifier: Modifier) {
+    Column(modifier.clip(RoundedCornerShape(24.dp)).background(Surface).padding(horizontal = 16.dp, vertical = 14.dp)) {
+        Text(value, style = com.mochyy.mochymusic.ui.component.HomeTitleStyle.copy(fontSize = 24.sp, lineHeight = 28.sp), color = Color.White, maxLines = 1)
+        Text(label, style = Small, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
+}
+
+/** the four statuses side by side, the one you're on lit in its colour, with what it means under them */
+@Composable
+private fun StatusRow(current: SocialStatus, onPick: (SocialStatus) -> Unit) {
+    val haptics = LocalHapticFeedback.current
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(horizontal = FriendsEdge)) {
+        SocialStatus.entries.forEach { option ->
+            val on = option == current
+            val color = statusColor(option.wire)
+            val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+            val fill by androidx.compose.animation.animateColorAsState(if (on) color.copy(alpha = 0.26f) else Surface, label = "statusFill")
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .weight(1f)
+                    .pressBounce(interaction, pressedScale = 0.93f)
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(fill)
+                    .border(1.5.dp, if (on) color else Color.Transparent, RoundedCornerShape(22.dp))
+                    .semantics { selected = on }
+                    .clickable(interactionSource = interaction, indication = null, role = androidx.compose.ui.semantics.Role.RadioButton) {
+                        haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                        if (!on) onPick(option)
+                    }
+                    .padding(vertical = 14.dp),
+            ) {
+                Box(Modifier.size(14.dp).clip(CircleShape).background(color))
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    when (option) { SocialStatus.ONLINE -> "Online"; SocialStatus.IDLE -> "Idle"; SocialStatus.DND -> "Busy"; SocialStatus.INVISIBLE -> "Hidden" },
+                    style = Body.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color.White.copy(alpha = if (on) 1f else 0.7f)), maxLines = 1,
+                )
+            }
+        }
+    }
+    Text(current.hint(), style = Small, modifier = Modifier.padding(start = FriendsEdge, end = FriendsEdge, top = 10.dp))
 }
 
 // ---- listen together ----------------------------------------------------------------------------------------------
 
 @Composable
 private fun ListenTogetherSection() {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val session by ListenTogether.session.collectAsState()
-    var code by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
-    var busy by remember { mutableStateOf(false) }
-    fun join() {
-        if (busy || code.isBlank()) return
-        busy = true
-        scope.launch { error = ListenTogether.join(context, code); busy = false }
-    }
-
-    val s = session
-    SectionLabel("Listen together", trailing = s?.let { if (it.hosting) "HOSTING" else "IN A ROOM" })
-    when {
-        s == null -> Column(Modifier.padding(horizontal = HomeContentInset - 12.dp)) {
-            Panel {
-                Text("Same song, same second", style = Body.copy(fontWeight = FontWeight.SemiBold, fontSize = 17.sp))
-                Spacer(Modifier.height(4.dp))
-                Text("Start a room and send the code. Everyone who joins hears what you play, synced.", style = Small)
-                Spacer(Modifier.height(14.dp))
-                Pill(if (busy) "Starting…" else "Start a room", primary = true, enabled = !busy, icon = R.drawable.group, modifier = Modifier.fillMaxWidth()) {
-                    busy = true
-                    scope.launch {
-                        if (ListenTogether.host(context) == null) error = "Couldn't start a room, try again"
-                        busy = false
-                    }
-                }
-            }
-            Spacer(Modifier.height(10.dp))
-            PillField(
-                value = code,
-                onValueChange = { code = it.take(40).uppercase(); error = null },
-                placeholder = "Got a room code?",
-                action = "Join",
-                busy = busy,
-                onAction = ::join,
-            )
-            AnimatedVisibility(error != null) {
-                Text(error.orEmpty(), style = Small.copy(color = StatusDnd), modifier = Modifier.padding(start = 20.dp, top = 8.dp))
-            }
-        }
-        s.hosting -> HostingRoom(s)
-        else -> GuestRoom(s)
-    }
+    val s = session ?: return
+    if (s.hosting) HostingRoom(s) else GuestRoom(s)
 }
 
 @Composable
@@ -1099,94 +1089,6 @@ internal fun RisingSheet(onDismiss: () -> Unit, content: @Composable androidx.co
     }
 }
 
-@Composable
-private fun RequestsSection() {
-    val requests by Social.requests.collectAsState()
-    val scope = rememberCoroutineScope()
-    if (requests.isEmpty()) return
-    SectionLabel("Requests", trailing = requests.size.toString())
-    Column(
-        Modifier
-            .padding(horizontal = HomeContentInset - 12.dp)
-            .clip(RoundedCornerShape(22.dp))
-            .background(Surface),
-    ) {
-        requests.forEach { req ->
-            RequestRow(req, onAccept = { scope.launch { Social.accept(req.profile.id) } }, onRemove = { scope.launch { Social.remove(req.profile.id) } })
-        }
-    }
-}
-
-@Composable
-private fun RequestRow(req: FriendRequest, onAccept: () -> Unit, onRemove: () -> Unit) {
-    val name = req.profile.displayName.ifBlank { req.profile.username }
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)) {
-        Avatar(name, null, 44.dp, userId = req.profile.id)
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(name, style = Body.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(if (req.incoming) "@${req.profile.username} wants to be friends" else "Waiting on @${req.profile.username}", style = Small, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        if (req.incoming) {
-            RoundIcon(R.drawable.check, "Accept", Color.White, Color.Black, onAccept)
-            Spacer(Modifier.width(8.dp))
-        }
-        RoundIcon(R.drawable.close, if (req.incoming) "Decline" else "Cancel", SurfaceHi, Color.White, onRemove)
-    }
-}
-
-@Composable
-private fun RoundIcon(icon: Int, label: String, bg: Color, tint: Color, onClick: () -> Unit) {
-    val haptics = LocalHapticFeedback.current
-    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-    Box(
-        Modifier
-            .pressBounce(interaction, pressedScale = 0.86f)
-            .size(38.dp)
-            .clip(CircleShape)
-            .background(bg)
-            .clickable(interactionSource = interaction, indication = androidx.compose.material3.ripple()) {
-                // a firm tick for yes, a softer one for no
-                haptics.performHapticFeedback(if (bg == Color.White) HapticFeedbackType.Confirm else HapticFeedbackType.ContextClick)
-                onClick()
-            },
-        contentAlignment = Alignment.Center,
-    ) { Icon(painterResource(icon), contentDescription = label, tint = tint, modifier = Modifier.size(18.dp)) }
-}
-
-// ---- friends ------------------------------------------------------------------------------------------------------
-
-/** the friends list as lazy rows, online and offline apart, so a long list only builds what's on screen and rows glide when the order changes */
-private fun androidx.compose.foundation.lazy.LazyListScope.friendsList(friends: List<Friend>, onOpen: (Friend) -> Unit) {
-    if (friends.isEmpty()) {
-        item(key = "friends-label") { SectionLabel("Friends") }
-        item(key = "friends-empty") { Notice("No friends yet", "Tap your card for your QR code, or send an invite.") }
-        return
-    }
-    val (on, off) = friends.partition { it.shownStatus != "offline" }
-    listOf("Online" to on, "Offline" to off).forEach { (label, group) ->
-        if (group.isEmpty()) return@forEach
-        item(key = "friends-label-$label") {
-            SectionLabel(label, trailing = if (label == "Online") "${group.size} OF ${friends.size}" else "${group.size}")
-        }
-        itemsIndexed(group, key = { _, f -> "friend-" + f.profile.id }) { index, friend ->
-            // one rounded block out of many rows: only the first and last round their outer corners
-            val top = if (index == 0) 22.dp else 0.dp
-            val bottom = if (index == group.lastIndex) 22.dp else 0.dp
-            Box(
-                Modifier
-                    .animateItem()
-                    .padding(horizontal = HomeContentInset - 12.dp)
-                    .clip(RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom))
-                    .background(Surface),
-            ) {
-                FriendRow(friend, onOpen)
-                if (index > 0) Box(Modifier.padding(start = 74.dp).fillMaxWidth().height(0.75.dp).background(Color.White.copy(alpha = 0.06f)))
-            }
-        }
-    }
-}
-
 internal fun playAlong(playerConnection: com.mochyy.mochymusic.playback.PlayerConnection?, friend: Friend) {
     val p = friend.presence ?: return
     val id = p.songId ?: return
@@ -1199,78 +1101,6 @@ internal fun playAlong(playerConnection: com.mochyy.mochymusic.playback.PlayerCo
         ),
     )
     TopToaster.show("Playing what $name's playing", thumbnail = p.songArtwork)
-}
-
-@Composable
-private fun FriendRow(friend: Friend, onOpen: (Friend) -> Unit) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val haptics = LocalHapticFeedback.current
-    val playerConnection = LocalPlayerConnection.current
-    val status = friend.shownStatus
-    val p = friend.presence?.takeIf { status != "offline" }
-    val name = friend.profile.displayName.ifBlank { friend.profile.username }
-    val listening = p?.songTitle != null
-    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(interactionSource = interaction, indication = androidx.compose.material3.ripple()) {
-                haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
-                onOpen(friend)
-            }
-            .padding(horizontal = 14.dp, vertical = 10.dp)
-            .graphicsLayer { alpha = if (status == "offline") 0.55f else 1f },
-    ) {
-        Box(Modifier.pressBounce(interaction, pressedScale = 0.9f)) { Avatar(name, status, 48.dp, Surface, userId = friend.profile.id) }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(name, style = Body.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                if (friend.profile.badge == "owner") com.mochyy.mochymusic.ui.screens.profile.OwnerMark(16.dp, Modifier.padding(start = 5.dp))
-            }
-            if (friend.profile.badge == "owner") com.mochyy.mochymusic.ui.screens.profile.OwnerTag(Modifier.padding(top = 3.dp, bottom = 2.dp))
-            if (listening) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    EqualizerBars(Modifier.padding(end = 6.dp).size(width = 11.dp, height = 10.dp))
-                    Text(p.songTitle.orEmpty(), style = Small.copy(color = Color.White.copy(alpha = 0.85f)), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                if (!p.songArtist.isNullOrBlank()) Text(p.songArtist, style = Small.copy(color = Faint, fontSize = 12.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            } else {
-                Text(
-                    when (status) { "online" -> "Online"; "idle" -> "Idle"; "dnd" -> "Do not disturb"; else -> friend.lastSeen() ?: "Offline" },
-                    style = Small.copy(color = if (status == "offline") Faint else statusColor(status)),
-                )
-            }
-        }
-        val jam = p?.jamCode
-        if (jam != null) {
-            Spacer(Modifier.width(8.dp))
-            Pill("Join") { scope.launch { ListenTogether.join(context, jam)?.let { TopToaster.show(it) } } }
-        } else if (listening) {
-            Spacer(Modifier.width(8.dp))
-            // the cover plays the same song straight away; the rest of the row opens their page
-            val coverInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-            Box(
-                Modifier
-                    .pressBounce(coverInteraction, pressedScale = 0.88f)
-                    .size(46.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(SurfaceHi)
-                    .clickable(interactionSource = coverInteraction, indication = null) {
-                        haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-                        playAlong(playerConnection, friend)
-                    },
-                contentAlignment = Alignment.Center,
-            ) {
-                AsyncImage(model = p.songArtwork, contentDescription = "Play along", contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
-                Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.28f)))
-                Icon(painterResource(R.drawable.play), contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
-            }
-        }
-    }
 }
 
 /** three little bars bouncing like a level meter, only while they can be seen and never in smooth mode */
@@ -1292,244 +1122,6 @@ internal fun EqualizerBars(modifier: Modifier = Modifier, color: Color = StatusO
             val level = if (currentSmooth) 0.6f else 0.35f + 0.65f * (0.5f + 0.5f * sin(t * (7f + i * 2.3f) + i * 1.7f))
             val h = size.height * level
             drawRoundRect(color, topLeft = Offset(i * 2f * w, size.height - h), size = androidx.compose.ui.geometry.Size(w, h), cornerRadius = androidx.compose.ui.geometry.CornerRadius(w / 2f))
-        }
-    }
-}
-
-// ---- status picker ------------------------------------------------------------------------------------------------
-
-/** the status chooser: a dark card rising from the bottom, one big row per status with its glowing dot */
-@Composable
-private fun StatusPicker(current: SocialStatus, onDismiss: () -> Unit, onPick: (SocialStatus) -> Unit) {
-    val haptics = LocalHapticFeedback.current
-    val rise = remember { Animatable(0f) }
-    LaunchedEffect(Unit) { rise.animateTo(1f, spring(dampingRatio = 0.78f, stiffness = 420f)) }
-    androidx.compose.ui.window.Dialog(
-        onDismissRequest = onDismiss,
-        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
-    ) {
-        Box(
-            Modifier
-                .fillMaxSize()
-                .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null, onClick = onDismiss),
-            contentAlignment = Alignment.BottomCenter,
-        ) {
-            Column(
-                Modifier
-                    .padding(horizontal = 12.dp)
-                    .windowInsetsPadding(WindowInsets.navigationBars)
-                    .padding(bottom = 12.dp)
-                    .widthIn(max = 460.dp)
-                    .fillMaxWidth()
-                    .graphicsLayer {
-                        alpha = rise.value.coerceIn(0f, 1f)
-                        translationY = (1f - rise.value) * 120.dp.toPx()
-                    }
-                    .clip(RoundedCornerShape(30.dp))
-                    .background(Surface)
-                    .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) {}
-                    // a friend's sheet with their card on top can be taller than a small phone
-                    .verticalScroll(rememberScrollState())
-                    .padding(10.dp),
-            ) {
-                Box(Modifier.align(Alignment.CenterHorizontally).padding(top = 4.dp, bottom = 10.dp).size(36.dp, 4.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.2f)))
-                Text("SET STATUS", style = Mono, modifier = Modifier.padding(start = 14.dp, bottom = 8.dp))
-                SocialStatus.entries.forEach { option ->
-                    val picked = option == current
-                    val color = statusColor(option.wire)
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 2.dp)
-                            .clip(RoundedCornerShape(22.dp))
-                            .background(if (picked) SurfaceHi else Color.Transparent)
-                            .clickable {
-                                haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
-                                onPick(option)
-                            }
-                            .padding(horizontal = 14.dp, vertical = 14.dp),
-                    ) {
-                        // a soft halo behind the dot, the colour you'll show up as
-                        Box(Modifier.size(40.dp).clip(CircleShape).background(color.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
-                            Box(Modifier.size(14.dp).clip(CircleShape).background(color))
-                        }
-                        Spacer(Modifier.width(14.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(option.label(), style = Body.copy(fontWeight = FontWeight.SemiBold, fontSize = 16.sp))
-                            Text(option.hint(), style = Small)
-                        }
-                        if (picked) Icon(painterResource(R.drawable.check), contentDescription = "Current", tint = Color.White, modifier = Modifier.size(20.dp))
-                    }
-                }
-            }
-        }
-    }
-}
-
-// ---- this week's leaderboard --------------------------------------------------------------------------------------
-
-/** who listened the most this week, you and your friends, with arrows for who moved up or down since last week */
-@Composable
-fun WeekBoard(horizontalPadding: Dp = HomeContentInset - 12.dp, label: Boolean = true) {
-    val state by Social.state.collectAsState()
-    if (state !is SocialState.Ready) return
-    val context = LocalContext.current
-    val database = com.mochyy.mochymusic.LocalDatabase.current
-    val board by Social.board.collectAsState()
-    val friends by Social.friends.collectAsState()
-    LaunchedEffect(friends.size) {
-        Social.uploadWeeks(context, database)
-        Social.refreshBoard()
-    }
-    if (board.isEmpty()) return
-    val (photoPref) = rememberPreference(ProfilePicUriKey, "")
-    val photo: Any? = photoPref.takeIf { it.isNotBlank() }?.let { if (it.contains("://")) it else "file://$it" }
-    val mine = board.firstOrNull { it.isMe }
-
-    if (label) SectionLabel("This week", trailing = "MON – SUN")
-    Column(
-        Modifier
-            .padding(horizontal = horizontalPadding)
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
-            .background(Surface)
-            .padding(horizontal = 18.dp, vertical = 18.dp),
-    ) {
-        if (mine != null) {
-            Text(
-                "You listened for ${mine.minutes} minutes this week.",
-                style = Title.copy(fontSize = 22.sp, lineHeight = 26.sp),
-            )
-            // where you stand, and how far off the next spot up is
-            if (board.size > 1) {
-                val ahead = board.lastOrNull { it.rank < mine.rank }
-                val line = when {
-                    mine.rank == 1 -> "You're #1 of ${board.size}"
-                    ahead != null -> "#${mine.rank} of ${board.size} · ${(ahead.minutes - mine.minutes).coerceAtLeast(1)} min behind ${ahead.name.substringBefore(' ')}"
-                    else -> "#${mine.rank} of ${board.size}"
-                }
-                Spacer(Modifier.height(10.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(Brush.linearGradient(if (mine.rank == 1) listOf(FriendsFx.Gold, Color(0xFFFF9A3C)) else FriendsFx.Room))
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                ) {
-                    Text(line, style = Body.copy(fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = if (mine.rank == 1) Color.Black else Color.White))
-                }
-            }
-            Spacer(Modifier.height(16.dp))
-            Box(Modifier.fillMaxWidth().height(1.dp).background(SurfaceHi))
-            Spacer(Modifier.height(8.dp))
-        }
-        // the top three stand on a podium that rises in; everyone after is a row
-        val podium = board.size >= 2
-        if (podium) {
-            Podium(board.take(3), photo)
-            if (board.size > 3) {
-                Spacer(Modifier.height(10.dp))
-                Box(Modifier.fillMaxWidth().height(1.dp).background(SurfaceHi))
-                Spacer(Modifier.height(4.dp))
-            }
-        }
-        (if (podium) board.drop(3) else board).forEach { entry ->
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-                Column(Modifier.width(26.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    val moved = entry.lastRank?.let { it - entry.rank } ?: 0
-                    if (moved > 0) Text("▲", color = Color(0xFFB57BFF), fontSize = 11.sp)
-                    Text(entry.rank.toString(), style = Body.copy(fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace))
-                    if (moved < 0) Text("▼", color = StatusDnd, fontSize = 11.sp)
-                }
-                Spacer(Modifier.width(10.dp))
-                if (entry.isMe && photo != null) {
-                    AsyncImage(photo, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.size(44.dp).clip(CircleShape))
-                } else {
-                    Avatar(entry.name, null, 44.dp, userId = entry.userId)
-                }
-                Spacer(Modifier.width(12.dp))
-                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        if (entry.isMe) "You" else entry.name,
-                        style = Body.copy(fontWeight = if (entry.isMe) FontWeight.Bold else FontWeight.Medium, color = if (entry.isMe) Color.White else Color.White.copy(alpha = 0.75f)),
-                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
-                    )
-                    if (entry.owner) com.mochyy.mochymusic.ui.screens.profile.OwnerMark(16.dp, Modifier.padding(start = 5.dp))
-                }
-                Text(
-                    "${entry.minutes} min",
-                    style = Body.copy(fontWeight = FontWeight.SemiBold, color = if (entry.isMe) Color.White else Muted),
-                )
-            }
-        }
-    }
-}
-
-// ---- podium -----------------------------------------------------------------------------------------------------
-
-private val PodiumHeights = listOf(92.dp, 64.dp, 46.dp)
-private val PodiumGold = Brush.verticalGradient(listOf(Color(0xFFB57BFF), Color(0xFF7FD4FF).copy(alpha = 0.55f)))
-
-/** first in the middle and tallest, second on the left, third on the right; the pillars rise one after another */
-@Composable
-private fun Podium(top: List<com.mochyy.mochymusic.social.BoardEntry>, myPhoto: Any?) {
-    // left to right: 2nd, 1st, 3rd
-    val order = listOf(1, 0, 2).filter { it < top.size }
-    Row(
-        verticalAlignment = Alignment.Bottom,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-    ) {
-        order.forEach { place ->
-            val entry = top[place]
-            val rise = remember(entry.userId) { Animatable(0f) }
-            LaunchedEffect(entry.userId) {
-                kotlinx.coroutines.delay(140L * (2 - place))
-                rise.animateTo(1f, spring(dampingRatio = 0.62f, stiffness = 260f))
-            }
-            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
-                val size = if (place == 0) 64.dp else 50.dp
-                Box(contentAlignment = Alignment.TopCenter) {
-                    if (entry.isMe && myPhoto != null) {
-                        AsyncImage(myPhoto, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.padding(top = 10.dp).size(size).clip(CircleShape))
-                    } else {
-                        Box(Modifier.padding(top = 10.dp)) { Avatar(entry.name, null, size, userId = entry.userId) }
-                    }
-                    if (place == 0) com.mochyy.mochymusic.ui.component.ReGlyph(androidx.compose.material.icons.Icons.Rounded.WorkspacePremium, Modifier.graphicsLayer { translationY = -6.dp.toPx() * (1f - rise.value) }, size = 22.dp, colors = com.mochyy.mochymusic.ui.component.GoldColors, motion = com.mochyy.mochymusic.ui.component.GlyphMotion.Bob)
-                }
-                Spacer(Modifier.height(6.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        if (entry.isMe) "You" else entry.name,
-                        style = Body.copy(fontWeight = FontWeight.Bold, fontSize = 13.sp),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                    if (entry.owner) com.mochyy.mochymusic.ui.screens.profile.OwnerMark(13.dp, Modifier.padding(start = 3.dp))
-                }
-                Text("${entry.minutes} min", style = Small.copy(fontSize = 12.sp))
-                Spacer(Modifier.height(8.dp))
-                Box(
-                    contentAlignment = Alignment.TopCenter,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(PodiumHeights[place])
-                        .graphicsLayer {
-                            transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)
-                            scaleY = rise.value
-                        }
-                        .clip(RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp))
-                        .then(if (place == 0) Modifier.background(PodiumGold) else Modifier.background(SurfaceHi)),
-                ) {
-                    Text(
-                        "${entry.rank}",
-                        style = Body.copy(fontWeight = FontWeight.Black, fontFamily = FontFamily.Monospace, fontSize = 20.sp, color = if (place == 0) Color.Black.copy(alpha = 0.7f) else Color.White.copy(alpha = 0.6f)),
-                        modifier = Modifier.padding(top = 8.dp),
-                    )
-                }
-            }
         }
     }
 }
@@ -1797,7 +1389,7 @@ private fun FriendSheet(friendId: String, onBlend: () -> Unit, onDismiss: () -> 
 
 /** a big emoji that squishes when pressed and throws a few copies of itself up when it's sent */
 @Composable
-private fun ReactionButton(emoji: String, enabled: Boolean, onSend: () -> Boolean) {
+internal fun ReactionButton(emoji: String, enabled: Boolean, size: Dp = 50.dp, onSend: () -> Boolean) {
     val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val scope = rememberCoroutineScope()
     // each send adds a little burst that floats up and fades, then removes itself
@@ -1809,14 +1401,14 @@ private fun ReactionButton(emoji: String, enabled: Boolean, onSend: () -> Boolea
         Box(
             Modifier
                 .pressBounce(interaction, pressedScale = 0.82f)
-                .size(50.dp)
+                .size(size)
                 .clip(CircleShape)
                 .background(SurfaceHi)
                 .clickable(interactionSource = interaction, indication = null, enabled = enabled) {
                     if (onSend()) bursts.add(System.nanoTime())
                 },
             contentAlignment = Alignment.Center,
-        ) { Text(emoji, fontSize = 24.sp) }
+        ) { Text(emoji, fontSize = (size.value * 0.48f).sp) }
     }
 }
 
@@ -1843,5 +1435,17 @@ private fun EmojiBurst(emoji: String, onDone: () -> Unit) {
                 scaleY = pop
             },
         )
+    }
+}
+
+/** a reaction a friend sends you while you're on this page floats up over it */
+@Composable
+private fun androidx.compose.foundation.layout.BoxScope.ReactionsRain() {
+    val falling = remember { androidx.compose.runtime.mutableStateListOf<Pair<Long, String>>() }
+    LaunchedEffect(Unit) { Reactions.incoming.collect { if (falling.size < 6) falling.add(System.nanoTime() to it.emoji) } }
+    falling.forEach { drop ->
+        key(drop.first) {
+            Box(Modifier.align(Alignment.Center).graphicsLayer { scaleX = 2.6f; scaleY = 2.6f }) { EmojiBurst(drop.second) { falling.remove(drop) } }
+        }
     }
 }

@@ -1654,10 +1654,10 @@ internal fun GamesSection(onOpen: () -> Unit) {
     val spin = rememberSettlingSpin(Unit, turns = 2f, millis = 6_000)
     val haptics = LocalHapticFeedback.current
     val interaction = remember { MutableInteractionSource() }
-    SectionLabel("Games")
+    SectionLabel("Play a game")
     Box(
         Modifier
-            .padding(horizontal = HomeContentInset - 12.dp)
+            .padding(horizontal = FriendsEdge)
             .pressBounce(interaction, pressedScale = 0.97f)
             .fillMaxWidth()
             .height(184.dp)
@@ -1679,8 +1679,6 @@ internal fun GamesSection(onOpen: () -> Unit) {
         // the record peeks in from the right edge
         Vinyl(listOf(Color(0xFF7B5CFF), Color(0xFF00B8FF)), spin, Modifier.align(Alignment.CenterEnd).offset(x = 54.dp).size(200.dp))
         Column(Modifier.align(Alignment.TopStart).padding(18.dp).width(200.dp)) {
-            Text("NEW · 2.0", style = GMono.copy(color = Color.White.copy(alpha = 0.85f), fontSize = 10.sp, fontWeight = FontWeight.Bold))
-            Spacer(Modifier.height(6.dp))
             Text("Guess the Song", style = GTitle.copy(fontSize = 26.sp, fontWeight = FontWeight.Black))
             Text("Speed points, streaks and clues. Solo or with friends.", style = GSmall.copy(color = Color.White.copy(alpha = 0.88f)), maxLines = 2)
         }

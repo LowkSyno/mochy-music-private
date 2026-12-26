@@ -400,10 +400,11 @@ object Social {
         refreshFriends()
     }
 
-    suspend fun refreshFriends() {
-        val c = client ?: return
-        val me = myId() ?: return
-        runCatching {
+    /** loads your friends, their status and requests; false when it couldn't */
+    suspend fun refreshFriends(): Boolean {
+        val c = client ?: return false
+        val me = myId() ?: return false
+        return runCatching {
             val links = c.from("friendships").select().decodeList<Friendship>()
             val otherIds = links.map { if (it.requester == me) it.addressee else it.requester }.distinct()
             val profiles = if (otherIds.isEmpty()) emptyList() else
@@ -437,7 +438,7 @@ object Social {
             fetchCards(accepted.map { it.id })
             fetchShowcases(accepted.map { it.id })
             _requests.value = newRequests
-        }.onFailure { Timber.w(it, "Couldn't load friends") }
+        }.onFailure { Timber.w(it, "Couldn't load friends") }.isSuccess
     }
 
     // listening first, then online, then everyone else, each by name

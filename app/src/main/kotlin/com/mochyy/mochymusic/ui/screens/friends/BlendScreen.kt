@@ -96,8 +96,6 @@ private const val MaxBlendFriends = 5
 
 private val GroupBrush = Brush.linearGradient(listOf(Color(0xFF7B4DFF), Color(0xFF2F8CFF), Color(0xFF14C2A3)))
 
-private fun Friend.firstName(): String = profile.displayName.ifBlank { profile.username }.substringBefore(' ')
-
 /** "Alex", "Alex + Sam", and past two friends "4 friends" */
 private fun blendTitle(friends: List<Friend>): String = when {
     friends.size <= 2 -> friends.joinToString(" + ") { it.firstName() }
@@ -208,9 +206,9 @@ internal fun BlendsSection(friends: List<Friend>, onOpen: (List<String>) -> Unit
     }
 
     val me = Social.myId()
-    SectionLabel("Blends", trailing = "NEW MIX DAILY")
+    SectionLabel("Blends", trailing = "New mix daily")
     LazyRow(
-        contentPadding = PaddingValues(horizontal = HomeContentInset - 12.dp),
+        contentPadding = PaddingValues(horizontal = FriendsEdge),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item(key = "group") {
