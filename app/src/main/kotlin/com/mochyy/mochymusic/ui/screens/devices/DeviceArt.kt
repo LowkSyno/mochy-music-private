@@ -161,12 +161,13 @@ private class ScreenPen(font: android.graphics.Typeface?) {
                 text(c, song.title, from, high * 0.5f, wide - from - high * 0.1f, high * 0.115f, 0xFF, alpha)
                 text(c, song.artist, from, high * 0.62f, wide - from - high * 0.1f, high * 0.08f, 0xA6, alpha)
             } else {
-                val side = wide * 0.8f
+                // the cover and its two lines sit in the middle together, small enough that a wide tablet fits them too
+                val side = minOf(wide * 0.8f, high * 0.54f)
                 val left = (wide - side) / 2
-                val top = high * 0.2f
+                val top = (high - side * 1.42f) / 2
                 picture(c, song.cover, left, top, side, side, 14f, alpha)
-                text(c, song.title, left, top + side + wide * 0.2f, side, wide * 0.13f, 0xFF, alpha)
-                text(c, song.artist, left, top + side + wide * 0.35f, side, wide * 0.1f, 0xA6, alpha)
+                text(c, song.title, left, top + side * 1.23f, side, side * 0.15f, 0xFF, alpha)
+                text(c, song.artist, left, top + side * 1.4f, side, side * 0.115f, 0xA6, alpha)
             }
             // the glass catching the light over it all
             paint.shader = LinearGradient(0f, 0f, wide * 0.7f, high * 0.8f, intArrayOf(0x3DFFFFFF, 0x0DFFFFFF, 0), floatArrayOf(0f, 0.45f, 0.46f), Shader.TileMode.CLAMP)
