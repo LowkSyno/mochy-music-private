@@ -42,6 +42,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.media3.common.MediaItem
@@ -207,25 +208,6 @@ private fun StatTile(value: String, label: String, modifier: Modifier = Modifier
     }
 }
 
-/** a row of artist names in pills */
-@Composable
-internal fun ArtistChips(artists: List<String>, modifier: Modifier = Modifier) {
-    val brush = remember { Brush.linearGradient(listOf(Color(0xFF7B4DFF), Color(0xFF2F8CFF), Color(0xFF14C2A3))) }
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        modifier = modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp),
-    ) {
-        artists.forEach { artist ->
-            Text(
-                artist,
-                style = GlowSmall.copy(color = Color.White, fontWeight = FontWeight.SemiBold),
-                maxLines = 1,
-                modifier = Modifier.clip(CircleShape).background(brush).padding(horizontal = 12.dp, vertical = 6.dp),
-            )
-        }
-    }
-}
-
 /** their most played songs, numbered; tapping one plays their list from there */
 @Composable
 internal fun OnRepeat(songs: List<TasteSong>, onPlay: (Int) -> Unit) {
@@ -267,10 +249,10 @@ internal fun OnRepeat(songs: List<TasteSong>, onPlay: (Int) -> Unit) {
 
 /** covers of the songs they sent you, newest first */
 @Composable
-internal fun SentToYou(songs: List<SentSong>, onPlay: (SentSong) -> Unit) {
+internal fun SentToYou(songs: List<SentSong>, modifier: Modifier = Modifier, edge: Dp = 0.dp, onPlay: (SentSong) -> Unit) {
     Row(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
-        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp),
+        modifier = modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = edge),
     ) {
         songs.take(12).forEach { song ->
             Column(Modifier.width(96.dp).clickable { onPlay(song) }) {
@@ -283,32 +265,5 @@ internal fun SentToYou(songs: List<SentSong>, onPlay: (SentSong) -> Unit) {
                 if (song.artist.isNotBlank()) Text(song.artist, style = GlowSmall.copy(fontSize = 11.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-    }
-}
-
-/** what you're playing, with a button that sends it to them */
-@Composable
-internal fun SendSongRow(song: MediaMetadata, onSend: () -> Unit) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
-            .background(GlowSurfaceHi)
-            .padding(10.dp),
-    ) {
-        AsyncImage(
-            model = song.thumbnailUrl,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFF1C1C1E)),
-        )
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(song.title, style = GlowBody.copy(fontWeight = FontWeight.SemiBold, fontSize = 14.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text("You're playing this", style = GlowSmall.copy(fontSize = 12.sp), maxLines = 1)
-        }
-        Spacer(Modifier.width(8.dp))
-        Pill("Send", primary = true, icon = R.drawable.send_chat, onClick = onSend)
     }
 }

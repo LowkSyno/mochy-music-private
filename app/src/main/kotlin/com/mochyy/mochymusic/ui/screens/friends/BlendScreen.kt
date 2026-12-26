@@ -110,7 +110,7 @@ private fun blendBrush(key: String): Brush {
 }
 
 @Composable
-private fun rememberMyPhoto(): Any? {
+internal fun rememberMyPhoto(): Any? {
     val (photoPref) = rememberPreference(ProfilePicUriKey, "")
     return photoPref.takeIf { it.isNotBlank() }?.let { if (it.contains("://")) it else "file://$it" }
 }

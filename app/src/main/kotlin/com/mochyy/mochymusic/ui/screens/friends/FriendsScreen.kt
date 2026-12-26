@@ -377,10 +377,20 @@ fun FriendsScreen(navController: NavController, onClose: (() -> Unit)? = null) {
             )
         }
         com.mochyy.mochymusic.ui.screens.HomeRefreshMark(pullState, pull, Modifier.align(Alignment.TopCenter))
+        // someone's profile opens over the whole tab; the bars and toasts stay on top of it
+        val smooth = rememberSmooth()
+        androidx.compose.animation.AnimatedContent(
+            targetState = openFriend,
+            transitionSpec = {
+                if (smooth) fadeIn(tween(160)) togetherWith fadeOut(tween(160))
+                else (androidx.compose.animation.slideInVertically(tween(380, easing = androidx.compose.animation.core.FastOutSlowInEasing)) { it / 7 } + fadeIn(tween(240))) togetherWith
+                    (androidx.compose.animation.slideOutVertically(tween(260)) { it / 9 } + fadeOut(tween(200)))
+            },
+            label = "friendProfile",
+        ) { id ->
+            if (id != null) FriendProfilePage(id, onBlend = { blendWith = listOf(id) }, onClose = { openFriend = null }) else Spacer(Modifier.fillMaxSize())
+        }
         ReactionsRain()
-    }
-    openFriend?.let { id ->
-        FriendSheet(id, onBlend = { openFriend = null; blendWith = listOf(id) }) { openFriend = null }
     }
     if (adding) AddFriendSheet(onDismiss = { adding = false })
     if (pickingBlend) BlendPicker(friends, onDismiss = { pickingBlend = false }) { picked ->
@@ -519,7 +529,7 @@ internal fun PillField(
 }
 
 @Composable
-private fun StatusDot(wire: String, size: Dp, ring: Color = Color.Black) {
+internal fun StatusDot(wire: String, size: Dp, ring: Color = Color.Black) {
     Box(
         Modifier
             .size(size)
@@ -1126,266 +1136,7 @@ internal fun EqualizerBars(modifier: Modifier = Modifier, color: Color = StatusO
     }
 }
 
-// ---- a friend's page ---------------------------------------------------------------------------------------------
-
-/**
- * tapping a friend: their card glowing in the colours of what they play, what's on now, how alike you are, what they
- * have on repeat, songs they sent you, reactions and a song to send back, and remove at the bottom
- */
-@Composable
-private fun FriendSheet(friendId: String, onBlend: () -> Unit, onDismiss: () -> Unit) {
-    val context = LocalContext.current
-    val database = com.mochyy.mochymusic.LocalDatabase.current
-    val scope = rememberCoroutineScope()
-    val haptics = LocalHapticFeedback.current
-    val playerConnection = LocalPlayerConnection.current
-    val friends by Social.friends.collectAsState()
-    val board by Social.board.collectAsState()
-    // follows the live list, so their song changes here while the sheet is open
-    val friend = friends.firstOrNull { it.profile.id == friendId }
-    if (friend == null) {
-        LaunchedEffect(Unit) { onDismiss() }
-        return
-    }
-    val status = friend.shownStatus
-    val p = friend.presence?.takeIf { status != "offline" }
-    val name = friend.profile.displayName.ifBlank { friend.profile.username }
-    val first = name.substringBefore(' ')
-    val week = board.firstOrNull { it.userId == friendId }
-    var confirmRemove by remember { mutableStateOf(false) }
-    val pictures by Social.avatars.collectAsState()
-    val cards by Social.cards.collectAsState()
-    val showcases by Social.showcases.collectAsState()
-    val muted by remember(context) { Pings.mutedFriends(context) }.collectAsState(initial = emptySet())
-    val inbox by remember(context) { Pings.inbox(context) }.collectAsState(initial = emptyList())
-    val fromThem = inbox.filter { it.from == friendId }
-    val myNow = playerConnection?.mediaMetadata?.collectAsState()?.value
-
-    // their most played and yours, for the match, the artists you share and their on repeat
-    var theirs by remember { mutableStateOf<List<com.mochyy.mochymusic.social.TasteSong>?>(null) }
-    var mine by remember { mutableStateOf<List<com.mochyy.mochymusic.social.TasteSong>>(emptyList()) }
-    LaunchedEffect(friendId) {
-        mine = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            runCatching { Social.localTaste(database) }.getOrDefault(emptyList())
-        }
-        theirs = Social.tasteOf(friendId).getOrNull().orEmpty()
-    }
-    val match = theirs?.takeIf { it.isNotEmpty() && mine.isNotEmpty() }?.let { com.mochyy.mochymusic.social.tasteMatch(mine, it) }
-    val shared = remember(mine, theirs) {
-        val t = theirs
-        if (t.isNullOrEmpty() || mine.isEmpty()) emptyList() else com.mochyy.mochymusic.social.sharedArtists(
-            listOf(com.mochyy.mochymusic.social.BlendMember("me", "You", mine), com.mochyy.mochymusic.social.BlendMember(friendId, first, t)),
-        )
-    }
-
-    RisingSheet(onDismiss) {
-        val listening = p?.songTitle != null
-        val heroColors = if (listening) FriendsFx.Live.take(3) else when (status) {
-            "online" -> FriendsFx.Blend
-            "idle" -> FriendsFx.Guess
-            else -> FriendsFx.Room
-        }
-        // their card floats in over a glow, in the finish they picked; plain graphite until their app has sent one
-        val showcase = showcases[friend.profile.id]
-        var cardFlipped by remember(friendId) { mutableStateOf(false) }
-        ProfileHero(heroColors, p?.songArtwork?.takeIf { listening }, key = friendId) {
-            LeaningIdCard(
-                name = name,
-                photo = pictures[friend.profile.id],
-                number = friend.profile.friendCode,
-                caption = "@${friend.profile.username}",
-                owner = friend.profile.badge == "owner",
-                flipped = cardFlipped,
-                onClick = { cardFlipped = !cardFlipped },
-                inset = 0.dp,
-                back = { com.mochyy.mochymusic.ui.screens.profile.ShowcaseCardBack(showcase, first) },
-                look = com.mochyy.mochymusic.ui.screens.profile.cardLookOf(cards[friend.profile.id])
-                    ?: com.mochyy.mochymusic.ui.screens.profile.CardLook(
-                        com.mochyy.mochymusic.ui.screens.profile.CardFinish.GRAPHITE,
-                        com.mochyy.mochymusic.ui.screens.profile.CustomFinish.Default,
-                    ),
-            )
-        }
-        com.mochyy.mochymusic.ui.screens.profile.AnthemPlayer(showcase, key = friendId)
-        Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.weight(1f)) {
-                ProfileName(
-                    name = name,
-                    handle = friend.profile.username,
-                    statusText = when {
-                        listening -> "Listening"
-                        status == "online" -> "Online"
-                        status == "idle" -> "Idle"
-                        status == "dnd" -> "Do not disturb"
-                        else -> friend.lastSeen() ?: "Offline"
-                    },
-                    statusColor = if (status == "offline") Faint else statusColor(status),
-                    colors = heroColors,
-                    nameStyle = com.mochyy.mochymusic.social.NameStyle.of(showcase?.nameStyle),
-                )
-                showcase?.pinned?.firstOrNull()?.let { com.mochyy.mochymusic.social.Achievements.byId(it) }?.let {
-                    com.mochyy.mochymusic.ui.screens.profile.TitleChip(it, Modifier.padding(start = 8.dp, top = 6.dp))
-                }
-                showcase?.bio?.let { Text(it, style = Small.copy(color = Color.White.copy(alpha = 0.75f)), modifier = Modifier.padding(start = 8.dp, top = 6.dp)) }
-                if (friend.profile.badge == "owner") com.mochyy.mochymusic.ui.screens.profile.OwnerTag(Modifier.padding(top = 6.dp))
-            }
-            // pings from just this friend on or off
-            val isMuted = friendId in muted
-            Box(
-                Modifier
-                    .padding(end = 4.dp, bottom = 2.dp)
-                    .size(42.dp)
-                    .clip(CircleShape)
-                    .background(if (isMuted) SurfaceHi else Color.White.copy(alpha = 0.14f))
-                    .clickable {
-                        haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                        scope.launch { com.mochyy.mochymusic.social.Pings.setMuted(context, friendId, !isMuted) }
-                        TopToaster.show(
-                            if (isMuted) "You'll get a ping when $first starts listening" else "Muted pings from $first",
-                            iconRes = R.drawable.notification,
-                        )
-                    },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    painterResource(R.drawable.notification),
-                    contentDescription = if (isMuted) "Pings muted" else "Pings on",
-                    tint = if (isMuted) Faint else Color.White,
-                    modifier = Modifier.size(19.dp),
-                )
-            }
-        }
-
-        if (listening) {
-            Spacer(Modifier.height(14.dp))
-            val jam = p?.jamCode
-            ProfileLiveCard(
-                title = p?.songTitle.orEmpty(),
-                artist = p?.songArtist,
-                artwork = p?.songArtwork,
-                canJoin = jam != null,
-                onPlayAlong = {
-                    playAlong(playerConnection, friend)
-                    onDismiss()
-                },
-                onJoin = {
-                    if (jam != null) scope.launch { ListenTogether.join(context, jam)?.let { TopToaster.show(it) } }
-                    onDismiss()
-                },
-            )
-        }
-
-        Spacer(Modifier.height(12.dp))
-        ProfileMatch(match = match, week = week, sinceText = friendsSince(friend.since), sharedCount = shared.size, key = friendId)
-
-        Spacer(Modifier.height(12.dp))
-        BlendTile(name, onBlend)
-
-        if (showcase != null) {
-            com.mochyy.mochymusic.ui.screens.profile.ShowcaseSections(
-                showcase = showcase,
-                owner = first,
-                onPlay = { songs, index ->
-                    playTaste(playerConnection, "$first's favorites", songs.map { com.mochyy.mochymusic.social.TasteSong(it.id, it.title, it.artist, it.art) }, index)
-                    onDismiss()
-                },
-            )
-        }
-
-        if (shared.isNotEmpty()) {
-            Text("YOU BOTH LOVE", style = Mono, modifier = Modifier.padding(start = 14.dp, top = 18.dp, bottom = 8.dp))
-            ArtistChips(shared)
-        }
-
-        val repeat = theirs.orEmpty()
-        if (repeat.isNotEmpty()) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 18.dp, bottom = 8.dp)) {
-                Text("${first.uppercase()} HAS ON REPEAT", style = Mono, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(
-                    "Play all",
-                    style = Small.copy(color = Color.White, fontWeight = FontWeight.SemiBold),
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .clickable {
-                            playTaste(playerConnection, "$first's on repeat", repeat)
-                            TopToaster.show("Playing $first's on repeat", iconRes = R.drawable.play)
-                            onDismiss()
-                        }
-                        .padding(horizontal = 10.dp, vertical = 4.dp),
-                )
-            }
-            OnRepeat(repeat) { index ->
-                playTaste(playerConnection, "$first's on repeat", repeat, index)
-                onDismiss()
-            }
-        }
-
-        if (fromThem.isNotEmpty()) {
-            Text("$first SENT YOU".uppercase(), style = Mono, modifier = Modifier.padding(start = 14.dp, top = 18.dp, bottom = 8.dp))
-            SentToYou(fromThem) { song ->
-                playSent(playerConnection, song)
-                onDismiss()
-            }
-        }
-
-        Text("SEND $first SOMETHING".uppercase(), style = Mono, modifier = Modifier.padding(start = 14.dp, top = 18.dp, bottom = 8.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        val canReact = status != "offline"
-        Row(
-            horizontalArrangement = Arrangement.SpaceBetween,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp).graphicsLayer { alpha = if (canReact) 1f else 0.4f },
-        ) {
-            Reactions.Emoji.forEach { emoji ->
-                ReactionButton(emoji, enabled = canReact) {
-                    val sent = Reactions.send(friend, emoji)
-                    haptics.performHapticFeedback(if (sent) HapticFeedbackType.Confirm else HapticFeedbackType.Reject)
-                    sent
-                }
-            }
-        }
-        if (myNow != null && com.mochyy.mochymusic.social.Pings.canSend(myNow.id)) {
-            Spacer(Modifier.height(10.dp))
-            Box(Modifier.graphicsLayer { alpha = if (canReact) 1f else 0.4f }) {
-                SendSongRow(myNow) {
-                    if (!canReact) return@SendSongRow
-                    val song = com.mochyy.mochymusic.social.TasteSong(
-                        myNow.id,
-                        myNow.title,
-                        myNow.artists.joinToString(", ") { it.name },
-                        myNow.thumbnailUrl,
-                    )
-                    val sent = com.mochyy.mochymusic.social.Pings.send(friend, song)
-                    haptics.performHapticFeedback(if (sent) HapticFeedbackType.Confirm else HapticFeedbackType.Reject)
-                    if (sent) TopToaster.show("Sent ${myNow.title} to $first", thumbnail = myNow.thumbnailUrl, iconRes = R.drawable.send_chat)
-                }
-            }
-        }
-        if (!canReact) {
-            Text("Reactions and songs reach $first while their app is open", style = Small.copy(color = Faint, fontSize = 12.sp), modifier = Modifier.padding(start = 14.dp, top = 6.dp))
-        }
-
-        // removing takes two taps, so a slip of the thumb doesn't lose a friend
-        Text(
-            if (confirmRemove) "Tap again to remove $name" else "Remove friend",
-            style = Body.copy(color = StatusDnd, fontWeight = FontWeight.SemiBold, fontSize = 14.sp),
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            modifier = Modifier
-                .padding(top = 14.dp)
-                .fillMaxWidth()
-                .clip(CircleShape)
-                .clickable {
-                    if (!confirmRemove) {
-                        haptics.performHapticFeedback(HapticFeedbackType.Reject)
-                        confirmRemove = true
-                    } else {
-                        scope.launch { Social.remove(friendId) }
-                        TopToaster.show("Removed $name", iconRes = R.drawable.group)
-                        onDismiss()
-                    }
-                }
-                .padding(vertical = 12.dp),
-        )
-    }
-}
+// ---- reactions ----------------------------------------------------------------------------------------------------
 
 /** a big emoji that squishes when pressed and throws a few copies of itself up when it's sent */
 @Composable

@@ -55,6 +55,8 @@ data class Showcase(
     val badges: List<String> = emptyList(),
     val pinned: List<String> = emptyList(),
     val bio: String? = null,
+    /** the profile banner, see [Banners.wireFor]; filled in when it's sent, never in the editor */
+    val banner: String? = null,
 ) {
     fun encode(): String = json.encodeToString(serializer(), cleaned())
 
@@ -68,11 +70,16 @@ data class Showcase(
         badges = badges.filter { id -> Achievements.all.any { it.id == id } }.distinct(),
         pinned = pinned.take(3),
         bio = bio?.trim()?.take(120)?.takeIf { it.isNotEmpty() },
+        banner = Banners.clean(banner),
     )
 
     companion object {
         const val MAX_FAVORITES = 10
         private val json = Json { ignoreUnknownKeys = true; encodeDefaults = false }
+
+        /** what goes to friends: the showcase from the editor ([wire], maybe blank) with the banner they can open */
+        fun toSend(wire: String, banner: String?): String =
+            (wire.takeIf { it.isNotBlank() }?.let { decode(it) } ?: Showcase()).copy(banner = banner?.takeIf { it.isNotBlank() }).encode()
         fun decode(text: String?): Showcase? =
             text?.takeIf { it.isNotBlank() }?.let { runCatching { json.decodeFromString(serializer(), it) }.getOrNull() }
     }
@@ -160,9 +167,12 @@ fun StyledName(
     fontSize: TextUnit = 30.sp,
     modifier: Modifier = Modifier,
     fallback: List<Color> = style.colors,
+    /** the type to write it in, when it sits in a list with other names */
+    type: TextStyle = TextStyle(fontSize = fontSize, fontWeight = FontWeight.Black, letterSpacing = (-0.8).sp),
 ) {
     val colors = if (style == NameStyle.CLASSIC) fallback else style.colors
-    val shift by if (style.speedMs > 0) {
+    val smooth by com.mochyy.mochymusic.utils.rememberPreference(com.mochyy.mochymusic.constants.SmoothModeKey, false)
+    val shift by if (style.speedMs > 0 && !smooth) {
         rememberInfiniteTransition(label = "name").animateFloat(
             initialValue = 0f,
             targetValue = 1f,
@@ -172,7 +182,8 @@ fun StyledName(
     } else {
         androidx.compose.runtime.remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
     }
-    val width = 600f
+    // as wide as a few letters, so a small name in a list shows the colours moving too
+    val width = with(androidx.compose.ui.platform.LocalDensity.current) { type.fontSize.toPx() } * 7f
     val x = shift * width * 2
     val brush = Brush.linearGradient(
         colors = colors + colors.first(),
@@ -182,7 +193,7 @@ fun StyledName(
     )
     Text(
         text,
-        style = TextStyle(brush = brush, fontSize = fontSize, fontWeight = FontWeight.Black, letterSpacing = (-0.8).sp),
+        style = type.copy(brush = brush),
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         modifier = modifier,

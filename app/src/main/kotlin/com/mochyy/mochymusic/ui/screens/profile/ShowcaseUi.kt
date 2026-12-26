@@ -502,31 +502,6 @@ private fun Chip(text: String, on: Boolean, onClick: () -> Unit) {
 
 // ---- the friend profile --------------------------------------------------------------------------------------------
 
-/** favorites and trophies on a friend's profile */
-@Composable
-internal fun ShowcaseSections(showcase: Showcase, owner: String, onPlay: (List<ShowcaseSong>, Int) -> Unit) {
-    val songs = showcase.favorites
-    if (songs.isNotEmpty()) {
-        Row(Modifier.fillMaxWidth().padding(start = 10.dp, top = 24.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("$owner's favorites", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Black, letterSpacing = (-0.5).sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(if (songs.size == 1) "The one song" else "${songs.size} songs, in order", color = Muted, fontSize = 13.sp)
-            }
-            Spacer(Modifier.width(10.dp))
-            Chip("Play all", true) { onPlay(songs, 0) }
-        }
-        FavoritesWall(songs) { onPlay(songs, it) }
-    }
-    val earned = showcase.badges.filter { Achievements.byId(it) != null }.toSet()
-    if (earned.isNotEmpty()) {
-        Column(Modifier.padding(start = 10.dp, top = 24.dp, bottom = 12.dp)) {
-            Text("$owner's trophies", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Black, letterSpacing = (-0.5).sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text("${earned.size} of ${Achievements.all.size} earned", color = Muted, fontSize = 13.sp)
-        }
-        TrophyCase(earned, stats = null, start = showcase.pinned.firstOrNull())
-    }
-}
-
 /** the back of a friend's id card: their top badges and bio */
 @Composable
 internal fun ShowcaseCardBack(showcase: Showcase?, first: String) {
@@ -578,6 +553,15 @@ private fun AnthemClip(song: ShowcaseSong, startS: Int, lengthS: Int, key: Strin
         val wasPlaying = playing && player?.isPlaying == true
         if (playing) player?.pause()
         onDispose { if (wasPlaying) player.play() }
+    }
+    // a song started from this page (or the bar) wins over the clip
+    LaunchedEffect(playerConnection, key, playing) {
+        if (!playing) return@LaunchedEffect
+        val music = playerConnection?.isPlaying ?: return@LaunchedEffect
+        // the pause above takes a moment to come through
+        music.first { !it }
+        music.first { it }
+        playing = false
     }
     LaunchedEffect(key, playing) {
         progress.floatValue = 0f

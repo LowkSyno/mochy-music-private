@@ -33,6 +33,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -83,6 +84,15 @@ private val StageInset = FriendsEdge
 internal fun Friend.name(): String = profile.displayName.ifBlank { profile.username }
 internal fun Friend.firstName(): String = name().substringBefore(' ')
 internal fun Friend.isListening(): Boolean = shownStatus != "offline" && presence?.songTitle != null
+
+/** a friend's name in the moving colours they picked, or plain in [type]'s own colour */
+@Composable
+internal fun FriendName(friend: Friend, type: androidx.compose.ui.text.TextStyle, modifier: Modifier = Modifier, text: String = friend.name()) {
+    val showcases by Social.showcases.collectAsState()
+    val look = com.mochyy.mochymusic.social.NameStyle.of(showcases[friend.profile.id]?.nameStyle)
+    if (look == com.mochyy.mochymusic.social.NameStyle.CLASSIC) Text(text, style = type, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = modifier)
+    else com.mochyy.mochymusic.social.StyledName(text, look, modifier = modifier, type = type)
+}
 
 /** the colour someone's letter picture gets, for glows that belong to them */
 internal fun friendColor(name: String): Color = Color.hsv((((name.lowercase().hashCode() % 360) + 360) % 360).toFloat(), 0.6f, 0.9f)
@@ -204,7 +214,7 @@ private fun StageWords(friend: Friend, reacting: Boolean, onReacting: (Boolean) 
             Spacer(Modifier.width(10.dp))
             Column {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(friend.name(), style = HomeLabelStyle.copy(fontSize = 17.sp), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    FriendName(friend, HomeLabelStyle.copy(fontSize = 17.sp, color = Color.White), Modifier.weight(1f, fill = false))
                     if (friend.profile.badge == "owner") com.mochyy.mochymusic.ui.screens.profile.OwnerMark(16.dp, Modifier.padding(start = 5.dp))
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {

@@ -171,64 +171,6 @@ internal fun TrophyCase(earned: Set<String>, stats: ProfileStats?, start: String
     }
 }
 
-// ---- the wall of favorites -----------------------------------------------------------------------------------------
-
-/** the top three as a wall of covers, number one the biggest, and the rest in a row under it */
-@Composable
-internal fun FavoritesWall(songs: List<ShowcaseSong>, onOpen: (Int) -> Unit) {
-    if (songs.isEmpty()) return
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        when (songs.size) {
-            1 -> Cover(songs[0], 1, Modifier.fillMaxWidth().aspectRatio(1.7f), big = true) { onOpen(0) }
-            2 -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                repeat(2) { i -> Cover(songs[i], i + 1, Modifier.weight(1f).aspectRatio(0.86f), big = true) { onOpen(i) } }
-            }
-            else -> Row(Modifier.fillMaxWidth().aspectRatio(1.52f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Cover(songs[0], 1, Modifier.weight(2f).fillMaxHeight(), big = true) { onOpen(0) }
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Cover(songs[1], 2, Modifier.weight(1f).fillMaxWidth()) { onOpen(1) }
-                    Cover(songs[2], 3, Modifier.weight(1f).fillMaxWidth()) { onOpen(2) }
-                }
-            }
-        }
-        if (songs.size > 3) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (i in 3 until songs.size) Cover(songs[i], i + 1, Modifier.size(108.dp)) { onOpen(i) }
-        }
-    }
-}
-
-@Composable
-private fun Cover(song: ShowcaseSong, rank: Int, modifier: Modifier, big: Boolean = false, onClick: () -> Unit) {
-    val press = remember { MutableInteractionSource() }
-    val shape = RoundedCornerShape(if (big) 24.dp else 18.dp)
-    Box(
-        modifier
-            .pressBounce(press, pressedScale = 0.96f)
-            .clip(shape)
-            .background(Panel)
-            .clickable(interactionSource = press, indication = RemoteFocus, onClickLabel = "Play ${song.title}", onClick = onClick),
-    ) {
-        AsyncImage(model = song.art, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.15f), 0.4f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.82f))))
-        Column(Modifier.align(Alignment.BottomStart).padding(if (big) 14.dp else 9.dp)) {
-            Text(
-                "$rank",
-                color = Color.White,
-                fontSize = if (big) 58.sp else 24.sp,
-                lineHeight = if (big) 58.sp else 24.sp,
-                fontWeight = FontWeight.Black,
-                letterSpacing = (-2).sp,
-            )
-            Text(song.title, color = Color.White, fontSize = if (big) 17.sp else 12.sp, lineHeight = if (big) 20.sp else 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (big && song.artist.isNotBlank()) Text(song.artist, color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        if (big) Box(
-            Modifier.align(Alignment.TopEnd).padding(12.dp).size(38.dp).clip(CircleShape).background(Color.White),
-            contentAlignment = Alignment.Center,
-        ) { Icon(painterResource(R.drawable.play), contentDescription = null, tint = Color.Black, modifier = Modifier.size(17.dp)) }
-    }
-}
-
 // ---- the profile song's record -------------------------------------------------------------------------------------
 
 /** the cover with its record sliding out and spinning while the clip plays, and a button with the clip's time round it */

@@ -1,10 +1,12 @@
-Update 15.13: settings that make sense
+Update 15.14: friends get real profiles
 
-- Settings is sorted into plain groups now: how it looks, how it sounds, your music, the app, and advanced stuff you can ignore.
-- New "Fix something" cards at the top. Songs won't load, music stops by itself, too much data: tap the problem and it takes you to the right switch.
-- Settings say what they do in one line, and the confusing names are gone. Audio Lab is now Equalizer & effects, App behaviour is General.
-- Switches that worked backwards ("Disable…", "Don't…") are flipped, so on always means on. Your own choices stay how you had them.
-- Settings search understands normal words, like "songs won't load" or "covers don't move".
-- From 15.12: fixed the app closing right after opening for anyone with more than 12 liked songs. Install over the app you have, don't uninstall it first.
+- Tapping a friend opens a full profile page now: their banner, their picture, their name, what they're playing and everything they picked for it.
+- Friends see your banner, and the moving ones move. No banner? The top becomes a drifting wall of the covers you love.
+- Animated name colors show on the profile and in the friends list.
+- New "You and…" part: your pictures slide closer the more your music matches, with six things to reach together.
+- The songs and artists you both play have covers now. Tap one to play it, or play them all.
+- Favorites got the star treatment: a big number one with a crown, the rest ranked on a shelf.
+- Starting a song from a profile no longer plays over their profile song.
+- You both need this update to see each other's banners.
 
-Re:Play is Mochy Music with our own paint on it. All credit for the original goes to realidkroo: github.com/realidkroo/mochy-music
+Mochy Music is where Re:Play comes from. Thanks to realidkroo for making something this good to build on: github.com/realidkroo/mochy-music

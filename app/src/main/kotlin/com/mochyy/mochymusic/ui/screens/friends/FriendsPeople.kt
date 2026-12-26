@@ -156,7 +156,7 @@ internal fun AroundRow(friends: List<Friend>, onOpen: (Friend) -> Unit) {
             ) {
                 Avatar(f.name(), f.shownStatus, 72.dp, userId = f.profile.id)
                 Spacer(Modifier.height(8.dp))
-                Text(f.firstName(), style = NameText.copy(fontSize = 14.sp, lineHeight = 17.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                FriendName(f, NameText.copy(fontSize = 14.sp, lineHeight = 17.sp), text = f.firstName())
                 Text(when (f.shownStatus) { "idle" -> "Idle"; "dnd" -> "Busy"; else -> "Online" }, style = LineText.copy(fontSize = 12.sp, lineHeight = 15.sp))
             }
         }
@@ -416,7 +416,7 @@ internal fun LazyListScope.awayList(friends: List<Friend>, all: Boolean, onAll: 
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(f.name(), style = NameText.copy(color = Color.White.copy(alpha = 0.85f)), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    FriendName(f, NameText.copy(color = Color.White.copy(alpha = 0.85f)), Modifier.weight(1f, fill = false))
                     if (f.profile.badge == "owner") com.mochyy.mochymusic.ui.screens.profile.OwnerMark(15.dp, Modifier.padding(start = 5.dp))
                 }
                 Text(f.lastSeen() ?: "@${f.profile.username}", style = LineText, maxLines = 1, overflow = TextOverflow.Ellipsis)

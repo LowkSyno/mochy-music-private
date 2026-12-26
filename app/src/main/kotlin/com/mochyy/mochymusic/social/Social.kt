@@ -240,6 +240,7 @@ object Social {
     /** friends' profile showcases (favorites, profile song, badges, name style) by their id */
     val showcases: StateFlow<Map<String, Showcase>> = _showcases
     private var showcaseWatch: Job? = null
+    private var bannerWatch: Job? = null
 
     private var liveChannel: RealtimeChannel? = null
     @Volatile private var loadedOnce = false
@@ -455,6 +456,7 @@ object Social {
             uploadAvatar(it)
             watchCard(it)
             watchShowcase(it)
+            watchBanner(it)
         }
         refreshFriends()
         listenLive()
@@ -651,6 +653,7 @@ object Social {
                 if (json is kotlinx.serialization.json.JsonNull) return@mapNotNull null
                 Showcase.decode(json.toString())?.let { row.id to it }
             }.toMap()
+            appContext?.let { Banners.keepOnly(it, ids) }
         }.onFailure { Timber.w(it, "Couldn't load friends' showcases") }
     }
 
@@ -659,14 +662,43 @@ object Social {
         if (showcaseWatch?.isActive == true) return
         showcaseWatch = scope.launch {
             context.dataStore.data
-                .map { it[SocialShowcaseKey].orEmpty() }
+                .map { Showcase.toSend(it[SocialShowcaseKey].orEmpty(), it[SocialBannerSentKey]) }
                 .distinctUntilChanged()
                 .collectLatest { wire ->
-                    if (wire.isBlank()) return@collectLatest
+                    // nothing to show and nothing sent before
+                    if (wire == "{}" && context.dataStore.get(SocialShowcaseSentKey, "").isBlank()) return@collectLatest
                     delay(1_500)
                     uploadShowcase(context, wire)
                 }
         }
+    }
+
+    /** friends see your banner too: sends it whenever you pick another one, then tells them through the showcase */
+    private fun watchBanner(context: Context) {
+        if (bannerWatch?.isActive == true) return
+        bannerWatch = scope.launch {
+            context.dataStore.data
+                .map { it[com.mochyy.mochymusic.constants.ProfileBannerKey].orEmpty() }
+                .distinctUntilChanged()
+                .collectLatest { path ->
+                    // a couple of tries for a shaky connection; after that the next start tries again
+                    for (wait in listOf(1_500L, 30_000L, 180_000L)) {
+                        delay(wait)
+                        if (uploadBanner(context, path)) break
+                    }
+                }
+        }
+    }
+
+    private suspend fun uploadBanner(context: Context, path: String): Boolean {
+        val wire = Banners.wireFor(path).orEmpty()
+        val sent = context.dataStore.get(SocialBannerSentKey, "")
+        if (wire == sent) return true
+        if (Banners.isOwn(wire)) {
+            if (!Banners.send(context, path)) return false
+        } else if (Banners.isOwn(sent) && !Banners.remove(context)) return false
+        context.dataStore.edit { it[SocialBannerSentKey] = wire }
+        return true
     }
 
     private suspend fun uploadShowcase(context: Context, wire: String) {

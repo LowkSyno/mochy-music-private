@@ -176,3 +176,37 @@ create policy "tastes own insert" on public.tastes for insert to authenticated w
 drop policy if exists "tastes own update" on public.tastes;
 create policy "tastes own update" on public.tastes for update to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
 grant select, insert, update on public.tastes to authenticated;
+
+-- ============================================================================================================
+-- Profile banners friends can see: one picture or gif per person in a private folder. Safe to run again.
+-- ============================================================================================================
+
+-- private, 10 MB at most, pictures only
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('banners', 'banners', false, 10485760, array['image/jpeg', 'image/png', 'image/gif', 'image/webp'])
+on conflict (id) do update
+    set public = false, file_size_limit = excluded.file_size_limit, allowed_mime_types = excluded.allowed_mime_types;
+
+-- everyone has exactly one spot, <their id>/banner: a new one replaces the old one, so nobody can fill the space up
+drop policy if exists "banners friends read" on storage.objects;
+create policy "banners friends read" on storage.objects for select to authenticated using (
+    bucket_id = 'banners' and (
+        objects.name = auth.uid()::text || '/banner'
+        or exists (
+            select 1 from public.friendships f
+            where f.status = 'accepted'
+              and ((f.requester = auth.uid() and objects.name = f.addressee::text || '/banner')
+                or (f.addressee = auth.uid() and objects.name = f.requester::text || '/banner'))
+        )
+    )
+);
+drop policy if exists "banners own insert" on storage.objects;
+create policy "banners own insert" on storage.objects for insert to authenticated
+    with check (bucket_id = 'banners' and objects.name = auth.uid()::text || '/banner');
+drop policy if exists "banners own update" on storage.objects;
+create policy "banners own update" on storage.objects for update to authenticated
+    using (bucket_id = 'banners' and objects.name = auth.uid()::text || '/banner')
+    with check (bucket_id = 'banners' and objects.name = auth.uid()::text || '/banner');
+drop policy if exists "banners own delete" on storage.objects;
+create policy "banners own delete" on storage.objects for delete to authenticated
+    using (bucket_id = 'banners' and objects.name = auth.uid()::text || '/banner');

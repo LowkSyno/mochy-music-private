@@ -27,6 +27,9 @@ val SocialCardSentKey = stringPreferencesKey("social_card_sent")
 val SocialShowcaseKey = stringPreferencesKey("social_showcase")
 val SocialShowcaseSentKey = stringPreferencesKey("social_showcase_sent")
 
+/** the banner friends can already open (like xmas:SnowyNight or own:1734.gif), so it's only sent again after a change */
+val SocialBannerSentKey = stringPreferencesKey("social_banner_sent")
+
 /** which songs Blend last sent and when, so your taste is sent at most every few hours */
 val SocialTasteSentKey = stringPreferencesKey("social_taste_sent")
 
