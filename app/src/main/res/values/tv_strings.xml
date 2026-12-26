@@ -71,7 +71,7 @@
 
     <string name="tv_sync_from_phone">Sync From Phone</string>
     <string name="tv_same_wifi">Make sure your phone is on the same Wi-Fi as this TV</string>
-    <string name="tv_pair_step_open">Open Mochy on your phone and go to Settings → TV &amp; other devices → Add device</string>
+    <string name="tv_pair_step_open">Open Re:Play on your phone, go to Settings → TV &amp; other devices and tap TV</string>
     <string name="tv_pair_step_pick">Pick %1$s from the list</string>
     <string name="tv_pair_step_code">Type the code above</string>
     <string name="tv_from_phone">From %1$s</string>
@@ -81,9 +81,9 @@
     <string name="tv_controlled_from">Controlled from %1$s</string>
     <string name="tv_sync_looking">Looking for your phone…</string>
     <string name="tv_sync_syncing">Syncing your library…</string>
-    <string name="tv_sync_away">Your phone isn\'t around. Open Mochy on it, on the same Wi-Fi.</string>
+    <string name="tv_sync_away">Your phone isn\'t around. Open Re:Play on it, on the same Wi-Fi.</string>
     <string name="tv_sync_unlinked">Your phone unlinked this TV. The library stays here.</string>
-    <string name="tv_sync_failed">Couldn\'t sync. Make sure Mochy is up to date on both and try again.</string>
+    <string name="tv_sync_failed">Couldn\'t sync. Make sure Re:Play is up to date on both and try again.</string>
     <string name="tv_sync_no_phone">No phone linked</string>
     <string name="tv_sync_just_now">Synced just now</string>
     <plurals name="tv_sync_minutes_ago">
@@ -130,7 +130,7 @@
     <string name="tv_menu_control">Control %1$s</string>
     <string name="tv_menu_sent">Playing on %1$s</string>
     <string name="tv_menu_next_sent">Lined up next on %1$s</string>
-    <string name="tv_menu_unreachable">Couldn\'t reach %1$s. Make sure Mochy is open on it.</string>
+    <string name="tv_menu_unreachable">Couldn\'t reach %1$s. Make sure the app is open on it.</string>
     <string name="tv_menu_nothing_on">Nothing playing</string>
     <string name="tv_link_open_now">Open right now. Tap to unlink.</string>
     <string name="tv_link_control_title">Open now</string>
@@ -142,7 +142,7 @@
     <string name="tv_link_status_open">Open now</string>
     <string name="tv_link_status_open_synced">Open now · synced %1$s</string>
     <string name="tv_link_status_seen">Last open %1$s</string>
-    <string name="tv_link_status_waiting">Waiting for Mochy to open on it</string>
+    <string name="tv_link_status_waiting">Waiting for the app to open on it</string>
     <string name="tv_link_status_connected">Connected to %1$s</string>
     <string name="tv_link_status_connected_detail">Your library is in step</string>
     <string name="tv_link_status_streaming">Streaming to %1$s</string>

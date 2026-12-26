@@ -1,12 +1,10 @@
-Update 15.14: friends get real profiles
+Update 15.15: a real remote for your other devices
 
-- Tapping a friend opens a full profile page now: their banner, their picture, their name, what they're playing and everything they picked for it.
-- Friends see your banner, and the moving ones move. No banner? The top becomes a drifting wall of the covers you love.
-- Animated name colors show on the profile and in the friends list.
-- New "You and…" part: your pictures slide closer the more your music matches, with six things to reach together.
-- The songs and artists you both play have covers now. Tap one to play it, or play them all.
-- Favorites got the star treatment: a big number one with a crown, the rest ranked on a shelf.
-- Starting a song from a profile no longer plays over their profile song.
-- You both need this update to see each other's banners.
+- TV & other devices got a whole new look, with 3D devices that show the song you're playing on their screens.
+- Control a TV, computer or another Android device and the top of the page turns into a remote: skip, pause, jump around in the song, change the volume.
+- "Play there" moves your song over to the other device. "Play on this phone" brings it back.
+- Pick what you're adding (TV, phone, computer or car) and get the exact steps for it.
+- In the car, a passenger can pick the songs from their own phone. Tap Car to see how.
+- The options say what they really do now.
 
-Mochy Music is where Re:Play comes from. Thanks to realidkroo for making something this good to build on: github.com/realidkroo/mochy-music
+Under every remote, screen and speaker here is still Mochy Music. Much respect to realidkroo for making it: github.com/realidkroo/mochy-music

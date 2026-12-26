@@ -2,18 +2,31 @@
 <resources>
     <!-- device integration: the sheet that lists paired devices -->
     <string name="devices_title">TV &amp; other devices</string>
-    <string name="devices_hero">Connect up to 10 devices on your Wi-Fi: your other phone, tablet, computer, TV, car head unit and more.</string>
+    <string name="devices_stage_title">Play here. Hear it there.</string>
+    <string name="devices_stage_detail">Put your music on a bigger screen and run it from this phone. Everything just needs the same Wi-Fi.</string>
     <string name="devices_mine">My devices</string>
-    <string name="devices_add_more">Add more devices here</string>
+    <string name="devices_count">%1$d of %2$d</string>
+    <string name="devices_add_first">What do you want to connect?</string>
+    <string name="devices_add_another">Add another</string>
+    <string name="devices_phone_or_tablet">Phone or tablet</string>
+    <string name="devices_tv_use">Your likes, playlists and downloads on the big screen</string>
+    <string name="devices_phone_use">Control one Android device from the other</string>
+    <string name="devices_computer_use">Skip and turn it up from the couch</string>
+    <string name="devices_car_use">Let a passenger pick the songs</string>
     <string name="devices_full">That\'s 10 devices, the most one phone keeps. Unlink one to add another.</string>
     <string name="devices_options">Options</string>
     <string name="devices_control">Control</string>
+    <string name="devices_play_there">Play there</string>
+    <string name="devices_bring_here">Play on this phone</string>
+    <string name="devices_remote_empty">Nothing on yet. Tap any song and it plays there.</string>
+    <string name="devices_song_place">Place in the song</string>
+    <string name="devices_volume">Volume</string>
     <string name="devices_controlling_button">Controlling</string>
     <string name="devices_device_settings">Device settings</string>
     <string name="devices_status_controlling">Controlling it from here</string>
     <string name="devices_status_connected_detail">You can control each other</string>
-    <string name="devices_stay_reachable">Stay reachable in the background</string>
-    <string name="devices_stay_reachable_detail">Your devices can sync, stream and control even when Mochy is closed. Shows a quiet notification.</string>
+    <string name="devices_keep_linked">Keep my TV linked when Re:Play is closed</string>
+    <string name="devices_keep_linked_detail">Your TV can still get your library and downloads from this phone. Shows a quiet notification.</string>
     <string name="devices_in_player_menu">Show my devices in the player menu</string>
     <string name="devices_in_player_menu_detail">Play on them, line songs up there, or control them from the player\'s menu</string>
     <string name="devices_notification_title">Your devices can reach this phone</string>
@@ -31,7 +44,7 @@
     <string name="devices_remote_control_phone_detail">Play, skip and change settings on each other from either phone</string>
     <string name="devices_remote_control_computer_detail">Play, skip and change settings on each other from this phone or the computer</string>
     <string name="devices_auto_control">Take control when it connects</string>
-    <string name="devices_auto_control_detail">As soon as Mochy opens on it, this phone becomes its remote</string>
+    <string name="devices_auto_control_detail">As soon as Re:Play opens on it, this phone becomes its remote</string>
     <string name="devices_stream_local">Stream local from this device</string>
     <string name="devices_stream_local_detail">Your downloads and song files play on it straight from this phone</string>
     <string name="devices_override_library">Override device library</string>
@@ -41,11 +54,24 @@
     <string name="devices_unlink_question">Unlink %1$s? It keeps what it already has.</string>
 
     <!-- adding a device -->
-    <string name="devices_add_title">Add device</string>
+    <string name="devices_add_tv">Add your TV</string>
+    <string name="devices_add_phone">Add a phone or tablet</string>
+    <string name="devices_add_computer">Add your computer</string>
+    <string name="devices_add_car">Add the car</string>
+    <string name="devices_step_tv_open">Open Re:Play on your TV. It\'s the same app file you put on this phone.</string>
+    <string name="devices_step_tv_code">On the TV, go to the page for linking your phone. A 6-digit code shows up.</string>
+    <string name="devices_step_phone_open">Open Re:Play on the other one. Android only for now, iPhones can\'t link yet.</string>
+    <string name="devices_step_phone_same">Go to this same page there. It shows a 6-digit code too.</string>
+    <string name="devices_step_computer_open">Open the Mochy app on your computer. There\'s no Re:Play version of it yet.</string>
+    <string name="devices_step_computer_code">Go to Device integration there. A 6-digit code shows up.</string>
+    <string name="devices_step_type">Pick it under Detected below and type the code it shows.</string>
+    <string name="devices_step_car_open">Driver: plug your phone into Android Auto, open Re:Play and tap Remote. A code shows on the car\'s screen.</string>
+    <string name="devices_step_car_wifi">Passenger: get on the same Wi-Fi or hotspot as the driver\'s phone.</string>
+    <string name="devices_step_car_type">Passenger: type the car\'s code below. Now you pick the songs.</string>
     <string name="devices_pairing_code">Pairing mode code</string>
     <string name="devices_detected">Detected</string>
     <string name="devices_looking">Looking for devices…</string>
-    <string name="devices_looking_detail">Open Add device on your other phone or in Mochy\'s Device integration on your computer, or the phone page in Mochy on your TV</string>
+    <string name="devices_looking_detail">It shows up here once its code is on screen</string>
     <string name="devices_connect">Connect</string>
     <string name="devices_or">Or</string>
     <string name="devices_enter_code">Enter code</string>
@@ -55,7 +81,7 @@
     <string name="devices_wrong_code">That code didn\'t match. Check the other screen and try again.</string>
     <string name="devices_pair_full">One of you already has 10 devices. Unlink one first.</string>
     <string name="devices_pair_failed">Couldn\'t reach it. Make sure both are on the same Wi-Fi.</string>
-    <string name="devices_pair_outdated">That device runs an older Mochy. Update it, then try the code again</string>
+    <string name="devices_pair_outdated">That device runs an older version. Update it, then try the code again</string>
 
     <!-- remote control mode -->
     <string name="remote_controlling">Controlling %1$s</string>
@@ -63,7 +89,7 @@
     <string name="remote_playing">Playing</string>
     <string name="remote_paused">Paused</string>
     <string name="remote_connecting">Asking what\'s on…</string>
-    <string name="remote_unreachable">Can\'t reach it right now. Is Mochy open on it?</string>
+    <string name="remote_unreachable">Can\'t reach it right now. Is the app open on it?</string>
     <string name="remote_up_next">Up next</string>
     <string name="remote_hand_over">Play this phone\'s queue on %1$s</string>
     <string name="remote_queued_on">Added to the queue on %1$s</string>
@@ -77,7 +103,7 @@
     <string name="remote_remove_from_queue">Remove from the queue</string>
     <string name="remote_settings_on">Settings on %1$s</string>
     <string name="remote_settings_loading">Getting its settings…</string>
-    <string name="remote_settings_failed">Couldn\'t get its settings. Make sure Mochy is open there and lets this phone control it.</string>
+    <string name="remote_settings_failed">Couldn\'t get its settings. Make sure the app is open there and lets this phone control it.</string>
     <string name="remote_settings_retry">Try again</string>
     <string name="remote_setting_failed">Couldn\'t change that on %1$s</string>
     <string name="remote_seconds">%1$d s</string>
@@ -127,4 +153,11 @@
     <string name="remote_menu_song_details">Song details</string>
     <string name="remote_menu_youtube_video">YouTube video</string>
     <string name="remote_menu_high_quality_covers">High quality covers</string>
+
+    <!-- no longer shown, kept because the translations still have them -->
+    <string name="devices_hero">Connect up to 10 devices on your Wi-Fi: your other phone, tablet, computer, TV, car head unit and more.</string>
+    <string name="devices_add_more">Add more devices here</string>
+    <string name="devices_stay_reachable">Stay reachable in the background</string>
+    <string name="devices_stay_reachable_detail">Your devices can sync, stream and control even when Re:Play is closed. Shows a quiet notification.</string>
+    <string name="devices_add_title">Add device</string>
 </resources>

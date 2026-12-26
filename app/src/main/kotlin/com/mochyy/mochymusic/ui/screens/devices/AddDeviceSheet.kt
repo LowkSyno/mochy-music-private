@@ -56,6 +56,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mochyy.mochymusic.R
+import com.mochyy.mochymusic.link.DeviceKind
 import com.mochyy.mochymusic.link.LinkIdentity
 import com.mochyy.mochymusic.link.LinkPeer
 import com.mochyy.mochymusic.link.LinkWire
@@ -71,18 +72,19 @@ import kotlinx.coroutines.launch
 import com.mochyy.mochymusic.ui.component.sheetHandleRoom
 
 // pairs a new device both ways round: this phone shows its own code for another phone to type, and lists what's in pairing mode nearby
-fun PopupSheetState.showAddDevice(link: DevicesLink) {
+// kind is what was tapped, for its own picture and steps; null shows the ones for a tv
+fun PopupSheetState.showAddDevice(link: DevicesLink, kind: DeviceKind? = null) {
     var sheet: PopupSheetHandle? = null
     sheet = showWithHandle(
         buttonBar = { SheetButton(stringResource(R.string.tv_done), Modifier.fillMaxWidth()) { sheet?.dismiss() } },
         tag = "add_device",
     ) {
-        AddDeviceContent(link, this@showAddDevice)
+        AddDeviceContent(link, this@showAddDevice, kind ?: DeviceKind.Tv)
     }
 }
 
 @Composable
-private fun ColumnScope.AddDeviceContent(link: DevicesLink, sheets: PopupSheetState) {
+private fun ColumnScope.AddDeviceContent(link: DevicesLink, sheets: PopupSheetState, kind: DeviceKind) {
     val context = LocalContext.current
     val code by link.pairing.code.collectAsState()
     val devices by link.host.devices.collectAsState()
@@ -106,17 +108,7 @@ private fun ColumnScope.AddDeviceContent(link: DevicesLink, sheets: PopupSheetSt
     }
 
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(top = sheetHandleRoom())) {
-        SheetTitle(stringResource(R.string.devices_add_title))
-        Spacer(Modifier.height(14.dp))
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(112.dp)
-                .clip(CardShape)
-                .background(MenuRowSurface),
-        ) {
-            LinkPicture(Modifier.fillMaxSize(), scale = 1.55f)
-        }
+        AddSteps(kind)
 
         Spacer(Modifier.height(18.dp))
         GroupLabel(stringResource(R.string.devices_pairing_code))
@@ -162,6 +154,33 @@ private fun ColumnScope.AddDeviceContent(link: DevicesLink, sheets: PopupSheetSt
                 .padding(horizontal = 4.dp, vertical = 6.dp),
         )
         Spacer(Modifier.height(12.dp))
+    }
+}
+
+// what to do on the other device, in order, next to a picture of it
+@Composable
+internal fun AddSteps(kind: DeviceKind) {
+    val (title, steps) = when (kind) {
+        DeviceKind.Tv -> R.string.devices_add_tv to listOf(R.string.devices_step_tv_open, R.string.devices_step_tv_code, R.string.devices_step_type)
+        DeviceKind.Phone, DeviceKind.Tablet -> R.string.devices_add_phone to listOf(R.string.devices_step_phone_open, R.string.devices_step_phone_same, R.string.devices_step_type)
+        DeviceKind.Desktop -> R.string.devices_add_computer to listOf(R.string.devices_step_computer_open, R.string.devices_step_computer_code, R.string.devices_step_type)
+        DeviceKind.Car -> R.string.devices_add_car to listOf(R.string.devices_step_car_open, R.string.devices_step_car_wifi, R.string.devices_step_car_type)
+    }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        SheetTitle(stringResource(title), Modifier.weight(1f))
+        DevicePicture(kind, Modifier.size(112.dp))
+    }
+    Spacer(Modifier.height(10.dp))
+    Column(Modifier.fillMaxWidth().clip(CardShape).background(TileGrey).padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        steps.forEachIndexed { index, step ->
+            Row {
+                Box(Modifier.size(22.dp).clip(CircleShape).background(Color.White), contentAlignment = Alignment.Center) {
+                    Text("${index + 1}", fontFamily = InterFontFamily, fontWeight = FontWeight.Bold, fontSize = 12.sp, lineHeight = 12.sp, color = Color.Black)
+                }
+                Spacer(Modifier.width(12.dp))
+                Text(stringResource(step), Modifier.weight(1f).padding(top = 1.dp), fontFamily = InterFontFamily, fontWeight = FontWeight.Medium, fontSize = 14.sp, lineHeight = 19.sp, color = Color.White)
+            }
+        }
     }
 }
 

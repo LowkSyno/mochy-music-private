@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -68,6 +69,7 @@ private fun ColumnScope.DeviceSheetContent(link: DevicesLink, deviceId: String, 
     val devices by link.host.devices.collectAsState()
     val live by link.host.live.collectAsState()
     val target by link.remote.target.collectAsState()
+    val there by link.remote.now.collectAsState()
     val device = devices.firstOrNull { it.id == deviceId }
     if (device == null) {
         // unlinked, here or from the other side: nothing left to show
@@ -85,9 +87,13 @@ private fun ColumnScope.DeviceSheetContent(link: DevicesLink, deviceId: String, 
         Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(top = sheetHandleRoom()),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Spacer(Modifier.height(6.dp))
-        DevicePicture(device.kind, Modifier.width(140.dp).height(96.dp))
-        Spacer(Modifier.height(16.dp))
+        DevicePicture(
+            device.kind,
+            Modifier.size(172.dp),
+            song = if (target?.id == device.id) rememberScreenSong(there?.song?.thumbnailUrl, there?.song?.title, there?.song?.artists?.joinToString { it.name }) else null,
+            away = around == null,
+        )
+        Spacer(Modifier.height(8.dp))
         Text(
             device.name,
             fontFamily = InterFontFamily,

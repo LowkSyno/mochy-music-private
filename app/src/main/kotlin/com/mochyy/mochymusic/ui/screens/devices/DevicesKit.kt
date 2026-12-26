@@ -212,6 +212,7 @@ internal fun ToggleRow(
                 fontFamily = InterFontFamily,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 14.sp,
+                lineHeight = 18.sp,
                 color = Color.White.copy(alpha = if (enabled) 1f else 0.4f),
             )
             if (detail != null) {
