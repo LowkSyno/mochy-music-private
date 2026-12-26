@@ -71,7 +71,7 @@
 
     <string name="tv_sync_from_phone">Sync From Phone</string>
     <string name="tv_same_wifi">Make sure your phone is on the same Wi-Fi as this TV</string>
-    <string name="tv_pair_step_open">Open Mochy on your phone and go to Settings → Device integration → Add device</string>
+    <string name="tv_pair_step_open">Open Mochy on your phone and go to Settings → TV &amp; other devices → Add device</string>
     <string name="tv_pair_step_pick">Pick %1$s from the list</string>
     <string name="tv_pair_step_code">Type the code above</string>
     <string name="tv_from_phone">From %1$s</string>

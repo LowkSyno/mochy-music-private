@@ -3,7 +3,7 @@
     <string name="lab_back">Back</string>
     <string name="lab_equalizer">Equalizer</string>
     <string name="lab_audio_effect">Audio Effect</string>
-    <string name="lab_audio_quality">Audio Quality</string>
+    <string name="lab_audio_quality">Sound quality</string>
     <string name="lab_transition">Transition</string>
     <string name="lab_status_off">OFF</string>
     <string name="lab_status_all_off">ALL OFF</string>

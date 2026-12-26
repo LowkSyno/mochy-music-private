@@ -43,8 +43,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.mochyy.mochymusic.ui.theme.LookTheme
 import com.mochyy.mochymusic.ui.theme.RoundedCornerShape
 import com.mochyy.mochymusic.ui.theme.squarable
@@ -335,7 +337,6 @@ private fun SettingsItemRow(
             }
             val titleColor = when {
                 !item.enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-                style == SettingsGroupStyle.Grouped -> MaterialTheme.colorScheme.onSurfaceVariant
                 else -> MaterialTheme.colorScheme.onSurface
             }
             ProvideTextStyle(titleBaseStyle.copy(color = titleColor)) {
@@ -348,16 +349,28 @@ private fun SettingsItemRow(
                 MaterialTheme.colorScheme.onSurfaceVariant
             }
 
-            if (item.descriptionText != null) {
-                Spacer(modifier = Modifier.height(1.dp))
+            // what it's set to right now stands out a little from the sentence explaining it
+            if (!item.descriptionText.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = item.descriptionText,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = descColor,
-                    maxLines = 1,
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = if (item.enabled) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.82f) else descColor,
+                    maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
                 )
-            } else {
+            }
+            if (!item.note.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = item.note,
+                    style = MaterialTheme.typography.labelMedium.copy(lineHeight = 16.sp),
+                    color = if (item.enabled) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f) else descColor,
+                    maxLines = 4,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (item.descriptionText == null) {
                 item.description?.let { desc ->
                     Spacer(modifier = Modifier.height(2.dp))
                     ProvideTextStyle(
@@ -384,6 +397,9 @@ data class SettingsItem(
 
     // a live value under the title, like the picked language or a signed-in account
     val descriptionText: String? = null,
+
+    // what it does, in one plain sentence
+    val note: String? = null,
     val trailingContent: (@Composable () -> Unit)? = null,
     val showBadge: Boolean = false,
     val isHighlighted: Boolean = false,

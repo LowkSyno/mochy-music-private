@@ -116,11 +116,11 @@
     <string name="svc_sync_likes_title">Two-way liked songs</string>
     <string name="svc_sync_playlists_title">Two-way playlist sync</string>
     <string name="integration_music_accounts">Music accounts</string>
-    <string name="integration_music_accounts_one">%1$s, in App Manager</string>
-    <string name="integration_music_accounts_two">%1$s and %2$s, in App Manager</string>
+    <string name="integration_music_accounts_one">%1$s, in Music sources</string>
+    <string name="integration_music_accounts_two">%1$s and %2$s, in Music sources</string>
     <plurals name="integration_music_accounts_more">
-        <item quantity="one">%1$s, %2$s and %3$d more, in App Manager</item>
-        <item quantity="other">%1$s, %2$s and %3$d more, in App Manager</item>
+        <item quantity="one">%1$s, %2$s and %3$d more, in Music sources</item>
+        <item quantity="other">%1$s, %2$s and %3$d more, in Music sources</item>
     </plurals>
     <string name="integration_used_in">Used in</string>
     <string name="integration_what_syncs">What syncs</string>

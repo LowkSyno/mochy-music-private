@@ -369,6 +369,30 @@ internal fun LazyListScope.settingsGridItems(
         }
     }
 
+    // pages the grid had no card for, each under its own colour
+    item(key = "grid_extras", contentType = "grid_extras") {
+        Column(
+            modifier = itemModifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = SettingsGridGap),
+            verticalArrangement = Arrangement.spacedBy(SettingsGridGap),
+        ) {
+            SettingsGridExtraPages.chunked(2).forEach { pair ->
+                Row(horizontalArrangement = Arrangement.spacedBy(SettingsGridGap)) {
+                    pair.forEach { page ->
+                        SettingsGridCard(
+                            title = stringResource(page.title),
+                            iconRes = page.icon,
+                            selected = selected == page.route,
+                            transformKey = null,
+                            onClick = { open(page.route) },
+                            modifier = Modifier.weight(1f),
+                            artwork = { ExtraCardArtwork(page) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     item(key = "grid_app_usage", contentType = "grid_app_usage") {
         Column(modifier = itemModifier.fillMaxWidth().padding(horizontal = 20.dp)) {
             SettingsGridSectionTitle(
@@ -966,6 +990,21 @@ private fun BoxScope.AppLookCardArtwork() {
                 },
         )
     }
+}
+
+/** the page's own icon, big and leaning out of the corner */
+@Composable
+private fun BoxScope.ExtraCardArtwork(page: SettingsPageInfo) {
+    Icon(
+        painter = painterResource(page.icon),
+        contentDescription = null,
+        tint = page.bottom.copy(alpha = 0.6f),
+        modifier = Modifier
+            .align(Alignment.TopEnd)
+            .padding(end = 14.dp, top = 8.dp)
+            .size(64.dp)
+            .graphicsLayer { rotationZ = 12f },
+    )
 }
 
 @Composable

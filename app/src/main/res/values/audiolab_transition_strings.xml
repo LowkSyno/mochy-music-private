@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="xmix_title">Crossfade</string>
-    <string name="xmix_back">Audio Lab</string>
+    <string name="xmix_back">Equalizer &amp; effects</string>
     <string name="xmix_off">Off</string>
     <string name="xmix_off_desc">Boring boring boring</string>
     <string name="xmix_auto">Auto Crossfade</string>

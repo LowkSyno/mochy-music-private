@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="eqx_title">Equalizer</string>
-    <string name="eqx_back">Audio Lab</string>
+    <string name="eqx_back">Equalizer &amp; effects</string>
     <string name="eqx_tab_graph">Graph</string>
     <string name="eqx_tab_bands">Bands</string>
     <string name="eqx_tab_autoeq">AutoEQ</string>

@@ -22,8 +22,8 @@
 
     <!-- settings -->
     <string name="settings_share_streaming_title">Share to streaming apps</string>
-    <string name="settings_share_streaming_desc">Adds a row to the share sheet. Sends the track\'s link to the resolvers you pick below.</string>
-    <string name="settings_link_resolvers_title">Link resolvers</string>
+    <string name="settings_share_streaming_desc">Adds a row when you share a song, with links to other music apps. The song\'s link is sent to the services below</string>
+    <string name="settings_link_resolvers_title">Link services</string>
     <string name="settings_link_resolvers_desc">%1$d of %2$d on, tried top to bottom</string>
     <string name="link_resolvers_sheet_title">Link resolvers</string>
     <string name="link_resolvers_sheet_hint">Tried from top to bottom until one finds the track. Hold and drag to reorder.</string>

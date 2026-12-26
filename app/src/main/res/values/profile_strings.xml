@@ -88,6 +88,6 @@
     <string name="search_recommended_songs">Recommended songs</string>
     <string name="search_all_results">All results for “%1$s”</string>
     <string name="search_recommended_for_you">Recommended for you</string>
-    <string name="playback_queue_moods">Queue moods</string>
-    <string name="playback_queue_moods_desc">Show mood and discovery filter chips in Up Next</string>
+    <string name="playback_queue_moods">Mood buttons in Up next</string>
+    <string name="playback_queue_moods_desc">Buttons above Up next to steer it towards a mood or new music</string>
 </resources>

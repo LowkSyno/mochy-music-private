@@ -148,7 +148,7 @@ private fun MochySettingsPage(navController: NavController, pane: SettingsPane?)
     val obscured = com.mochyy.mochymusic.LocalAppContentObscured.current
 
     val (profilePicUri) = rememberPreference(ProfilePicUriKey, "")
-    val (isGridView, setGridView) = rememberPreference(SettingsGridViewKey, true)
+    val (isGridView, setGridView) = rememberPreference(SettingsGridViewKey, false)
 
     var query by remember { mutableStateOf(TextFieldValue()) }
     var isSearchFocused by remember { mutableStateOf(false) }
@@ -314,67 +314,33 @@ private fun MochySettingsPage(navController: NavController, pane: SettingsPane?)
                                 color = Ink.copy(alpha = 0.6f),
                                 modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
                             )
+                            Spacer(Modifier.height(14.dp))
+                            SettingsFixCards(open = open)
                         }
                     } else {
                         items(
                             items = results,
                             key = { entry -> "res_${entry.route}_${entry.highlightKey}_${entry.title}" },
                         ) { entry ->
-                            Box(
-                                modifier = Modifier
-                                    .animateItem(
-                                        fadeInSpec = tween(160, easing = FastOutSlowInEasing),
-                                        fadeOutSpec = tween(120, easing = FastOutSlowInEasing),
-                                    )
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 20.dp, vertical = 5.dp)
-                                    .clip(SearchResultShape)
-                                    .background(bubbleColor)
-                                    .clickable {
-                                        SettingsHighlight.pending = entry.highlightKey
-                                        open(entry.route)
-                                    }
-                                    .padding(horizontal = 16.dp, vertical = 14.dp)
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(38.dp)
-                                            .clip(CircleShape)
-                                            .background(iconBgColor),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            painter = painterResource(R.drawable.settings),
-                                            contentDescription = null,
-                                            tint = Ink,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.width(11.dp))
-                                    Column {
-                                        Text(
-                                            text = (entry.titleRes ?: LocalizedSettingsTitles[entry.title])?.let { stringResource(it) } ?: entry.title,
-                                            fontFamily = InterFontFamily,
-                                            fontWeight = FontWeight.SemiBold,
-                                            fontSize = 16.sp,
-                                            color = Ink
-                                        )
-                                        Text(
-                                            text = (entry.pageRes ?: LocalizedSettingsPages[entry.page])?.let { stringResource(it) } ?: entry.page,
-                                            fontFamily = InterFontFamily,
-                                            fontSize = 12.sp,
-                                            color = Ink.copy(alpha = 0.55f)
-                                        )
-                                    }
-                                }
-                            }
+                            SettingsResultRow(
+                                entry = entry,
+                                open = open,
+                                modifier = Modifier.animateItem(
+                                    fadeInSpec = tween(160, easing = FastOutSlowInEasing),
+                                    fadeOutSpec = tween(120, easing = FastOutSlowInEasing),
+                                ),
+                            )
                         }
                     }
                 }
 
                 if (showContent) {
                     val steered = steeredDevice
+                    if (steered == null) {
+                        item(key = "settings_fixes", contentType = "settings_fixes") {
+                            SettingsFixCards(open = open, modifier = contentItemModifier)
+                        }
+                    }
                     if (steered != null) {
                         item(key = "steered_categories") {
                             Column(modifier = contentItemModifier.fillMaxWidth()) {
@@ -398,118 +364,10 @@ private fun MochySettingsPage(navController: NavController, pane: SettingsPane?)
                             itemModifier = contentItemModifier,
                         )
                     } else {
-                        item(key = "list_header") {
-                            Column(modifier = contentItemModifier.fillMaxWidth()) {
-                                RecommendedCard(recommendations = recommendations, open = open)
-
-                                if (ModuleFeed.FeedUrl.isNotBlank()) {
-                                    Spacer(modifier = Modifier.height(14.dp))
-                                    ModuleStoreCard(
-                                        onClick = { open(ModuleBrowserRoute) },
-                                        modifier = Modifier.padding(horizontal = 20.dp),
-                                    )
-                                }
-
-                                Spacer(modifier = Modifier.height(18.dp))
-
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 20.dp)
-                                        .height(0.8.dp)
-                                        .background(Ink.copy(alpha = 0.1f))
-                                )
-
-                                Spacer(modifier = Modifier.height(18.dp))
-                            }
-                        }
-
-                        item(key = "list_categories") {
-                            Column(
-                                modifier = contentItemModifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 20.dp),
-                                verticalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                CategoryBubble(
-                                    title = stringResource(R.string.settings_audio_lab_category),
-                                    iconRes = R.drawable.equalizer,
-                                    selected = selected == "audio_lab",
-                                    onClick = { open("audio_lab") }
-                                )
-                                CategoryBubble(
-                                    title = stringResource(R.string.lab_audio_quality),
-                                    iconRes = R.drawable.graphic_eq,
-                                    selected = selected == "audio_quality",
-                                    onClick = { open("audio_quality") }
-                                )
-                                CategoryBubble(
-                                    title = stringResource(R.string.settings_playback_category),
-                                    iconRes = R.drawable.play,
-                                    selected = selected == PlaybackSettingsRoute,
-                                    onClick = { open(PlaybackSettingsRoute) }
-                                )
-                                CategoryBubble(
-                                    title = stringResource(R.string.settings_now_playing),
-                                    iconRes = R.drawable.lyrics,
-                                    selected = selected == NowPlayingSettingsRoute,
-                                    onClick = { open(NowPlayingSettingsRoute) }
-                                )
-                                CategoryBubble(
-                                    title = stringResource(R.string.settings_app_behaviour),
-                                    iconRes = R.drawable.settings,
-                                    selected = selected == "general_settings",
-                                    onClick = { open("general_settings") }
-                                )
-                                CategoryBubble(
-                                    title = stringResource(R.string.look_title),
-                                    iconRes = R.drawable.smartphone,
-                                    selected = selected == com.mochyy.mochymusic.ui.screens.look.AppLookRoute,
-                                    onClick = { open(com.mochyy.mochymusic.ui.screens.look.AppLookRoute) }
-                                )
-                                CategoryBubble(
-                                    title = stringResource(R.string.settings_customisation_category),
-                                    iconRes = R.drawable.palette,
-                                    selected = selected == "customisation_settings",
-                                    onClick = { open("customisation_settings") }
-                                )
-                                CategoryBubble(
-                                    title = stringResource(R.string.storage),
-                                    iconRes = R.drawable.storage,
-                                    selected = selected == "storage_settings",
-                                    onClick = { open("storage_settings") }
-                                )
-                                CategoryBubble(
-                                    title = stringResource(R.string.security_settings),
-                                    iconRes = R.drawable.security,
-                                    selected = selected == SecuritySettingsRoute,
-                                    onClick = { open(SecuritySettingsRoute) }
-                                )
-                                CategoryBubble(
-                                    title = stringResource(R.string.integrations),
-                                    iconRes = R.drawable.integration,
-                                    selected = selected == IntegrationsRoute,
-                                    onClick = { open(IntegrationsRoute) }
-                                )
-                                CategoryBubble(
-                                    title = stringResource(R.string.devices_title),
-                                    iconRes = R.drawable.cast_connected,
-                                    selected = false,
-                                    onClick = { open(com.mochyy.mochymusic.ui.screens.devices.DeviceIntegrationRoute) }
-                                )
-                                CategoryBubble(
-                                    title = stringResource(R.string.settings_modules_category),
-                                    iconRes = R.drawable.library_add,
-                                    selected = selected == "modules",
-                                    onClick = { open("modules") }
-                                )
-                                CategoryBubble(
-                                    title = stringResource(R.string.app_manager),
-                                    iconRes = R.drawable.network_node,
-                                    selected = false,
-                                    onClick = { open(com.mochyy.mochymusic.ui.screens.settings.appmanager.AppManagerRoute) }
-                                )
-                                com.mochyy.mochymusic.ui.screens.settings.modules.ModuleSettingsPages(open = open, selected = selected)
+                        settingsListItems(selected = selected, open = open, itemModifier = contentItemModifier)
+                        if (recommendations.isNotEmpty()) {
+                            item(key = "list_recommendations") {
+                                Column(contentItemModifier) { RecommendedCard(recommendations = recommendations, open = open) }
                             }
                         }
                     }

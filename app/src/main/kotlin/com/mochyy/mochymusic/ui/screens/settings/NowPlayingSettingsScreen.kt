@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -38,7 +39,6 @@ import com.mochyy.mochymusic.constants.LyricsRomanizeAsMainKey
 import com.mochyy.mochymusic.constants.PlayVideoBackgroundKey
 import com.mochyy.mochymusic.constants.ShowFormatBadgeKey
 import com.mochyy.mochymusic.constants.ShowFormatSampleRateKey
-import com.mochyy.mochymusic.constants.StudioForVideosKey
 import com.mochyy.mochymusic.constants.SyncLyricsToVideoKey
 import com.mochyy.mochymusic.constants.VideoQuality
 import com.mochyy.mochymusic.constants.VideoQualityKey
@@ -82,10 +82,10 @@ fun NowPlayingSettingsScreen(navController: NavController) {
     ) {
         if (query.isBlank()) NowPlayingPreview()
         SettingsSection(stringResource(R.string.settings_on_the_player), badgeItems().matching(query))
-        SettingsSection(stringResource(R.string.settings_section_lyrics), lyricsItems().matching(query))
+        SettingsSection(stringResource(R.string.settings_section_lyrics), (listOf(lyricsSourcesItem(navController)) + lyricsItems()).matching(query))
         SettingsSection(stringResource(R.string.settings_section_videos), videoItems().matching(query))
         SettingsSection(stringResource(R.string.settings_section_canvas), canvasItems(navController).matching(query))
-        SettingsSection(stringResource(R.string.settings_related), relatedItems(navController).matching(query))
+        SettingsSection(stringResource(R.string.settings_more_looks), relatedItems(navController).matching(query))
         Spacer(Modifier.height(140.dp))
     }
 }
@@ -94,16 +94,7 @@ fun NowPlayingSettingsScreen(navController: NavController) {
 private fun badgeItems(): List<SettingsItem> {
     val (formatBadge, onFormatBadgeChange) = rememberPreference(ShowFormatBadgeKey, defaultValue = true)
     val (formatSampleRate, onFormatSampleRateChange) = rememberPreference(ShowFormatSampleRateKey, defaultValue = false)
-    val (bestPart, onBestPartChange) = rememberPreference(com.mochyy.mochymusic.constants.BestPartModeKey, defaultValue = false)
     return listOf(
-        switchItem(
-            key = "Start at best part",
-            title = stringResource(R.string.best_part_mode),
-            icon = painterResource(R.drawable.best_part),
-            checked = bestPart,
-            onCheckedChange = onBestPartChange,
-            description = stringResource(R.string.best_part_mode_desc),
-        ),
         switchItem(
             key = "Audio format badge",
             title = stringResource(R.string.appearance_format_badge),
@@ -119,6 +110,28 @@ private fun badgeItems(): List<SettingsItem> {
             onCheckedChange = onFormatSampleRateChange,
             subOptionOf = formatBadge,
         ),
+    )
+}
+
+// the lyrics sources are the app graph's lyrics slot: the row opens its sheet, where the order and who wins are set
+@Composable
+private fun lyricsSourcesItem(navController: NavController): SettingsItem {
+    val appManager: com.mochyy.mochymusic.viewmodels.AppManagerViewModel = androidx.hilt.navigation.compose.hiltViewModel()
+    val slots by appManager.slots.collectAsState()
+    val overlay = LocalZoomOutOverlayState.current
+    return linkItem(
+        key = "Override lyrics sorting",
+        title = stringResource(R.string.settings_lyrics_sources),
+        value = slots[com.mochyy.mochymusic.modules.graph.Slot.Lyrics]?.rows?.firstOrNull { !it.paused }?.name,
+        icon = rememberVectorPainter(Icons.AutoMirrored.Rounded.Sort),
+        onClick = {
+            overlay.showSlotSheet(
+                com.mochyy.mochymusic.modules.graph.Slot.Lyrics,
+                appManager,
+                onOpenModule = { id -> navController.navigate(com.mochyy.mochymusic.ui.screens.settings.modules.moduleRoute(id)) },
+                onOpenGraph = { navController.navigate(com.mochyy.mochymusic.ui.screens.settings.appmanager.appManagerRoute(com.mochyy.mochymusic.modules.graph.Slot.Lyrics)) },
+            )
+        },
     )
 }
 
@@ -239,7 +252,6 @@ private fun videoItems(): List<SettingsItem> {
     val (playVideoBackground, onPlayVideoBackgroundChange) = rememberPreference(PlayVideoBackgroundKey, defaultValue = false)
     val (lyricsSync, onLyricsSyncChange) = rememberPreference(YtVideoBackgroundLyricsSyncKey, defaultValue = true)
     val (disableVideoAutoplay, onDisableVideoAutoplayChange) = rememberPreference(DisableVideoAutoplayKey, defaultValue = false)
-    val (studioForVideos, onStudioForVideosChange) = rememberPreference(StudioForVideosKey, defaultValue = false)
     return listOf(
         switchItem(
             key = "Always enable Youtube background",
@@ -260,17 +272,10 @@ private fun videoItems(): List<SettingsItem> {
         videoQualityItem(),
         switchItem(
             key = "Disable auto-playing YouTube video",
-            title = stringResource(R.string.settings_disable_video_autoplay),
+            title = stringResource(R.string.settings_play_videos),
             icon = painterResource(R.drawable.slow_motion_video),
-            checked = disableVideoAutoplay,
-            onCheckedChange = onDisableVideoAutoplayChange,
-        ),
-        switchItem(
-            key = "Studio version for music videos",
-            title = stringResource(R.string.settings_studio_for_videos),
-            icon = painterResource(R.drawable.music_note),
-            checked = studioForVideos,
-            onCheckedChange = onStudioForVideosChange,
+            checked = !disableVideoAutoplay,
+            onCheckedChange = { onDisableVideoAutoplayChange(!it) },
         ),
     )
 }

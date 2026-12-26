@@ -78,7 +78,7 @@ fun PlaybackSettingsScreen(navController: NavController) {
 @Composable
 private fun PlaybackExtras(navController: NavController, query: String) {
     SettingsSection(stringResource(R.string.settings_section_failures), failureItems().matching(query))
-    SettingsSection(stringResource(R.string.settings_related), relatedItems(navController).matching(query))
+    SettingsSection(stringResource(R.string.settings_group_more), relatedItems(navController).matching(query))
 }
 
 // where up next comes from once the queue runs out: the app graph's queue slot, in its sheet
@@ -131,6 +131,7 @@ private fun listeningItems(): List<SettingsItem> {
     val (persistentQueue, onPersistentQueueChange) = rememberPreference(PersistentQueueKey, defaultValue = true)
     val (persistentShuffle, onPersistentShuffleChange) = rememberPreference(PersistentShuffleAcrossQueuesKey, defaultValue = true)
     val (skipSilence, onSkipSilenceChange) = rememberPreference(SkipSilenceKey, defaultValue = false)
+    val (bestPart, onBestPartChange) = rememberPreference(com.mochyy.mochymusic.constants.BestPartModeKey, defaultValue = false)
     val context = LocalContext.current
     val batteryScope = rememberCoroutineScope()
     // asked again on the way back from android's prompt, so the row leaves once it's allowed
@@ -149,7 +150,7 @@ private fun listeningItems(): List<SettingsItem> {
         linkItem(
             key = "Let Mochy run in the background",
             title = stringResource(R.string.playback_run_in_background),
-            value = stringResource(R.string.playback_run_in_background_desc),
+            note = stringResource(R.string.playback_run_in_background_desc),
             icon = rememberVectorPainter(Icons.Rounded.BatteryChargingFull),
             onClick = { askToRunInBackground(context) },
             visible = !stopOnTaskRemoved && !batteryUnrestricted,
@@ -192,6 +193,14 @@ private fun listeningItems(): List<SettingsItem> {
             onCheckedChange = onPersistentShuffleChange,
         ),
         switchItem(
+            key = "Start at best part",
+            title = stringResource(R.string.best_part_mode),
+            icon = painterResource(R.drawable.best_part),
+            checked = bestPart,
+            onCheckedChange = onBestPartChange,
+            description = stringResource(R.string.best_part_mode_desc),
+        ),
+        switchItem(
             key = "Skip Silence",
             title = stringResource(R.string.playback_skip_silence),
             icon = painterResource(R.drawable.skip_next),
@@ -231,10 +240,10 @@ private fun failureItems(): List<SettingsItem> {
     return listOf(
         switchItem(
             key = "Don't skip on failure",
-            title = stringResource(R.string.settings_dont_skip_failure),
+            title = stringResource(R.string.settings_skip_failed),
             icon = painterResource(R.drawable.skip_next),
-            checked = dontSkipOnFailure,
-            onCheckedChange = onDontSkipOnFailureChange,
+            checked = !dontSkipOnFailure,
+            onCheckedChange = { onDontSkipOnFailureChange(!it) },
         ),
         SettingsItem(
             title = { ValueTitle(stringResource(R.string.settings_skip_timeout), stringResource(R.string.settings_seconds_short, failureTimeout)) },

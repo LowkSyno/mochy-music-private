@@ -36,8 +36,6 @@ import com.mochyy.mochymusic.constants.MusicHapticsEnabledKey
 import com.mochyy.mochymusic.constants.MusicHapticsSensitivityKey
 import com.mochyy.mochymusic.constants.SetupCompletedKey
 import com.mochyy.mochymusic.ui.component.LocalBottomSheetPageState
-import com.mochyy.mochymusic.ui.component.SettingsGroup
-import com.mochyy.mochymusic.ui.component.SettingsGroupStyle
 import com.mochyy.mochymusic.ui.component.SubSettingsScaffold
 import com.mochyy.mochymusic.ui.component.SettingsItem
 import com.mochyy.mochymusic.ui.screens.recap.showRewarpStory
@@ -94,28 +92,17 @@ fun ExperimentalSettingsScreen(navController: NavController) {
         title = stringResource(R.string.experimental_settings_title),
         onBack = { navController.navigateUp() },
     ) {
-            SettingsGroup(
-                style = SettingsGroupStyle.Grouped,
-                items = buildList {
+            val rows = buildList {
                     add(
                         SettingsItem(
                             title = { Text(unlockLandscapeTitle) },
-                            highlightKey = unlockLandscapeTitle,
+                            highlightKey = "Unlock landscape",
                             icon = painterResource(R.drawable.screen_rotation),
                             iconShape = com.mochyy.mochymusic.ui.theme.CircleShape,
                             onClick = { onLandscapeUnlockedChange(!landscapeUnlocked) },
                             trailingContent = {
                                 AppSwitch(checked = landscapeUnlocked, onCheckedChange = onLandscapeUnlockedChange)
                             }
-                        )
-                    )
-                    add(
-                        SettingsItem(
-                            title = { Text(stringResource(R.string.experimental_import_sync_title)) },
-                            highlightKey = "Import & sync",
-                            icon = painterResource(R.drawable.sync),
-                            iconShape = com.mochyy.mochymusic.ui.theme.CircleShape,
-                            onClick = { navController.navigate(com.mochyy.mochymusic.ui.screens.settings.importsync.ImportSyncRoute) }
                         )
                     )
                     add(
@@ -149,7 +136,7 @@ fun ExperimentalSettingsScreen(navController: NavController) {
                     add(
                         SettingsItem(
                             title = { Text(streamBackendTitle) },
-                            highlightKey = streamBackendTitle,
+                            highlightKey = "Stream backend",
                             description = {
                                 Text(
                                     stringResource(
@@ -351,7 +338,25 @@ fun ExperimentalSettingsScreen(navController: NavController) {
                             }
                         )
                     )
-                }
-            )
+            }.explained()
+            // the rows sit under what they're for; one without a key belongs to the row above it
+            var part = ExperimentalPart.Try
+            val parts = rows.groupBy { row ->
+                row.highlightKey?.let { part = experimentalPart(it) }
+                part
+            }
+            SettingsSection(stringResource(R.string.settings_exp_try), parts[ExperimentalPart.Try].orEmpty())
+            SettingsSection(stringResource(R.string.settings_exp_songs), parts[ExperimentalPart.Songs].orEmpty())
+            SettingsSection(stringResource(R.string.settings_exp_replay), parts[ExperimentalPart.Replay].orEmpty())
+            SettingsSection(stringResource(R.string.settings_exp_testing), parts[ExperimentalPart.Testing].orEmpty())
     }
+}
+
+private enum class ExperimentalPart { Try, Songs, Replay, Testing }
+
+private fun experimentalPart(key: String) = when (key) {
+    "Unlock landscape", "Big disc cover styles", "Music haptics" -> ExperimentalPart.Try
+    "Stream backend", "Force playback", "Show where songs play from", "Cipher", "Playback diagnostics" -> ExperimentalPart.Songs
+    "Rewarp", "Force show monthly recap", "Repeat initial setup" -> ExperimentalPart.Replay
+    else -> ExperimentalPart.Testing
 }

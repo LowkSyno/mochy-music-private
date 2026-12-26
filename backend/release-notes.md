@@ -1,9 +1,10 @@
-Update 15.12: the app opens again
+Update 15.13: settings that make sense
 
-- Fixed Re:Play closing by itself right after opening. It hit anyone with more than 12 liked songs.
-- If one row on Home can't load, that row stays empty now instead of closing the whole app.
-- Your likes, playlists and history are all still there. Install this over the app you have, don't uninstall it first.
-- From 15.11: Guess the Song has all new 3D artwork, with its own picture for every category.
-- From 15.10: a whole new Friends tab, with big covers of whoever's listening and a weekly race.
+- Settings is sorted into plain groups now: how it looks, how it sounds, your music, the app, and advanced stuff you can ignore.
+- New "Fix something" cards at the top. Songs won't load, music stops by itself, too much data: tap the problem and it takes you to the right switch.
+- Settings say what they do in one line, and the confusing names are gone. Audio Lab is now Equalizer & effects, App behaviour is General.
+- Switches that worked backwards ("Disable…", "Don't…") are flipped, so on always means on. Your own choices stay how you had them.
+- Settings search understands normal words, like "songs won't load" or "covers don't move".
+- From 15.12: fixed the app closing right after opening for anyone with more than 12 liked songs. Install over the app you have, don't uninstall it first.
 
-Every fix here lands on top of the app realidkroo made, Mochy Music, and we're grateful for it: github.com/realidkroo/mochy-music
+Re:Play is Mochy Music with our own paint on it. All credit for the original goes to realidkroo: github.com/realidkroo/mochy-music

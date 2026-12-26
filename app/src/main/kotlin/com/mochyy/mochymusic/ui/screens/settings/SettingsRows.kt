@@ -49,13 +49,12 @@ internal fun SettingsSection(title: String?, items: List<SettingsItem>) {
     Spacer(Modifier.height(18.dp))
 }
 
+// the rows with their sentences, and only the ones a page's own search asks for
+@Composable
 internal fun List<SettingsItem>.matching(query: String): List<SettingsItem> {
-    if (query.isBlank()) return this
-    return filter {
-        it.highlightKey?.contains(query, ignoreCase = true) == true ||
-            it.searchText?.contains(query, ignoreCase = true) == true ||
-            it.descriptionText?.contains(query, ignoreCase = true) == true
-    }
+    val rows = explained()
+    if (query.isBlank()) return rows
+    return rows.filter { settingMatches(query, it.highlightKey, it.searchText, it.descriptionText, it.note) }
 }
 
 // a row title with its value on the right, for the rows with a slider under them
@@ -94,7 +93,7 @@ internal fun switchItem(
         title = { Text(title) },
         highlightKey = key,
         searchText = title,
-        descriptionText = description,
+        note = description,
         icon = icon,
         iconShape = CircleShape,
         isVisible = if (subOptionOf == null) visible else visible != false && subOptionOf,
@@ -116,6 +115,7 @@ internal fun linkItem(
     title: String,
     icon: Painter,
     value: String? = null,
+    note: String? = null,
     onClick: () -> Unit,
     visible: Boolean? = null,
     isSubOption: Boolean = false,
@@ -124,6 +124,7 @@ internal fun linkItem(
     highlightKey = key,
     searchText = title,
     descriptionText = value,
+    note = note,
     icon = icon,
     iconShape = CircleShape,
     isVisible = visible,

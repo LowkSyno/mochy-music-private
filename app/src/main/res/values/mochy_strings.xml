@@ -367,7 +367,7 @@
     <string name="lyrics_romanize_macedonian">Romanize Macedonian lyrics</string>
     <string name="lyrics_romanize_as_main">Show romanized lyrics as main</string>
 
-    <string name="integrations">Integrations</string>
+    <string name="integrations">Connected accounts</string>
     <string name="username">Username</string>
     <string name="password">Password</string>
     <!-- Integrations page, and signing in to Last.fm and Libre.fm right in the app -->
@@ -392,7 +392,7 @@
     <string name="scrobble_all_sent">All sent</string>
     <string name="scrobble_send_later">Couldn\'t send them yet. Mochy keeps trying whenever you\'re online.</string>
     <string name="scrobble_signed_in">Signed in to %1$s as %2$s. Songs you play are scrobbled from now on.</string>
-    <string name="scrobble_signed_out">%1$s signed Mochy out. Sign in again in Settings → Integrations to keep scrobbling.</string>
+    <string name="scrobble_signed_out">%1$s signed Mochy out. Sign in again in Settings → Connected accounts to keep scrobbling.</string>
     <string name="scrobble_sign_in_body">Use your %1$s username and password. Mochy only keeps the sign-in key %1$s sends back, never your password.</string>
     <string name="scrobble_token_sign_in_body">Paste your %1$s user token. You can copy it from your %1$s settings page.</string>
     <string name="scrobble_username_hint">Your %1$s username</string>
@@ -655,7 +655,7 @@
     <string name="listen_together_in_top_bar_desc">Show Listen Together in top app bar instead of navigation bar</string>
     <string name="listen_together_description">Listen to music with your friends in real-time. Create a room to be the host or join an existing room with a code.</string>
     <string name="listen_together_background_disconnect_note">Note: You may get disconnected if you create a room while no music is playing and then switch to another app.</string>
-    <string name="listen_together_not_configured">Listen Together is not configured. Please set up the server URL in Settings → Integrations → Listen Together.</string>
+    <string name="listen_together_not_configured">Listen Together is not configured. Please set up the server URL in Settings → Connected accounts → Listen Together.</string>
     <string name="listen_together_suggestion_received">%1$s requested %2$s</string>
     <string name="listen_together_suggestion_sent">Suggestion sent to host!</string>
     <string name="listen_together_join_request_notification">%1$s wants to join the room</string>
@@ -1060,8 +1060,8 @@
     <string name="canvas_quality_best_desc">The sharpest version, up to 4K if your phone can play it. Uses more data</string>
     <string name="canvas_quality_light">Lighter</string>
     <string name="canvas_quality_light_desc">A smaller version that starts faster and saves data</string>
-    <string name="canvas_best_quality">Sharpest animated covers</string>
-    <string name="canvas_keep">Keep animated covers</string>
+    <string name="canvas_best_quality">Sharpest moving covers</string>
+    <string name="canvas_keep">Keep moving covers on this phone</string>
     <string name="video_mode_song_info">Song info</string>
     <string name="recap_tap_hint">tap here for your recap!!</string>
     <string name="experimental_unlock_landscape">Unlock landscape</string>

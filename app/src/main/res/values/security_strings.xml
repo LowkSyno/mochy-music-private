@@ -13,7 +13,7 @@
     <string name="security_allow_http_desc">Lets modules use plain http to a server on this phone, like one in Termux, or on your home network and Tailscale. The internet always stays https, and a module on this phone only reaches the one port it was added with.</string>
     <string name="security_section_modules">Modules</string>
     <string name="security_allow_unverified">Allow untrusted script modules</string>
-    <string name="security_allow_unverified_off">Off by default. Block ZIP modules with code Mochy cannot verify.</string>
+    <string name="security_allow_unverified_off">Runs add-ons that nobody has checked. Leave this off unless you trust who made them</string>
     <string name="security_allow_unverified_on">On until you turn it off. Each install still needs approval.</string>
     <string name="security_allow_unverified_until">On until %1$s. Each install still needs approval.</string>
     <string name="unverified_sure_title">Are you sure?</string>

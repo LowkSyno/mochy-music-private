@@ -45,7 +45,6 @@ import com.mochyy.mochymusic.constants.HideUpdateNoticeKey
 import com.mochyy.mochymusic.constants.LarpLevelKey
 import com.mochyy.mochymusic.constants.LarpModeKey
 import com.mochyy.mochymusic.constants.LinkResolversKey
-import com.mochyy.mochymusic.constants.LocalSongAutoMetadataKey
 import com.mochyy.mochymusic.constants.OfflineModeKey
 import com.mochyy.mochymusic.constants.PauseSearchHistoryKey
 import com.mochyy.mochymusic.constants.SYSTEM_DEFAULT
@@ -89,15 +88,12 @@ fun AppBehaviourSettingsScreen(navController: NavController) {
         onBack = { navController.navigateUp() },
         searchBar = { SubSettingsSearchBar(query = query, onQueryChange = { query = it }) },
     ) {
-        // larpaspriority
-        SettingsSection(title = null, items = larpItems().matching(query))
         SettingsSection(stringResource(R.string.general_app_settings), generalItems().matching(query))
         SettingsSection(stringResource(R.string.settings_section_network), networkItems(navController).matching(query))
         SettingsSection(stringResource(R.string.settings_section_library_privacy), libraryItems().matching(query))
         SettingsSection(stringResource(R.string.settings_section_recommendations), recommendationItems().matching(query))
-        SettingsSection(stringResource(R.string.settings_section_lyrics), lyricsItems(navController).matching(query))
         SettingsSection(stringResource(R.string.settings_section_streaming), streamingShareItems().matching(query))
-        SettingsSection(stringResource(R.string.settings_related), relatedItems(navController).matching(query))
+        SettingsSection(stringResource(R.string.settings_group_fun), larpItems().matching(query))
         Spacer(Modifier.height(140.dp))
     }
 }
@@ -192,10 +188,10 @@ private fun generalItems(): List<SettingsItem> {
         ),
         switchItem(
             key = "Disable App Updates notice",
-            title = stringResource(R.string.settings_updates_notice),
+            title = stringResource(R.string.settings_update_alerts),
             icon = painterResource(R.drawable.update),
-            checked = noticeHidden,
-            onCheckedChange = setNoticeHidden,
+            checked = !noticeHidden,
+            onCheckedChange = { setNoticeHidden(!it) },
         ),
         // shake the phone anywhere in the app to send a bug report
         switchItem(
@@ -339,7 +335,6 @@ private fun networkItems(navController: NavController): List<SettingsItem> {
 @Composable
 private fun libraryItems(): List<SettingsItem> {
     val (albumsFromLikes, onAlbumsFromLikesChange) = rememberPreference(AlbumsFromLikedSongsKey, defaultValue = false)
-    val (autoMetadata, onAutoMetadataChange) = rememberPreference(LocalSongAutoMetadataKey, defaultValue = true)
     val (pauseSearchHistory, onPauseSearchHistoryChange) = rememberPreference(PauseSearchHistoryKey, defaultValue = false)
     val (reportPlays, onReportPlaysChange) = rememberPreference(YtReportPlaysKey, defaultValue = true)
     return listOf(
@@ -351,18 +346,11 @@ private fun libraryItems(): List<SettingsItem> {
             onCheckedChange = onAlbumsFromLikesChange,
         ),
         switchItem(
-            key = "Local song auto metadata",
-            title = stringResource(R.string.settings_local_auto_metadata),
-            icon = painterResource(R.drawable.cached),
-            checked = autoMetadata,
-            onCheckedChange = onAutoMetadataChange,
-        ),
-        switchItem(
             key = "Pause search history",
-            title = stringResource(R.string.pause_search_history),
+            title = stringResource(R.string.settings_save_searches),
             icon = painterResource(R.drawable.history),
-            checked = pauseSearchHistory,
-            onCheckedChange = onPauseSearchHistoryChange,
+            checked = !pauseSearchHistory,
+            onCheckedChange = { onPauseSearchHistoryChange(!it) },
         ),
         // the same switch as sync's youtube history one, signed out it still counts the play
         switchItem(
@@ -389,7 +377,7 @@ private fun recommendationItems(): List<SettingsItem> {
             title = { Text(title) },
             highlightKey = "Hide AI music",
             searchText = title,
-            descriptionText = stringResource(R.string.settings_hide_ai_music_desc),
+            note = stringResource(R.string.settings_hide_ai_music_desc),
             icon = painterResource(R.drawable.sparks),
             iconShape = CircleShape,
             onClick = { setAiFilterOff(!aiFilterOff) },
@@ -425,7 +413,7 @@ private fun streamingShareItems(): List<SettingsItem> {
             title = { Text(title) },
             highlightKey = "Share to streaming apps",
             searchText = title,
-            descriptionText = stringResource(R.string.settings_share_streaming_desc),
+            note = stringResource(R.string.settings_share_streaming_desc),
             icon = painterResource(R.drawable.link),
             iconShape = CircleShape,
             onClick = { setEnabled(!enabled) },
@@ -444,48 +432,3 @@ private fun streamingShareItems(): List<SettingsItem> {
         ),
     )
 }
-
-// the lyrics sources are the app graph's lyrics slot: the row opens its sheet, where the order and who wins are set
-@Composable
-private fun lyricsItems(navController: NavController): List<SettingsItem> {
-    val appManager: com.mochyy.mochymusic.viewmodels.AppManagerViewModel = androidx.hilt.navigation.compose.hiltViewModel()
-    val slots by appManager.slots.collectAsState()
-    val overlay = LocalZoomOutOverlayState.current
-    val lyrics = slots[com.mochyy.mochymusic.modules.graph.Slot.Lyrics]
-    val title = stringResource(R.string.settings_lyrics_sources)
-    return listOf(
-        SettingsItem(
-            title = { Text(title) },
-            highlightKey = "Override lyrics sorting",
-            searchText = title,
-            descriptionText = lyrics?.rows?.firstOrNull { !it.paused }?.name,
-            icon = rememberVectorPainter(Icons.AutoMirrored.Rounded.Sort),
-            iconShape = CircleShape,
-            onClick = {
-                overlay.showSlotSheet(
-                    com.mochyy.mochymusic.modules.graph.Slot.Lyrics,
-                    appManager,
-                    onOpenModule = { id -> navController.navigate(com.mochyy.mochymusic.ui.screens.settings.modules.moduleRoute(id)) },
-                    onOpenGraph = { navController.navigate(com.mochyy.mochymusic.ui.screens.settings.appmanager.appManagerRoute(com.mochyy.mochymusic.modules.graph.Slot.Lyrics)) },
-                )
-            },
-        ),
-    )
-}
-
-// most of what used to sit here moved to its own page, these keep it a tap away for anyone who still looks here
-@Composable
-private fun relatedItems(navController: NavController): List<SettingsItem> = listOf(
-    linkItem(
-        key = "Playback page",
-        title = stringResource(R.string.settings_playback_category),
-        icon = painterResource(R.drawable.play),
-        onClick = { navController.navigate(PlaybackSettingsRoute) },
-    ),
-    linkItem(
-        key = "Now playing page",
-        title = stringResource(R.string.settings_now_playing),
-        icon = painterResource(R.drawable.lyrics),
-        onClick = { navController.navigate(NowPlayingSettingsRoute) },
-    ),
-)
