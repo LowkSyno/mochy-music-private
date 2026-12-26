@@ -788,18 +788,31 @@ class HomeViewModel @Inject constructor(
         homeCategories.value = HomeRecommender.arrange(categoryParts.toMap())
     }
 
+    // a row that can't be read stays empty, it never closes the app
     private suspend fun loadLocalDataPhase() {
+        try {
+            loadLocalRows()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            reportException(e)
+            // home keeps its loading bones until this is set
+            if (keepListening.value == null) keepListening.value = emptyList()
+        }
+    }
+
+    private suspend fun loadLocalRows() {
         val hideVideoSongs = context.dataStore.get(HideVideoSongsKey, false)
         val picksOn = com.mochyy.mochymusic.modules.graph.AppRoutes.isLive(com.mochyy.mochymusic.modules.graph.Slot.Picks)
         val fromTimeStamp = System.currentTimeMillis() - 86400000L * 7 * 2
 
         // run independent local room queries in parallel to cut home startup latency
         coroutineScope {
-            val quickJob = launch(Dispatchers.IO) { if (picksOn) getQuickPicks() else quickPicks.value = emptyList() }
-            val recentJob = launch(Dispatchers.IO) { loadRecentlyPlayed() }
-            val mostJob = launch(Dispatchers.IO) { if (picksOn) loadMostPlayedForHome() else mostPlayedSongsForHome.value = emptyList() }
-            val historyJob = launch(Dispatchers.IO) { loadRecentHistory() }
-            launch(Dispatchers.IO) { loadPulse() }
+            val quickJob = launchSafely { if (picksOn) getQuickPicks() else quickPicks.value = emptyList() }
+            val recentJob = launchSafely { loadRecentlyPlayed() }
+            val mostJob = launchSafely { if (picksOn) loadMostPlayedForHome() else mostPlayedSongsForHome.value = emptyList() }
+            val historyJob = launchSafely { loadRecentHistory() }
+            launchSafely { loadPulse() }
             val forgottenDef = async(Dispatchers.IO) {
                 if (!picksOn) emptyList() else database.forgottenFavorites().first().distinctBy { it.id }
                     .filterVideoSongs(hideVideoSongs).shuffled().take(20)

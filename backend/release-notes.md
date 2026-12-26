@@ -1,10 +1,9 @@
-Update 15.11: Guess the Song in 3D
+Update 15.12: the app opens again
 
-- Guess the Song has all new artwork. Every icon is now a real 3D picture, made for Re:Play.
-- Every category has its own: a boombox for the 90s, a cassette for throwbacks, a guitar for rock and more.
-- The record that spins while you guess looks like real vinyl now.
-- A big 3D countdown before each round, and a trophy and crown for the winner.
-- Easier to read text on every page of the game.
-- From 15.10: a whole new Friends tab, with big covers of whoever's listening, songs that are hot with your friends and a weekly race.
+- Fixed Re:Play closing by itself right after opening. It hit anyone with more than 12 liked songs.
+- If one row on Home can't load, that row stays empty now instead of closing the whole app.
+- Your likes, playlists and history are all still there. Install this over the app you have, don't uninstall it first.
+- From 15.11: Guess the Song has all new 3D artwork, with its own picture for every category.
+- From 15.10: a whole new Friends tab, with big covers of whoever's listening and a weekly race.
 
-realidkroo's Mochy Music is the app all of this is made from, so thank you once more: github.com/realidkroo/mochy-music
+Every fix here lands on top of the app realidkroo made, Mochy Music, and we're grateful for it: github.com/realidkroo/mochy-music

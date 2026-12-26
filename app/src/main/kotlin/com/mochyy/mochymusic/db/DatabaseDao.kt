@@ -187,9 +187,16 @@ interface DatabaseDao {
     @Query("SELECT * FROM song WHERE liked ORDER BY likedDate DESC LIMIT :limit")
     suspend fun recentLikedSongs(limit: Int): List<Song>
 
-    @Transaction
-    @Query("SELECT * FROM song WHERE liked ORDER BY RANDOM() LIMIT :limit")
-    suspend fun randomLikedSongs(limit: Int): List<Song>
+    @Query("SELECT id FROM song WHERE liked ORDER BY RANDOM() LIMIT :limit")
+    suspend fun randomLikedSongIds(limit: Int): List<String>
+
+    // the ids are drawn first and the songs read by them: room runs a query with relations twice, and a random one gave other songs the second time, which crashed the app for anyone with more likes than the limit
+    suspend fun randomLikedSongs(limit: Int): List<Song> {
+        val ids = randomLikedSongIds(limit)
+        // older phones take at most 999 values in one query
+        val songs = ids.chunked(500).flatMap { getSongsByIds(it) }.associateBy { it.id }
+        return ids.mapNotNull { songs[it] }
+    }
 
     @Transaction
     @Query("SELECT * FROM song WHERE liked ORDER BY title")
