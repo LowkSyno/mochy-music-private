@@ -20,6 +20,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -129,21 +130,25 @@ internal fun DevicesStage(song: ScreenSong?, playing: Boolean) {
     val float = rememberLoop(!smooth, 6_000)
     val rings = rememberLoop(!smooth && playing, 2_600)
     Column(Modifier.fillMaxWidth().stageRoom(song), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(
-            Modifier.fillMaxWidth().height(224.dp).drawBehind {
-                // sound rolling out from the phone while music plays
-                if (!smooth && playing) {
-                    val from = Offset(size.width / 2 + 104.dp.toPx(), 150.dp.toPx())
-                    repeat(3) { i ->
-                        val t = (rings.value + i / 3f) % 1f
-                        drawCircle(Color.White.copy(alpha = 0.22f * (1f - t)), 40.dp.toPx() + 230.dp.toPx() * t, from, style = Stroke(1.5.dp.toPx()))
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            // a narrow phone, or one with everything set to big, gets the same picture smaller instead of cut off
+            val fit = (maxWidth / 336.dp).coerceIn(0.5f, 1f)
+            Box(
+                Modifier.fillMaxWidth().height(224.dp * fit).drawBehind {
+                    // sound rolling out from the phone while music plays
+                    if (!smooth && playing) {
+                        val from = Offset(size.width / 2 + 104.dp.toPx() * fit, 150.dp.toPx() * fit)
+                        repeat(3) { i ->
+                            val t = (rings.value + i / 3f) % 1f
+                            drawCircle(Color.White.copy(alpha = 0.22f * (1f - t)), (40.dp.toPx() + 230.dp.toPx() * t) * fit, from, style = Stroke(1.5.dp.toPx()))
+                        }
                     }
-                }
-            },
-        ) {
-            Standing(DeviceKind.Tv, 212.dp, x = (-4).dp, y = 2.dp, order = 0, song, float)
-            Standing(DeviceKind.Tablet, 136.dp, x = (-104).dp, y = 80.dp, order = 1, song, float)
-            Standing(DeviceKind.Phone, 128.dp, x = 104.dp, y = 90.dp, order = 2, song, float)
+                },
+            ) {
+                Standing(DeviceKind.Tv, 212.dp * fit, x = (-4).dp * fit, y = 2.dp * fit, order = 0, song, float)
+                Standing(DeviceKind.Tablet, 136.dp * fit, x = (-104).dp * fit, y = 80.dp * fit, order = 1, song, float)
+                Standing(DeviceKind.Phone, 128.dp * fit, x = 104.dp * fit, y = 90.dp * fit, order = 2, song, float)
+            }
         }
         Text(
             stringResource(R.string.devices_stage_title),
