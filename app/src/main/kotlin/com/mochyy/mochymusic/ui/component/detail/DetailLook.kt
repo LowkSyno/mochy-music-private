@@ -48,6 +48,12 @@ enum class ButtonFill(val label: String) { SOLID("Solid"), GLASS("Glass"), LINE(
 /** how an album's songs are listed: with covers, with numbers, only their names, or each on a card */
 enum class RowStyle(val label: String) { COVERS("Covers"), NUMBERS("Numbers"), WORDS("Words"), CARDS("Cards") }
 
+/** what the small tags under the title sit on */
+enum class ChipStyle(val label: String) { GLASS("Glass"), SOLID("Solid"), LINE("Outline"), PLAIN("Words") }
+
+/** how a song's little cover is cut */
+enum class ThumbShape(val label: String) { SOFT("Soft"), SQUARE("Square"), ROUND("Round") }
+
 @Immutable
 data class DetailLook(
     val shape: ButtonShape = ButtonShape.PILL,
@@ -58,6 +64,21 @@ data class DetailLook(
     val hideChips: Boolean = false,
     /** the buttons' colour was picked by hand, so their words turn black on a bright one */
     val pickedTint: Boolean = false,
+    /** the title moved from its usual place, by a part of the artwork's width and height */
+    val titleX: Float = 0f,
+    val titleY: Float = 0f,
+    /** the page's text, its buttons and the songs' covers, 1 being their usual size */
+    val textSize: Float = 1f,
+    val buttonSize: Float = 1f,
+    val thumbSize: Float = 1f,
+    val hideCreator: Boolean = false,
+    val chips: ChipStyle = ChipStyle.GLASS,
+    val thumb: ThumbShape = ThumbShape.SOFT,
+    /** more room between the songs, 0 to 1 */
+    val rowSpace: Float = 0f,
+    val rowLines: Boolean = false,
+    val hideHearts: Boolean = false,
+    val hideRowArtist: Boolean = false,
 )
 
 /** null on every page without a look of its own */

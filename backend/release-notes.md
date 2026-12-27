@@ -1,10 +1,13 @@
-Update 15.15: a real remote for your other devices
+Update 16.0: ReEditor 3.0, make every page yours
 
-- TV & other devices got a whole new look, with 3D devices that show the song you're playing on their screens.
-- Control a TV or another Android device and the top of the page turns into a remote: skip, pause, jump around in the song, change the volume.
-- "Play there" moves your song over to the other device. "Play on this phone" brings it back.
-- Pick what you're adding (TV, phone, tablet or car) and get the exact steps for it. Computers are coming soon.
-- In the car, a passenger can pick the songs from their own phone. Tap Car to see how.
-- The options say what they really do now.
+- Artists and playlists too now, not just albums. Liked songs as well. Tap the sliders button on any page to start.
+- "Make it for me" does the whole page in one tap, in the cover's own colours. Tap again for another one.
+- Drag the title anywhere, pinch to size it, stretch it, give it a shadow and let it move.
+- Draw right on the artwork with a pen, marker, neon or spray.
+- Cut the artwork into a card, circle, arch, heart and more, or find official artwork and artist logos inside the editor.
+- 23 new styles and 12 new fonts.
+- Change the buttons, tags, song list, little covers and text size, and hide what you don't want.
+- Stickers can float, pulse, spin and wiggle.
+- Save your page as a wallpaper, and find every page you made under My pages in Themes & design.
 
-Under every remote, screen and speaker here is still Mochy Music. Much respect to realidkroo for making it: github.com/realidkroo/mochy-music
+ReEditor paints the walls, but realidkroo built the house. Thank you for Mochy Music: github.com/realidkroo/mochy-music

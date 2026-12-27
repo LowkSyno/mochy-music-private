@@ -8,7 +8,10 @@ import android.graphics.Bitmap
 import android.util.Base64
 import androidx.core.graphics.scale
 import com.mochyy.mochymusic.ui.component.detail.ButtonFill
+import com.mochyy.mochymusic.ui.component.detail.ArtShape
 import com.mochyy.mochymusic.ui.component.detail.ButtonShape
+import com.mochyy.mochymusic.ui.component.detail.ChipStyle
+import com.mochyy.mochymusic.ui.component.detail.ThumbShape
 import com.mochyy.mochymusic.ui.component.detail.CoverAir
 import com.mochyy.mochymusic.ui.component.detail.RowStyle
 import com.mochyy.mochymusic.ui.component.detail.TitleSide
@@ -145,10 +148,12 @@ internal fun stylesFrom(colors: List<Int>): List<ReStyle> {
 
 /** everything mixed up, but never unreadable: one of the cover's styles or a classic, with a few lucky extras */
 internal fun surpriseLook(colors: List<Int>, onto: AlbumLook, luck: Random = Random): AlbumLook {
-    val style = (stylesFrom(colors) + ReStyles).random(luck)
+    val style = (stylesFrom(colors) + ReStyleShelves.flatMap { it.second }).random(luck)
     val worn = style.applyTo(onto)
+    // fonts that are hard to read or very wide only come with a style made for them
+    val fonts = TitleFont.entries - setOf(TitleFont.ARCADE, TitleFont.GLITCH, TitleFont.PAINT, TitleFont.BLOCK, TitleFont.GOTHIC, TitleFont.DISCO)
     return worn.copy(
-        font = if (worn.mode == TitleMode.FONT) TitleFont.entries.random(luck).name else worn.font,
+        font = if (worn.mode == TitleMode.FONT) fonts.random(luck).name else worn.font,
         air = if (luck.nextBoolean()) CoverAir.NONE else CoverAir.entries.random(luck),
         airAmount = 0.3f + 0.4f * luck.nextFloat(),
         aura = luck.nextBoolean(),
@@ -156,7 +161,31 @@ internal fun surpriseLook(colors: List<Int>, onto: AlbumLook, luck: Random = Ran
         titleFill = TitleFill.entries.random(luck),
         buttonShape = ButtonShape.entries.random(luck),
         rowStyle = RowStyle.entries.random(luck),
+        artShape = if (luck.nextInt(3) > 0) worn.artShape else ArtShape.entries.random(luck),
+        thumbShape = ThumbShape.entries.random(luck),
+        chipStyle = ChipStyle.entries.random(luck),
+        titleMove = listOf(TitleMove.OFF, TitleMove.RISE, TitleMove.ZOOM, TitleMove.REVEAL, TitleMove.FOCUS).random(luck),
     )
+}
+
+/**
+ * the one-tap makeover: tidier than a surprise. the colours come from the picture, then a font, a shape and a way in that
+ * go together. [turn] walks through them, so tapping again always gives another one
+ */
+internal fun makeoverLook(colors: List<Int>, onto: AlbumLook, turn: Int): AlbumLook {
+    val made = stylesFrom(colors).ifEmpty { ReStyleShelves.first().second }
+    val worn = made[turn % made.size].applyTo(onto).copy(titleMove = TitleMove.RISE)
+    fun AlbumLook.lettered(font: TitleFont, big: Float) =
+        if (mode == TitleMode.IMAGE) this else copy(mode = TitleMode.FONT, font = font.name, size = big, titleFill = TitleFill.PLAIN)
+    return when (turn % 7) {
+        0 -> worn.lettered(TitleFont.POSTER, 1.7f).copy(titleCaps = onto.mode != TitleMode.IMAGE, titleLine = 0.9f, aura = true)
+        1 -> worn.lettered(TitleFont.FASHION, 1.3f).copy(titleSide = TitleSide.MIDDLE, artShape = ArtShape.CARD, chipStyle = ChipStyle.PLAIN, titleMove = TitleMove.FOCUS)
+        2 -> worn.lettered(TitleFont.HEAVY, 1.2f).copy(fullPage = true, buttonFill = ButtonFill.GLASS, rowStyle = RowStyle.CARDS, titleMove = TitleMove.ZOOM)
+        3 -> worn.lettered(TitleFont.SERIF, 1.2f).copy(titleSide = TitleSide.MIDDLE, artShape = ArtShape.ARCH, buttonShape = ButtonShape.SOFT, chipStyle = ChipStyle.LINE)
+        4 -> worn.lettered(TitleFont.BRUSH, 1.2f).copy(titleSide = TitleSide.MIDDLE, artShape = ArtShape.CIRCLE, thumbShape = ThumbShape.ROUND, titleMove = TitleMove.REVEAL)
+        5 -> worn.lettered(TitleFont.MARKER, 1.25f).copy(titleTilt = -3f, buttonShape = ButtonShape.SQUARE, chipStyle = ChipStyle.SOLID, grain = 0.25f)
+        else -> worn.lettered(TitleFont.DISPLAY, 1f).copy(aura = true, rowStyle = RowStyle.NUMBERS, titleMove = TitleMove.REVEAL)
+    }
 }
 
 /** a filter for the artwork: sets its light and colours in one tap and leaves the rest of the page alone */
@@ -343,6 +372,25 @@ internal object ReCode {
         put("buttonShape", name(l.buttonShape))
         put("buttonFill", name(l.buttonFill))
         put("rowStyle", name(l.rowStyle))
+        put("artShape", name(l.artShape))
+        put("artSize", num(l.artSize))
+        put("titleX", num(l.titleX))
+        put("titleY", num(l.titleY))
+        put("titleWide", num(l.titleWide))
+        put("titleLine", num(l.titleLine))
+        put("titleShadow", num(l.titleShadow))
+        put("titleMove", name(l.titleMove))
+        put("textSize", num(l.textSize))
+        put("hideArtist", JsonPrimitive(l.hideArtist))
+        put("hideAvatar", JsonPrimitive(l.hideAvatar))
+        put("chipStyle", name(l.chipStyle))
+        put("buttonSize", num(l.buttonSize))
+        put("thumbShape", name(l.thumbShape))
+        put("thumbSize", num(l.thumbSize))
+        put("rowSpace", num(l.rowSpace))
+        put("rowLines", JsonPrimitive(l.rowLines))
+        put("hideHearts", JsonPrimitive(l.hideHearts))
+        put("hideRowArtist", JsonPrimitive(l.hideRowArtist))
     }
 
     private fun read(o: JsonObject): AlbumLook {
@@ -368,7 +416,7 @@ internal object ReCode {
             background = color("background"), background2 = color("background2"), tint = color("tint"),
             duoDark = color("duoDark"), duoLight = color("duoLight"), titleColor2 = color("titleColor2"),
             bodyFont = font("bodyFont"), lyricsFont = font("lyricsFont"),
-            size = fit("size", d.size, 0.5f, 2f), blend = fit("blend", d.blend, 0f, 1f),
+            size = fit("size", d.size, 0.5f, 2.4f), blend = fit("blend", d.blend, 0f, 1f),
             vignette = fit("vignette", 0f, 0f, 1f), grain = fit("grain", 0f, 0f, 1f), tintAmount = fit("tintAmount", d.tintAmount, 0f, 1f),
             light = fit("light", 0f, -1f, 1f), contrast = fit("contrast", 0f, -1f, 1f), saturation = fit("saturation", 0f, -1f, 1f),
             warmth = fit("warmth", 0f, -1f, 1f), blur = fit("blur", 0f, 0f, 1f), airAmount = fit("airAmount", d.airAmount, 0f, 1f),
@@ -378,6 +426,14 @@ internal object ReCode {
             air = pick("air", CoverAir.entries, d.air), titleFill = pick("titleFill", TitleFill.entries, d.titleFill),
             titleSide = pick("titleSide", TitleSide.entries, d.titleSide), buttonShape = pick("buttonShape", ButtonShape.entries, d.buttonShape),
             buttonFill = pick("buttonFill", ButtonFill.entries, d.buttonFill), rowStyle = pick("rowStyle", RowStyle.entries, d.rowStyle),
+            artShape = pick("artShape", ArtShape.entries, d.artShape), artSize = fit("artSize", 1f, 0.6f, 1.35f),
+            titleX = fit("titleX", 0f, -0.6f, 0.6f), titleY = fit("titleY", 0f, -0.75f, 0.15f),
+            titleWide = fit("titleWide", 1f, 0.6f, 1.6f), titleLine = fit("titleLine", 1f, 0.7f, 1.5f), titleShadow = fit("titleShadow", 0f, 0f, 1f),
+            titleMove = pick("titleMove", TitleMove.entries, d.titleMove), textSize = fit("textSize", 1f, 0.8f, 1.35f),
+            hideArtist = yes("hideArtist"), hideAvatar = yes("hideAvatar"), chipStyle = pick("chipStyle", ChipStyle.entries, d.chipStyle),
+            buttonSize = fit("buttonSize", 1f, 0.8f, 1.25f), thumbShape = pick("thumbShape", ThumbShape.entries, d.thumbShape),
+            thumbSize = fit("thumbSize", 1f, 0.7f, 1.6f), rowSpace = fit("rowSpace", 0f, 0f, 1f), rowLines = yes("rowLines"),
+            hideHearts = yes("hideHearts"), hideRowArtist = yes("hideRowArtist"),
         )
     }
 }

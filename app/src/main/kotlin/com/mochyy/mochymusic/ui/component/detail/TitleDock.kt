@@ -102,6 +102,9 @@ internal fun BoxScope.TitleDockLayer(dock: TitleDock, list: androidx.compose.fou
         androidx.compose.foundation.gestures.Orientation.Vertical,
         false,
     )
+    // where a dressed page moved its title to; it goes back to the bar's own spot as it docks
+    val moved = LocalDetailLook.current
+    val band = playlistCoverHeight()
     val statusTop = WindowInsets.stableStatusBars.asPaddingValues().calculateTopPadding()
     Box(
         Modifier
@@ -133,10 +136,10 @@ internal fun BoxScope.TitleDockLayer(dock: TitleDock, list: androidx.compose.fou
                         val s = 1f + (target - 1f) * e
                         scaleX = s
                         scaleY = s
-                        val x0 = if (o == Offset.Unspecified) DockStart.toPx() else o.x
+                        val x0 = if (o == Offset.Unspecified) DockStart.toPx() else o.x + (moved?.titleX ?: 0f) * constraints.maxWidth
                         translationX = x0 + (DockStart.toPx() - x0) * e
                         // follows its gap until it reaches the bar, then stays there, centred in it
-                        translationY = maxOf(y, dockTop + (dockedH - h * s) / 2f)
+                        translationY = maxOf(y + (moved?.titleY ?: 0f) * band.toPx() * (1f - e), dockTop + (dockedH - h * s) / 2f)
                     }
                 }
             },

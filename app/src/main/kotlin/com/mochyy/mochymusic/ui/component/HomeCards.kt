@@ -254,7 +254,7 @@ fun HomeCoverCard(
         Text(
             text = title,
             style = HomeCardTitleStyle,
-            color = Ink.copy(alpha = 0.92f),
+            color = (com.mochyy.mochymusic.ui.component.detail.LocalDetailInk.current ?: Ink).copy(alpha = 0.92f),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = if (circular) TextAlign.Center else TextAlign.Start,
@@ -266,7 +266,7 @@ fun HomeCoverCard(
                 Text(
                     text = subtitle,
                     style = HomeCardSubtitleStyle,
-                    color = Ink.copy(alpha = 0.5f),
+                    color = (com.mochyy.mochymusic.ui.component.detail.LocalDetailInk.current ?: Ink).copy(alpha = 0.5f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )

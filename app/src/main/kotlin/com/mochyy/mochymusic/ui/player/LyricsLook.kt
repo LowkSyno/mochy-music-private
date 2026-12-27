@@ -53,7 +53,8 @@ fun rememberLyricsLook(): LyricsLook {
     val looks by AlbumLooks.all.collectAsState()
     // read so an added font that finishes loading redraws the lyrics in it
     val fonts by ReFonts.all.collectAsState()
-    val album = metadata?.album?.id?.let { looks[it] }
+    // the album's own look first, then its artist's
+    val album = metadata?.album?.id?.let { looks[it] } ?: metadata?.artists?.firstNotNullOfOrNull { a -> a.id?.let { looks["artist:$it"] } }
     val key = album?.lyricsFont ?: picked.takeIf { it.isNotEmpty() }
     return remember(key, album?.lyrics, fonts) {
         val family = ReFonts.family(key)

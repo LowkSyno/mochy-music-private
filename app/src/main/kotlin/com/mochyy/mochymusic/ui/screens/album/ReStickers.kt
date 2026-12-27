@@ -54,6 +54,10 @@ enum class StickerKind { WORDS, SYMBOL, PICTURE }
 @Serializable
 enum class StickerCut(val label: String) { FREE("As it is"), SOFT("Rounded"), ROUND("Circle"), PRINT("Photo") }
 
+/** how a sticker moves by itself */
+@Serializable
+enum class StickerMove(val label: String) { STILL("Still"), FLOAT("Float"), PULSE("Pulse"), SPIN("Spin"), WIGGLE("Wiggle") }
+
 @Serializable
 data class ReSticker(
     val id: String = UUID.randomUUID().toString(),
@@ -68,6 +72,9 @@ data class ReSticker(
     val angle: Float = 0f,
     val glow: Boolean = false,
     val cut: StickerCut = StickerCut.FREE,
+    val move: StickerMove = StickerMove.STILL,
+    /** how solid it is, 0.1 to 1 */
+    val clear: Float = 1f,
 )
 
 /** the symbols to stick on; a sticker keeps the name, so the drawing can get better later */
@@ -93,6 +100,8 @@ internal fun ReStickers(
     selected: String? = null,
     measured: ((String, IntSize) -> Unit)? = null,
 ) {
+    // only runs when something on the page moves
+    val clock = if (stickers.any { it.move != StickerMove.STILL }) com.mochyy.mochymusic.ui.component.detail.rememberDrawClock() else null
     Layout(
         modifier = modifier,
         content = {
@@ -115,9 +124,18 @@ internal fun ReStickers(
             placeables.forEachIndexed { i, p ->
                 val s = stickers.getOrNull(i) ?: return@forEachIndexed
                 p.placeWithLayer((s.x * w - p.width / 2f).toInt(), (s.y * h - p.height / 2f).toInt()) {
-                    scaleX = s.scale
-                    scaleY = s.scale
-                    rotationZ = s.angle
+                    // each one a little out of step with the last
+                    val t = if (clock == null || s.move == StickerMove.STILL) 0f else clock.value + i * 0.7f
+                    val zoom = if (s.move == StickerMove.PULSE) s.scale * (1f + 0.09f * kotlin.math.sin(t * 3.4f)) else s.scale
+                    scaleX = zoom
+                    scaleY = zoom
+                    rotationZ = s.angle + when (s.move) {
+                        StickerMove.SPIN -> t * 40f % 360f
+                        StickerMove.WIGGLE -> 7f * kotlin.math.sin(t * 5f)
+                        else -> 0f
+                    }
+                    translationY = if (s.move == StickerMove.FLOAT) 7.dp.toPx() * kotlin.math.sin(t * 1.7f) else 0f
+                    alpha = s.clear.coerceIn(0.1f, 1f)
                 }
             }
         }

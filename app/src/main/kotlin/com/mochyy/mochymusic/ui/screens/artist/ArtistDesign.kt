@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -62,6 +63,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
@@ -92,6 +94,10 @@ import com.mochyy.mochymusic.ui.component.ProgressiveGlassBackground
 import com.mochyy.mochymusic.ui.component.ScrollAwayCover
 import com.mochyy.mochymusic.ui.component.containerTransformSource
 import com.mochyy.mochymusic.ui.component.detail.CircleAction
+import com.mochyy.mochymusic.ui.component.detail.ActionsRow
+import com.mochyy.mochymusic.ui.component.detail.LocalDetailInk
+import com.mochyy.mochymusic.ui.component.detail.LocalDetailLook
+import com.mochyy.mochymusic.ui.component.detail.LocalDetailPlayTint
 import com.mochyy.mochymusic.ui.component.detail.PillContent
 import com.mochyy.mochymusic.ui.component.detail.PillFill
 import com.mochyy.mochymusic.ui.component.detail.PlayPill
@@ -102,9 +108,13 @@ import com.mochyy.mochymusic.ui.component.detail.SectionTitleStyle
 import com.mochyy.mochymusic.ui.component.detail.TrackShape
 import com.mochyy.mochymusic.ui.component.detail.TrackSubtitleStyle
 import com.mochyy.mochymusic.ui.component.detail.TrackTitleStyle
+import com.mochyy.mochymusic.ui.component.detail.detailFont
+import com.mochyy.mochymusic.ui.component.detail.playlistCoverHeight
+import com.mochyy.mochymusic.ui.component.detail.titleMoved
 import com.mochyy.mochymusic.ui.component.lookCover
 import com.mochyy.mochymusic.ui.component.pressBounce
 import com.mochyy.mochymusic.ui.player.CanvasArtworkPlayer
+import com.mochyy.mochymusic.ui.screens.album.titleWorn
 import com.mochyy.mochymusic.ui.screens.search.SearchAvatar
 import com.mochyy.mochymusic.ui.theme.CircleShape
 import com.mochyy.mochymusic.ui.theme.FlickerEasing
@@ -118,6 +128,10 @@ import com.mochyy.mochymusic.ui.utils.stableStatusBarsPadding
 import com.mochyy.mochymusic.ui.component.RemoteFocus
 
 // the round photo sits this far down the banner, and the page's header starts there
+/** the page's own ink from the ReEditor, white without one */
+@Composable
+private fun pageInk(): Color = LocalDetailInk.current ?: Color.White
+
 internal const val ArtistAvatarAt = 0.45f
 internal val ArtistAvatarSize = 96.dp
 
@@ -337,6 +351,8 @@ internal fun ArtistName(
     logoUrl: String?,
     logoAspect: Float?,
     modifier: Modifier = Modifier,
+    /** how much bigger than usual */
+    grow: Float = 1f,
 ) {
     var logoLoaded by remember(logoUrl) { mutableStateOf(false) }
     // under a theme that flickers, the drawing comes on like an old screen catching instead of a plain fade
@@ -348,7 +364,7 @@ internal fun ArtistName(
     Box(modifier = modifier.animateContentSize(spring(dampingRatio = 0.9f, stiffness = 380f))) {
         if (logoUrl != null) {
             val aspect = (logoAspect ?: 3f).coerceIn(0.6f, 12f)
-            val width = min(260.dp, 72.dp * aspect)
+            val width = min(260.dp, 72.dp * aspect) * grow
             AsyncImage(
                 model = logoUrl,
                 contentDescription = name,
@@ -363,12 +379,59 @@ internal fun ArtistName(
         if (!logoLoaded) {
             Text(
                 text = name,
-                style = ArtistNameStyle,
-                color = Color.White,
+                style = ArtistNameStyle.detailFont(),
+                color = pageInk(),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
         }
+    }
+}
+
+/** what an artist's page starts with: the round photo, the name, the badge, the numbers and the buttons */
+@Composable
+internal fun ArtistHeader(
+    name: String,
+    logoUrl: String?,
+    logoAspect: Float?,
+    verified: Boolean,
+    stats: String,
+    /** null while the photo isn't shown; its room stays */
+    avatar: (@Composable () -> Unit)?,
+    /** how the page was dressed up in the ReEditor */
+    look: com.mochyy.mochymusic.ui.screens.album.AlbumLook?,
+    modifier: Modifier = Modifier,
+    actions: @Composable () -> Unit,
+) {
+    val detail = LocalDetailLook.current
+    Column(horizontalAlignment = (detail?.side ?: com.mochyy.mochymusic.ui.component.detail.TitleSide.LEFT).column, modifier = modifier) {
+        if (avatar == null || look?.hideAvatar == true) Spacer(Modifier.height(ArtistAvatarSize)) else avatar()
+        Spacer(Modifier.height(14.dp))
+        if (look == null) {
+            ArtistName(name = name, logoUrl = logoUrl, logoAspect = logoAspect)
+        } else {
+            val plain = look.mode == com.mochyy.mochymusic.ui.screens.album.TitleMode.DEFAULT
+            // the name's own size and lettering, unless it's changed or a logo is picked
+            val art = if (plain && !look.restyled) null else com.mochyy.mochymusic.ui.screens.album.albumTitleArt(name, look)
+            Box(Modifier.titleMoved(detail, playlistCoverHeight(tall = false))) {
+                if (art != null) art() else ArtistName(name, logoUrl, logoAspect, Modifier.titleWorn(look), look.size)
+            }
+        }
+        AnimatedVisibility(visible = verified, enter = fadeIn() + androidx.compose.animation.expandVertically()) {
+            VerifiedArtistBadge(Modifier.padding(top = 8.dp))
+        }
+        if (stats.isNotEmpty() && detail?.hideChips != true) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = stats,
+                style = PlaylistStatsStyle.detailFont(),
+                color = com.mochyy.mochymusic.ui.component.detail.LocalDetailMuted.current ?: Color.White.copy(alpha = 0.7f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.height(14.dp))
+        actions()
     }
 }
 
@@ -396,8 +459,10 @@ internal fun ArtistActions(
     onLike: () -> Unit,
     onSubscribe: () -> Unit,
     modifier: Modifier = Modifier,
+    /** opens the ReEditor on this artist's page */
+    onTune: (() -> Unit)? = null,
 ) {
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = modifier) {
+    val buttons: @Composable RowScope.() -> Unit = {
         if (showSubscribe) {
             CircleAction(
                 icon = if (isPlaying) R.drawable.ic_untitled_pause else R.drawable.ic_untitled_play,
@@ -424,25 +489,38 @@ internal fun ArtistActions(
             }
         }
     }
+    if (onTune == null) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = modifier, content = buttons)
+    } else Box(modifier) {
+        ActionsRow(
+            side = LocalDetailLook.current?.side ?: com.mochyy.mochymusic.ui.component.detail.TitleSide.LEFT,
+            end = { CircleAction(icon = R.drawable.tune, contentDescription = stringResource(R.string.album_customize_title), onClick = onTune) },
+            buttons = buttons,
+        )
+    }
 }
 
 @Composable
 private fun SubscribePill(subscribed: Boolean, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
+    // on a dressed page it's cut and coloured like the Play button
+    val look = LocalDetailLook.current
+    val tint = LocalDetailPlayTint.current.takeIf { look != null }
+    val shape = if (look == null) RoundedCornerShape(50) else RoundedCornerShape(look.shape.corner)
     val fill by androidx.compose.animation.animateColorAsState(
-        if (subscribed) Color.White.copy(alpha = 0.16f) else PillFill,
+        if (subscribed) pageInk().copy(alpha = 0.16f) else tint ?: PillFill,
         tween(220),
         label = "subscribeFill",
     )
-    val content = if (subscribed) Color.White else PillContent
+    val content = if (subscribed) pageInk() else if (tint == null) PillContent else if (tint.luminance() > 0.45f) Color.Black else Color.White
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .pressBounce(interaction)
             .height(33.dp)
-            .clip(RoundedCornerShape(50))
+            .clip(shape)
             .drawBehind { drawRect(fill) }
-            .border(1.dp, Color.White.copy(alpha = if (subscribed) 0.22f else 0f), RoundedCornerShape(50))
+            .border(1.dp, pageInk().copy(alpha = if (subscribed) 0.22f else 0f), shape)
             .clickable(interactionSource = interaction, indication = RemoteFocus, onClick = onClick)
             .animateContentSize(spring(dampingRatio = 0.7f, stiffness = 500f))
             .padding(start = 14.dp, end = 17.dp)
@@ -510,8 +588,8 @@ private fun ArtistCard(onClick: () -> Unit, content: @Composable BoxScope.() -> 
             .fillMaxWidth()
             .height(98.dp)
             .clip(ArtistCardShape)
-            .background(Color.White.copy(alpha = 0.08f))
-            .border(1.dp, Color.White.copy(alpha = 0.13f), ArtistCardShape)
+            .background(pageInk().copy(alpha = 0.08f))
+            .border(1.dp, pageInk().copy(alpha = 0.13f), ArtistCardShape)
             .clickable(onClick = onClick)
             .padding(start = 16.dp, end = 14.dp, top = 12.dp, bottom = 12.dp),
         content = content,
@@ -532,16 +610,16 @@ private fun ReleaseCard(
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 Text(
                     text = release.label,
-                    style = CardLabelStyle,
-                    color = Color.White,
+                    style = CardLabelStyle.detailFont(),
+                    color = pageInk(),
                     maxLines = 1,
                     modifier = Modifier.weight(1f),
                 )
                 if (release.dateLabel != null) {
                     Text(
                         text = release.dateLabel,
-                        style = PlaylistStatsStyle,
-                        color = Color.White.copy(alpha = 0.7f),
+                        style = PlaylistStatsStyle.detailFont(),
+                        color = pageInk().copy(alpha = 0.7f),
                         maxLines = 1,
                     )
                 }
@@ -574,15 +652,15 @@ private fun ReleaseCard(
                 ) {
                     Text(
                         text = release.title,
-                        style = TrackTitleStyle.copy(fontSize = 15.sp, fontWeight = FontWeight.Bold),
-                        color = Color.White,
+                        style = TrackTitleStyle.copy(fontSize = 15.sp, fontWeight = FontWeight.Bold).detailFont(),
+                        color = pageInk(),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         text = release.subtitle,
-                        style = TrackSubtitleStyle,
-                        color = Color.White.copy(alpha = 0.6f),
+                        style = TrackSubtitleStyle.detailFont(),
+                        color = pageInk().copy(alpha = 0.6f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -611,16 +689,16 @@ private fun BioCard(name: String, bio: String, onClick: () -> Unit) {
         Column(modifier = Modifier.fillMaxSize()) {
             Text(
                 text = stringResource(R.string.artist_about, name),
-                style = CardLabelStyle,
-                color = Color.White,
+                style = CardLabelStyle.detailFont(),
+                color = pageInk(),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             Spacer(Modifier.height(5.dp))
             Text(
                 text = bio,
-                style = AboutBodyStyle.copy(fontSize = 12.sp, lineHeight = 16.sp),
-                color = Color.White.copy(alpha = 0.74f),
+                style = AboutBodyStyle.copy(fontSize = 12.sp, lineHeight = 16.sp).detailFont(),
+                color = pageInk().copy(alpha = 0.74f),
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -649,13 +727,13 @@ internal fun ArtistShelfTitle(
                 .clickable(enabled = onClick != null) { onClick?.invoke() }
                 .padding(horizontal = 4.dp, vertical = 4.dp)
         ) {
-            Text(text = title, style = SectionTitleStyle, color = Color.White, maxLines = 1)
+            Text(text = title, style = SectionTitleStyle.detailFont(), color = pageInk(), maxLines = 1)
             if (menu == null && onClick != null) {
                 Spacer(Modifier.width(6.dp))
                 Icon(
                     painter = painterResource(R.drawable.ic_chevron_right),
                     contentDescription = null,
-                    tint = Color.White.copy(alpha = 0.6f),
+                    tint = pageInk().copy(alpha = 0.6f),
                     modifier = Modifier.size(18.dp),
                 )
             }
@@ -672,7 +750,7 @@ internal fun ArtistShelfTitle(
                     Icon(
                         painter = painterResource(R.drawable.more_horiz),
                         contentDescription = stringResource(R.string.more_label),
-                        tint = Color.White.copy(alpha = 0.78f),
+                        tint = pageInk().copy(alpha = 0.78f),
                         modifier = Modifier.size(18.dp),
                     )
                 }
@@ -696,7 +774,7 @@ internal fun ArtistShelfTitle(
                     Icon(
                         painter = painterResource(R.drawable.ic_chevron_right),
                         contentDescription = stringResource(R.string.platform_artist_see_all),
-                        tint = Color.White.copy(alpha = 0.6f),
+                        tint = pageInk().copy(alpha = 0.6f),
                         modifier = Modifier.size(18.dp),
                     )
                 }
@@ -786,7 +864,7 @@ internal fun ArtistTopBar(
             Text(
                 text = title,
                 style = ArtistBarTitleStyle,
-                color = Color.White,
+                color = pageInk(),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
@@ -837,7 +915,7 @@ internal fun VerifiedArtistBadge(modifier: Modifier = Modifier) {
         androidx.compose.foundation.layout.Spacer(Modifier.width(7.dp))
         Text(
             text = androidx.compose.ui.res.stringResource(R.string.artist_verified),
-            color = Color.White,
+            color = pageInk(),
             fontSize = 15.sp,
             fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
             maxLines = 1,

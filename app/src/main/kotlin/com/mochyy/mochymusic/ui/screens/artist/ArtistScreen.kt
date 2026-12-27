@@ -105,7 +105,10 @@ import com.mochyy.mochymusic.ui.component.detail.FeaturedArtistsRow
 import com.mochyy.mochymusic.ui.component.detail.PlaylistInset
 import com.mochyy.mochymusic.ui.component.detail.PlaylistStatsStyle
 import com.mochyy.mochymusic.ui.component.detail.PlaylistTrackBones
+import com.mochyy.mochymusic.ui.component.detail.LocalDetailInk
 import com.mochyy.mochymusic.ui.component.detail.PlaylistTrackRow
+import com.mochyy.mochymusic.ui.component.detail.detailFont
+import com.mochyy.mochymusic.ui.component.detail.ridesWithCover
 import com.mochyy.mochymusic.ui.component.detail.playlistCoverHeight
 import com.mochyy.mochymusic.ui.component.glassRoot
 import com.mochyy.mochymusic.ui.component.navigateToTab
@@ -217,13 +220,19 @@ fun ArtistScreen(
 
     // the colour comes off the banner: Apple's frame once it's there, the photo until then
     val themeColor by rememberCoverThemeColor(appleStill ?: photo?.resize(544, 544))
+    // how someone dressed this page up in the ReEditor; without a look everything stays as it always was
+    val pageCover = appleStill ?: photo?.resize(1200, 1200)
+    val dress = com.mochyy.mochymusic.ui.screens.album.rememberPageDress(
+        com.mochyy.mochymusic.ui.screens.album.artistPageKey(viewModel.artistId), pageCover, header?.motionUrl,
+    )
+    var customizing by remember { mutableStateOf(false) }
     val background = animateColorAsState(
-        targetValue = themeColor ?: MaterialTheme.colorScheme.background,
+        targetValue = dress.page ?: themeColor ?: MaterialTheme.colorScheme.background,
         animationSpec = tween(600),
         label = "artistTheme",
     )
     val accent = LocalDetailAccentColor.current
-    SideEffect { accent.value = themeColor }
+    SideEffect { accent.value = dress.dressing?.second ?: dress.page ?: themeColor }
     DisposableEffect(Unit) { onDispose { accent.value = null } }
 
     // the shelves are built outside composition, so their titles are read here first
@@ -340,6 +349,24 @@ fun ArtistScreen(
         }
     }
 
+    val stats = artistStats(
+        subscribers = page?.subscriberCountText?.takeIf { showSubscriberCount },
+        monthly = page?.monthlyListenerCount?.takeIf { showMonthlyListeners },
+    )
+    val editorSongs = remember(shelves, librarySongs) {
+        val top = shelves?.topSongs?.items?.filterIsInstance<SongItem>().orEmpty()
+        if (top.isNotEmpty()) top.map { com.mochyy.mochymusic.ui.screens.album.ReTrack(it.id, it.title, it.artists.joinToString { a -> a.name }, it.duration, it.thumbnail) }
+        else librarySongs.map { com.mochyy.mochymusic.ui.screens.album.ReTrack(it.id, it.song.title, it.artists.joinToString { a -> a.name }, it.song.duration.takeIf { d -> d > 0 }, it.song.thumbnailUrl) }
+    }
+    com.mochyy.mochymusic.ui.screens.album.PageThemeSong(
+        dress, remember(editorSongs) { editorSongs.map { it.id } },
+        playing = { mediaMetadataState.value?.id }, busy = { playerConnection.player.isPlaying },
+    ) { at ->
+        val top = shelves?.topSongs?.items?.filterIsInstance<SongItem>()?.getOrNull(at)
+        if (top != null) playSong(top) else playerConnection.playQueue(ListQueue(title = name, items = librarySongs.map { it.toMediaItem() }, startIndex = at))
+    }
+
+    com.mochyy.mochymusic.ui.screens.album.DressedPage(dress) {
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -351,7 +378,24 @@ fun ArtistScreen(
                 .fillMaxSize()
                 .glassRoot(glassState, isActive = { morph.value > 0.01f })
         ) {
-            ArtistBanner(
+            if (dress.on) {
+                val moving = dress.motion?.takeIf { opened && (dress.ownMotion || showBackgroundVideo) }
+                if (dress.fullPage) {
+                    com.mochyy.mochymusic.ui.component.detail.FullPageBackdrop(
+                        coverUrl = pageCover, cover = dress.cover, coverFx = dress.fx, scrollProgress = { scrollProgress.value }, background = background,
+                        motionUrl = moving, onMotionReady = null, onMotionColors = dress.onMotionColors, motionWhole = dress.whole,
+                    )
+                } else {
+                    com.mochyy.mochymusic.ui.component.detail.PlaylistCoverBackdrop(
+                        coverUrl = pageCover, cover = dress.cover, coverHeight = bannerHeight, scrollProgress = { scrollProgress.value }, background = background,
+                        motionUrl = moving, coverBlend = dress.blend, coverFx = dress.fx, onMotionColors = dress.onMotionColors, motionWhole = dress.whole,
+                    )
+                }
+                dress.dressing?.let { light ->
+                    com.mochyy.mochymusic.ui.component.detail.DetailPageLight(light) { scrollProgress.value }
+                    light.stickers?.invoke(Modifier.fillMaxWidth().height(bannerHeight).ridesWithCover { scrollProgress.value })
+                }
+            } else ArtistBanner(
                 photoUrl = photo?.resize(800, 800),
                 stillUrl = appleStill,
                 motionUrl = header?.motionUrl?.takeIf { opened && showBackgroundVideo },
@@ -378,41 +422,27 @@ fun ArtistScreen(
                                 .fillMaxWidth()
                                 .then(if (landscape) Modifier.height(bannerHeight - headerFoot) else Modifier),
                         ) {
-                        Column(
+                        ArtistHeader(
+                            name = name,
+                            logoUrl = header?.logoUrl,
+                            logoAspect = header?.logoAspect,
+                            verified = verified,
+                            stats = stats,
+                            // its room stays, so the name and the list don't jump when the circle leaves
+                            avatar = if (avatarGone) null else {
+                                {
+                                    ArtistAvatar(
+                                        url = header?.avatarUrl ?: photo?.resize(544, 544),
+                                        modifier = Modifier.graphicsLayer { alpha = avatarAlpha.value },
+                                    )
+                                }
+                            },
+                            look = dress.look,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(top = if (landscape) 0.dp else bannerHeight * ArtistAvatarAt)
-                                .padding(start = PlaylistInset - 3.dp, end = PlaylistInset)
+                                .padding(start = PlaylistInset - 3.dp, end = PlaylistInset),
                         ) {
-                            // its room stays, so the name and the list don't jump when the circle leaves
-                            if (avatarGone) {
-                                Spacer(Modifier.height(ArtistAvatarSize))
-                            } else {
-                                ArtistAvatar(
-                                    url = header?.avatarUrl ?: photo?.resize(544, 544),
-                                    modifier = Modifier.graphicsLayer { alpha = avatarAlpha.value },
-                                )
-                            }
-                            Spacer(Modifier.height(14.dp))
-                            ArtistName(name = name, logoUrl = header?.logoUrl, logoAspect = header?.logoAspect)
-                            androidx.compose.animation.AnimatedVisibility(visible = verified, enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.expandVertically()) {
-                                VerifiedArtistBadge(Modifier.padding(top = 8.dp))
-                            }
-                            val stats = artistStats(
-                                subscribers = page?.subscriberCountText?.takeIf { showSubscriberCount },
-                                monthly = page?.monthlyListenerCount?.takeIf { showMonthlyListeners },
-                            )
-                            if (stats.isNotEmpty()) {
-                                Spacer(Modifier.height(4.dp))
-                                Text(
-                                    text = stats,
-                                    style = PlaylistStatsStyle,
-                                    color = Color.White.copy(alpha = 0.7f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            Spacer(Modifier.height(14.dp))
                             val isThisQueue = name.isNotEmpty() && queueTitleState.value == name
                             ArtistActions(
                                 isPlaying = isThisQueue && isPlayingState.value,
@@ -422,6 +452,7 @@ fun ArtistScreen(
                                 onPlay = { if (isThisQueue) playerConnection.togglePlayPause() else playTopSongs() },
                                 onLike = viewModel::toggleLike,
                                 onSubscribe = viewModel::toggleSubscribe,
+                                onTune = if (name.isEmpty()) null else { { customizing = true } },
                             )
                         }
                         }
@@ -594,6 +625,24 @@ fun ArtistScreen(
             onBackClick = { navController.navigateUp() },
             onBackLongClick = { navController.backToMain() },
             onProfileClick = { navController.navigateToTab("settings") },
+        )
+    }
+    }
+    if (customizing) {
+        val editing = remember(name, pageCover, header, stats, verified, editorSongs) {
+            com.mochyy.mochymusic.ui.screens.album.ReAlbum(
+                id = com.mochyy.mochymusic.ui.screens.album.artistPageKey(viewModel.artistId),
+                title = name, artist = name, cover = pageCover, tracks = editorSongs, motion = header?.motionUrl,
+                creators = emptyList(), chips = emptyList(),
+                kind = com.mochyy.mochymusic.ui.screens.album.RePageKind.ARTIST, route = "artist/${viewModel.artistId}",
+                avatar = (header?.avatarUrl ?: photo?.resize(544, 544)).takeUnless { avatarRepeatsBanner }, logo = header?.logoUrl, logoAspect = header?.logoAspect, stats = stats, verified = verified,
+            )
+        }
+        com.mochyy.mochymusic.ui.screens.album.ReEditor(
+            album = editing,
+            ambient = null,
+            onPages = { navController.navigate(com.mochyy.mochymusic.ui.screens.album.MyPagesRoute) },
+            onDismiss = { customizing = false },
         )
     }
 }
@@ -965,16 +1014,16 @@ private fun ArtistAbout(name: String, bio: String, modifier: Modifier = Modifier
     ) {
         Text(
             text = stringResource(R.string.artist_about, name),
-            style = AboutTitleStyle,
-            color = Color.White,
+            style = AboutTitleStyle.detailFont(),
+            color = LocalDetailInk.current ?: Color.White,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
         Spacer(Modifier.height(8.dp))
         Text(
             text = bio,
-            style = AboutBodyStyle,
-            color = Color.White.copy(alpha = 0.82f),
+            style = AboutBodyStyle.detailFont(),
+            color = (LocalDetailInk.current ?: Color.White).copy(alpha = 0.82f),
             maxLines = if (expanded) Int.MAX_VALUE else 6,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier
@@ -996,7 +1045,7 @@ private fun ArtistRetry(onRetry: () -> Unit) {
         Text(
             text = stringResource(R.string.artist_load_failed),
             style = PlaylistStatsStyle,
-            color = Color.White.copy(alpha = 0.7f),
+            color = (LocalDetailInk.current ?: Color.White).copy(alpha = 0.7f),
             modifier = Modifier
                 .clip(RoundedCornerShape(50))
                 .clickable(onClick = onRetry)

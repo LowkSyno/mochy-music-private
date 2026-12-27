@@ -12,7 +12,10 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import com.mochyy.mochymusic.R
 import com.mochyy.mochymusic.ui.component.detail.ButtonFill
+import com.mochyy.mochymusic.ui.component.detail.ArtShape
 import com.mochyy.mochymusic.ui.component.detail.ButtonShape
+import com.mochyy.mochymusic.ui.component.detail.ChipStyle
+import com.mochyy.mochymusic.ui.component.detail.ThumbShape
 import com.mochyy.mochymusic.ui.component.detail.CoverAir
 import com.mochyy.mochymusic.ui.component.detail.DetailDressing
 import com.mochyy.mochymusic.ui.component.detail.DetailLook
@@ -47,6 +50,18 @@ enum class TitleFont(val label: String) {
     SERIF("Serif"),
     MONO("Mono"),
     SCRIPT("Script"),
+    POSTER("Poster"),
+    MARKER("Marker"),
+    BRUSH("Brush"),
+    WEDDING("Fancy"),
+    FASHION("Fashion"),
+    GOTHIC("Gothic"),
+    DISCO("Disco"),
+    ARCADE("Arcade"),
+    FUTURE("Future"),
+    GLITCH("Glitch"),
+    PAINT("Paint"),
+    BLOCK("Block"),
     ;
 
     val family: FontFamily
@@ -56,6 +71,18 @@ enum class TitleFont(val label: String) {
             SERIF -> FontFamily.Serif
             MONO -> FontFamily.Monospace
             SCRIPT -> FontFamily.Cursive
+            POSTER -> FontFamily(Font(R.font.re_bebas))
+            MARKER -> FontFamily(Font(R.font.re_marker))
+            BRUSH -> FontFamily(Font(R.font.re_pacifico))
+            WEDDING -> FontFamily(Font(R.font.re_vibes))
+            FASHION -> FontFamily(Font(R.font.re_abril))
+            GOTHIC -> FontFamily(Font(R.font.re_gothic))
+            DISCO -> FontFamily(Font(R.font.re_monoton))
+            ARCADE -> FontFamily(Font(R.font.re_pixel))
+            FUTURE -> FontFamily(Font(R.font.re_audiowide))
+            GLITCH -> FontFamily(Font(R.font.re_glitch))
+            PAINT -> FontFamily(Font(R.font.re_wet))
+            BLOCK -> FontFamily(Font(R.font.re_shade))
         }
 
     val weight: FontWeight
@@ -168,6 +195,35 @@ data class AlbumLook(
     val hideStars: Boolean = false,
     val hideChips: Boolean = false,
     val stickers: List<ReSticker> = emptyList(),
+
+    // ---- ReEditor 3.0 ----
+    /** the artwork cut to a shape on a soft copy of itself, and how big the shape is */
+    val artShape: ArtShape = ArtShape.FULL,
+    val artSize: Float = 1f,
+    val artFlip: Boolean = false,
+    /** the title moved off its usual place, by a part of the artwork's width and height */
+    val titleX: Float = 0f,
+    val titleY: Float = 0f,
+    /** the letters pulled wide or pressed narrow, the room between lines, and a hard shadow under them */
+    val titleWide: Float = 1f,
+    val titleLine: Float = 1f,
+    val titleShadow: Float = 0f,
+    val titleMove: TitleMove = TitleMove.OFF,
+    /** how big the rest of the page's text is */
+    val textSize: Float = 1f,
+    val hideArtist: Boolean = false,
+    /** an artist page's round photo */
+    val hideAvatar: Boolean = false,
+    val chipStyle: ChipStyle = ChipStyle.GLASS,
+    val buttonSize: Float = 1f,
+    val thumbShape: ThumbShape = ThumbShape.SOFT,
+    val thumbSize: Float = 1f,
+    /** more room between the songs, 0 to 1, and a thin line under each */
+    val rowSpace: Float = 0f,
+    val rowLines: Boolean = false,
+    val hideHearts: Boolean = false,
+    val hideRowArtist: Boolean = false,
+    val drawing: List<ReStroke> = emptyList(),
 ) {
     /** the artwork effects for the page, null when there are none */
     val coverFx: com.mochyy.mochymusic.ui.component.detail.CoverFx?
@@ -189,6 +245,9 @@ data class AlbumLook(
             y = artY,
             air = air,
             airAmount = airAmount,
+            shape = artShape,
+            shapeSize = artSize,
+            flip = artFlip,
         ).takeUnless { it.none }
 
     /** the page's buttons, song list and title side */
@@ -201,27 +260,47 @@ data class AlbumLook(
             hideStars = hideStars,
             hideChips = hideChips,
             pickedTint = tertiary != null,
+            titleX = titleX,
+            titleY = titleY,
+            textSize = textSize,
+            hideCreator = hideArtist,
+            chips = chipStyle,
+            buttonSize = buttonSize,
+            thumb = thumbShape,
+            thumbSize = thumbSize,
+            rowSpace = rowSpace,
+            rowLines = rowLines,
+            hideHearts = hideHearts,
+            hideRowArtist = hideRowArtist,
         )
 
     /** the second page colour, the slow light and the stickers; null when the page has none of them */
     val dressing: DetailDressing?
         get() {
-            if (background2 == null && !aura && stickers.isEmpty()) return null
+            if (background2 == null && !aura && stickers.isEmpty() && drawing.isEmpty()) return null
             val glow = if (!aura) emptyList() else {
                 listOfNotNull(tertiary, background2, lyrics, primary).take(3).map { androidx.compose.ui.graphics.Color(it) }
                     .ifEmpty { listOf(androidx.compose.ui.graphics.Color.White) }
             }
             val stuck = stickers
+            val drawn = drawing
             return DetailDressing(
                 second = background2?.let { androidx.compose.ui.graphics.Color(it) },
                 aura = glow,
-                stickers = if (stuck.isEmpty()) null else { mod -> ReStickers(stuck, mod) },
+                stickers = if (stuck.isEmpty() && drawn.isEmpty()) null else { mod ->
+                    if (drawn.isNotEmpty()) ReDrawing(drawn, mod)
+                    if (stuck.isNotEmpty()) ReStickers(stuck, mod)
+                },
             )
         }
 
     /** the plain title is drawn by the page itself until one of these changes it */
     val lettered: Boolean
-        get() = size != 1f || titleFill != TitleFill.PLAIN || titleCaps || titleSpacing != 0f || titleGlow > 0f || titleTilt != 0f
+        get() = restyled || size != 1f || titleTilt != 0f || titleX != 0f || titleY != 0f || titleMove != TitleMove.OFF
+
+    /** the letters themselves are changed, which an artist's own drawn logo can't wear */
+    val restyled: Boolean
+        get() = titleFill != TitleFill.PLAIN || titleCaps || titleSpacing != 0f || titleGlow > 0f || titleWide != 1f || titleLine != 1f || titleShadow > 0f
 
     /** every file of this album's own that the look uses */
     val files: Set<String>
@@ -237,7 +316,7 @@ data class AlbumLook(
             logoClipStart = logoClipStart, logoClipEnd = logoClipEnd,
             logoShape = logoShape, logoWidth = logoWidth, logoZoom = logoZoom, logoFocusX = logoFocusX, logoFocusY = logoFocusY,
             themeSongId = themeSongId, themeSongTitle = themeSongTitle, themeOverMusic = themeOverMusic, clipSound = clipSound,
-            stickers = stickers,
+            stickers = stickers, drawing = drawing, artFlip = artFlip,
             mode = if (logo) TitleMode.IMAGE else if (c.mode == TitleMode.IMAGE) TitleMode.DEFAULT else c.mode,
             font = if (logo) font else c.font,
             size = if (logo) size else if (c.mode == TitleMode.IMAGE) 1f else c.size,
@@ -253,6 +332,10 @@ data class AlbumLook(
 /** how the title's letters are filled */
 @Serializable
 enum class TitleFill(val label: String) { PLAIN("Plain"), GRADIENT("Fade"), OUTLINE("Outline"), SHINE("Shine") }
+
+/** how the title comes in or keeps moving */
+@Serializable
+enum class TitleMove(val label: String) { OFF("Still"), RISE("Rise"), ZOOM("Zoom"), REVEAL("Reveal"), FOCUS("Focus"), FLOAT("Float"), BREATHE("Breathe") }
 
 /** what kind of file a picked artwork or logo is */
 @Serializable

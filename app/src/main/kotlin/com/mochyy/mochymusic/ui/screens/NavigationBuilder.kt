@@ -809,6 +809,10 @@ fun NavGraphBuilder.navigationBuilder(
         com.mochyy.mochymusic.ui.screens.settings.ProxySettingsScreen(navController = navController)
     }
 
+    composable(com.mochyy.mochymusic.ui.screens.album.MyPagesRoute) {
+        com.mochyy.mochymusic.ui.screens.album.MyPagesScreen(navController = navController)
+    }
+
     composable("crossmix_settings") {
         com.mochyy.mochymusic.ui.screens.settings.CrossmixSettingsScreen(navController = navController)
     }

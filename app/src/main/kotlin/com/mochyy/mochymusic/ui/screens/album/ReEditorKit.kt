@@ -77,9 +77,13 @@ import coil3.compose.AsyncImage
 import com.mochyy.mochymusic.R
 import com.mochyy.mochymusic.ui.component.HapticCue
 import com.mochyy.mochymusic.ui.component.LocalMochyHaptics
+import com.mochyy.mochymusic.ui.component.detail.ArtShape
 import com.mochyy.mochymusic.ui.component.detail.ButtonShape
+import com.mochyy.mochymusic.ui.component.detail.CoverFx
 import com.mochyy.mochymusic.ui.component.detail.coverFxOverlay
 import com.mochyy.mochymusic.ui.component.detail.coverGrade
+import com.mochyy.mochymusic.ui.component.detail.coverPlace
+import com.mochyy.mochymusic.ui.component.detail.outline
 import com.mochyy.mochymusic.ui.component.pressBounce
 import com.mochyy.mochymusic.ui.theme.InterFontFamily
 import kotlin.math.abs
@@ -529,7 +533,24 @@ internal fun ReFilterCard(filter: ReFilter, cover: Any?, on: Boolean, onClick: (
     }
 }
 
-/** a style as a tiny album page */
+/** a page's artwork in small: over its whole space, or cut to its shape on a dimmed copy of itself */
+@Composable
+internal fun MiniArt(fx: CoverFx?, model: Any?, side: Dp, place: Boolean) {
+    val shape = fx?.shape ?: ArtShape.FULL
+    val worn = Modifier.fillMaxSize().clipToBounds().coverGrade(fx).then(if (place) Modifier.coverPlace(fx) else Modifier)
+    Box(worn) {
+        AsyncImage(model = model, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        if (shape != ArtShape.FULL) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)))
+    }
+    if (shape == ArtShape.FULL) return
+    Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.BiasAlignment(0f, -0.35f)) {
+        Box(Modifier.size(side * shape.wide, side * shape.tall).clip(shape.outline(side))) {
+            Box(worn) { AsyncImage(model = model, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
+        }
+    }
+}
+
+/** a style as a tiny page */
 @Composable
 internal fun ReStyleCard(name: String, look: AlbumLook, cover: Any?, page: Color, on: Boolean = false, onLong: (() -> Unit)? = null, onClick: () -> Unit) {
     val back = look.background?.let { Color(it) } ?: page
@@ -547,9 +568,7 @@ internal fun ReStyleCard(name: String, look: AlbumLook, cover: Any?, page: Color
             .semantics { contentDescription = name; selected = on },
     ) {
         Box(Modifier.fillMaxWidth().height(88.dp).coverFxOverlay(fx)) {
-            Box(Modifier.fillMaxSize().clipToBounds().coverGrade(fx)) {
-                AsyncImage(model = cover, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-            }
+            MiniArt(fx, cover, 46.dp, place = false)
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient((0.55f - 0.4f * look.blend) to back.copy(alpha = 0f), 1f to back)))
         }
         Column(Modifier.align(Alignment.BottomStart).padding(10.dp)) {

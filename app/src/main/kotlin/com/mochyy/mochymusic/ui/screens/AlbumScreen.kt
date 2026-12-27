@@ -72,6 +72,7 @@ import com.mochyy.mochymusic.ui.component.HomeCardSpacing
 import com.mochyy.mochymusic.ui.component.HomeCoverCard
 import com.mochyy.mochymusic.ui.component.LocalMenuState
 import com.mochyy.mochymusic.ui.component.SongSwipeBox
+import com.mochyy.mochymusic.ui.screens.album.mutedInk
 import com.mochyy.mochymusic.ui.component.detail.CreatorUi
 import com.mochyy.mochymusic.ui.component.detail.FeaturedArtistsRow
 import com.mochyy.mochymusic.ui.component.detail.PlaylistDetailScaffold
@@ -278,7 +279,7 @@ fun AlbumScreen(
     val pageColor = look?.background?.let { Color(it) } ?: pageAmbient?.page
     val pageAccent = look?.tertiary?.let { Color(it) } ?: pageAmbient?.accent
     val pageInk = look?.primary?.let { Color(it) }
-    val pageMuted = look?.secondary?.let { Color(it) }
+    val pageMuted = look?.mutedInk
     val pageFont = remember(look?.bodyFont, reFonts) { com.mochyy.mochymusic.ui.screens.album.ReFonts.family(look?.bodyFont) }
     // a picture or gif of your own fills the band; a video of your own plays where the moving cover would
     val lookCover: (@Composable (Modifier) -> Unit)? = if (lookArt != null && look?.artKind != com.mochyy.mochymusic.ui.screens.album.MediaKind.VIDEO) {
@@ -601,23 +602,30 @@ fun AlbumScreen(
     }
     androidx.activity.compose.BackHandler(enabled = lyricsOpen) { lyricsOpen = false }
     if (customizing && album != null) {
-        com.mochyy.mochymusic.ui.screens.album.ReEditor(
-            albumId = album.album.id,
-            title = album.album.title,
-            artist = album.artists.joinToString { it.name },
+        val chips = albumChips(
             year = album.album.year,
-            coverUrl = album.album.thumbnailUrl,
+            songCountText = pluralStringResource(R.plurals.n_song, album.songs.size, album.songs.size),
+            totalSeconds = totalSeconds,
+            explicit = album.album.explicit,
+            explicitTag = stringResource(R.string.album_explicit_tag),
+        )
+        val editing = remember(album, motion, chips) {
+            com.mochyy.mochymusic.ui.screens.album.ReAlbum(
+                id = album.album.id,
+                title = album.album.title,
+                artist = album.artists.joinToString { it.name },
+                cover = album.album.thumbnailUrl,
+                tracks = album.songs.map { com.mochyy.mochymusic.ui.screens.album.ReTrack(it.id, it.song.title, it.artists.firstOrNull()?.name.orEmpty(), it.song.duration.takeIf { d -> d > 0 }, it.song.thumbnailUrl) },
+                motion = motion?.preferredAnimationUrl,
+                creators = album.artists.map { CreatorUi(name = it.name, avatarUrl = it.thumbnailUrl, artistId = it.id) },
+                chips = chips,
+                route = "album/${album.album.id}",
+            )
+        }
+        com.mochyy.mochymusic.ui.screens.album.ReEditor(
+            album = editing,
             ambient = shownAmbient,
-            tracks = album.songs.map { com.mochyy.mochymusic.ui.screens.album.ReTrack(it.id, it.song.title, it.artists.firstOrNull()?.name.orEmpty(), it.song.duration.takeIf { d -> d > 0 }, it.song.thumbnailUrl) },
-            motionUrl = motion?.preferredAnimationUrl,
-            creators = album.artists.map { CreatorUi(name = it.name, avatarUrl = it.thumbnailUrl, artistId = it.id) },
-            chips = albumChips(
-                year = album.album.year,
-                songCountText = pluralStringResource(R.plurals.n_song, album.songs.size, album.songs.size),
-                totalSeconds = totalSeconds,
-                explicit = album.album.explicit,
-                explicitTag = stringResource(R.string.album_explicit_tag),
-            ),
+            onPages = { navController.navigate(com.mochyy.mochymusic.ui.screens.album.MyPagesRoute) },
             onDismiss = { customizing = false },
         )
     }

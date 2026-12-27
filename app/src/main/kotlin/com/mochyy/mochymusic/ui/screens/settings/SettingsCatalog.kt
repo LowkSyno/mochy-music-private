@@ -182,6 +182,7 @@ internal val SettingsIndex = listOf(
     SettingsEntry("Swipe right", "Customisation", "customisation_settings", "slide song list queue library download play next playlist details action"),
     SettingsEntry("Swipe left", "Customisation", "customisation_settings", "slide song list queue library download play next playlist details action"),
     SettingsEntry("Swipe down anywhere to close", "Customisation", "customisation_settings", "player close dismiss swipe down pull gesture anywhere"),
+    SettingsEntry("My pages", "Customisation", com.mochyy.mochymusic.ui.screens.album.MyPagesRoute, "reeditor album artist playlist page custom look style artwork logo dress up edit"),
     SettingsEntry("Open with your finger", "Customisation", "customisation_settings", "player open swipe up mini player follow finger speed velocity gesture"),
 
     // App behaviour

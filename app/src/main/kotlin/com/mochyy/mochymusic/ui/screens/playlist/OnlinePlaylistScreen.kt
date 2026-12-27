@@ -213,9 +213,35 @@ fun OnlinePlaylistScreen(
     val totalSeconds = remember(songs) { songs.sumOf { it.duration ?: 0 } }
     val featuredArtists = rememberFeaturedArtists(songs, { songs.flatMap { it.artists } }, id = { it.id }, name = { it.name })
 
+    // how this playlist was dressed up in the ReEditor; without a look the page stays as it always was
+    var customizing by remember { mutableStateOf(false) }
+    val dress = com.mochyy.mochymusic.ui.screens.album.rememberPageDress(com.mochyy.mochymusic.ui.screens.album.playlistPageKey(viewModel.playlistId), coverUrl)
+    val pageTitle = playlist?.title.orEmpty()
+    val pageSongs = remember(songs) { songs.map { com.mochyy.mochymusic.ui.screens.album.ReTrack(it.id, it.title, it.artists.joinToString { a -> a.name }, it.duration, it.thumbnail) } }
+    val pageChips = remember(songs, totalSeconds) { playlistChips(context.resources.getQuantityString(R.plurals.n_song, songs.size, songs.size), totalSeconds) }
+    com.mochyy.mochymusic.ui.screens.album.PageThemeSong(
+        dress, remember(pageSongs) { pageSongs.map { it.id } },
+        playing = { mediaMetadataState.value?.id }, busy = { playerConnection.player.isPlaying },
+    ) { at ->
+        playerConnection.playQueue(
+            YouTubePlaylistQueue(playlistId = viewModel.playlistId, playlistTitle = pageTitle, initialSongs = songs, initialContinuation = viewModel.continuation, startIndex = at),
+        )
+    }
+
+    com.mochyy.mochymusic.ui.screens.album.DressedPage(dress) {
     PlaylistDetailScaffold(
         sharedElementKey = "playlist-${viewModel.playlistId}",
         coverUrl = coverUrl,
+        cover = dress.cover,
+        coverThemeColor = dress.page,
+        motionUrl = dress.motion,
+        coverBlend = dress.blend,
+        coverFx = dress.fx,
+        titleDockArt = dress.titleArt(pageTitle),
+        onMotionColors = dress.onMotionColors,
+        fullPageCover = dress.fullPage,
+        motionWhole = dress.whole,
+        dressing = dress.dressing,
         lazyListState = lazyListState,
         onBackClick = { navController.navigateUp() },
         onBackLongClick = { navController.backToMain() },
@@ -297,6 +323,15 @@ fun OnlinePlaylistScreen(
                 val isThisQueue = queueTitleState.value == currentPlaylist.title
                 val isEditableRemote = currentPlaylist.id == "LM" || currentPlaylist.isEditable
                 PlaylistHeader(
+                    titleArt = dress.titleArt(currentPlaylist.title),
+                    chips = if (dress.on) pageChips else null,
+                    actionsEnd = {
+                        com.mochyy.mochymusic.ui.component.detail.CircleAction(
+                            icon = R.drawable.tune,
+                            contentDescription = stringResource(R.string.album_customize_title),
+                            onClick = { customizing = true },
+                        )
+                    },
                     sortControl = {
                         PlaylistSortControl(
                             current = sort, descending = descending,
@@ -526,9 +561,34 @@ fun OnlinePlaylistScreen(
             Spacer(Modifier.height(50.dp))
         }
     }
+    }
+    if (customizing) {
+        val editing = remember(dress.key, pageTitle, coverUrl, pageSongs) {
+            com.mochyy.mochymusic.ui.screens.album.ReAlbum(
+                id = dress.key.orEmpty(), title = pageTitle, artist = playlist?.author?.name.orEmpty(), cover = coverUrl, tracks = pageSongs, motion = null,
+                creators = listOfNotNull(playlist?.author?.let { CreatorUi(name = it.name, artistId = it.id) }), chips = pageChips,
+                kind = com.mochyy.mochymusic.ui.screens.album.RePageKind.PLAYLIST, route = "online_playlist/${viewModel.playlistId}", drawn = null,
+            )
+        }
+        com.mochyy.mochymusic.ui.screens.album.ReEditor(
+            album = editing,
+            ambient = null,
+            onPages = { navController.navigate(com.mochyy.mochymusic.ui.screens.album.MyPagesRoute) },
+            onDismiss = { customizing = false },
+        )
+    }
 }
 
 /** "21 songs · 1h 23m" */
+/** the same as [playlistStats], as the small tags a dressed-up page wears */
+internal fun playlistChips(songCountText: String, totalSeconds: Int): List<com.mochyy.mochymusic.ui.component.detail.HeaderChip> {
+    val parts = playlistStats(songCountText, totalSeconds).split(" · ")
+    return listOfNotNull(
+        com.mochyy.mochymusic.ui.component.detail.HeaderChip(parts[0], R.drawable.music_note),
+        parts.getOrNull(1)?.let { com.mochyy.mochymusic.ui.component.detail.HeaderChip(it, R.drawable.timer) },
+    )
+}
+
 internal fun playlistStats(songCountText: String, totalSeconds: Int): String {
     if (totalSeconds <= 0) return songCountText
     val hours = totalSeconds / 3600

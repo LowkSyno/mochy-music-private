@@ -17,7 +17,14 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 
 /** what fanart.tv has for an artist: their name drawn as a transparent logo, and a wide photo */
-data class FanartArt(val logoUrl: String?, val logoAspect: Float, val backgroundUrl: String?)
+data class FanartArt(
+    val logoUrl: String?,
+    val logoAspect: Float,
+    val backgroundUrl: String?,
+    /** all of them, best liked first, for the ReEditor to pick from */
+    val logos: List<String> = emptyList(),
+    val backgrounds: List<String> = emptyList(),
+)
 
 object ArtistFanart {
     private const val Root = "https://webservice.fanart.tv/v3/music"
@@ -59,19 +66,23 @@ object ArtistFanart {
         if (response.status.value == 404) return Nothing
         check(response.status.value in 200..299) { "fanart.tv answered ${response.status.value}" }
         val body = json.parseToJsonElement(response.bodyAsText()) as JsonObject
+        val logos = liked(body, "hdmusiclogo") + liked(body, "musiclogo")
+        val backgrounds = liked(body, "artistbackground")
         return FanartArt(
-            logoUrl = best(body, "hdmusiclogo") ?: best(body, "musiclogo"),
+            logoUrl = logos.firstOrNull(),
             logoAspect = LogoAspect,
-            backgroundUrl = best(body, "artistbackground"),
+            backgroundUrl = backgrounds.firstOrNull(),
+            logos = logos,
+            backgrounds = backgrounds,
         )
     }
 
-    // the one people liked most, which is nearly always the official one
-    private fun best(body: JsonObject, kind: String): String? =
+    // the one people liked most first, which is nearly always the official one
+    private fun liked(body: JsonObject, kind: String): List<String> =
         (body[kind] as? JsonArray).orEmpty()
             .mapNotNull { it as? JsonObject }
-            .maxByOrNull { (it["likes"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull() ?: (it["likes"] as? JsonPrimitive)?.intOrNull ?: 0 }
-            ?.let { (it["url"] as? JsonPrimitive)?.contentOrNull }
-            ?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
-            ?.replaceFirst("http://", "https://")
+            .sortedByDescending { (it["likes"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull() ?: (it["likes"] as? JsonPrimitive)?.intOrNull ?: 0 }
+            .mapNotNull { (it["url"] as? JsonPrimitive)?.contentOrNull }
+            .filter { it.startsWith("https://") || it.startsWith("http://") }
+            .map { it.replaceFirst("http://", "https://") }
 }

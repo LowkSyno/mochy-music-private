@@ -583,9 +583,31 @@ fun LocalPlaylistScreen(
         }
     }
 
+    // how this playlist was dressed up in the ReEditor; without a look the page stays as it always was
+    var customizing by remember { mutableStateOf(false) }
+    val dress = com.mochyy.mochymusic.ui.screens.album.rememberPageDress(com.mochyy.mochymusic.ui.screens.album.playlistPageKey(viewModel.playlistId), coverUrl)
+    val pageTitle = playlist?.playlist?.name.orEmpty()
+    val pageSongs = remember(songs) { songs.map { com.mochyy.mochymusic.ui.screens.album.ReTrack(it.song.id, it.song.song.title, it.song.artists.joinToString { a -> a.name }, it.song.song.duration.takeIf { d -> d > 0 }, it.song.song.thumbnailUrl) } }
+    val pageChips = remember(songs, playlistLength) { playlistChips(context.resources.getQuantityString(R.plurals.n_song, songs.size, songs.size), playlistLength) }
+    com.mochyy.mochymusic.ui.screens.album.PageThemeSong(
+        dress, remember(pageSongs) { pageSongs.map { it.id } },
+        playing = { mediaMetadataState.value?.id }, busy = { playerConnection.player.isPlaying },
+    ) { at -> playerConnection.playQueue(ListQueue(title = pageTitle, items = songs.map { it.song.toMediaItem() }, startIndex = at)) }
+
+    com.mochyy.mochymusic.ui.screens.album.DressedPage(dress) {
     PlaylistDetailScaffold(
         sharedElementKey = "playlist-${viewModel.playlistId}",
         coverUrl = coverUrl,
+        cover = dress.cover,
+        coverThemeColor = dress.page,
+        motionUrl = dress.motion,
+        coverBlend = dress.blend,
+        coverFx = dress.fx,
+        titleDockArt = dress.titleArt(pageTitle),
+        onMotionColors = dress.onMotionColors,
+        fullPageCover = dress.fullPage,
+        motionWhole = dress.whole,
+        dressing = dress.dressing,
         lazyListState = lazyListState,
         onBackClick = { navController.navigateUp() },
         onBackLongClick = { navController.backToMain() },
@@ -723,6 +745,15 @@ fun LocalPlaylistScreen(
                         isSaved = if (savedRemote) currentPlaylist.playlist.bookmarkedAt != null else null,
                         onSaveClick = {
                             database.query { update(currentPlaylist.playlist.toggleLike()) }
+                        },
+                        titleArt = dress.titleArt(currentPlaylist.playlist.name),
+                        chips = if (dress.on) pageChips else null,
+                        actionsEnd = {
+                            com.mochyy.mochymusic.ui.component.detail.CircleAction(
+                                icon = R.drawable.tune,
+                                contentDescription = stringResource(R.string.album_customize_title),
+                                onClick = { customizing = true },
+                            )
                         },
                         sortControl = {
                             PlaylistSortControl(
@@ -1086,6 +1117,22 @@ fun LocalPlaylistScreen(
         item(key = "bottom_spacer") {
             Spacer(Modifier.height(50.dp))
         }
+    }
+    }
+    if (customizing) {
+        val editing = remember(dress.key, pageTitle, coverUrl, pageSongs) {
+            com.mochyy.mochymusic.ui.screens.album.ReAlbum(
+                id = dress.key.orEmpty(), title = pageTitle, artist = creators.joinToString { it.name }, cover = coverUrl, tracks = pageSongs, motion = null,
+                creators = creators, chips = pageChips,
+                kind = com.mochyy.mochymusic.ui.screens.album.RePageKind.PLAYLIST, route = "local_playlist/${viewModel.playlistId}", drawn = null,
+            )
+        }
+        com.mochyy.mochymusic.ui.screens.album.ReEditor(
+            album = editing,
+            ambient = null,
+            onPages = { navController.navigate(com.mochyy.mochymusic.ui.screens.album.MyPagesRoute) },
+            onDismiss = { customizing = false },
+        )
     }
 
     if (showSortDialog) {

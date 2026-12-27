@@ -266,7 +266,9 @@ fun CustomisationScreen(navController: NavController) {
                     }
                 }
 
-                if (shown.isEmpty()) {
+                val pagesWords = "my pages reeditor album artist playlist look dress up customize custom"
+                val pagesFit = query.isBlank() || query.trim().lowercase().split(' ').filter { it.isNotBlank() }.all { it in pagesWords }
+                if (shown.isEmpty() && !pagesFit) {
                     item(key = "customise_empty") {
                         Text(
                             text = stringResource(R.string.customise_nothing_matches, query),
@@ -315,9 +317,34 @@ fun CustomisationScreen(navController: NavController) {
                         }
                     }
                 }
+                // at the end, so the sections keep their places for the search's jumps
+                if (pagesFit) item(key = "my_pages") {
+                    Column(Modifier.fillMaxWidth()) {
+                        if (shown.isNotEmpty()) SectionRule()
+                        MyPagesRow { navController.navigate(com.mochyy.mochymusic.ui.screens.album.MyPagesRoute) }
+                    }
+                }
             }
         }
     }
+    }
+}
+
+/** the way to every album, artist and playlist dressed up in the ReEditor */
+@Composable
+private fun MyPagesRow(onClick: () -> Unit) {
+    com.mochyy.mochymusic.ui.screens.audiolab.LabCard(padding = 0.dp) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 18.dp),
+        ) {
+            androidx.compose.material3.Icon(painterResource(R.drawable.re_pages), contentDescription = null, tint = Ink, modifier = Modifier.size(24.dp))
+            Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
+                Text("My pages", fontFamily = InterFontFamily, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Ink)
+                Text("Albums, artists and playlists you dressed up in the ReEditor", fontFamily = InterFontFamily, fontSize = 13.sp, lineHeight = 17.sp, color = Ink.copy(alpha = 0.6f))
+            }
+            androidx.compose.material3.Icon(painterResource(R.drawable.ic_chevron_right), contentDescription = null, tint = Ink.copy(alpha = 0.5f), modifier = Modifier.size(20.dp))
+        }
     }
 }
 

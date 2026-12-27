@@ -55,8 +55,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -64,10 +66,12 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -112,7 +116,8 @@ internal fun FontTitle(title: String, look: AlbumLook, plain: Boolean = false) {
     val density = androidx.compose.ui.platform.LocalDensity.current
     val style = base.copy(
         fontSize = size.sp,
-        lineHeight = (size * if (plain) 1.16f else 1.08f).sp,
+        lineHeight = (size * (if (plain) 1.16f else 1.08f) * look.titleLine).sp,
+        textGeometricTransform = if (look.titleWide == 1f) null else androidx.compose.ui.text.style.TextGeometricTransform(scaleX = look.titleWide),
         letterSpacing = androidx.compose.ui.unit.TextUnit(spacing, androidx.compose.ui.unit.TextUnitType.Em),
         textAlign = look.titleSide.text,
         shadow = if (glow <= 0f) null else androidx.compose.ui.graphics.Shadow(
@@ -130,13 +135,81 @@ internal fun FontTitle(title: String, look: AlbumLook, plain: Boolean = false) {
             TitleFill.SHINE -> it.copy(color = ink.copy(alpha = 0.72f))
         }
     }
-    Text(
-        text = if (look.titleCaps) title.uppercase() else title,
-        style = style,
-        maxLines = 3,
-        overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.fillMaxWidth().titleTilt(look).then(if (look.titleFill == TitleFill.SHINE) Modifier.titleShine() else Modifier),
-    )
+    val words = if (look.titleCaps) title.uppercase() else title
+    Box(Modifier.fillMaxWidth().titleMove(look.titleMove).titleTilt(look)) {
+        // a hard shadow is the same letters again, a little down and to the right
+        if (look.titleShadow > 0f) Text(
+            text = words,
+            style = style.copy(color = (look.titleColor2?.let { Color(it) } ?: Color.Black).copy(alpha = 0.9f), shadow = null, drawStyle = androidx.compose.ui.graphics.drawscope.Fill),
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.fillMaxWidth().clearAndSetSemantics { }.graphicsLayer {
+                translationX = 6.dp.toPx() * look.titleShadow * look.size
+                translationY = 6.dp.toPx() * look.titleShadow * look.size
+            },
+        )
+        Text(
+            text = words,
+            style = style,
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.fillMaxWidth().then(if (look.titleFill == TitleFill.SHINE) Modifier.titleShine() else Modifier),
+        )
+    }
+}
+
+/** something that stands in the title's place without being its letters or a picked logo, moved and tilted like they are */
+@Composable
+internal fun Modifier.titleWorn(look: AlbumLook): Modifier = titleMove(look.titleMove).titleTilt(look)
+
+/** the title coming in as the page opens, or moving a little the whole time. smooth mode keeps it still */
+@Composable
+private fun Modifier.titleMove(move: TitleMove): Modifier {
+    val (smooth) = com.mochyy.mochymusic.utils.rememberPreference(com.mochyy.mochymusic.constants.SmoothModeKey, defaultValue = false)
+    if (move == TitleMove.OFF || smooth) return this
+    if (move == TitleMove.FLOAT || move == TitleMove.BREATHE) {
+        val clock = com.mochyy.mochymusic.ui.component.detail.rememberDrawClock()
+        return graphicsLayer {
+            val t = clock.value
+            if (move == TitleMove.FLOAT) {
+                translationY = kotlin.math.sin(t * 1.5f) * 5.dp.toPx()
+                rotationZ = kotlin.math.sin(t * 0.9f) * 0.8f
+            } else {
+                val zoom = 1f + 0.025f * kotlin.math.sin(t * 2.2f)
+                scaleX = zoom
+                scaleY = zoom
+            }
+        }
+    }
+    // once per visit: a title scrolled away and back is simply there
+    var played by androidx.compose.runtime.saveable.rememberSaveable(move) { mutableStateOf(false) }
+    val at = remember(move) { androidx.compose.animation.core.Animatable(if (played) 1f else 0f) }
+    LaunchedEffect(move) {
+        if (played) return@LaunchedEffect
+        // lets the page finish opening first
+        kotlinx.coroutines.delay(260)
+        at.animateTo(1f, tween(if (move == TitleMove.REVEAL) 1100 else 850, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+        played = true
+    }
+    return when (move) {
+        TitleMove.REVEAL -> drawWithContent {
+            // the glow and a tilt reach past the letters, so only the side being uncovered is cut
+            val room = 40.dp.toPx()
+            clipRect(-room, -room, -room + (size.width + 2 * room) * at.value, size.height + room) { this@drawWithContent.drawContent() }
+        }
+        else -> graphicsLayer {
+            val p = at.value
+            alpha = p
+            when (move) {
+                TitleMove.RISE -> translationY = 46.dp.toPx() * (1f - p)
+                TitleMove.ZOOM -> {
+                    scaleX = 1.7f - 0.7f * p
+                    scaleY = scaleX
+                }
+                else -> if (p < 0.99f) renderEffect = com.mochyy.mochymusic.ui.component.BlurEffectCache.get(24.dp.toPx() * (1f - p), android.graphics.Shader.TileMode.DECAL)
+            }
+        }
+    }
 }
 
 private fun Modifier.titleTilt(look: AlbumLook): Modifier =
@@ -169,7 +242,9 @@ private fun Modifier.titleShine(): Modifier {
 
 @Composable
 internal fun PictureTitle(path: String, look: AlbumLook, playing: Boolean = true) {
-    LogoMedia(path, look, height = 84.dp, playing = playing, sound = look.clipSound && look.logoKind == MediaKind.VIDEO)
+    Box(Modifier.titleMove(look.titleMove)) {
+        LogoMedia(path, look, height = 84.dp, playing = playing, sound = look.clipSound && look.logoKind == MediaKind.VIDEO)
+    }
 }
 
 /**

@@ -34,21 +34,26 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import com.mochyy.mochymusic.R
 import com.mochyy.mochymusic.ui.component.HapticCue
 import com.mochyy.mochymusic.ui.component.LocalMochyHaptics
 import com.mochyy.mochymusic.ui.component.detail.CreatorUi
@@ -62,8 +67,14 @@ import com.mochyy.mochymusic.ui.component.detail.LocalDetailMuted
 import com.mochyy.mochymusic.ui.component.detail.LocalDetailPlayTint
 import com.mochyy.mochymusic.ui.component.detail.PlaylistCoverBackdrop
 import com.mochyy.mochymusic.ui.component.detail.PlaylistHeader
+import com.mochyy.mochymusic.ui.component.detail.PlaylistInset
 import com.mochyy.mochymusic.ui.component.detail.PlaylistTrackRow
 import com.mochyy.mochymusic.ui.component.detail.playlistCoverHeight
+import com.mochyy.mochymusic.ui.screens.artist.ArtistActions
+import com.mochyy.mochymusic.ui.screens.artist.ArtistAvatar
+import com.mochyy.mochymusic.ui.screens.artist.ArtistAvatarAt
+import com.mochyy.mochymusic.ui.screens.artist.ArtistHeader
+import com.mochyy.mochymusic.ui.screens.artist.ArtistShelfTitle
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
@@ -78,9 +89,20 @@ internal class ReAlbum(
     val motion: String?,
     val creators: List<CreatorUi>,
     val chips: List<HeaderChip>,
+    val kind: RePageKind = RePageKind.ALBUM,
+    /** where the page opens, for My pages */
+    val route: String = "album/$id",
+    // what only an artist's page has
+    val avatar: String? = null,
+    val logo: String? = null,
+    val logoAspect: Float? = null,
+    val stats: String = "",
+    val verified: Boolean = false,
+    /** a cover drawn in code instead of a picture, like Liked songs' */
+    val drawn: (@Composable (Modifier) -> Unit)? = null,
 )
 
-/** the album page's top and first songs */
+/** the page's top and first songs. [clean] leaves only the artwork and the title, for a wallpaper */
 @Composable
 private fun RePage(
     look: AlbumLook,
@@ -88,18 +110,28 @@ private fun RePage(
     ambient: AlbumAmbient?,
     band: Dp,
     selected: String?,
+    ink: () -> ReStroke?,
+    clean: Boolean,
     measured: (String, IntSize) -> Unit,
 ) {
     val page = remember { mutableStateOf(Color.Black) }
     page.value = look.background?.let { Color(it) } ?: ambient?.page ?: Color(0xFF1C1C1C)
     val ratings by SongRatings.all.collectAsState()
     val still: () -> Float = { 0f }
+    val cover: @Composable (Modifier) -> Unit = { mod ->
+        if (album.drawn != null) album.drawn.invoke(mod)
+        else AsyncImage(model = album.cover, contentDescription = null, contentScale = ContentScale.Crop, modifier = mod)
+    }
+    // behind an artwork cut to a shape: the picture without its moving part, so a video never plays twice
+    val soft: @Composable (Modifier) -> Unit = { mod ->
+        if (look.artFile != null && look.artKind != MediaKind.VIDEO) ReMediaView(look.artFile, look.artKind, mod) else cover(mod)
+    }
     val art: @Composable (Modifier) -> Unit = { mod ->
         Box(mod) {
             if (look.artFile != null) {
                 ReArtwork(look.copy(clipSound = false), Modifier.fillMaxSize())
             } else {
-                AsyncImage(model = album.cover, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                cover(Modifier.fillMaxSize())
                 // a song's loop or the album's own moving cover plays over the still one once it's loaded, like on the page
                 val own = look.artLoop
                 (own ?: album.motion?.takeIf { look.motion })?.let { url ->
@@ -112,28 +144,41 @@ private fun RePage(
     }
     CompositionLocalProvider(
         LocalDetailInk provides look.primary?.let { Color(it) },
-        LocalDetailMuted provides look.secondary?.let { Color(it) },
+        LocalDetailMuted provides look.mutedInk,
         LocalDetailFont provides remember(look.bodyFont) { ReFonts.family(look.bodyFont) },
         LocalDetailLook provides look.detail,
     ) {
         Box(Modifier.fillMaxSize().background(page.value)) {
             if (look.fullPage) {
-                FullPageBackdrop(album.cover, art, look.coverFx, still, page, null, null)
+                FullPageBackdrop(album.cover, art, look.coverFx, still, page, null, null, soft = soft)
             } else {
                 PlaylistCoverBackdrop(
                     coverUrl = album.cover, cover = art, coverHeight = band, scrollProgress = still, background = page,
-                    coverBlend = look.blend.takeIf { look.dressed || it != 0.5f }, coverFx = look.coverFx,
+                    coverBlend = look.blend.takeIf { look.dressed || it != 0.5f }, coverFx = look.coverFx, soft = soft,
                 )
             }
             // shrunk, the band's last row of pixels shows through as a hairline; the artwork is all melted by there
             if (!look.fullPage) Box(Modifier.padding(top = band - 2.dp).fillMaxWidth().height(4.dp).background(page.value))
             look.dressing?.let { DetailPageLight(it, still) }
-            ReStickers(look.stickers, Modifier.fillMaxWidth().height(band), selected, measured)
+            val over = Modifier.fillMaxWidth().height(band)
+            if (look.drawing.isNotEmpty()) ReDrawing(look.drawing, over)
+            ReDrawingLine(ink, over)
+            ReStickers(look.stickers, over, selected, measured)
             Column(Modifier.fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true)) {
                 CompositionLocalProvider(LocalDetailPlayTint provides (look.tertiary?.let { Color(it) } ?: ambient?.accent)) {
-                    PlaylistHeader(
+                    if (clean) {
+                        Box(Modifier.fillMaxWidth().height(if (look.fullPage) LocalConfiguration.current.screenHeightDp.dp * 0.86f else band * 1.06f).padding(horizontal = PlaylistInset), contentAlignment = Alignment.BottomStart) {
+                            ArtistHeader(album.title, album.logo, album.logoAspect, false, "", null, look.copy(titleMove = TitleMove.OFF), Modifier.fillMaxWidth()) {}
+                        }
+                    } else if (album.kind == RePageKind.ARTIST) {
+                        ArtistHeader(
+                            name = album.title, logoUrl = album.logo, logoAspect = album.logoAspect, verified = album.verified, stats = album.stats,
+                            avatar = album.avatar?.let { { ArtistAvatar(it) } }, look = look,
+                            modifier = Modifier.fillMaxWidth().padding(top = band * ArtistAvatarAt).padding(start = PlaylistInset - 3.dp, end = PlaylistInset),
+                        ) { ArtistActions(false, false, null, false, {}, {}, {}, onTune = {}) }
+                    } else PlaylistHeader(
                         title = album.title,
-                        creators = album.creators.ifEmpty { listOf(CreatorUi(name = album.artist, avatarUrl = null, artistId = null)) },
+                        creators = album.creators.ifEmpty { listOfNotNull(album.artist.takeIf { it.isNotBlank() }?.let { CreatorUi(name = it, avatarUrl = null, artistId = null) }) },
                         stats = "",
                         isPlaying = false,
                         onPlayClick = {},
@@ -144,7 +189,8 @@ private fun RePage(
                         chips = album.chips,
                     )
                 }
-                album.tracks.take(9).forEachIndexed { i, t ->
+                if (album.kind == RePageKind.ARTIST && !clean) ArtistShelfTitle(stringResource(R.string.artist_top_songs), Modifier.padding(top = 26.dp, bottom = 2.dp))
+                if (!clean) album.tracks.take(9).forEachIndexed { i, t ->
                     PlaylistTrackRow(
                         thumbnailUrl = t.thumb ?: album.cover,
                         title = t.title,
@@ -156,7 +202,7 @@ private fun RePage(
                         onMenuClick = {},
                         liked = false,
                         onLikeClick = {},
-                        beforeLike = { StarRating(t.id, ratings[t.id] ?: 0) },
+                        beforeLike = if (album.kind == RePageKind.ALBUM) { { StarRating(t.id, ratings[t.id] ?: 0) } } else null,
                         number = i + 1,
                     )
                 }
@@ -187,11 +233,19 @@ internal fun ReStage(
     grab: (from: AlbumLook, pan: Offset, zoom: Float, turn: Float) -> Pair<AlbumLook, Boolean>?,
     onMoved: (AlbumLook) -> Unit,
     onHands: (Boolean) -> Unit,
+    /** a finger draws instead of moving things: each point as a part of the artwork, and when it lifts */
+    drawing: Boolean = false,
+    ink: () -> ReStroke? = { null },
+    onInk: (at: Offset, start: Boolean) -> Unit = { _, _ -> },
+    onInkEnd: () -> Unit = {},
+    /** leaves only the artwork and the title, drawn into [camera] to save as a picture */
+    clean: Boolean = false,
+    camera: GraphicsLayer? = null,
 ) {
     val screen = LocalConfiguration.current
     val wide = screen.screenWidthDp.dp
     val tall = screen.screenHeightDp.dp
-    val band = playlistCoverHeight()
+    val band = if (album.kind == RePageKind.ARTIST) playlistCoverHeight(tall = false) else playlistCoverHeight()
     val haptics = LocalMochyHaptics.current
     val sizes = remember { mutableStateMapOf<String, IntSize>() }
     var middle by remember { mutableStateOf(false) }
@@ -202,6 +256,8 @@ internal fun ReStage(
     val tapSticker by rememberUpdatedState(onTapSticker)
     val moved by rememberUpdatedState(onMoved)
     val hands by rememberUpdatedState(onHands)
+    val inked by rememberUpdatedState(onInk)
+    val inkEnd by rememberUpdatedState(onInkEnd)
 
     BoxWithConstraints(modifier, contentAlignment = Alignment.TopCenter) {
         // with a panel open the artwork and the title fill the room; without one there's more of the songs
@@ -224,14 +280,42 @@ internal fun ReStage(
                         scaleX = scale
                         scaleY = scale
                     },
-            ) { RePage(look, album, ambient, band, selected) { id, size -> sizes[id] = size } }
+            ) {
+                Box(
+                    if (!clean || camera == null) Modifier else Modifier.drawWithContent {
+                        camera.record { this@drawWithContent.drawContent() }
+                        drawLayer(camera)
+                    },
+                ) { RePage(look, album, ambient, band, selected, ink, clean) { id, size -> sizes[id] = size } }
+            }
             if (middle) {
                 Box(Modifier.align(Alignment.TopCenter).width(1.5.dp).height(band * scale).background(Color(0xFFFFD84A)))
             }
             Box(Modifier.fillMaxSize().border(1.dp, Color.White.copy(alpha = 0.16f), shape))
         }
         Box(
-            Modifier.fillMaxSize().pointerInput(scale) {
+            if (drawing) Modifier.fillMaxSize().pointerInput(scale) {
+                val wideOut = wide.toPx() * scale
+                val bandPx = band.toPx() * scale
+                val left = (size.width - wideOut) / 2f
+                fun part(at: Offset) = Offset(((at.x - left) / wideOut).coerceIn(0f, 1f), (at.y / bandPx).coerceIn(0f, 1f))
+                awaitEachGesture {
+                    val first = awaitFirstDown(requireUnconsumed = false)
+                    hands(true)
+                    inked(part(first.position), true)
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == first.id } ?: break
+                        if (!change.pressed) break
+                        // the points between two frames too, so a quick line stays round
+                        change.historical.forEach { inked(part(it.position), false) }
+                        inked(part(change.position), false)
+                        change.consume()
+                    }
+                    inkEnd()
+                    hands(false)
+                }
+            } else Modifier.fillMaxSize().pointerInput(scale) {
                 val wideOut = wide.toPx() * scale
                 val bandPx = band.toPx() * scale
                 val left = (size.width - wideOut) / 2f

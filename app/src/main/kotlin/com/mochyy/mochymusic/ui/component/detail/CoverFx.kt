@@ -46,13 +46,18 @@ data class CoverFx(
     val y: Float = 0f,
     val air: CoverAir = CoverAir.NONE,
     val airAmount: Float = 0.5f,
+    /** cut to a shape, on a soft copy of itself */
+    val shape: ArtShape = ArtShape.FULL,
+    val shapeSize: Float = 1f,
+    /** left and right swapped */
+    val flip: Boolean = false,
 ) {
     val duo: Boolean get() = duoDark != null && duoLight != null
     private val recoloured: Boolean get() = duo || light != 0f || contrast != 0f || saturation != 0f || warmth != 0f
     val graded: Boolean get() = recoloured || blur > 0.01f
-    val placed: Boolean get() = zoom > 1f || x != 0f || y != 0f
+    val placed: Boolean get() = zoom > 1f || x != 0f || y != 0f || flip
     val none: Boolean
-        get() = vignette <= 0.01f && grain <= 0.01f && (tint == null || tintAmount <= 0.01f) && !drift && !graded && !placed && air == CoverAir.NONE
+        get() = vignette <= 0.01f && grain <= 0.01f && (tint == null || tintAmount <= 0.01f) && !drift && !graded && !placed && air == CoverAir.NONE && shape == ArtShape.FULL
 
     /** light, contrast, colour, warmth and the two colours as one matrix, null when they're all untouched */
     fun matrix(): FloatArray? {
@@ -107,7 +112,7 @@ fun Modifier.coverPlace(fx: CoverFx?): Modifier {
     if (fx == null || !fx.placed) return this
     val zoom = maxOf(fx.zoom, 1f + 2f * maxOf(kotlin.math.abs(fx.x), kotlin.math.abs(fx.y)))
     return graphicsLayer {
-        scaleX = zoom
+        scaleX = if (fx.flip) -zoom else zoom
         scaleY = zoom
         translationX = fx.x * size.width
         translationY = fx.y * size.height
