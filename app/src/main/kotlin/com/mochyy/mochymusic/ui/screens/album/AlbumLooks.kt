@@ -224,6 +224,8 @@ data class AlbumLook(
     val hideHearts: Boolean = false,
     val hideRowArtist: Boolean = false,
     val drawing: List<ReStroke> = emptyList(),
+    /** a big round play at the far right, the small buttons at the left */
+    val bigPlay: Boolean = false,
 ) {
     /** the artwork effects for the page, null when there are none */
     val coverFx: com.mochyy.mochymusic.ui.component.detail.CoverFx?
@@ -272,6 +274,7 @@ data class AlbumLook(
             rowLines = rowLines,
             hideHearts = hideHearts,
             hideRowArtist = hideRowArtist,
+            bigPlay = bigPlay,
         )
 
     /** the second page colour, the slow light and the stickers; null when the page has none of them */

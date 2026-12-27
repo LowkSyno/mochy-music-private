@@ -67,7 +67,7 @@ internal data class ReStyle(
         buttonShape = ButtonShape.PILL, buttonFill = ButtonFill.SOLID, rowStyle = RowStyle.COVERS,
         artShape = ArtShape.FULL, artSize = 1f, titleX = 0f, titleY = 0f, titleWide = 1f, titleLine = 1f, titleShadow = 0f,
         titleMove = TitleMove.OFF, textSize = 1f, chipStyle = ChipStyle.GLASS, buttonSize = 1f,
-        thumbShape = ThumbShape.SOFT, thumbSize = 1f, rowSpace = 0f, rowLines = false,
+        thumbShape = ThumbShape.SOFT, thumbSize = 1f, rowSpace = 0f, rowLines = false, bigPlay = false,
     )
 }
 

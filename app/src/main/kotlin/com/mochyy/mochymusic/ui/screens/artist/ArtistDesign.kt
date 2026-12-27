@@ -489,7 +489,20 @@ internal fun ArtistActions(
             }
         }
     }
-    if (onTune == null) {
+    if (LocalDetailLook.current?.bigPlay == true) {
+        // the small ones at the left, one big round play at the right
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp), modifier = modifier.fillMaxWidth()) {
+            CircleAction(
+                icon = if (liked) R.drawable.ic_untitled_heart else R.drawable.ic_untitled_heart_unfill,
+                contentDescription = stringResource(if (liked) R.string.liked else R.string.like),
+                onClick = onLike,
+            )
+            if (onTune != null) CircleAction(icon = R.drawable.tune, contentDescription = stringResource(R.string.album_customize_title), onClick = onTune)
+            if (showSubscribe) SubscribePill(subscribed = subscribed == true, onClick = onSubscribe)
+            Spacer(Modifier.weight(1f))
+            com.mochyy.mochymusic.ui.component.detail.RoundPlay(pageInk(), isPlaying, onPlay)
+        }
+    } else if (onTune == null) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = modifier, content = buttons)
     } else Box(modifier) {
         ActionsRow(

@@ -1329,6 +1329,7 @@ fun PlaylistHeader(
 
     val pageLook = LocalDetailLook.current
     val side = pageLook?.side ?: TitleSide.LEFT
+    val bigPlay = pageLook?.bigPlay == true
     val body: @Composable () -> Unit = {
         Column(
             horizontalAlignment = side.column,
@@ -1431,7 +1432,7 @@ fun PlaylistHeader(
                     Spacer(Modifier.height(if (useSimple) 8.dp else 3.dp))
                     CreatorRow(creators, onCreatorClick)
                 }
-                if (!useSimple && !description.isNullOrBlank()) {
+                if (!useSimple && !bigPlay && !description.isNullOrBlank()) {
                     Spacer(Modifier.height(5.dp))
                     PlaylistDescription(description)
                 }
@@ -1452,7 +1453,7 @@ fun PlaylistHeader(
                 }
             }
             Spacer(Modifier.height(16.dp))
-            if (useSimple) {
+            if (useSimple || bigPlay) {
                 SimpleHeaderActions(titleInk, pageLook != null, isPlaying, onPlayClick, onShuffleClick, isSaved, onSaveClick, onSearchClick, actionsEnd)
             } else ActionsRow(side, actionsEnd) {
                 PlayPill(isPlaying = isPlaying, onClick = onPlayClick)
@@ -1480,6 +1481,14 @@ fun PlaylistHeader(
                         animateIcon = true,
                     )
                 }
+            }
+            // under the buttons, between two thin lines
+            if (bigPlay && !useSimple && !useTerminal && !description.isNullOrBlank()) {
+                val line = Modifier.fillMaxWidth().height(1.dp).background(titleInk.copy(alpha = 0.16f))
+                Spacer(Modifier.height(16.dp))
+                Box(line)
+                PlaylistDescription(description, Modifier.padding(vertical = 11.dp).fillMaxWidth())
+                Box(line)
             }
             if (sortControl != null) {
                 Spacer(Modifier.height(12.dp))
@@ -1580,22 +1589,29 @@ private fun SimpleHeaderActions(
             actionsEnd?.invoke()
             Spacer(Modifier.weight(1f))
             CircleAction(R.drawable.shuffle, stringResource(R.string.shuffle), onShuffleClick, spinOnClick = true, bare = true)
-            if (dressed) PlayPill(isPlaying, onPlayClick) else RoundPlay(ink, isPlaying, onPlayClick)
+            if (dressed && LocalDetailLook.current?.bigPlay != true) PlayPill(isPlaying, onPlayClick) else RoundPlay(ink, isPlaying, onPlayClick)
         }
     }
 }
 
 @Composable
-private fun RoundPlay(ink: Color, isPlaying: Boolean, onClick: () -> Unit) {
+internal fun RoundPlay(ink: Color, isPlaying: Boolean, onClick: () -> Unit) {
     val haptics = com.mochyy.mochymusic.ui.component.LocalMochyHaptics.current
     val press = remember { MutableInteractionSource() }
+    // on a dressed page it's cut, coloured and filled the way its other buttons are
+    val look = LocalDetailLook.current
+    val grow = look?.buttonSize ?: 1f
+    val shape = if (look == null || look.shape == ButtonShape.PILL) CircleShape else RoundedCornerShape(look.shape.corner * 1.5f * grow)
+    val tint = if (look == null) ink else LocalDetailPlayTint.current ?: ink
+    val way = look?.fill ?: ButtonFill.SOLID
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .pressBounce(press)
-            .size(48.dp)
-            .clip(CircleShape)
-            .background(ink)
+            .size(48.dp * grow)
+            .clip(shape)
+            .background(when (way) { ButtonFill.SOLID -> tint; ButtonFill.GLASS -> tint.copy(alpha = 0.26f); ButtonFill.LINE -> Color.Transparent })
+            .then(if (way == ButtonFill.SOLID) Modifier else Modifier.border(if (way == ButtonFill.LINE) 1.8.dp else 1.dp, tint.copy(alpha = if (way == ButtonFill.LINE) 1f else 0.3f), shape))
             .clickable(interactionSource = press, indication = RemoteFocus, role = Role.Button) {
                 haptics.play(if (isPlaying) com.mochyy.mochymusic.ui.component.HapticCue.PAUSE else com.mochyy.mochymusic.ui.component.HapticCue.PLAY)
                 onClick()
@@ -1605,8 +1621,13 @@ private fun RoundPlay(ink: Color, isPlaying: Boolean, onClick: () -> Unit) {
             Icon(
                 painterResource(if (playing) R.drawable.ic_untitled_pause else R.drawable.ic_untitled_play),
                 contentDescription = stringResource(if (playing) R.string.pause else R.string.play),
-                tint = if (ink.luminance() > 0.45f) com.mochyy.mochymusic.ui.component.calmOnInk(ink) else Color.White,
-                modifier = Modifier.size(22.dp),
+                tint = when {
+                    way == ButtonFill.GLASS -> ink
+                    way == ButtonFill.LINE -> tint
+                    tint.luminance() > 0.45f -> com.mochyy.mochymusic.ui.component.calmOnInk(tint)
+                    else -> Color.White
+                },
+                modifier = Modifier.size(22.dp * grow),
             )
         }
     }

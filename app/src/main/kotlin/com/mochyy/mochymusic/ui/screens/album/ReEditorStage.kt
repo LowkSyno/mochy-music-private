@@ -36,7 +36,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -225,7 +224,6 @@ internal fun ReStage(
     album: ReAlbum,
     ambient: AlbumAmbient?,
     selected: String?,
-    roomy: Boolean,
     modifier: Modifier = Modifier,
     onTap: (ReSpot) -> Unit,
     onTouch: (sticker: String?) -> Unit,
@@ -260,9 +258,9 @@ internal fun ReStage(
     val inkEnd by rememberUpdatedState(onInkEnd)
 
     BoxWithConstraints(modifier, contentAlignment = Alignment.TopCenter) {
-        // with a panel open the artwork and the title fill the room; without one there's more of the songs
-        val scale = maxOf(minOf(maxHeight / (band + if (roomy) 210.dp else 16.dp), maxWidth * 0.92f / wide), 0.2f)
-        val shape = RoundedCornerShape(34.dp)
+        // nearly the whole screen in small, with room for a thumb at both sides
+        val scale = maxOf(minOf(maxHeight / (tall * 0.9f), maxWidth * 0.8f / wide), 0.2f)
+        val shape = RoundedCornerShape(36.dp)
         Box(
             Modifier
                 .width(wide * scale)
@@ -291,7 +289,7 @@ internal fun ReStage(
             if (middle) {
                 Box(Modifier.align(Alignment.TopCenter).width(1.5.dp).height(band * scale).background(Color(0xFFFFD84A)))
             }
-            Box(Modifier.fillMaxSize().border(1.dp, Color.White.copy(alpha = 0.16f), shape))
+            Box(Modifier.fillMaxSize().border(1.dp, Color.White.copy(alpha = 0.09f), shape))
         }
         Box(
             if (drawing) Modifier.fillMaxSize().pointerInput(scale) {
@@ -402,7 +400,3 @@ private suspend fun PointerInputScope.fingers(
     if (hands) onHands(false)
     if (!going) onTap(first.position)
 }
-
-/** a soft light at the top of the editor in the page's own colour */
-internal fun editorBackdrop(page: Color): Brush =
-    Brush.verticalGradient(listOf(page.copy(alpha = 0.6f), page.copy(alpha = 0.1f)))

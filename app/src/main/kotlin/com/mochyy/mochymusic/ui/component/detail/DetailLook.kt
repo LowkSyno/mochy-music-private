@@ -79,6 +79,8 @@ data class DetailLook(
     val rowLines: Boolean = false,
     val hideHearts: Boolean = false,
     val hideRowArtist: Boolean = false,
+    /** a big round play at the far right with shuffle beside it, the small buttons at the left */
+    val bigPlay: Boolean = false,
 )
 
 /** null on every page without a look of its own */

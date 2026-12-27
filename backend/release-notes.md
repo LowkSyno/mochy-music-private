@@ -1,13 +1,11 @@
-Update 16.0: ReEditor 3.0, make every page yours
+Update 16.1: ReEditor, rebuilt around your page
 
-- Artists and playlists too now, not just albums. Liked songs as well. Tap the sliders button on any page to start.
-- "Make it for me" does the whole page in one tap, in the cover's own colours. Tap again for another one.
-- Drag the title anywhere, pinch to size it, stretch it, give it a shadow and let it move.
-- Draw right on the artwork with a pen, marker, neon or spray.
-- Cut the artwork into a card, circle, arch, heart and more, or find official artwork and artist logos inside the editor.
-- 23 new styles and 12 new fonts.
-- Change the buttons, tags, song list, little covers and text size, and hide what you don't want.
-- Stickers can float, pulse, spin and wiggle.
-- Save your page as a wallpaper, and find every page you made under My pages in Themes & design.
+- The page stays big. It fills most of the screen in every tool, nothing slides over it and nothing makes it smaller
+- One row of round buttons shows what the page wears right now: your colours, your fonts, your logo and your artwork. A white dot marks everything you changed
+- Sliders open right in that row, one at a time, so you see the change while you drag
+- Slim tabs for styles, artwork, title, colours, fonts, effects, page, drawing, stickers and sound. Every tool from the last update is still here
+- New: Big play. A big round play button at the right with the small buttons at the left, for albums, artists and playlists
+- New style: Studio. A calm dark page in the cover's own shade with one soft tint for everything on it
+- Cancel and Done at the top, undo and redo between them once there's something to undo
 
-ReEditor paints the walls, but realidkroo built the house. Thank you for Mochy Music: github.com/realidkroo/mochy-music
+A fresh coat for the editor, on an app realidkroo built first. Mochy Music is the original, go show it some love: github.com/realidkroo/mochy-music

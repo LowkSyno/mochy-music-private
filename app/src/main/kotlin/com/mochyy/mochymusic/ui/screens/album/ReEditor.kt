@@ -13,25 +13,20 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -82,8 +77,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
@@ -112,8 +105,6 @@ import com.mochyy.mochymusic.ui.component.detail.ButtonFill
 import com.mochyy.mochymusic.ui.component.detail.ButtonShape
 import com.mochyy.mochymusic.ui.component.detail.ChipStyle
 import com.mochyy.mochymusic.ui.component.detail.CoverAir
-import com.mochyy.mochymusic.ui.component.detail.CreatorUi
-import com.mochyy.mochymusic.ui.component.detail.HeaderChip
 import com.mochyy.mochymusic.ui.component.detail.RowStyle
 import com.mochyy.mochymusic.ui.component.detail.ThumbShape
 import com.mochyy.mochymusic.ui.component.detail.TitleSide
@@ -131,19 +122,17 @@ import kotlinx.coroutines.withContext
 /** an album track the theme song can be picked from */
 data class ReTrack(val id: String, val title: String, val artist: String = "", val seconds: Int? = null, val thumb: String? = null)
 
-internal enum class ReTool(val label: String, @param:DrawableRes val icon: Int, val hint: String? = null) {
-    STYLES("Styles", R.drawable.sparks),
-    ARTWORK("Artwork", R.drawable.image, "Drag and pinch the artwork"),
-    ADJUST("Adjust", R.drawable.tune),
-    TITLE("Title", R.drawable.re_title, "Drag the title anywhere, pinch to size it"),
-    DRAW("Draw", R.drawable.re_pen, "Draw on the artwork"),
-    STICKERS("Stickers", R.drawable.re_sticker, "Drag, pinch and turn a sticker"),
-    COLOURS("Colours", R.drawable.palette),
-    AIR("Air", R.drawable.re_snow),
-    SONGS("Songs", R.drawable.queue_music),
-    DETAILS("Details", R.drawable.re_button),
-    FONTS("Fonts", R.drawable.re_font),
-    SOUND("Sound", R.drawable.volume_up),
+internal enum class ReTool(val label: String, val hint: String? = null) {
+    STYLES("Styles"),
+    ARTWORK("Artwork", "Drag and pinch the artwork"),
+    TITLE("Title", "Drag the title anywhere, pinch to size it"),
+    COLOURS("Colours"),
+    FONTS("Fonts"),
+    EFFECTS("Effects"),
+    PAGE("Page"),
+    DRAW("Draw", "Draw on the artwork"),
+    STICKERS("Stickers", "Drag, pinch and turn a sticker"),
+    SOUND("Sound"),
 }
 
 private enum class ReSheet { MANAGE_FONTS, THEME_SONG, FIND_LOGO, FIND_ART, SONG_LOOP, FIND_OFFICIAL, TRIM, FRAME, FIND_CUTIN, COLOUR }
@@ -181,6 +170,11 @@ private enum class ReDial(
     MELT("Melt", R.drawable.re_melt, 0f..1f, 0.5f, { it.blend }, { copy(blend = it) }),
 }
 
+// lets a list of buttons skip some with null and still hold thin lines
+private sealed interface Slot
+private class Some(val item: ReItem) : Slot
+private data object Line : Slot
+
 /** the colour the full picker is open for */
 private class ColourPick(val title: String, val hint: String, val get: (AlbumLook) -> Int?, val set: AlbumLook.(Int?) -> AlbumLook)
 
@@ -208,7 +202,7 @@ internal fun ReEditor(album: ReAlbum, ambient: AlbumAmbient?, onPages: (() -> Un
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun ReEditorPage(album: ReAlbum, usual: AlbumAmbient?, back: MutableState<() -> Unit>, startLook: AlbumLook? = null, startTool: ReTool? = ReTool.STYLES, onPages: (() -> Unit)? = null, onDismiss: () -> Unit) {
+internal fun ReEditorPage(album: ReAlbum, usual: AlbumAmbient?, back: MutableState<() -> Unit>, startLook: AlbumLook? = null, startTool: ReTool = ReTool.STYLES, startPath: List<String> = emptyList(), onPages: (() -> Unit)? = null, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val haptics = LocalMochyHaptics.current
@@ -224,8 +218,9 @@ internal fun ReEditorPage(album: ReAlbum, usual: AlbumAmbient?, back: MutableSta
     // files copied in while editing; whatever isn't kept by Done is deleted again
     val fresh = remember { mutableStateListOf<String>() }
     var tool by remember { mutableStateOf(startTool) }
-    var dial by remember { mutableStateOf(ReDial.LIGHT) }
-    var role by remember { mutableStateOf(ReRole.TITLE) }
+    // what's opened inside the tab: a button's choices or its slider
+    var path by remember { mutableStateOf(startPath) }
+    val fonts by ReFonts.all.collectAsState()
     var sticker by remember { mutableStateOf(startLook?.stickers?.lastOrNull()?.id) }
     var sheet by remember { mutableStateOf<ReSheet?>(null) }
     var picking by remember { mutableStateOf<ColourPick?>(null) }
@@ -240,6 +235,8 @@ internal fun ReEditorPage(album: ReAlbum, usual: AlbumAmbient?, back: MutableSta
     var penColor by remember { mutableStateOf<Int?>(null) }
     var penSize by remember { mutableStateOf(6f) }
     var rubber by remember { mutableStateOf(false) }
+    // with nothing left to rub off, the pen is back in hand
+    LaunchedEffect(draft.drawing.isEmpty()) { if (draft.drawing.isEmpty()) rubber = false }
     val inkLine = remember { mutableStateOf<ReStroke?>(null) }
     // the pictures found for the makeover, kept so a second tap is quick, and what the finder opens on
     var foundArt by remember { mutableStateOf<List<ReFound>?>(null) }
@@ -340,9 +337,6 @@ internal fun ReEditorPage(album: ReAlbum, usual: AlbumAmbient?, back: MutableSta
         haptics.play(HapticCue.CONFIRM)
     }
     fun AlbumLook.changed(id: String, change: ReSticker.() -> ReSticker) = copy(stickers = stickers.map { if (it.id == id) it.change() else it })
-    fun openWords(kind: ReAsk) {
-        ask = kind
-    }
     fun answered(kind: ReAsk, text: String) {
         val words = text.trim().take(80)
         when (kind) {
@@ -525,9 +519,11 @@ internal fun ReEditorPage(album: ReAlbum, usual: AlbumAmbient?, back: MutableSta
     }
 
     fun open(next: ReTool) {
+        path = emptyList()
         if (tool == next) return
         haptics.play(HapticCue.TICK)
         tool = next
+        touched = false
     }
 
     SideEffect {
@@ -535,32 +531,339 @@ internal fun ReEditorPage(album: ReAlbum, usual: AlbumAmbient?, back: MutableSta
             when {
                 menu -> menu = false
                 ask != null -> ask = null
+                path.isNotEmpty() -> path = path.dropLast(1)
                 draft != saved -> ask = ReAsk.Leave
                 else -> leave()
             }
         }
     }
 
-    val shownPage by animateColorAsState(pageColor, tween(400), label = "rePage")
-    Box(Modifier.fillMaxSize().background(Color.Black).background(editorBackdrop(shownPage))) {
+    fun cutLogo() {
+        val from = draft.imageFile ?: return
+        work("Cutting it out…") {
+            val cut = AlbumLooks.cutOut(context, album.id, from)
+            if (cut == null) {
+                TopToaster.show("Couldn't cut that one out. It works best on one flat colour", iconRes = R.drawable.image)
+            } else {
+                fresh += cut
+                apply { copy(imageFile = cut, logoBlend = LogoBlend.NONE) }
+                TopToaster.show("Background cut out", iconRes = R.drawable.check)
+            }
+        }
+    }
+
+    // ---- the buttons over the tabs. every one shows what the page wears right now
+    fun anyColour(title: String, hint: String, get: (AlbumLook) -> Int?, set: AlbumLook.(Int?) -> AlbumLook) {
+        picking = ColourPick(title, hint, get, set)
+        sheet = ReSheet.COLOUR
+    }
+    fun styles(list: List<ReStyle>): List<ReItem?> = list.map { st ->
+        ReItem(st.name, ReFace.Page(st.applyTo(AlbumLook()), light?.page ?: Color(0xFF1C1C1C), thumb), on = st.applyTo(draft) == draft) { apply { st.applyTo(this) } }
+    }
+    fun stickerItems(s: ReSticker): List<ReItem?> = buildList {
+        fun set(change: ReSticker.() -> ReSticker) = apply { changed(s.id, change) }
+        fun drag(change: ReSticker.() -> ReSticker) = live { changed(s.id, change) }
+        add(ReItem("All", ReFace.Glyph(R.drawable.re_sticker)) { sticker = null })
+        add(null)
+        if (s.kind == StickerKind.WORDS) {
+            add(ReItem("Words", ReFace.Glyph(R.drawable.edit)) { ask = ReAsk.Change(s.id) })
+            add(ReItem("Font", ReFace.Type(s.font), opens = ReOpen.Choices(reFonts(s.font, true, fonts.map { it.key }) { set { copy(font = it) } })))
+        }
+        if (s.kind == StickerKind.PICTURE) {
+            add(rePick("Edge", StickerCut.entries, s.cut, StickerCut.FREE, {
+                ReFace.Glyph(when (it) { StickerCut.FREE -> R.drawable.re_cut; StickerCut.SOFT -> R.drawable.re_card; StickerCut.ROUND -> R.drawable.re_circle; StickerCut.PRINT -> R.drawable.image })
+            }, { it.label }) { set { copy(cut = it) } })
+        } else {
+            add(ReItem("Colour", ReFace.Paint(s.color), opens = ReOpen.Choices(
+                reColours(s.color, null, palette, onAny = {
+                    anyColour("Sticker", "The colour of this one", { l -> l.stickers.firstOrNull { it.id == s.id }?.color }, { c -> changed(s.id) { copy(color = c ?: -1) } })
+                }) { c -> set { copy(color = c ?: -1) } },
+            )))
+        }
+        add(reDial("Size", R.drawable.re_front, s.scale, 0.25f..5f, 1f) { v -> drag { copy(scale = v) } })
+        add(reDial("Turn", R.drawable.replay, s.angle, -180f..180f) { v -> drag { copy(angle = v) } })
+        add(reDial("Fade", R.drawable.glass_drop, 1f - s.clear, 0f..0.9f) { v -> drag { copy(clear = 1f - v) } })
+        add(rePick("Moves", StickerMove.entries, s.move, StickerMove.STILL, {
+            ReFace.Glyph(when (it) { StickerMove.STILL -> R.drawable.re_off; StickerMove.FLOAT -> R.drawable.re_bubbles; StickerMove.PULSE -> R.drawable.re_heart; StickerMove.SPIN -> R.drawable.replay; StickerMove.WIGGLE -> R.drawable.re_motion })
+        }, { it.label }) { set { copy(move = it) } })
+        add(reSwitch("Glow", R.drawable.re_light, s.glow) { set { copy(glow = it) } })
+        add(null)
+        add(ReItem("Copy", ReFace.Glyph(R.drawable.content_copy)) {
+            stick(s.copy(id = UUID.randomUUID().toString(), x = (s.x + 0.08f).coerceAtMost(1f), y = (s.y + 0.06f).coerceAtMost(1f)))
+        })
+        add(ReItem("To front", ReFace.Glyph(R.drawable.re_front)) { apply { copy(stickers = stickers.filter { it.id != s.id } + s) } })
+        add(ReItem("Delete", ReFace.Glyph(R.drawable.delete), danger = true) {
+            sticker = null
+            apply { copy(stickers = stickers.filter { it.id != s.id }) }
+        })
+    }
+    fun itemsOf(t: ReTool): List<ReItem?> = when (t) {
+        ReTool.STYLES -> buildList {
+            add(ReItem("Make it", ReFace.Glyph(R.drawable.sparks), onClick = ::makeover))
+            add(ReItem("Surprise", ReFace.Glyph(R.drawable.dice)) {
+                haptics.play(HapticCue.CONFIRM)
+                apply { surpriseLook(palette, this) }
+            })
+            add(null)
+            if (made.isNotEmpty()) {
+                addAll(styles(made))
+                add(null)
+            }
+            add(ReItem(
+                "Yours", mine.firstOrNull()?.let { ReFace.Page(it.look, light?.page ?: Color(0xFF1C1C1C), thumb) } ?: ReFace.Glyph(R.drawable.add),
+                opens = ReOpen.Choices(
+                    listOf(ReItem("Save this", ReFace.Glyph(R.drawable.add)) { ask = ReAsk.StyleName }, null) + mine.map { m ->
+                        ReItem(m.name, ReFace.Page(m.look, light?.page ?: Color(0xFF1C1C1C), thumb), onLong = { ask = ReAsk.DeleteStyle(m) }) { apply { dressedIn(m.look) } }
+                    },
+                ),
+            ))
+            ReStyleShelves.forEach { (name, list) ->
+                add(ReItem(name, ReFace.Page(list.first().applyTo(AlbumLook()), light?.page ?: Color(0xFF1C1C1C), thumb), opens = ReOpen.Choices(styles(list))))
+            }
+        }
+        ReTool.ARTWORK -> {
+            val own = draft.artFile != null || draft.artLoop != null
+            listOfNotNull(
+                Some(ReItem(if (album.kind == RePageKind.ARTIST) "Theirs" else "Cover", if (album.drawn != null) ReFace.Glyph(R.drawable.heart) else ReFace.Picture(thumb), on = !own) {
+                    apply { copy(artFile = null, artLoop = null, artLoopSong = null) }
+                }),
+                Some(ReItem("Yours", artPicture?.let { ReFace.Picture(File(it)) } ?: ReFace.Glyph(R.drawable.image), on = draft.artFile != null, dot = draft.artFile != null) { pick("art") }),
+                Some(ReItem("Find", ReFace.Glyph(R.drawable.search_outline)) {
+                    findKind = ReArtKind.PICTURE
+                    sheet = ReSheet.FIND_OFFICIAL
+                }),
+                Some(ReItem("Song loop", ReFace.Glyph(R.drawable.music_note), on = draft.artLoop != null) { sheet = ReSheet.SONG_LOOP }),
+                Some(ReItem("YouTube", ReFace.Glyph(R.drawable.slow_motion_video)) { sheet = ReSheet.FIND_ART }),
+                Line,
+                Some(rePick(
+                    "Shape", ArtShape.entries, draft.artShape, ArtShape.FULL, { ReFace.Glyph(it.icon) }, { it.label },
+                    more = if (draft.artShape == ArtShape.FULL) emptyList() else listOf(null, reDial("Size", R.drawable.re_front, draft.artSize, 0.6f..1.35f, 1f) { v -> live { copy(artSize = v) } }),
+                ) { apply { copy(artShape = it) } }),
+                Some(reDial("Zoom", R.drawable.search_outline, draft.artZoom, 1f..4f, 1f) { v -> live { copy(artZoom = v) } }),
+                Some(ReItem("Centre", ReFace.Glyph(R.drawable.undo)) { apply { copy(artZoom = 1f, artX = 0f, artY = 0f) } }).takeIf { draft.artZoom != 1f || draft.artX != 0f || draft.artY != 0f },
+                Some(ReDial.MELT.item(draft, ::live)),
+                Line,
+                Some(reSwitch("Full page", R.drawable.fullscreen, draft.fullPage) { apply { copy(fullPage = it) } }),
+                Some(if (own) reSwitch("Fill", R.drawable.crop, draft.artFill) { apply { copy(artFill = it) } }
+                else reSwitch("Moving", R.drawable.re_motion, draft.motion && album.motion != null, enabled = album.motion != null) { apply { copy(motion = it) } }),
+                Some(reSwitch("Mirror", R.drawable.re_flip, draft.artFlip) { apply { copy(artFlip = it) } }),
+                Some(reSwitch("Drift", R.drawable.replay, draft.drift) { apply { copy(drift = it) } }),
+            ).map { (it as? Some)?.item }
+        }
+        ReTool.TITLE -> {
+            val logo = draft.mode == TitleMode.IMAGE && draft.imageFile != null
+            buildList {
+                add(ReItem("Text", ReFace.Type(null), on = draft.mode == TitleMode.DEFAULT) { apply { copy(mode = TitleMode.DEFAULT) } })
+                add(ReItem("Font", ReFace.Type(draft.font), on = draft.mode == TitleMode.FONT, opens = ReOpen.Choices(
+                    reFonts(draft.font.takeIf { draft.mode == TitleMode.FONT }, false, fonts.map { it.key }) { apply { copy(mode = TitleMode.FONT, font = it ?: TitleFont.DISPLAY.name) } },
+                )))
+                val file = draft.imageFile
+                add(ReItem("Logo", if (file != null && draft.logoKind != MediaKind.VIDEO) ReFace.Picture(File(file), whole = true) else ReFace.Glyph(R.drawable.re_burst), on = logo, dot = logo) {
+                    if (file == null) {
+                        findKind = ReArtKind.LOGO
+                        sheet = ReSheet.FIND_OFFICIAL
+                    } else apply { copy(mode = TitleMode.IMAGE) }
+                })
+                add(ReItem("New logo", ReFace.Glyph(R.drawable.add), opens = ReOpen.Choices(listOf(
+                    ReItem("Find", ReFace.Glyph(R.drawable.search_outline)) {
+                        findKind = ReArtKind.LOGO
+                        sheet = ReSheet.FIND_OFFICIAL
+                    },
+                    ReItem("Photos", ReFace.Glyph(R.drawable.image)) { pick("logo") },
+                    ReItem("Moving", ReFace.Glyph(R.drawable.slow_motion_video)) { sheet = ReSheet.FIND_LOGO },
+                    ReItem("Cut-in", ReFace.Glyph(R.drawable.crop)) { sheet = ReSheet.FIND_CUTIN },
+                ))))
+                add(null)
+                if (logo) {
+                    // the green screen cut-out needs android 13, so older phones skip it
+                    add(rePick("Blend", LogoBlend.entries.filter { it != LogoBlend.KEY_GREEN || greenKeyWorks }, draft.logoBlend, LogoBlend.NONE, {
+                        when (it) {
+                            LogoBlend.NONE -> ReFace.Glyph(R.drawable.glass_drop)
+                            LogoBlend.DROP_BLACK -> ReFace.Paint(0xFF000000.toInt())
+                            LogoBlend.DROP_WHITE -> ReFace.Paint(-1)
+                            LogoBlend.KEY_GREEN -> ReFace.Paint(0xFF00C853.toInt())
+                        }
+                    }, { it.label }) { apply { copy(logoBlend = it) } })
+                    if (draft.logoKind == MediaKind.IMAGE) add(ReItem("Cut out", ReFace.Glyph(R.drawable.re_cut), onClick = ::cutLogo))
+                    add(ReItem("Frame", ReFace.Glyph(R.drawable.crop), dot = draft.logoShape > 0f) { sheet = ReSheet.FRAME })
+                    if (draft.logoKind == MediaKind.VIDEO) add(ReItem("Trim", ReFace.Glyph(R.drawable.timer), dot = draft.logoClipEnd > 0L) { sheet = ReSheet.TRIM })
+                    add(null)
+                }
+                add(reDial("Size", R.drawable.re_front, draft.size, 0.5f..2.4f, 1f) { v -> live { copy(size = v) } })
+                add(rePick("Side", TitleSide.entries, draft.titleSide, TitleSide.LEFT, {
+                    ReFace.Glyph(when (it) { TitleSide.LEFT -> R.drawable.re_left; TitleSide.MIDDLE -> R.drawable.re_middle; TitleSide.RIGHT -> R.drawable.re_right })
+                }, { it.label }) { apply { copy(titleSide = it) } })
+                add(reDial("Tilt", R.drawable.replay, draft.titleTilt, -15f..15f) { v -> live { copy(titleTilt = v) } })
+                add(rePick("Moves", TitleMove.entries, draft.titleMove, TitleMove.OFF, {
+                    ReFace.Glyph(when (it) {
+                        TitleMove.OFF -> R.drawable.re_off
+                        TitleMove.RISE -> R.drawable.re_front
+                        TitleMove.ZOOM -> R.drawable.fullscreen
+                        TitleMove.REVEAL -> R.drawable.gradient
+                        TitleMove.FOCUS -> R.drawable.re_eye
+                        TitleMove.FLOAT -> R.drawable.re_bubbles
+                        TitleMove.BREATHE -> R.drawable.re_heart
+                    })
+                }, { it.label }) { apply { copy(titleMove = it) } })
+                if (draft.titleX != 0f || draft.titleY != 0f) add(ReItem("Put back", ReFace.Glyph(R.drawable.undo)) { apply { copy(titleX = 0f, titleY = 0f) } })
+                if (!logo) {
+                    add(null)
+                    add(rePick("Letters", TitleFill.entries, draft.titleFill, TitleFill.PLAIN, {
+                        ReFace.Glyph(when (it) {
+                            TitleFill.PLAIN -> R.drawable.re_title
+                            TitleFill.GRADIENT -> R.drawable.gradient
+                            TitleFill.OUTLINE -> R.drawable.re_circle
+                            TitleFill.SHINE -> R.drawable.re_twinkle
+                        })
+                    }, { it.label }) { apply { copy(titleFill = it) } })
+                    add(reSwitch("Capitals", R.drawable.re_font, draft.titleCaps) { apply { copy(titleCaps = it) } })
+                    add(reDial("Glow", R.drawable.re_light, draft.titleGlow, 0f..1f) { v -> live { copy(titleGlow = v) } })
+                    add(reDial("Shadow", R.drawable.contrast, draft.titleShadow, 0f..1f) { v -> live { copy(titleShadow = v) } })
+                    add(reDial("Spacing", R.drawable.more_horiz, draft.titleSpacing, -0.5f..1f) { v -> live { copy(titleSpacing = v) } })
+                    add(reDial("Stretch", R.drawable.re_wide, draft.titleWide, 0.6f..1.6f, 1f) { v -> live { copy(titleWide = v) } })
+                    add(reDial("Lines", R.drawable.re_middle, draft.titleLine, 0.7f..1.5f, 1f) { v -> live { copy(titleLine = v) } })
+                }
+            }
+        }
+        ReTool.COLOURS -> buildList {
+            ReRole.entries.filter { it != ReRole.LYRICS || album.kind != RePageKind.PLAYLIST }.forEach { role ->
+                val now = role.get(draft)
+                add(ReItem(role.label, ReFace.Paint(now), opens = ReOpen.Choices(
+                    reColours(now, "Auto", palette, onAny = { anyColour(role.label, role.hint, role.get, role.set) }) { c -> apply { role.set(this, c) } },
+                )))
+            }
+            add(null)
+            add(ReItem("Match", ReFace.Glyph(R.drawable.sparks)) { apply { magicColors(this, palette.map { Color(it) }, light) } })
+            add(reSwitch("Slow light", R.drawable.re_dust, draft.aura) { apply { copy(aura = it) } })
+            add(ReItem("Reset", ReFace.Glyph(R.drawable.undo), enabled = draft.aura || ReRole.entries.any { it.get(draft) != null }) {
+                apply { ReRole.entries.fold(this) { l, role -> role.set(l, null) }.copy(aura = false) }
+            })
+        }
+        ReTool.FONTS -> listOfNotNull(
+            Some(ReItem("Title", ReFace.Type(draft.font.takeIf { draft.mode == TitleMode.FONT }), dot = draft.mode == TitleMode.FONT, opens = ReOpen.Choices(
+                listOf(ReItem("App", ReFace.Type(null), on = draft.mode == TitleMode.DEFAULT) { apply { copy(mode = TitleMode.DEFAULT) } }) +
+                    reFonts(draft.font.takeIf { draft.mode == TitleMode.FONT }, false, fonts.map { it.key }) { apply { copy(mode = TitleMode.FONT, font = it ?: TitleFont.DISPLAY.name) } },
+            ))),
+            Some(ReItem("Text", ReFace.Type(draft.bodyFont), dot = draft.bodyFont != null, opens = ReOpen.Choices(
+                reFonts(draft.bodyFont, true, fonts.map { it.key }) { apply { copy(bodyFont = it) } },
+            ))),
+            Some(ReItem("Lyrics", ReFace.Type(draft.lyricsFont), dot = draft.lyricsFont != null, opens = ReOpen.Choices(
+                reFonts(draft.lyricsFont, true, fonts.map { it.key }) { apply { copy(lyricsFont = it) } },
+            ))).takeIf { album.kind != RePageKind.PLAYLIST },
+            Line,
+            Some(reDial("Text size", R.drawable.re_font, draft.textSize, 0.8f..1.35f, 1f) { v -> live { copy(textSize = v) } }),
+            Line,
+            Some(ReItem("Add font", ReFace.Glyph(R.drawable.add), onClick = ::addFont)),
+            Some(ReItem("Your fonts", ReFace.Glyph(R.drawable.folder)) { sheet = ReSheet.MANAGE_FONTS }),
+        ).map { (it as? Some)?.item }
+        ReTool.EFFECTS -> buildList {
+            add(ReItem(
+                "Filters", ReFace.Filter(ReFilters.firstOrNull { it.applyTo(draft) == draft } ?: ReFilters.first(), artPicture?.let { File(it) } ?: thumb),
+                opens = ReOpen.Choices(ReFilters.map { f -> ReItem(f.name, ReFace.Filter(f, artPicture?.let { File(it) } ?: thumb), on = f.applyTo(draft) == draft) { apply { f.applyTo(this) } } }),
+            ))
+            add(null)
+            ReDial.entries.filter { it != ReDial.MELT }.forEach { add(it.item(draft, ::live)) }
+            add(null)
+            add(ReItem("Tint", draft.tint?.let { ReFace.Paint(it) } ?: ReFace.Glyph(R.drawable.palette), dot = draft.tint != null, opens = ReOpen.Choices(
+                listOf(ReItem("Off", ReFace.Glyph(R.drawable.re_off), on = draft.tint == null) { apply { copy(tint = null) } }) +
+                    (if (draft.tint == null) emptyList() else listOf(reDial("Strength", R.drawable.tune, draft.tintAmount, 0f..1f, 0.5f) { v -> live { copy(tintAmount = v) } })) +
+                    reColours(draft.tint, null, palette, onAny = { anyColour("Tint", "One colour laid over the artwork. Grey turns it black and white", { it.tint }, { copy(tint = it) }) }) { c -> apply { copy(tint = c) } },
+            )))
+            add(rePick(
+                "Air", CoverAir.entries, draft.air, CoverAir.NONE, { ReFace.Glyph(it.icon) }, { it.label },
+                more = if (draft.air == CoverAir.NONE) emptyList() else listOf(null, reDial("How much", R.drawable.tune, draft.airAmount, 0f..1f, 0.5f) { v -> live { copy(airAmount = v) } }),
+            ) { apply { copy(air = it) } })
+        }
+        ReTool.PAGE -> buildList {
+            val artist = album.kind == RePageKind.ARTIST
+            add(reSwitch("Big play", R.drawable.play, draft.bigPlay) { apply { copy(bigPlay = it) } })
+            add(rePick("Buttons", ButtonShape.entries, draft.buttonShape, ButtonShape.PILL, {
+                ReFace.Glyph(when (it) { ButtonShape.PILL -> R.drawable.re_circle; ButtonShape.SOFT -> R.drawable.re_card; ButtonShape.SQUARE -> R.drawable.re_square })
+            }, { it.label }, more = listOf(null) + ButtonFill.entries.map { f ->
+                ReItem(f.label, ReFace.Glyph(when (f) { ButtonFill.SOLID -> R.drawable.re_button; ButtonFill.GLASS -> R.drawable.glass_drop; ButtonFill.LINE -> R.drawable.re_off }), on = draft.buttonFill == f) { apply { copy(buttonFill = f) } }
+            } + listOf(null, reDial("Size", R.drawable.re_front, draft.buttonSize, 0.8f..1.25f, 1f) { v -> live { copy(buttonSize = v) } })) { apply { copy(buttonShape = it) } })
+            add(null)
+            add(rePick("Songs", RowStyle.entries, draft.rowStyle, RowStyle.COVERS, {
+                ReFace.Glyph(when (it) { RowStyle.COVERS -> R.drawable.album; RowStyle.NUMBERS -> R.drawable.queue_music; RowStyle.WORDS -> R.drawable.re_title; RowStyle.CARDS -> R.drawable.re_card })
+            }, { it.label }) { apply { copy(rowStyle = it) } })
+            if (draft.rowStyle == RowStyle.COVERS || draft.rowStyle == RowStyle.CARDS) add(rePick("Covers", ThumbShape.entries, draft.thumbShape, ThumbShape.SOFT, {
+                ReFace.Glyph(when (it) { ThumbShape.SOFT -> R.drawable.re_card; ThumbShape.SQUARE -> R.drawable.re_square; ThumbShape.ROUND -> R.drawable.re_circle })
+            }, { it.label }, more = listOf(null, reDial("Size", R.drawable.re_front, draft.thumbSize, 0.7f..1.6f, 1f) { v -> live { copy(thumbSize = v) } })) { apply { copy(thumbShape = it) } })
+            add(reDial("Room", R.drawable.re_middle, draft.rowSpace, 0f..1f) { v -> live { copy(rowSpace = v) } })
+            add(reSwitch("Lines", R.drawable.more_horiz, draft.rowLines) { apply { copy(rowLines = it) } })
+            add(null)
+            // these are on while they show
+            if (!artist && !draft.hideChips) add(rePick("Tag look", ChipStyle.entries, draft.chipStyle, ChipStyle.GLASS, {
+                ReFace.Glyph(when (it) { ChipStyle.GLASS -> R.drawable.glass_drop; ChipStyle.SOLID -> R.drawable.re_button; ChipStyle.LINE -> R.drawable.re_wide; ChipStyle.PLAIN -> R.drawable.re_title })
+            }, { it.label }) { apply { copy(chipStyle = it) } })
+            add(reSwitch(if (artist) "Numbers" else "Tags", R.drawable.timer, !draft.hideChips) { apply { copy(hideChips = !it) } })
+            if (artist) add(reSwitch("Photo", R.drawable.person, !draft.hideAvatar) { apply { copy(hideAvatar = !it) } })
+            else add(reSwitch("Artist", R.drawable.person, !draft.hideArtist) { apply { copy(hideArtist = !it) } })
+            if (album.kind == RePageKind.ALBUM) add(reSwitch("Stars", R.drawable.star, !draft.hideStars) { apply { copy(hideStars = !it) } })
+            add(reSwitch("Hearts", R.drawable.heart, !draft.hideHearts) { apply { copy(hideHearts = !it) } })
+            add(reSwitch("Small text", R.drawable.re_font, !draft.hideRowArtist) { apply { copy(hideRowArtist = !it) } })
+        }
+        ReTool.DRAW -> buildList {
+            ReBrush.entries.forEach { b ->
+                add(ReItem(b.label, ReFace.Glyph(b.icon), on = !rubber && brush == b) {
+                    rubber = false
+                    brush = b
+                })
+            }
+            add(ReItem("Rubber", ReFace.Glyph(R.drawable.re_rubber), on = rubber, enabled = draft.drawing.isNotEmpty()) { rubber = true })
+            add(null)
+            add(ReItem("Colour", ReFace.Paint(penColor), opens = ReOpen.Choices(
+                reColours(penColor, "Auto", palette, onAny = {
+                    anyColour("Pen", "What you draw with", { penColor }, { c ->
+                        penColor = c
+                        this
+                    })
+                }) { penColor = it },
+            )))
+            add(reDial("Thickness", R.drawable.re_dust, penSize, 2f..26f, 6f) { penSize = it })
+            add(null)
+            add(ReItem("Clear", ReFace.Glyph(R.drawable.delete), danger = true, enabled = draft.drawing.isNotEmpty()) {
+                rubber = false
+                apply { copy(drawing = emptyList()) }
+            })
+        }
+        ReTool.STICKERS -> chosen?.let { stickerItems(it) } ?: buildList {
+            add(ReItem("Words", ReFace.Glyph(R.drawable.re_font)) { ask = ReAsk.Words })
+            add(ReItem("Photo", ReFace.Glyph(R.drawable.image)) { pick("sticker") })
+            add(ReItem("Cut-out", ReFace.Glyph(R.drawable.re_cut)) { pick("cut") })
+            add(ReItem("Cover", ReFace.Picture(thumb), enabled = coverBitmap != null) {
+                val b = coverBitmap
+                if (b != null) work("Sticking it on…") { stickPicture(AlbumLooks.saveBitmap(context, album.id, b), cut = false, look = StickerCut.PRINT) }
+            })
+            add(null)
+            ReSymbols.forEach { (name, icon) ->
+                add(ReItem(name, ReFace.Glyph(icon), quiet = true) { stick(ReSticker(kind = StickerKind.SYMBOL, value = name, color = RePalette.strongest(palette) ?: -1)) })
+            }
+        }
+        ReTool.SOUND -> listOf(
+            ReItem(draft.themeSongTitle ?: "Song", ReFace.Glyph(R.drawable.music_note), on = draft.themeSongId != null) { sheet = ReSheet.THEME_SONG },
+            reSwitch("Over music", R.drawable.playlist_play, draft.themeOverMusic, enabled = draft.themeSongId != null) { apply { copy(themeOverMusic = it) } },
+            null,
+            reSwitch("Clip sound", R.drawable.volume_up, draft.clipSound, enabled = draft.artKind == MediaKind.VIDEO && draft.artFile != null || draft.clipSound) { apply { copy(clipSound = it) } },
+        )
+    }
+
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-            // undo, redo, the name, more, done
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 10.dp)) {
-                ReSmall(R.drawable.undo, "Undo", enabled = past.isNotEmpty() || draft != settled, size = 40.dp) { undo() }
-                Spacer(Modifier.width(8.dp))
-                Box(Modifier.graphicsLayer { scaleX = -1f }) {
-                    ReSmall(R.drawable.undo, "Redo", enabled = ahead.isNotEmpty(), size = 40.dp) { redo() }
+            Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp)) {
+                RePill("Cancel", Modifier.align(Alignment.CenterStart)) { if (draft != saved) ask = ReAsk.Leave else leave() }
+                // undo and redo are only there once there's something to go back to
+                val steps = busy == null && (past.isNotEmpty() || ahead.isNotEmpty() || draft != settled)
+                androidx.compose.animation.AnimatedVisibility(steps, enter = fadeIn() + scaleIn(initialScale = 0.85f), exit = fadeOut() + scaleOut(targetScale = 0.85f), modifier = Modifier.align(Alignment.Center)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ReSmall(R.drawable.undo, "Undo", enabled = past.isNotEmpty() || draft != settled, size = 38.dp) { undo() }
+                        Box(Modifier.graphicsLayer { scaleX = -1f }) {
+                            ReSmall(R.drawable.undo, "Redo", enabled = ahead.isNotEmpty(), size = 38.dp) { redo() }
+                        }
+                    }
                 }
-                Column(Modifier.weight(1f).padding(horizontal = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    ReText("ReEditor", 16, weight = FontWeight.Black, spacing = (-0.03).em)
-                    ReText(busy ?: album.title, 11, weight = FontWeight.Medium, color = if (busy != null) EditorLit else EditorMuted)
-                }
-                ReSmall(R.drawable.more_horiz, "More", size = 40.dp) { menu = true }
-                Spacer(Modifier.width(8.dp))
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier.reTap(enabled = busy == null, cue = null, scale = 0.9f) { done() }.size(40.dp).clip(CircleShape).background(Color.White),
-                ) { Icon(painterResource(R.drawable.check), contentDescription = "Done", tint = Color.Black, modifier = Modifier.size(22.dp)) }
+                busy?.let { ReText(it, 14, Modifier.align(Alignment.Center), color = EditorMuted) }
+                RePill("Done", Modifier.align(Alignment.CenterEnd), enabled = busy == null && draft != saved, filled = true) { done() }
             }
 
             // the page as it'll look
@@ -570,17 +873,24 @@ internal fun ReEditorPage(album: ReAlbum, usual: AlbumAmbient?, back: MutableSta
                     album = album,
                     ambient = if (comparing) ambient else light,
                     selected = sticker.takeIf { !comparing && tool == ReTool.STICKERS },
-                    roomy = tool == null,
                     modifier = Modifier.fillMaxSize(),
                     onTap = { spot ->
                         when {
-                            tool == ReTool.STICKERS && sticker != null -> sticker = null
+                            tool == ReTool.STICKERS && sticker != null -> {
+                                path = emptyList()
+                                sticker = null
+                            }
                             spot == ReSpot.TITLE -> open(ReTool.TITLE)
-                            spot == ReSpot.SONGS -> open(ReTool.SONGS)
+                            spot == ReSpot.SONGS -> open(ReTool.PAGE)
                             else -> open(ReTool.ARTWORK)
                         }
                     },
-                    onTouch = { id -> if (tool == ReTool.STICKERS && id != null) sticker = id },
+                    onTouch = { id ->
+                        if (tool == ReTool.STICKERS && id != null && id != sticker) {
+                            path = emptyList()
+                            sticker = id
+                        }
+                    },
                     onTapSticker = { id ->
                         sticker = id
                         open(ReTool.STICKERS)
@@ -632,7 +942,7 @@ internal fun ReEditorPage(album: ReAlbum, usual: AlbumAmbient?, back: MutableSta
                     clean = snapping,
                     camera = camera,
                 )
-                val hint = tool?.hint?.takeIf { !touching && !touched && !comparing && (tool != ReTool.STICKERS || draft.stickers.isNotEmpty()) }
+                val hint = tool.hint?.takeIf { !touching && !touched && !comparing && (tool != ReTool.STICKERS || draft.stickers.isNotEmpty()) }
                 androidx.compose.animation.AnimatedVisibility(hint != null, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.TopCenter).padding(top = 10.dp)) {
                     val words = remember { hint.orEmpty() }
                     Box(Modifier.clip(CircleShape).background(Color(0xCC101012)).border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape).padding(horizontal = 13.dp, vertical = 7.dp)) {
@@ -644,8 +954,8 @@ internal fun ReEditorPage(album: ReAlbum, usual: AlbumAmbient?, back: MutableSta
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .padding(end = 14.dp, bottom = 8.dp)
-                        .size(44.dp)
+                        .padding(end = 6.dp, bottom = 4.dp)
+                        .size(36.dp)
                         .clip(CircleShape)
                         .background(if (comparing) Color.White else Color(0xCC1A1A1D))
                         .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
@@ -659,262 +969,18 @@ internal fun ReEditorPage(album: ReAlbum, usual: AlbumAmbient?, back: MutableSta
                                 comparing = false
                             }
                         },
-                ) { Icon(painterResource(R.drawable.re_eye), contentDescription = null, tint = if (comparing) Color.Black else Color.White, modifier = Modifier.size(20.dp)) }
+                ) { Icon(painterResource(R.drawable.re_eye), contentDescription = null, tint = if (comparing) Color.Black else Color.White, modifier = Modifier.size(18.dp)) }
             }
 
-            // the open tool
-            val panelHeight = minOf(LocalConfiguration.current.screenHeightDp * 0.37f, 330f).dp
-            AnimatedContent(
-                targetState = tool,
-                transitionSpec = {
-                    (fadeIn(tween(200, 60)) togetherWith fadeOut(tween(110))) using SizeTransform(clip = false) { _, _ -> spring(0.86f, 420f) }
-                },
-                label = "rePanel",
-            ) { t ->
-                if (t == null) {
-                    Spacer(Modifier.fillMaxWidth())
-                    return@AnimatedContent
-                }
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                    modifier = Modifier
-                        .padding(start = 10.dp, end = 10.dp, top = 10.dp)
-                        .fillMaxWidth()
-                        .height(panelHeight)
-                        .clip(RoundedCornerShape(32.dp))
-                        .background(Color(0xEB141416))
-                        .border(1.dp, Color.White.copy(alpha = 0.1f), RoundedCornerShape(32.dp))
-                        .verticalScroll(rememberScrollState())
-                        .padding(PanelPad),
-                ) {
-                    when (t) {
-                        ReTool.STYLES -> StylesPanel(
-                            draft, made, mine, thumb, light?.page ?: Color(0xFF1C1C1C),
-                            onMake = ::makeover,
-                            onSurprise = {
-                                haptics.play(HapticCue.CONFIRM)
-                                apply { surpriseLook(palette, this) }
-                            },
-                            onStyle = { apply { it.applyTo(this) } },
-                            onMine = { apply { dressedIn(it.look) } },
-                            onSave = { ask = ReAsk.StyleName },
-                            onDelete = { ask = ReAsk.DeleteStyle(it) },
-                        )
-                        ReTool.ARTWORK -> ArtworkPanel(draft, album.motion != null, ::apply, ::live, onPick = { pick("art") }, onYouTube = { sheet = ReSheet.FIND_ART }, onLoop = { sheet = ReSheet.SONG_LOOP }, onOfficial = {
-                            findKind = ReArtKind.PICTURE
-                            sheet = ReSheet.FIND_OFFICIAL
-                        }, kind = album.kind)
-                        ReTool.ADJUST -> {
-                            ReScroller {
-                                ReFilters.forEach { f ->
-                                    ReFilterCard(f, artPicture?.let { File(it) } ?: thumb, on = remember(f, draft) { f.applyTo(draft) == draft }) { apply { f.applyTo(this) } }
-                                }
-                            }
-                            ReScroller(gap = 4.dp) {
-                                ReDial.entries.forEach { d -> ReDialFace(d.icon, d.label, d.get(draft) - d.usual, (d.range.start - d.usual)..(d.range.endInclusive - d.usual), d == dial) { dial = d } }
-                            }
-                            androidx.compose.runtime.key(dial) {
-                                ReSlider(dial.label, dial.get(draft), dial.range, dial.usual) { v -> live { dial.set(this, v) } }
-                            }
-                            if (dial == ReDial.BLUR && android.os.Build.VERSION.SDK_INT < 31) {
-                                ReText("Blur needs Android 12 or newer, so it won't show on this phone", 12, weight = FontWeight.Medium, color = EditorMuted, maxLines = 2)
-                            }
-                            ReGroup("Tint", "One colour laid over the artwork. Grey turns it black and white") {
-                                ReColors(draft.tint, "Off", palette, onAny = {
-                                    picking = ColourPick("Tint", "One colour laid over the artwork", { it.tint }, { copy(tint = it) })
-                                    sheet = ReSheet.COLOUR
-                                }) { c -> apply { copy(tint = c) } }
-                                if (draft.tint != null) ReSlider("Strength", draft.tintAmount, 0f..1f, 0.5f) { v -> live { copy(tintAmount = v) } }
-                            }
-                        }
-                        ReTool.TITLE -> TitlePanel(
-                            draft, ::apply, ::live,
-                            onPick = { pick("logo") },
-                            onArtistLogo = {
-                                findKind = ReArtKind.LOGO
-                                sheet = ReSheet.FIND_OFFICIAL
-                            },
-                            onFind = { sheet = ReSheet.FIND_LOGO },
-                            onCutIn = { sheet = ReSheet.FIND_CUTIN },
-                            onFrame = { sheet = ReSheet.FRAME },
-                            onTrim = { sheet = ReSheet.TRIM },
-                            onCutOut = {
-                                val from = draft.imageFile
-                                if (from != null) work("Cutting it out…") {
-                                    val path = AlbumLooks.cutOut(context, album.id, from)
-                                    if (path == null) {
-                                        TopToaster.show("Couldn't cut that one out", iconRes = R.drawable.image)
-                                    } else {
-                                        fresh += path
-                                        apply { copy(imageFile = path, logoBlend = LogoBlend.NONE) }
-                                        TopToaster.show("Background cut out", iconRes = R.drawable.check)
-                                    }
-                                }
-                            },
-                        )
-                        ReTool.DRAW -> {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                ReBrush.entries.forEach { b ->
-                                    ReBig(b.icon, b.label, !rubber && brush == b, Modifier.weight(1f)) {
-                                        rubber = false
-                                        brush = b
-                                    }
-                                }
-                                ReBig(R.drawable.re_rubber, "Rubber", rubber, Modifier.weight(1f), enabled = draft.drawing.isNotEmpty()) { rubber = true }
-                            }
-                            if (rubber) {
-                                ReText("Rub over a line to take it off", 13, weight = FontWeight.Medium, color = EditorMuted)
-                            } else {
-                                ReColors(penColor, "Auto", palette, onAny = {
-                                    picking = ColourPick("Pen", "What you draw with", { penColor }, { c ->
-                                        penColor = c
-                                        this
-                                    })
-                                    sheet = ReSheet.COLOUR
-                                }) { penColor = it }
-                                ReSlider("Thickness", penSize, 2f..26f, usual = 6f) { penSize = it }
-                            }
-                            if (draft.drawing.isNotEmpty()) ReRow(R.drawable.delete, "Clear the drawing", danger = true) {
-                                rubber = false
-                                apply { copy(drawing = emptyList()) }
-                            }
-                        }
-                        ReTool.STICKERS -> {
-                            ReScroller {
-                                ReBig(R.drawable.re_font, "Words", false) { openWords(ReAsk.Words) }
-                                ReBig(R.drawable.image, "Photo", false) { pick("sticker") }
-                                ReBig(R.drawable.album, "This cover", false, enabled = coverBitmap != null) {
-                                    val b = coverBitmap
-                                    if (b != null) work("Sticking it on…") { stickPicture(AlbumLooks.saveBitmap(context, album.id, b), cut = false, look = StickerCut.PRINT) }
-                                }
-                                ReBig(R.drawable.re_cut, "Cut-out", false) { pick("cut") }
-                            }
-                            if (chosen != null) {
-                                StickerCard(
-                                    chosen, palette,
-                                    onWords = { openWords(ReAsk.Change(chosen.id)) },
-                                    onCopy = {
-                                        stick(chosen.copy(id = UUID.randomUUID().toString(), x = (chosen.x + 0.08f).coerceAtMost(1f), y = (chosen.y + 0.06f).coerceAtMost(1f)))
-                                    },
-                                    onFront = { apply { copy(stickers = stickers.filter { it.id != chosen.id } + chosen) } },
-                                    onDelete = {
-                                        sticker = null
-                                        apply { copy(stickers = stickers.filter { it.id != chosen.id }) }
-                                    },
-                                    onAnyColour = {
-                                        val id = chosen.id
-                                        picking = ColourPick("Sticker", "The colour of this one", { l -> l.stickers.firstOrNull { it.id == id }?.color }, { c -> changed(id) { copy(color = c ?: -1) } })
-                                        sheet = ReSheet.COLOUR
-                                    },
-                                    apply = { change -> apply { changed(chosen.id, change) } },
-                                    live = { change -> live { changed(chosen.id, change) } },
-                                )
-                            } else {
-                                ReText(
-                                    if (draft.stickers.isEmpty()) "Cut-out takes the background off a photo, best on a plain one" else "Tap a sticker on the page to change it",
-                                    12, weight = FontWeight.Medium, color = EditorMuted, maxLines = 2,
-                                )
-                            }
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                ReSymbols.entries.chunked(7).forEach { line ->
-                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        line.forEach { (name, icon) ->
-                                            Box(
-                                                contentAlignment = Alignment.Center,
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .reTap(cue = null, scale = 0.88f) { stick(ReSticker(kind = StickerKind.SYMBOL, value = name, color = RePalette.strongest(palette) ?: -1)) }
-                                                    .height(42.dp)
-                                                    .clip(RoundedCornerShape(14.dp))
-                                                    .background(Color.White.copy(alpha = 0.07f)),
-                                            ) { Icon(painterResource(icon), contentDescription = name, tint = Color.White, modifier = Modifier.size(20.dp)) }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        ReTool.COLOURS -> {
-                            ReScroller { ReRole.entries.filter { it != ReRole.LYRICS || album.kind != RePageKind.PLAYLIST }.forEach { r -> ReRoleChip(r.label, r.get(draft), r == role) { role = r } } }
-                            ReText(role.hint, 13, weight = FontWeight.Medium, color = Color.White.copy(alpha = 0.6f))
-                            ReColors(role.get(draft), "Auto", palette, onAny = {
-                                val r = role
-                                picking = ColourPick(r.label, r.hint, r.get, r.set)
-                                sheet = ReSheet.COLOUR
-                            }) { c -> apply { role.set(this, c) } }
-                            ReRow(R.drawable.sparks, "Match the artwork", "Picks all of them from the picture for you") {
-                                apply { magicColors(this, palette.map { Color(it) }, light) }
-                            }
-                            ReGroup("Living light") {
-                                ReToggle(R.drawable.re_dust, "Slow light behind the songs", "In the page's own colours", draft.aura) { apply { copy(aura = it) } }
-                            }
-                        }
-                        ReTool.AIR -> {
-                            ReText("In the air", 20, weight = FontWeight.Black, spacing = (-0.03).em)
-                            CoverAir.entries.chunked(4).forEach { line ->
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    line.forEach { air -> ReBig(air.icon, air.label, draft.air == air, Modifier.weight(1f)) { apply { copy(air = air) } } }
-                                }
-                            }
-                            if (draft.air != CoverAir.NONE) ReSlider("How much", draft.airAmount, 0f..1f, 0.5f) { v -> live { copy(airAmount = v) } }
-                        }
-                        ReTool.SONGS -> {
-                            ReGroup("The list", "Tap Songs again to close this and see more of it") {
-                                ReChoice(RowStyle.entries, draft.rowStyle, { it.label }) { apply { copy(rowStyle = it) } }
-                                ReSlider("Room between songs", draft.rowSpace, 0f..1f) { v -> live { copy(rowSpace = v) } }
-                                ReToggle(R.drawable.more_horiz, "Lines between songs", on = draft.rowLines) { apply { copy(rowLines = it) } }
-                            }
-                            if (draft.rowStyle == RowStyle.COVERS || draft.rowStyle == RowStyle.CARDS) ReGroup("Little covers") {
-                                ReChoice(ThumbShape.entries, draft.thumbShape, { it.label }) { apply { copy(thumbShape = it) } }
-                                ReSlider("Size", draft.thumbSize, 0.7f..1.6f, usual = 1f) { v -> live { copy(thumbSize = v) } }
-                            }
-                            ReGroup("Hide") {
-                                if (album.kind == RePageKind.ALBUM) ReToggle(R.drawable.star, "Stars", on = draft.hideStars) { apply { copy(hideStars = it) } }
-                                ReToggle(R.drawable.heart, "Hearts", on = draft.hideHearts) { apply { copy(hideHearts = it) } }
-                                ReToggle(R.drawable.person, "The line under a song's name", on = draft.hideRowArtist) { apply { copy(hideRowArtist = it) } }
-                            }
-                        }
-                        ReTool.DETAILS -> {
-                            ReGroup("Buttons") {
-                                ReChoice(ButtonShape.entries, draft.buttonShape, { it.label }) { apply { copy(buttonShape = it) } }
-                                ReChoice(ButtonFill.entries, draft.buttonFill, { it.label }) { apply { copy(buttonFill = it) } }
-                                ReSlider("Size", draft.buttonSize, 0.8f..1.25f, usual = 1f) { v -> live { copy(buttonSize = v) } }
-                            }
-                            if (album.kind == RePageKind.ARTIST) {
-                                ReGroup("Hide") {
-                                    ReToggle(R.drawable.person, "The round photo", on = draft.hideAvatar) { apply { copy(hideAvatar = it) } }
-                                    ReToggle(R.drawable.graphic_eq, "The listener numbers", on = draft.hideChips) { apply { copy(hideChips = it) } }
-                                }
-                            } else {
-                                ReGroup("Tags", "The year, the number of songs and the length") {
-                                    ReToggle(R.drawable.timer, "Hide them", on = draft.hideChips) { apply { copy(hideChips = it) } }
-                                    if (!draft.hideChips) ReChoice(ChipStyle.entries, draft.chipStyle, { it.label }) { apply { copy(chipStyle = it) } }
-                                }
-                                ReGroup("Name") {
-                                    ReToggle(R.drawable.person, if (album.kind == RePageKind.ALBUM) "Hide the artist" else "Hide who made it", on = draft.hideArtist) { apply { copy(hideArtist = it) } }
-                                }
-                            }
-                        }
-                        ReTool.FONTS -> {
-                            ReGroup("Text", "Everything on the page but the title") {
-                                ReFontChips(draft.bodyFont, allowApp = true) { apply { copy(bodyFont = it) } }
-                                ReSlider("Size", draft.textSize, 0.8f..1.35f, usual = 1f) { v -> live { copy(textSize = v) } }
-                            }
-                            if (album.kind != RePageKind.PLAYLIST) ReGroup("Lyrics", if (album.kind == RePageKind.ARTIST) "This artist's songs sing their lyrics in this font" else "Its songs sing their lyrics in this font") {
-                                ReFontChips(draft.lyricsFont, allowApp = true) { apply { copy(lyricsFont = it) } }
-                            }
-                            ReRow(R.drawable.add, "Add a font from Files", "Any .ttf or .otf, it works on every page") { addFont() }
-                            ReRow(R.drawable.folder, "Your fonts") { sheet = ReSheet.MANAGE_FONTS }
-                        }
-                        ReTool.SOUND -> ReGroup("Theme song", "Starts when you open this page") {
-                            ReRow(R.drawable.music_note, "Song", trailing = draft.themeSongTitle ?: "None") { sheet = ReSheet.THEME_SONG }
-                            ReToggle(R.drawable.playlist_play, "Over other music", "Starts even while something else plays", draft.themeOverMusic) { apply { copy(themeOverMusic = it) } }
-                            ReToggle(R.drawable.volume_up, "The artwork's own sound", "For a video you use as artwork", draft.clipSound) { apply { copy(clipSound = it) } }
-                        }
-                    }
-                }
-            }
-            ReDock(tool, draft) { t ->
-                tool = if (tool == t) null else t
+            Spacer(Modifier.height(10.dp))
+            ReStrip(tool, path, ::itemsOf) { path = it }
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 10.dp)) {
+                ReTabs(ReTool.entries, tool, { it.label }, { changed(it, draft) }, Modifier.weight(1f)) { open(it) }
+                Spacer(Modifier.width(10.dp))
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.reTap(scale = 0.9f) { menu = true }.size(52.dp).clip(CircleShape).background(Color(0xFF1C1C1E)).border(1.dp, Color.White.copy(alpha = 0.1f), CircleShape),
+                ) { Icon(painterResource(R.drawable.more_horiz), contentDescription = "More", tint = Color.White, modifier = Modifier.size(22.dp)) }
             }
         }
 
@@ -942,7 +1008,6 @@ internal fun ReEditorPage(album: ReAlbum, usual: AlbumAmbient?, back: MutableSta
                     apply { AlbumLook() }
                     TopToaster.show("Back to the $noun's own look. Undo brings yours back", iconRes = R.drawable.undo)
                 },
-                ReMenuItem(R.drawable.close, "Leave without saving") { if (draft != saved) ask = ReAsk.Leave else leave() },
             ),
         )
 
@@ -1001,7 +1066,7 @@ internal fun ReEditorPage(album: ReAlbum, usual: AlbumAmbient?, back: MutableSta
                             )
                         }
                         sheet = null
-                        TopToaster.show("Logo added. Trim cuts it, Blend in changes how it melts in", iconRes = R.drawable.check)
+                        TopToaster.show("Logo added. Trim cuts it, Blend changes how it melts in", iconRes = R.drawable.check)
                     }
                     ReSheet.FIND_ART -> ClipFinder(album.id, ClipUse.ARTWORK, if (album.kind == RePageKind.ARTIST) "${album.title} visualizer" else "${album.artist.substringBefore(",").trim()} ${album.title} visualizer".trim()) { path ->
                         fresh += path
@@ -1074,253 +1139,39 @@ private fun magicColors(look: AlbumLook, swatches: List<Color>, ambient: AlbumAm
 
 private fun changed(tool: ReTool, l: AlbumLook): Boolean = when (tool) {
     ReTool.STYLES -> false
-    ReTool.FONTS -> l.bodyFont != null || l.lyricsFont != null || l.textSize != 1f
-    ReTool.DRAW -> l.drawing.isNotEmpty()
-    ReTool.ARTWORK -> l.artShape != ArtShape.FULL || l.artFlip || l.artFile != null || l.artLoop != null || l.fullPage || !l.motion || l.drift || l.artZoom != 1f || l.artX != 0f || l.artY != 0f
-    ReTool.ADJUST -> l.tint != null || ReDial.entries.any { it.get(l) != it.usual } || l.duoDark != null
+    ReTool.ARTWORK -> l.artFile != null || l.artLoop != null || l.fullPage || l.drift || !l.motion || l.artShape != ArtShape.FULL || l.artFlip ||
+        l.artZoom != 1f || l.artX != 0f || l.artY != 0f || l.blend != ReDial.MELT.usual
     ReTool.TITLE -> l.mode != TitleMode.DEFAULT || l.lettered || l.titleSide != TitleSide.LEFT
-    ReTool.STICKERS -> l.stickers.isNotEmpty()
     ReTool.COLOURS -> l.aura || ReRole.entries.any { it.get(l) != null }
-    ReTool.AIR -> l.air != CoverAir.NONE
-    ReTool.SONGS -> l.rowStyle != RowStyle.COVERS || l.hideStars || l.hideHearts || l.hideRowArtist || l.rowLines || l.rowSpace != 0f || l.thumbShape != ThumbShape.SOFT || l.thumbSize != 1f
-    ReTool.DETAILS -> l.hideChips || l.hideArtist || l.hideAvatar || l.chipStyle != ChipStyle.GLASS || l.buttonShape != ButtonShape.PILL || l.buttonFill != ButtonFill.SOLID || l.buttonSize != 1f
-    ReTool.SOUND -> l.themeSongId != null || l.clipSound || l.themeOverMusic
+    ReTool.FONTS -> l.mode == TitleMode.FONT || l.bodyFont != null || l.lyricsFont != null || l.textSize != 1f
+    ReTool.EFFECTS -> l.tint != null || l.duoDark != null || l.air != CoverAir.NONE || ReDial.entries.any { it != ReDial.MELT && it.get(l) != it.usual }
+    ReTool.PAGE -> l.detail != AlbumLook(titleSide = l.titleSide, titleX = l.titleX, titleY = l.titleY, textSize = l.textSize, tertiary = l.tertiary).detail || l.hideAvatar
+    ReTool.DRAW -> l.drawing.isNotEmpty()
+    ReTool.STICKERS -> l.stickers.isNotEmpty()
+    ReTool.SOUND -> l.themeSongId != null || l.clipSound
 }
 
-@Composable
-private fun ReDock(tool: ReTool?, look: AlbumLook, onTool: (ReTool) -> Unit) {
-    val scroll = rememberScrollState()
-    val at = remember { androidx.compose.runtime.mutableIntStateOf(0) }
-    val item = with(androidx.compose.ui.platform.LocalDensity.current) { 66.dp.roundToPx() }
-    // brings the open tool to the middle
-    LaunchedEffect(tool, scroll.maxValue, at.intValue) {
-        if (tool != null && at.intValue > 0) scroll.animateScrollTo((tool.ordinal * item + item / 2 - at.intValue / 2).coerceIn(0, scroll.maxValue))
-    }
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .onSizeChanged { at.intValue = it.width }
-            .horizontalScroll(scroll)
-            .padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 6.dp),
-    ) {
-        ReTool.entries.forEach { t ->
-            val on = t == tool
-            val fill by animateColorAsState(if (on) Color.White else Color.White.copy(alpha = 0.1f), tween(200), label = "reDock")
-            val dot by animateFloatAsState(if (!on && changed(t, look)) 1f else 0f, label = "reDot")
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.reTap(scale = 0.92f) { onTool(t) }.width(66.dp).semantics(mergeDescendants = true) { selected = on },
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Box(Modifier.size(width = 48.dp, height = 34.dp).clip(CircleShape).background(fill), contentAlignment = Alignment.Center) {
-                        Icon(painterResource(t.icon), contentDescription = null, tint = if (on) Color.Black else Color.White, modifier = Modifier.size(19.dp))
-                    }
-                    // this tool changed something
-                    Box(Modifier.align(Alignment.TopEnd).size(8.dp).graphicsLayer { alpha = dot; scaleX = dot; scaleY = dot }.clip(CircleShape).background(EditorLit))
-                }
-                Spacer(Modifier.height(5.dp))
-                ReText(t.label, 11, weight = if (on) FontWeight.Bold else FontWeight.SemiBold, color = Color.White.copy(alpha = if (on) 1f else 0.6f))
-            }
-        }
-    }
-}
+/** a dial as a button in the row */
+private fun ReDial.item(look: AlbumLook, live: (AlbumLook.() -> AlbumLook) -> Unit): ReItem = reDial(
+    label, icon, get(look), range, usual,
+    note = if (this == ReDial.BLUR && android.os.Build.VERSION.SDK_INT < 31) "Blur needs Android 12 or newer, so it won't show on this phone" else null,
+) { v -> live { set(this, v) } }
 
-// ---- panels ------------------------------------------------------------------------------------------------------
-
+/** Cancel and Done */
 @Composable
-private fun StylesPanel(
-    look: AlbumLook,
-    made: List<ReStyle>,
-    mine: List<ReSavedStyle>,
-    cover: Any?,
-    page: Color,
-    onMake: () -> Unit,
-    onSurprise: () -> Unit,
-    onStyle: (ReStyle) -> Unit,
-    onMine: (ReSavedStyle) -> Unit,
-    onSave: () -> Unit,
-    onDelete: (ReSavedStyle) -> Unit,
-) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        @Composable
-        fun big(icon: Int, text: String, filled: Boolean, modifier: Modifier, onClick: () -> Unit) = Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center,
-            modifier = modifier.reTap(cue = null, scale = 0.95f, onClick = onClick).height(50.dp).clip(CircleShape).background(if (filled) Color.White else EditorChip).padding(horizontal = 14.dp),
-        ) {
-            val ink = if (filled) Color.Black else Color.White
-            Icon(painterResource(icon), contentDescription = null, tint = ink, modifier = Modifier.size(19.dp))
-            ReText(text, 15, Modifier.padding(start = 8.dp), weight = FontWeight.Bold, color = ink)
-        }
-        big(R.drawable.sparks, "Make it for me", true, Modifier.weight(1.35f), onMake)
-        big(R.drawable.dice, "Surprise", false, Modifier.weight(1f), onSurprise)
-    }
-    @Composable
-    fun row(name: String, styles: List<ReStyle>) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            ReText(name, 13, weight = FontWeight.Bold, color = Color.White.copy(alpha = 0.6f))
-            ReScroller {
-                styles.forEach { s ->
-                    val shown = remember(s) { s.applyTo(AlbumLook()) }
-                    ReStyleCard(s.name, shown, cover, page, on = remember(s, look) { s.applyTo(look) == look }) { onStyle(s) }
-                }
-            }
-        }
-    }
-    if (made.isNotEmpty()) row("Made from this cover", made)
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        ReText(if (mine.isEmpty()) "Yours" else "Yours · hold one to delete it", 13, weight = FontWeight.Bold, color = Color.White.copy(alpha = 0.6f))
-        ReScroller {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-                modifier = Modifier.reTap(onClick = onSave).size(width = 94.dp, height = 126.dp).clip(RoundedCornerShape(20.dp)).background(EditorChip),
-            ) {
-                Icon(painterResource(R.drawable.add), contentDescription = null, tint = Color.White, modifier = Modifier.size(24.dp))
-                Spacer(Modifier.height(6.dp))
-                ReText("Save this", 12, weight = FontWeight.Bold)
-            }
-            mine.forEach { s ->
-                androidx.compose.runtime.key(s.id) { ReStyleCard(s.name, s.look, cover, page, onLong = { onDelete(s) }) { onMine(s) } }
-            }
-        }
-    }
-    ReStyleShelves.forEach { (name, styles) -> row(name, styles) }
-}
-
-@Composable
-private fun ArtworkPanel(
-    look: AlbumLook,
-    hasMotion: Boolean,
-    apply: (AlbumLook.() -> AlbumLook) -> Unit,
-    live: (AlbumLook.() -> AlbumLook) -> Unit,
-    onPick: () -> Unit,
-    onYouTube: () -> Unit,
-    onLoop: () -> Unit,
-    onOfficial: () -> Unit,
-    kind: RePageKind,
-) {
-    val own = look.artFile != null || look.artLoop != null
-    ReScroller {
-        ReBig(if (kind == RePageKind.ARTIST) R.drawable.person else R.drawable.album, if (kind == RePageKind.ARTIST) "Their own" else "Own cover", !own) { apply { copy(artFile = null, artLoop = null, artLoopSong = null) } }
-        ReBig(R.drawable.search_outline, "Find some", false, onClick = onOfficial)
-        ReBig(R.drawable.image, "Your own", look.artFile != null, onClick = onPick)
-        ReBig(R.drawable.slow_motion_video, "YouTube clip", false, onClick = onYouTube)
-        ReBig(R.drawable.music_note, "Song loop", look.artLoop != null, onClick = onLoop)
-    }
-    ReGroup("Shape") {
-        ReScroller { ArtShape.entries.forEach { shape -> ReBig(shape.icon, shape.label, look.artShape == shape, Modifier.width(76.dp)) { apply { copy(artShape = shape) } } } }
-        if (look.artShape != ArtShape.FULL) ReSlider("Size", look.artSize, 0.6f..1.35f, usual = 1f) { v -> live { copy(artSize = v) } }
-    }
-    ReGroup("Zoom and place", "Or drag and pinch it right on the page") {
-        ReSlider("Zoom", look.artZoom, 1f..4f, usual = 1f) { v -> live { copy(artZoom = v) } }
-        if (look.artZoom != 1f || look.artX != 0f || look.artY != 0f) {
-            ReRow(R.drawable.undo, "Put it back in the middle") { apply { copy(artZoom = 1f, artX = 0f, artY = 0f) } }
-        }
-    }
-    ReGroup("How it sits") {
-        ReToggle(R.drawable.fullscreen, "Full page", "The artwork stays behind the whole page", look.fullPage) { apply { copy(fullPage = it) } }
-        if (own) {
-            ReToggle(R.drawable.crop, "Fill the space", "Off shows the whole picture, whatever its shape", look.artFill) { apply { copy(artFill = it) } }
-        } else {
-            ReToggle(R.drawable.slow_motion_video, "Moving cover", if (hasMotion) "This one has it" else "When there is one", look.motion) { apply { copy(motion = it) } }
-        }
-        ReToggle(R.drawable.re_flip, "Mirror it", on = look.artFlip) { apply { copy(artFlip = it) } }
-        ReToggle(R.drawable.replay, "Drift", "A slow zoom and pan", look.drift) { apply { copy(drift = it) } }
-    }
-}
-
-@Composable
-private fun TitlePanel(
-    look: AlbumLook,
-    apply: (AlbumLook.() -> AlbumLook) -> Unit,
-    live: (AlbumLook.() -> AlbumLook) -> Unit,
-    onPick: () -> Unit,
-    onArtistLogo: () -> Unit,
-    onFind: () -> Unit,
-    onCutIn: () -> Unit,
-    onFrame: () -> Unit,
-    onTrim: () -> Unit,
-    onCutOut: () -> Unit,
-) {
-    val logo = look.mode == TitleMode.IMAGE && look.imageFile != null
-    ReScroller {
-        ReBig(R.drawable.re_title, "Plain", look.mode == TitleMode.DEFAULT) { apply { copy(mode = TitleMode.DEFAULT) } }
-        ReBig(R.drawable.re_font, "Font", look.mode == TitleMode.FONT) { apply { copy(mode = TitleMode.FONT) } }
-        if (look.imageFile != null) ReBig(R.drawable.re_burst, "Logo", logo) { apply { copy(mode = TitleMode.IMAGE) } }
-        ReBig(R.drawable.image, if (look.imageFile == null) "Pick a logo" else "New logo", false, onClick = onPick)
-        ReBig(R.drawable.search_outline, "Find a logo", false, onClick = onArtistLogo)
-        ReBig(R.drawable.slow_motion_video, "Moving logo", false, onClick = onFind)
-        ReBig(R.drawable.crop, "Cut-in", false, onClick = onCutIn)
-    }
-    if (look.mode == TitleMode.FONT) ReFontChips(look.font, allowApp = false) { apply { copy(font = it ?: TitleFont.DISPLAY.name) } }
-    if (!logo) {
-        ReGroup("Letters") {
-            ReChoice(TitleFill.entries, look.titleFill, { it.label }) { apply { copy(titleFill = it) } }
-            ReSlider("Glow", look.titleGlow, 0f..1f) { v -> live { copy(titleGlow = v) } }
-            ReSlider("Shadow", look.titleShadow, 0f..1f) { v -> live { copy(titleShadow = v) } }
-            ReSlider("Spacing", look.titleSpacing, -0.5f..1f) { v -> live { copy(titleSpacing = v) } }
-            ReSlider("Stretch", look.titleWide, 0.6f..1.6f, usual = 1f) { v -> live { copy(titleWide = v) } }
-            ReSlider("Line height", look.titleLine, 0.7f..1.5f, usual = 1f) { v -> live { copy(titleLine = v) } }
-            ReToggle(R.drawable.re_title, "All capitals", on = look.titleCaps) { apply { copy(titleCaps = it) } }
-        }
-    }
-    ReGroup("How it moves") {
-        TitleMove.entries.chunked(4).forEach { line ->
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                ReChoice(line, look.titleMove, { it.label }) { apply { copy(titleMove = it) } }
-            }
-        }
-    }
-    ReGroup("Size and place", "Or drag and pinch it right on the page") {
-        if (look.titleX != 0f || look.titleY != 0f) ReRow(R.drawable.undo, "Put it back in its place") { apply { copy(titleX = 0f, titleY = 0f) } }
-        ReSlider("Size", look.size, 0.5f..2.4f, usual = 1f) { v -> live { copy(size = v) } }
-        ReSlider("Tilt", look.titleTilt, -15f..15f) { v -> live { copy(titleTilt = v) } }
-        ReChoice(TitleSide.entries, look.titleSide, { it.label }) { apply { copy(titleSide = it) } }
-    }
-    if (logo) {
-        ReGroup("Blend in", "Make a logo's black, white or green see-through") {
-            // the green screen cut-out needs android 13, so older phones skip it
-            ReChoice(LogoBlend.entries.filter { it != LogoBlend.KEY_GREEN || greenKeyWorks }, look.logoBlend, { it.label }) { apply { copy(logoBlend = it) } }
-            if (look.logoKind == MediaKind.IMAGE) ReRow(R.drawable.re_cut, "Cut out the background", "For a logo on one flat colour", onClick = onCutOut)
-        }
-        ReRow(R.drawable.crop, "Frame", "Crop it into a thin strip, like a game's cut-in", onClick = onFrame)
-        if (look.logoKind == MediaKind.VIDEO) ReRow(R.drawable.timer, "Trim", "Loop just part of the clip", onClick = onTrim)
-    }
-}
-
-@Composable
-private fun StickerCard(
-    s: ReSticker,
-    palette: List<Int>,
-    onWords: () -> Unit,
-    onCopy: () -> Unit,
-    onFront: () -> Unit,
-    onDelete: () -> Unit,
-    onAnyColour: () -> Unit,
-    apply: (ReSticker.() -> ReSticker) -> Unit,
-    live: (ReSticker.() -> ReSticker) -> Unit,
-) {
-    ReGroup("This sticker") {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (s.kind == StickerKind.WORDS) ReSmall(R.drawable.edit, "Change the words", onClick = onWords)
-            ReSmall(R.drawable.content_copy, "Copy it", onClick = onCopy)
-            ReSmall(R.drawable.re_front, "Bring it to the front", onClick = onFront)
-            ReSmall(R.drawable.re_light, "Glow", on = s.glow) { apply { copy(glow = !glow) } }
-            Spacer(Modifier.weight(1f))
-            ReSmall(R.drawable.delete, "Delete", danger = true, onClick = onDelete)
-        }
-        if (s.kind == StickerKind.PICTURE) {
-            ReChoice(StickerCut.entries, s.cut, { it.label }) { apply { copy(cut = it) } }
-        } else {
-            ReColors(s.color, "White", palette, onAny = onAnyColour) { c -> apply { copy(color = c ?: -1) } }
-        }
-        if (s.kind == StickerKind.WORDS) ReFontChips(s.font, allowApp = true) { apply { copy(font = it) } }
-        ReSlider("Size", s.scale, 0.25f..5f, usual = 1f) { v -> live { copy(scale = v) } }
-        ReSlider("Turn", s.angle, -180f..180f) { v -> live { copy(angle = v) } }
-        ReSlider("See-through", 1f - s.clear, 0f..0.9f) { v -> live { copy(clear = 1f - v) } }
-        ReChoice(StickerMove.entries, s.move, { it.label }) { apply { copy(move = it) } }
-    }
+private fun RePill(text: String, modifier: Modifier, enabled: Boolean = true, filled: Boolean = false, onClick: () -> Unit) {
+    val fill by animateColorAsState(if (filled && enabled) Color.White else Color(0xFF1C1C1E), tween(220), label = "rePill")
+    val ink by animateColorAsState(if (!enabled) Color.White.copy(alpha = 0.35f) else if (filled) Color.Black else Color.White, tween(220), label = "rePillInk")
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .reTap(enabled, cue = if (filled) null else HapticCue.TAP, onClick = onClick)
+            .height(38.dp)
+            .clip(CircleShape)
+            .background(fill)
+            .border(1.dp, Color.White.copy(alpha = 0.1f), CircleShape)
+            .padding(horizontal = 17.dp),
+    ) { ReText(text, 15, weight = FontWeight.Bold, color = ink) }
 }
 
 // ---- the menu and the questions -----------------------------------------------------------------------------------
@@ -1330,8 +1181,8 @@ private class ReMenuItem(@param:DrawableRes val icon: Int, val text: String, val
 @Composable
 private fun ReMenu(open: Boolean, onClose: () -> Unit, items: List<ReMenuItem>) {
     if (open) Box(Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, null, onClick = onClose))
-    Box(Modifier.fillMaxSize().statusBarsPadding().padding(top = 54.dp, end = 16.dp), contentAlignment = Alignment.TopEnd) {
-        val corner = androidx.compose.ui.graphics.TransformOrigin(0.8f, 0f)
+    Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(top = 16.dp, bottom = 72.dp, end = 14.dp), contentAlignment = Alignment.BottomEnd) {
+        val corner = androidx.compose.ui.graphics.TransformOrigin(0.9f, 1f)
         AnimatedVisibility(
             open,
             enter = fadeIn(tween(140)) + scaleIn(spring(0.78f, 520f), 0.82f, corner),
@@ -1343,6 +1194,7 @@ private fun ReMenu(open: Boolean, onClose: () -> Unit, items: List<ReMenuItem>) 
                     .clip(RoundedCornerShape(26.dp))
                     .background(Color(0xFF1C1C1F))
                     .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(26.dp))
+                    .verticalScroll(rememberScrollState())
                     .padding(8.dp),
             ) {
                 items.forEach { item ->

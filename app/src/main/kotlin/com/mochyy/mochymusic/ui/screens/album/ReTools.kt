@@ -96,7 +96,7 @@ internal object RePalette {
         android.graphics.Color.HSVToColor(floatArrayOf((h - kotlin.math.floor(h)) * 360f, s.coerceIn(0f, 1f), v.coerceIn(0f, 1f)))
 }
 
-/** six styles made from this album's own cover, so they always belong to it */
+/** seven styles made from this album's own cover, so they always belong to it */
 internal fun stylesFrom(colors: List<Int>): List<ReStyle> {
     val main = RePalette.strongest(colors) ?: return emptyList()
     val m = RePalette.hsv(main)
@@ -111,6 +111,10 @@ internal fun stylesFrom(colors: List<Int>): List<ReStyle> {
     fun l(h: Float, s: Float, v: Float): Long = c(h, s, v).toLong()
     val white = 0xFFFFFFFF
     return listOf(
+        // the artwork running into a dark page of its own shade, with one soft tint of it for all the words and buttons
+        ReStyle("Studio", l(h, s * 0.3f, 0.14f), l(h, s * 0.2f, 0.96f), l(h, s * 0.16f, 0.68f), l(h, s * 0.2f, 0.96f), l(h, s * 0.25f, 1f), blend = 0.85f) {
+            copy(bigPlay = true)
+        },
         ReStyle("Deep", l(h, s * 0.8f, 0.12f), white, l(h, s * 0.3f, 0.82f), l(h, s * 0.8f, 0.92f), l(h, s * 0.45f, 1f), vignette = 0.35f, blend = 0.7f) {
             copy(background2 = c(h2, s2 * 0.8f, 0.05f))
         },
@@ -177,8 +181,10 @@ internal fun makeoverLook(colors: List<Int>, onto: AlbumLook, turn: Int): AlbumL
     val worn = made[turn % made.size].applyTo(onto).copy(titleMove = TitleMove.RISE)
     fun AlbumLook.lettered(font: TitleFont, big: Float) =
         if (mode == TitleMode.IMAGE) this else copy(mode = TitleMode.FONT, font = font.name, size = big, titleFill = TitleFill.PLAIN)
-    return when (turn % 7) {
-        0 -> worn.lettered(TitleFont.POSTER, 1.7f).copy(titleCaps = onto.mode != TitleMode.IMAGE, titleLine = 0.9f, aura = true)
+    return when (turn % 8) {
+        // the first one keeps it clean: the title as it is, a little bigger
+        0 -> worn.copy(size = if (onto.mode == TitleMode.IMAGE) onto.size else 1.15f, mode = if (onto.mode == TitleMode.IMAGE) onto.mode else TitleMode.DEFAULT)
+        7 -> worn.lettered(TitleFont.POSTER, 1.7f).copy(titleCaps = onto.mode != TitleMode.IMAGE, titleLine = 0.9f, aura = true)
         1 -> worn.lettered(TitleFont.FASHION, 1.3f).copy(titleSide = TitleSide.MIDDLE, artShape = ArtShape.CARD, chipStyle = ChipStyle.PLAIN, titleMove = TitleMove.FOCUS)
         2 -> worn.lettered(TitleFont.HEAVY, 1.2f).copy(fullPage = true, buttonFill = ButtonFill.GLASS, rowStyle = RowStyle.CARDS, titleMove = TitleMove.ZOOM)
         3 -> worn.lettered(TitleFont.SERIF, 1.2f).copy(titleSide = TitleSide.MIDDLE, artShape = ArtShape.ARCH, buttonShape = ButtonShape.SOFT, chipStyle = ChipStyle.LINE)
@@ -391,6 +397,7 @@ internal object ReCode {
         put("rowLines", JsonPrimitive(l.rowLines))
         put("hideHearts", JsonPrimitive(l.hideHearts))
         put("hideRowArtist", JsonPrimitive(l.hideRowArtist))
+        put("bigPlay", JsonPrimitive(l.bigPlay))
     }
 
     private fun read(o: JsonObject): AlbumLook {
@@ -433,7 +440,7 @@ internal object ReCode {
             hideArtist = yes("hideArtist"), hideAvatar = yes("hideAvatar"), chipStyle = pick("chipStyle", ChipStyle.entries, d.chipStyle),
             buttonSize = fit("buttonSize", 1f, 0.8f, 1.25f), thumbShape = pick("thumbShape", ThumbShape.entries, d.thumbShape),
             thumbSize = fit("thumbSize", 1f, 0.7f, 1.6f), rowSpace = fit("rowSpace", 0f, 0f, 1f), rowLines = yes("rowLines"),
-            hideHearts = yes("hideHearts"), hideRowArtist = yes("hideRowArtist"),
+            hideHearts = yes("hideHearts"), hideRowArtist = yes("hideRowArtist"), bigPlay = yes("bigPlay"),
         )
     }
 }
