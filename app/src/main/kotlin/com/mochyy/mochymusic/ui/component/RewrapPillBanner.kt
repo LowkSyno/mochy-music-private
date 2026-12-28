@@ -24,12 +24,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -113,14 +113,14 @@ fun RewrapPillBanner(
             .clip(BannerShape)
             .trackOnScreen(onScreen)
             .clickable(interactionSource = interaction, indication = RemoteFocus, onClick = onClick)
-            .drawWithCache {
+            .loopPaint {
                 // allocate wave paths once per size change so frame ticks allocate zero objects
                 val wave1 = Path()
                 val wave2 = Path()
                 val ridge = Path()
                 val steps = 28
 
-                onDrawBehind {
+                val paint: DrawScope.() -> Unit = {
                     val w = size.width
                     val h = size.height
                     val t = time.value
@@ -219,6 +219,7 @@ fun RewrapPillBanner(
                         ),
                     )
                 }
+                paint
             },
     ) {
         // peeking tilted cover cards anchored to the bottom-right corner

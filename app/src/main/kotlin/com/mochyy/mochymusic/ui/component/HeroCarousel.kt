@@ -147,6 +147,7 @@ import kotlin.random.Random
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.lerp
@@ -2145,12 +2146,11 @@ private fun GachaPage(
             val coverShape = RoundedCornerShape(unit * GachaCornerRadius)
             val count = candidates.size
 
-            // the wash, the glows and the win ring in their own layer so the per frame redraw doesn't re-record the reel, on android 13+ it's one shader pass and below that gradients are built once and only recoloured when colours move
+            // the wash, the glows and the win ring paint by themselves so their every frame redraw touches neither the reel nor the rest of the screen, on android 13+ it's one shader pass and below that gradients are built once and only recoloured when colours move
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .graphicsLayer()
-                    .drawWithCache {
+                    .loopPaint {
                         val w = size.width
                         val h = size.height
                         val focusPx = focus.toPx()
@@ -2170,7 +2170,7 @@ private fun GachaPage(
                         val glow = UnitShader { colors -> android.graphics.RadialGradient(0f, 0f, 1f, colors, GlowStops, Shader.TileMode.CLAMP) }
                         val matrix = android.graphics.Matrix()
                         val values = FloatArray(9)
-                        onDrawBehind {
+                        val paint: DrawScope.() -> Unit = {
                             val lit = light.value
                             val dark = deep.value
                             val t = clock.floatValue
@@ -2260,6 +2260,7 @@ private fun GachaPage(
                                 }
                             }
                         }
+                        paint
                     }
             )
 
