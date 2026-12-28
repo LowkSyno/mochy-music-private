@@ -159,6 +159,10 @@ class App : Application(), SingletonImageLoader.Factory {
                     )
                     dataStore.edit { it[LyricsCacheWipeKey] = LyricsCacheWipeGeneration }
                 }
+                if ((prefs[LyricsMissWipeKey] ?: 0) < LyricsMissWipeGeneration) {
+                    musicDatabase.get().clearLyricsMisses()
+                    dataStore.edit { it[LyricsMissWipeKey] = LyricsMissWipeGeneration }
+                }
             } catch (e: Exception) {
                 reportException(e)
             }
