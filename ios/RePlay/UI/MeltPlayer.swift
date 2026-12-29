@@ -6,35 +6,116 @@ import SwiftUI
 // title, so a small phone or the extra lines only ever move it. Android's MeltPlayerStyle; PlayerView lays it out.
 
 enum MeltLook {
-    static let side: CGFloat = 26
-    /// how far a small round button's icon sits inside it, so icons line up with the words' edges
-    static let inset: CGFloat = 12
     static let button: CGFloat = 46
+    static let headButton: CGFloat = 38
 
     /// eased, so there's no line where the melt starts or stops
     static let melt: [(CGFloat, Double)] = [(0, 0), (0.25, 0.09), (0.5, 0.38), (0.75, 0.78), (0.9, 0.96), (1, 1)]
 
     /// sharp picture down to a bit under the first words; as tall as the page is wide unless that hangs far below them
     static func reach(words: CGFloat, width: CGFloat, height: CGFloat) -> CGFloat {
-        min(max(words * 1.12, min(width, words * 1.4)), height)
+        min(max(words * 1.04, min(width, words * 1.4)), height)
     }
 }
 
-/// the cover's colours, light enough to read on them: words, and the lit parts
+/// Where Melt's parts sit, each at its own part of the whole screen's height, as Android's Melt has them. On a short iPhone
+/// the gaps give way first.
+struct MeltPlace {
+    let full: CGFloat
+    /// the safe area over it
+    let top: CGFloat
+    let width: CGFloat
+
+    /// the seek bar's row with the times under it; the line runs through its first 28 points
+    static let line: CGFloat = 44
+    static let buttons: CGFloat = 72
+
+    var side: CGFloat { width * 0.063 }
+    private var lineAt: CGFloat { full * 0.698 - 14 }
+    var above: CGFloat { max(lineAt - top, 0) }
+    var underHead: CGFloat { max(lineAt - full * 0.588 - 21, 0) }
+    var overButtons: CGFloat { max(full * 0.812 - Self.buttons / 2 - lineAt - Self.line, 0) }
+    var overFoot: CGFloat { max(full * (0.927 - 0.812) - (Self.buttons + MeltLook.button) / 2, 0) }
+    var overName: CGFloat { max(full * (0.97 - 0.927) - MeltLook.button / 2 - 7, 0) }
+}
+
+/// white words, and the cover's colours for the quiet parts, running from one side of the screen to the other
 struct MeltInk: Equatable {
-    var ink = Color.white
-    var lit = Color.white
-    var soft: Color { ink.opacity(0.72) }
+    let ink = Color.white
+    var from = Color.white
+    var to = Color.white
+    var soft: Color { .white.opacity(0.52) }
+    var quiet: Color { from.opacity(0.7) }
+    var lit: Color { from }
 
     init(accent: String = "#FFFFFF") {
-        ink = Self.white(toward: accent, 0.1)
-        lit = Self.white(toward: accent, 0.42)
+        var r: CGFloat = 1, g: CGFloat = 1, b: CGFloat = 1, a: CGFloat = 1
+        UIColor(Color(hexString: accent)).getRed(&r, green: &g, blue: &b, alpha: &a)
+        let most = max(r, g, b)
+        // the accent always has some colour in it, even a grey cover's; there it stays white
+        let vivid: CGFloat = most > 0 ? (most - min(r, g, b)) / most : 0
+        let colour: CGFloat = min(max((vivid - 0.19) / 0.08, 0), 1)
+        func white(_ part: CGFloat) -> Color {
+            Color(red: Double(1 - (1 - r) * part), green: Double(1 - (1 - g) * part), blue: Double(1 - (1 - b) * part))
+        }
+        from = white(0.42 * colour)
+        to = white(0.72 * colour)
     }
 
-    private static func white(toward hex: String, _ part: CGFloat) -> Color {
-        var r: CGFloat = 1, g: CGFloat = 1, b: CGFloat = 1, a: CGFloat = 1
-        UIColor(Color(hexString: hex)).getRed(&r, green: &g, blue: &b, alpha: &a)
-        return Color(red: Double(1 - (1 - r) * part), green: Double(1 - (1 - g) * part), blue: Double(1 - (1 - b) * part))
+    func across(_ left: Double, _ right: Double) -> LinearGradient {
+        LinearGradient(colors: [from.opacity(left), to.opacity(right)], startPoint: .leading, endPoint: .trailing)
+    }
+}
+
+/// Cuts a border off a cover: the black bars and the smeared strip some uploads carry along an edge, which would show as a
+/// line across the top of the screen. A cover that simply has a plain background is left alone. Android's TrimBorder.
+enum MeltTrim {
+    static func clean(_ image: UIImage) -> UIImage? {
+        guard let cg = image.cgImage, cg.width >= 32, cg.height >= 32 else { return nil }
+        let scale = min(600 / CGFloat(max(cg.width, cg.height)), 1)
+        let w = max(Int(CGFloat(cg.width) * scale), 32), h = max(Int(CGFloat(cg.height) * scale), 32)
+        var grey = [UInt8](repeating: 0, count: w * h)
+        let drawn: Bool = grey.withUnsafeMutableBytes { raw in
+            guard let context = CGContext(data: raw.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w,
+                                          space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return false }
+            context.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+            return true
+        }
+        guard drawn else { return nil }
+        func line(_ count: Int, _ at: (Int) -> Int) -> (light: Int, spread: Int) {
+            var low = 255, high = 0, sum = 0, seen = 0
+            for i in stride(from: 0, to: count, by: max(count / 64, 1)) {
+                let light = Int(grey[at(i)])
+                low = min(low, light)
+                high = max(high, light)
+                sum += light
+                seen += 1
+            }
+            return (sum / max(seen, 1), high - low)
+        }
+        let top = edge(h * 12 / 100) { y in line(w) { y * w + $0 } }
+        let bottom = edge(h * 12 / 100) { y in line(w) { (h - 1 - y) * w + $0 } }
+        let left = edge(w * 12 / 100) { x in line(h) { $0 * w + x } }
+        let right = edge(w * 12 / 100) { x in line(h) { $0 * w + w - 1 - x } }
+        guard top + bottom + left + right > 0 else { return nil }
+        let sx = CGFloat(cg.width) / CGFloat(w), sy = CGFloat(cg.height) / CGFloat(h)
+        let rect = CGRect(x: CGFloat(left) * sx, y: CGFloat(top) * sy, width: CGFloat(w - left - right) * sx, height: CGFloat(h - top - bottom) * sy)
+        return cg.cropping(to: rect.integral).map { UIImage(cgImage: $0) }
+    }
+
+    /// how many lines to cut from an edge: plain from side to side, up to where they stop changing on the way in
+    static func edge(_ most: Int, _ line: (Int) -> (light: Int, spread: Int)) -> Int {
+        guard most > 1 else { return 0 }
+        var before = line(0)
+        guard before.spread <= 14 else { return 0 }
+        var cut = 0
+        for i in 1..<most {
+            let now = line(i)
+            if now.spread > 14 { break }
+            if abs(now.light - before.light) >= 4 { cut = i + 1 }
+            before = now
+        }
+        return cut
     }
 }
 
@@ -56,6 +137,8 @@ struct MeltPicture: View {
     /// the cover in very few pixels: it's only colour, and stays cheap on any phone
     @State private var tiny: UIImage?
     @State private var glare: Double = 0
+    /// the cover without the border it came with, and the cover it was made from
+    @State private var clean: (of: ObjectIdentifier, image: UIImage)?
     @State private var pageMoving = false
 
     private var player: Player { Player.shared }
@@ -78,9 +161,9 @@ struct MeltPicture: View {
             colours(reach: reach, end: end)
                 // a tall moving cover fills the page, so the colours let a little of it through
                 .opacity(pageCanvas != nil && pageMoving && !covered ? 0.8 : 1)
-            // the clock and the grip stay readable on a bright cover
-            LinearGradient(colors: [.black.opacity(0.34), .clear], startPoint: .top, endPoint: .bottom)
-                .frame(height: 120)
+            // the clock stays readable on a bright cover
+            LinearGradient(colors: [.black.opacity(0.24), .clear], startPoint: .top, endPoint: .bottom)
+                .frame(height: 100)
         }
         .frame(width: size.width, height: size.height, alignment: .top)
         .clipped()
@@ -94,7 +177,7 @@ struct MeltPicture: View {
     private func picture(reach: CGFloat) -> some View {
         ZStack {
             if let image = player.cover {
-                Image(uiImage: image).resizable().scaledToFill()
+                Image(uiImage: clean?.of == ObjectIdentifier(image) ? clean?.image ?? image : image).resizable().scaledToFill()
             } else {
                 Artwork(url: song.artworkLarge, corner: 0)
             }
@@ -121,7 +204,8 @@ struct MeltPicture: View {
             if let tiny {
                 VStack(spacing: 0) {
                     soft(tiny, reach: reach)
-                    soft(tiny, reach: reach).scaleEffect(y: -1)
+                    // drawn out to more than twice its size, so what follows is the cover's foot and not its bright top again
+                    Image(uiImage: tiny).resizable().interpolation(.high).frame(width: size.width, height: reach * 2.4).scaleEffect(y: -1)
                 }
                 .frame(width: size.width, height: size.height, alignment: .top)
                 .clipped()
@@ -131,13 +215,13 @@ struct MeltPicture: View {
             }
             // enough shade for white words on a white cover, without greying a dark one
             LinearGradient(stops: [.init(color: .black.opacity(0.1), location: at * 0.7),
-                                   .init(color: .black.opacity(0.36 + glare), location: at),
-                                   .init(color: .black.opacity(0.52 + glare), location: 1)],
+                                   .init(color: .black.opacity(0.46 + glare), location: at),
+                                   .init(color: .black.opacity(0.62 + glare), location: 1)],
                            startPoint: .top, endPoint: .bottom)
         }
         .frame(width: size.width, height: size.height, alignment: .top)
         .mask {
-            let from = end * 0.52, to = end * 1.02
+            let from = end * 0.68, to = end
             LinearGradient(stops: MeltLook.melt.map { step in
                 Gradient.Stop(color: .black.opacity(step.1), location: min((from + (to - from) * step.0) / height, 1))
             }, startPoint: .top, endPoint: .bottom)
@@ -155,6 +239,11 @@ struct MeltPicture: View {
 
     private func shrink() {
         guard let cover = player.cover else { return }
+        Task {
+            let trimmed = await Task.detached(priority: .userInitiated) { MeltTrim.clean(cover) }.value
+            guard let trimmed, player.cover === cover else { return }
+            clean = (ObjectIdentifier(cover), trimmed)
+        }
         let small = cover.squareThumbnail(40)
         withAnimation(.easeInOut(duration: 0.7)) {
             tiny = small
@@ -170,10 +259,11 @@ struct MeltButton: View {
     var size: CGFloat = 21
     var tint: Color = .white
     var dot = false
+    var room = MeltLook.button
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) { MeltGlyph(icon: icon, size: size, tint: tint, dot: dot) }
+        Button(action: action) { MeltGlyph(icon: icon, size: size, tint: tint, dot: dot, room: room) }
             .buttonStyle(Pressable(scale: 0.85))
             .accessibilityLabel(label)
     }
@@ -184,13 +274,14 @@ struct MeltGlyph: View {
     var size: CGFloat = 21
     var tint: Color = .white
     var dot = false
+    var room = MeltLook.button
 
     var body: some View {
         Image(systemName: icon)
             .font(.system(size: size, weight: .semibold))
             .contentTransition(.symbolEffect(.replace))
             .foregroundStyle(tint)
-            .frame(width: MeltLook.button, height: MeltLook.button)
+            .frame(width: room, height: MeltLook.button)
             .overlay(alignment: .bottom) {
                 if dot { Circle().fill(tint).frame(width: 4, height: 4).padding(.bottom, 4) }
             }
@@ -202,23 +293,25 @@ struct MeltGlyph: View {
 struct MeltHead<More: View>: View {
     let song: Song
     let ink: MeltInk
+    let width: CGFloat
     let openArtist: () -> Void
     let openInfo: () -> Void
     @ViewBuilder var more: More
 
     var body: some View {
         let liked = Library.shared.isLiked(song)
+        let size = min(max(width * 0.039, 15), 21)
         HStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 1) {
+            VStack(alignment: .leading, spacing: 2) {
                 Text(song.title)
-                    .font(.inter(24, .bold))
-                    .tracking(-0.6)
+                    .font(.inter(size, .bold))
+                    .tracking(-0.4)
                     .foregroundStyle(ink.ink)
                     .lineLimit(1)
                     .onTapGesture(perform: openInfo)
                 Text(song.artist)
-                    .font(.inter(18, .medium))
-                    .tracking(-0.3)
+                    .font(.inter(size, .medium))
+                    .tracking(-0.4)
                     .foregroundStyle(ink.soft)
                     .lineLimit(1)
                     .onTapGesture(perform: openArtist)
@@ -227,14 +320,15 @@ struct MeltHead<More: View>: View {
             .id(song.id)
             .transition(.opacity)
             Spacer(minLength: 10)
-            MeltButton(icon: liked ? "star.fill" : "star", label: liked ? "Unlike" : "Like", tint: liked ? ink.lit : ink.ink) {
+            MeltButton(icon: liked ? "star.fill" : "star", label: liked ? "Unlike" : "Like", size: 18, tint: ink.ink, room: MeltLook.headButton) {
                 Haptics.tap()
                 Library.shared.toggleLike(song)
             }
             more
         }
-        .padding(.leading, MeltLook.side)
-        .padding(.trailing, MeltLook.side - MeltLook.inset)
+        .padding(.leading, width * 0.063)
+        .padding(.trailing, max(width * 0.098 - MeltLook.headButton / 2, 0))
+        .frame(height: 42)
     }
 }
 
@@ -242,6 +336,7 @@ struct MeltHead<More: View>: View {
 struct MeltLyricLine: View {
     let song: Song
     let ink: MeltInk
+    let side: CGFloat
     let open: () -> Void
     @State private var lines: [LyricLine] = []
 
@@ -254,7 +349,7 @@ struct MeltLyricLine: View {
                     HStack(spacing: 8) {
                         // before the first word it waits there, a little quieter
                         Text(lines[safe: at ?? 0]?.text ?? "")
-                            .font(.inter(16, .semibold))
+                            .font(.inter(15, .semibold))
                             .foregroundStyle(at == nil ? ink.soft : ink.lit)
                             .lineLimit(1)
                             .id(at ?? -1)
@@ -262,8 +357,8 @@ struct MeltLyricLine: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                         Image(systemName: "chevron.right").font(.system(size: 12, weight: .bold)).foregroundStyle(ink.soft)
                     }
-                    .padding(.horizontal, MeltLook.side)
-                    .padding(.top, 12)
+                    .padding(.horizontal, side)
+                    .padding(.vertical, 4)
                     .contentShape(Rectangle())
                     .animation(.easeInOut(duration: 0.32), value: at)
                 }
@@ -280,10 +375,11 @@ struct MeltLyricLine: View {
     }
 }
 
-/// a plain bar in the cover's colour that gets thicker under your finger, the times under it
+/// a slim bar in the cover's colours, without a thumb, that gets thicker under your finger, the times close under it
 struct MeltSeekBar: View {
     let ink: MeltInk
     let song: Song
+    let side: CGFloat
     @State private var scrubbing: Double?
     @State private var width: CGFloat = 1
 
@@ -294,16 +390,17 @@ struct MeltSeekBar: View {
         let known = player.duration > 0
         let shown = scrubbing ?? player.position
         let part = min(max(shown / total, 0), 1)
-        VStack(spacing: 1) {
+        VStack(spacing: 0) {
             Capsule()
-                .fill(ink.ink.opacity(0.26))
+                .fill(ink.across(0.38, 0.48))
                 .overlay(alignment: .leading) {
-                    Rectangle().fill(ink.lit)
-                        .frame(width: width * CGFloat(part))
+                    // never shorter than it's thick, so it starts as a dot
+                    Capsule().fill(ink.across(0.94, 0.94))
+                        .frame(width: max(width * CGFloat(part), scrubbing == nil ? 6 : 9))
                         .animation(scrubbing == nil ? .linear(duration: 0.5) : nil, value: part)
                 }
                 .clipShape(Capsule())
-                .frame(height: scrubbing == nil ? 6 : 11)
+                .frame(height: scrubbing == nil ? 6 : 9)
                 .frame(height: 28)
                 .animation(.spring(response: 0.28, dampingFraction: 0.72), value: scrubbing == nil)
                 .onGeometryChange(for: CGFloat.self) { max($0.size.width, 1) } action: { width = $0 }
@@ -327,16 +424,16 @@ struct MeltSeekBar: View {
                     }
                 }
             HStack {
-                Text(player.isLoading && !known ? "Loading" : Song.clock(shown))
+                Text(player.isLoading && !known ? "Loading" : Song.clock(shown)).foregroundStyle(ink.from.opacity(0.72))
                 Spacer()
-                Text(known ? "-" + Song.clock(max(player.duration - shown, 0)) : "")
+                Text(known ? "-" + Song.clock(max(player.duration - shown, 0)) : "").foregroundStyle(ink.to.opacity(0.78))
             }
-            .font(.inter(12, .semibold).monospacedDigit())
-            .foregroundStyle(ink.soft)
+            .font(.inter(10.5, .medium).monospacedDigit())
             .overlay { TrueQualityPill(song: song, ink: ink) }
-            .frame(height: 22)
+            .frame(height: 14)
+            .offset(y: -6)
         }
-        .padding(.horizontal, MeltLook.side)
+        .padding(.horizontal, side)
     }
 }
 
@@ -357,16 +454,35 @@ struct TrueQualityPill: View {
                 Haptics.tap()
                 Toaster.shared.show("Lossless", detail: "Your own file, played as it is: \(format)", icon: "waveform")
             } label: {
-                HStack(spacing: 5) {
-                    Image(systemName: "waveform").font(.system(size: 10, weight: .bold)).foregroundStyle(ink.lit)
-                    Text("Lossless").font(.inter(11, .semibold)).foregroundStyle(ink.ink)
+                HStack(spacing: 4) {
+                    MeltWaves().stroke(ink.quiet, style: StrokeStyle(lineWidth: 0.9, lineCap: .round)).frame(width: 16, height: 10)
+                    Text("Lossless").font(.inter(10.5, .medium)).foregroundStyle(ink.quiet)
                 }
                 .padding(.horizontal, 9)
-                .frame(height: 20)
-                .background(Capsule().fill(ink.ink.opacity(0.14)))
+                .frame(height: 28)
+                .contentShape(Rectangle())
             }
             .buttonStyle(Pressable())
         }
+    }
+}
+
+/// four waves running into each other
+private struct MeltWaves: Shape {
+    func path(in rect: CGRect) -> Path {
+        var p = Path()
+        let w = rect.width, h = rect.height
+        for i in 0..<4 {
+            let x = rect.minX + w * (0.02 + 0.2 * CGFloat(i))
+            p.move(to: CGPoint(x: x, y: rect.minY + h * (i == 0 ? 0.9 : 0.1)))
+            if i == 0 {
+                p.addQuadCurve(to: CGPoint(x: x + w * 0.18, y: rect.minY + h * 0.1), control: CGPoint(x: x + w * 0.05, y: rect.minY + h * 0.1))
+            }
+            let from: CGFloat = i == 0 ? x + w * 0.18 : x
+            p.addCurve(to: CGPoint(x: from + w * 0.22, y: rect.minY + h * 0.9), control1: CGPoint(x: from + w * 0.13, y: rect.minY + h * 0.1),
+                       control2: CGPoint(x: from + w * 0.09, y: rect.minY + h * 0.9))
+        }
+        return p
     }
 }
 
@@ -385,12 +501,13 @@ struct MeltTransport: View {
     private var player: Player { Player.shared }
 
     var body: some View {
-        let touch = min(max(width * 0.23, 68), 96)
-        // the shapes' own units: play is 131 of them tall
-        let unit = touch * 0.56 / TransportShapes.playSize.height
+        let touch = MeltPlace.buttons
+        // how wide a skip button's two triangles are; play is a little less tall
+        let skip = min(max(width * 0.099, 36), 54)
+        let unit = skip * 0.82 / GlyphShapes.melt.playSize.height
+        let skipUnit = skip / GlyphShapes.melt.pairWidth
         let canGoOn = player.index + 1 < player.queue.count || player.repeatMode == .all
         HStack(spacing: 0) {
-            Spacer(minLength: 0)
             if player.isPodcast {
                 seconds(-15, "gobackward.15", touch: touch)
             } else {
@@ -399,14 +516,14 @@ struct MeltTransport: View {
                     withAnimation(.spring(response: 0.35, dampingFraction: 0.6)) { backPhase = Double(backCycle) }
                     player.previous()
                 } label: {
-                    SkipGlyph(position: backPhase, target: backCycle, unit: unit * 0.92, backwards: true, color: ink.ink)
+                    SkipGlyph(position: backPhase, target: backCycle, unit: skipUnit, backwards: true, color: ink.ink, shapes: .melt)
                         .frame(width: touch, height: touch).contentShape(Circle())
                 }
                 .accessibilityLabel("Previous")
             }
             Spacer(minLength: 0)
             Button { player.toggle() } label: {
-                PlayGlyph(pause: showsPause, unit: unit, color: ink.ink)
+                PlayGlyph(pause: showsPause, unit: unit, color: ink.ink, shapes: .melt)
                     .scaleEffect(squash)
                     .frame(width: touch, height: touch).contentShape(Circle())
             }
@@ -420,17 +537,16 @@ struct MeltTransport: View {
                     withAnimation(.spring(response: 0.35, dampingFraction: 0.6)) { nextPhase = Double(nextCycle) }
                     player.next()
                 } label: {
-                    SkipGlyph(position: nextPhase, target: nextCycle, unit: unit * 0.92, backwards: false, color: ink.ink)
+                    SkipGlyph(position: nextPhase, target: nextCycle, unit: skipUnit, backwards: false, color: ink.ink, shapes: .melt)
                         .frame(width: touch, height: touch).contentShape(Circle())
                 }
                 .opacity(canGoOn ? 1 : 0.36)
                 .disabled(!canGoOn)
                 .accessibilityLabel("Next")
             }
-            Spacer(minLength: 0)
         }
         .buttonStyle(TransportPress())
-        .padding(.horizontal, 14)
+        .padding(.horizontal, max(width * 0.195 - touch / 2, 0))
         .onAppear { showsPause = player.isPlaying }
         .onChange(of: player.isPlaying) { _, _ in swap() }
     }
@@ -456,6 +572,7 @@ struct MeltTransport: View {
 /// the phone's own volume, in the cover's colour
 struct MeltVolume: View {
     let ink: MeltInk
+    let side: CGFloat
 
     var body: some View {
         HStack(spacing: 12) {
@@ -465,8 +582,7 @@ struct MeltVolume: View {
         }
         .font(.system(size: 12, weight: .semibold))
         .foregroundStyle(ink.soft)
-        .padding(.horizontal, MeltLook.side)
-        .padding(.top, 8)
+        .padding(.horizontal, side)
     }
 }
 
@@ -489,6 +605,9 @@ struct MeltFoot: View {
     @Binding var page: PlayerView.Page
     let song: Song
     let ink: MeltInk
+    let width: CGFloat
+    /// between the buttons and the device's name
+    let gap: CGFloat
     let showsFriends: Bool
     let pickOutput: () -> Void
     /// a tap on a face says whose it is, in the device's place for a moment
@@ -503,9 +622,9 @@ struct MeltFoot: View {
 
     var body: some View {
         let here = friends
-        VStack(spacing: 0) {
+        VStack(spacing: gap) {
             HStack(spacing: 0) {
-                MeltButton(icon: "quote.bubble", label: "Lyrics", tint: page == .lyrics ? ink.lit : ink.soft, dot: page == .lyrics) { flip(.lyrics) }
+                MeltButton(icon: "quote.bubble", label: "Lyrics", size: 19, tint: page == .lyrics ? .white : ink.quiet, dot: page == .lyrics) { flip(.lyrics) }
                 Spacer(minLength: 0)
                 HStack(spacing: 0) {
                     device
@@ -513,31 +632,32 @@ struct MeltFoot: View {
                 }
                 .background(Capsule().fill(ink.ink.opacity(here.isEmpty ? 0 : 0.14)))
                 Spacer(minLength: 0)
-                MeltButton(icon: "list.bullet", label: "Queue", tint: page == .queue ? ink.lit : ink.soft, dot: page == .queue) { flip(.queue) }
-                    .overlay(alignment: .topTrailing) {
+                MeltButton(icon: "list.bullet", label: "Queue", size: 19, tint: page == .queue ? .white : ink.quiet, dot: page == .queue) { flip(.queue) }
+                    .overlay(alignment: .bottomTrailing) {
                         // a small endless sign while more songs keep coming after it
                         if Player.shared.isRadio {
                             Image(systemName: "infinity")
-                                .font(.system(size: 9, weight: .heavy))
-                                .foregroundStyle(.black.opacity(0.8))
-                                .frame(width: 20, height: 14)
-                                .background(Capsule().fill(ink.lit))
-                                .padding(.top, 5)
+                                .font(.system(size: 8, weight: .bold))
+                                .foregroundStyle(.white.opacity(0.85))
+                                .frame(width: 16, height: 16)
+                                .background(Circle().fill(Color(red: 0.22, green: 0.2, blue: 0.23)))
+                                .padding(.trailing, 5)
+                                .padding(.bottom, 6)
                                 .allowsHitTesting(false)
                                 .accessibilityHidden(true)
                         }
                     }
             }
-            .padding(.horizontal, MeltLook.side + 12)
+            .padding(.horizontal, max(width * 0.214 - MeltLook.button / 2, 0))
             // its room is always there, so nothing jumps when something connects
             Text(named ?? (output.onPhone ? " " : output.title))
-                .font(.inter(12, .medium))
+                .font(.inter(10.5, .medium))
                 .foregroundStyle(ink.soft)
                 .lineLimit(1)
                 .contentTransition(.opacity)
                 .animation(.easeInOut(duration: 0.3), value: named)
-                .padding(.horizontal, MeltLook.side)
-                .frame(height: 16)
+                .padding(.horizontal, 40)
+                .frame(height: 14)
         }
         .task(id: named) {
             guard named != nil else { return }
@@ -549,7 +669,7 @@ struct MeltFoot: View {
     private var device: some View {
         let icon = OutputIcon.symbol(output.look)
         return Button(action: pickOutput) {
-            MeltGlyph(icon: icon, size: 22, tint: output.onPhone ? ink.soft : ink.lit)
+            MeltGlyph(icon: icon, size: 21, tint: ink.quiet)
         }
         .buttonStyle(Pressable(scale: 0.85))
         .contextMenu { if !output.onPhone { OutputIconMenu() } }

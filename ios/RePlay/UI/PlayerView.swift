@@ -58,7 +58,7 @@ struct PlayerView: View {
     @State private var coverOptions: Song?
     /// where Melt's words start, from the top of the safe part of the screen
     @State private var meltWords: CGFloat = 0
-    @AppStorage(MeltPrefs.lyricKey) private var meltLyric = true
+    @AppStorage(MeltPrefs.lyricKey) private var meltLyric = false
     @AppStorage(MeltPrefs.volumeKey) private var meltVolume = false
     @AppStorage(MeltPrefs.friendsKey) private var meltFriends = true
     /// where this song's canvas goes in the Simple look, once its shape is known
@@ -116,32 +116,36 @@ struct PlayerView: View {
         .task(id: player.movingCover) { await placeCanvas() }
     }
 
-    /// Melt: the cover edge to edge melting into its own colours, the words and buttons on those
+    /// Melt: the cover edge to edge melting into its own colours, the words and buttons on those. Everything sits at its own
+    /// part of the page's height, so it's laid out the same on every iPhone.
     private var meltLayout: some View {
         let ink = MeltInk(accent: palette.accent)
         return GeometryReader { geo in
             let top = geo.safeAreaInsets.top
             let full = geo.size.height + top + geo.safeAreaInsets.bottom
+            let place = MeltPlace(full: full, top: top, width: geo.size.width)
             if let song = player.current {
                 VStack(spacing: 0) {
                     ZStack(alignment: .top) {
                         switch page {
-                        case .main: meltTop(song, ink: ink).transition(.opacity)
+                        case .main: meltTop(song, ink: ink, place: place).transition(.opacity)
                         case .lyrics: lyricsPage(song).transition(.opacity)
                         case .queue: queuePage(song).transition(.opacity)
                         }
                     }
-                    .frame(maxHeight: .infinity)
-                    MeltSeekBar(ink: ink, song: song)
-                        .padding(.top, 12)
+                    .frame(height: place.above)
+                    MeltSeekBar(ink: ink, song: song, side: place.side)
+                        .frame(height: MeltPlace.line)
                     MeltTransport(ink: ink, width: geo.size.width)
-                        .padding(.top, 4)
-                    if meltVolume { MeltVolume(ink: ink) }
-                    MeltFoot(page: $page, song: song, ink: ink, showsFriends: meltFriends, pickOutput: { pickOutput += 1 })
-                        .padding(.top, 10)
-                        .padding(.bottom, 4)
+                        .padding(.top, place.overButtons)
+                    ZStack {
+                        if meltVolume { MeltVolume(ink: ink, side: place.side) }
+                    }
+                    .frame(height: place.overFoot)
+                    MeltFoot(page: $page, song: song, ink: ink, width: geo.size.width, gap: place.overName, showsFriends: meltFriends,
+                             pickOutput: { pickOutput += 1 })
                 }
-                .frame(width: geo.size.width, height: geo.size.height)
+                .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
                 .coordinateSpace(name: "melt")
                 .background(alignment: .top) {
                     MeltPicture(song: song, words: meltWords + top, size: CGSize(width: geo.size.width, height: full),
@@ -156,16 +160,25 @@ struct PlayerView: View {
         .task(id: player.movingCover) { await placeCanvas() }
     }
 
-    private func meltTop(_ song: Song, ink: MeltInk) -> some View {
+    private func meltTop(_ song: Song, ink: MeltInk, place: MeltPlace) -> some View {
         VStack(spacing: 0) {
             ZStack(alignment: .top) {
-                handle
-                Menu { sleepChoices } label: {
-                    MeltGlyph(icon: sleeping ? "moon.fill" : "moon", size: 17, tint: sleeping ? ink.lit : ink.soft, dot: sleeping)
+                // nothing to see on the cover: a tap at the very top still closes the player
+                Color.clear
+                    .frame(height: 28)
+                    .contentShape(Rectangle())
+                    .onTapGesture { dismiss() }
+                    .gesture(pullToClose)
+                    .accessibilityElement()
+                    .accessibilityLabel("Close the player")
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityAction { dismiss() }
+                if sleeping {
+                    Menu { sleepChoices } label: { MeltGlyph(icon: "moon.fill", size: 17, tint: ink.ink, dot: true) }
+                        .accessibilityLabel("Sleep timer is on")
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                        .padding(.trailing, 14)
                 }
-                .accessibilityLabel(sleeping ? "Sleep timer is on" : "Sleep timer")
-                .frame(maxWidth: .infinity, alignment: .trailing)
-                .padding(.trailing, MeltLook.side - MeltLook.inset)
             }
             if let roomLabel {
                 Text(roomLabel).font(.inter(11, .bold)).foregroundStyle(ink.ink).lineLimit(1)
@@ -179,29 +192,30 @@ struct PlayerView: View {
                 .accessibilityElement()
                 .accessibilityLabel("Cover of \(song.title)")
                 .accessibilityAction(named: "Switch player") { switching = true }
-            VStack(spacing: 0) {
-                MeltHead(song: song, ink: ink, openArtist: {
-                    guard !player.isPodcast, !song.artist.isEmpty else { return }
-                    artistLookup = ArtistLookup(name: song.artist)
-                }, openInfo: {
-                    if !player.isPodcast { songInfo = song }
-                }) { meltMenuButton(song, ink: ink) }
-                if meltLyric, !player.isPodcast {
-                    MeltLyricLine(song: song, ink: ink) { open(.lyrics) }
-                }
-            }
+            MeltHead(song: song, ink: ink, width: place.width, openArtist: {
+                guard !player.isPodcast, !song.artist.isEmpty else { return }
+                artistLookup = ArtistLookup(name: song.artist)
+            }, openInfo: {
+                if !player.isPodcast { songInfo = song }
+            }) { meltMenuButton(song, ink: ink) }
             .animation(.easeInOut(duration: 0.3), value: song.id)
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("melt")).minY } action: { meltWords = $0 }
+            ZStack {
+                if meltLyric, !player.isPodcast {
+                    MeltLyricLine(song: song, ink: ink, side: place.side) { open(.lyrics) }
+                }
+            }
+            .frame(height: place.underHead)
         }
     }
 
     @ViewBuilder
     private func meltMenuButton(_ song: Song, ink: MeltInk) -> some View {
         if player.isPodcast {
-            Menu { playerMenu(song) } label: { MeltGlyph(icon: "ellipsis", tint: ink.ink) }
+            Menu { playerMenu(song) } label: { MeltGlyph(icon: "ellipsis", size: 18, tint: ink.ink, room: MeltLook.headButton) }
                 .accessibilityLabel("More")
         } else {
-            MeltButton(icon: "ellipsis", label: "More", tint: ink.ink) {
+            MeltButton(icon: "ellipsis", label: "More", size: 18, tint: ink.ink, room: MeltLook.headButton) {
                 Haptics.tap()
                 menuOpen = true
             }
@@ -1397,31 +1411,75 @@ enum TransportShapes {
     }()
 }
 
+/// one set of button shapes in its own units; pause is given as parts of play's height, its rounding as a part of a bar
+struct GlyphShapes {
+    let play: Path
+    let playSize: CGSize
+    let playShift: CGFloat
+    let skip: Path
+    let skipSize: CGSize
+    let skipStep: CGFloat
+    let pairWidth: CGFloat
+    let pauseWidth: CGFloat
+    let pauseHeight: CGFloat
+    let pauseGap: CGFloat
+    let pauseRound: CGFloat
+
+    static let usual = GlyphShapes(play: TransportShapes.play, playSize: TransportShapes.playSize, playShift: TransportShapes.playShift,
+                                   skip: TransportShapes.skip, skipSize: TransportShapes.skipSize, skipStep: TransportShapes.skipStep,
+                                   pairWidth: TransportShapes.pairWidth, pauseWidth: 0.29, pauseHeight: 0.86, pauseGap: 0.145, pauseRound: 0.5)
+
+    /// Melt's own: crisper triangles that touch, and two flat bars with small corners
+    static let melt = GlyphShapes(play: soft([(0, 0), (78, 45), (0, 90)], 9), playSize: CGSize(width: 78, height: 90), playShift: 6,
+                                  skip: soft([(-3, -3), (59, 31), (-3, 65)], 11), skipSize: CGSize(width: 56, height: 62), skipStep: 54,
+                                  pairWidth: 110, pauseWidth: 0.335, pauseHeight: 0.97, pauseGap: 0.135, pauseRound: 0.22)
+
+    /// a shape with straight sides, its corners rounded off
+    private static func soft(_ points: [(CGFloat, CGFloat)], _ round: CGFloat) -> Path {
+        var path = Path()
+        let spots = points.map { CGPoint(x: $0.0, y: $0.1) }
+        for (i, corner) in spots.enumerated() {
+            func toward(_ other: CGPoint) -> CGPoint {
+                let dx = other.x - corner.x, dy = other.y - corner.y
+                let far = (dx * dx + dy * dy).squareRoot()
+                let part = min(round, far / 2) / far
+                return CGPoint(x: corner.x + dx * part, y: corner.y + dy * part)
+            }
+            let from = toward(spots[(i + spots.count - 1) % spots.count])
+            if i == 0 { path.move(to: from) } else { path.addLine(to: from) }
+            path.addQuadCurve(to: toward(spots[(i + 1) % spots.count]), control: corner)
+        }
+        path.closeSubpath()
+        return path
+    }
+}
+
 /// play (the design's rounded triangle) or pause (two thick bars with round ends), centred on the button
 struct PlayGlyph: View {
     let pause: Bool
     let unit: CGFloat
     var color: Color = .white
+    var shapes = GlyphShapes.usual
 
     var body: some View {
         Canvas { context, size in
             let cx = size.width / 2
             let cy = size.height / 2
-            let playHeight = TransportShapes.playSize.height * unit
+            let playHeight = shapes.playSize.height * unit
             if pause {
-                let barW = playHeight * 0.29
-                let barH = playHeight * 0.86
-                let gap = playHeight * 0.145
+                let barW = playHeight * shapes.pauseWidth
+                let barH = playHeight * shapes.pauseHeight
+                let gap = playHeight * shapes.pauseGap
                 let left = CGRect(x: cx - gap / 2 - barW, y: cy - barH / 2, width: barW, height: barH)
                 let right = CGRect(x: cx + gap / 2, y: cy - barH / 2, width: barW, height: barH)
-                context.fill(Path(roundedRect: left, cornerRadius: barW / 2), with: .color(color))
-                context.fill(Path(roundedRect: right, cornerRadius: barW / 2), with: .color(color))
+                context.fill(Path(roundedRect: left, cornerRadius: barW * shapes.pauseRound), with: .color(color))
+                context.fill(Path(roundedRect: right, cornerRadius: barW * shapes.pauseRound), with: .color(color))
             } else {
-                let w = TransportShapes.playSize.width * unit
+                let w = shapes.playSize.width * unit
                 var c = context
-                c.translateBy(x: cx + TransportShapes.playShift * unit - w / 2, y: cy - playHeight / 2)
+                c.translateBy(x: cx + shapes.playShift * unit - w / 2, y: cy - playHeight / 2)
                 c.scaleBy(x: unit, y: unit)
-                c.fill(TransportShapes.play, with: .color(color))
+                c.fill(shapes.play, with: .color(color))
             }
         }
         .accessibilityHidden(true)
@@ -1436,6 +1494,7 @@ struct SkipGlyph: View, Animatable {
     let unit: CGFloat
     let backwards: Bool
     var color: Color = .white
+    var shapes = GlyphShapes.usual
 
     var animatableData: Double {
         get { position }
@@ -1449,10 +1508,10 @@ struct SkipGlyph: View, Animatable {
         let f = CGFloat(max(phase, 0))
         let gone = min(f, 1)
         return Canvas { context, size in
-            let w = TransportShapes.skipSize.width * unit
-            let h = TransportShapes.skipSize.height * unit
-            let step = TransportShapes.skipStep * unit
-            let left = size.width / 2 - TransportShapes.pairWidth * unit / 2
+            let w = shapes.skipSize.width * unit
+            let h = shapes.skipSize.height * unit
+            let step = shapes.skipStep * unit
+            let left = size.width / 2 - shapes.pairWidth * unit / 2
             let top = size.height / 2 - h / 2
             var base = context
             if backwards {
@@ -1467,7 +1526,7 @@ struct SkipGlyph: View, Animatable {
                 c.scaleBy(x: scale, y: scale)
                 c.translateBy(x: -w / 2, y: -h / 2)
                 c.scaleBy(x: unit, y: unit)
-                c.fill(TransportShapes.skip, with: .color(color))
+                c.fill(shapes.skip, with: .color(color))
             }
             // the new one, growing out of nothing where the back one was
             triangle(x: left, scale: f, alpha: min(max(f * 2.5, 0), 1))

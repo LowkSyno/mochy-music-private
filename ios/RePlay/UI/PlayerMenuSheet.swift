@@ -16,7 +16,7 @@ struct PlayerMenuSheet: View {
 
     @State private var glow: (Color, Color)?
     @State private var askOutput = 0
-    @AppStorage(MeltPrefs.lyricKey) private var meltLyric = true
+    @AppStorage(MeltPrefs.lyricKey) private var meltLyric = false
     @AppStorage(MeltPrefs.volumeKey) private var meltVolume = false
     @AppStorage(MeltPrefs.friendsKey) private var meltFriends = true
     @Environment(\.dismiss) private var dismiss
