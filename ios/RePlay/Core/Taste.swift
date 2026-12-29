@@ -7,92 +7,6 @@ import Observation
 // world of its own like gospel or nursery rhymes. Genres come from Apple's public search, one artist name at a time,
 // and are kept on the phone. (Android: playback/queues/TasteRules.kt)
 
-enum TasteRules {
-    enum Family: String {
-        case faith, kids, classical, spoken, wellness
-        case caribbean, hipHop, rnb, african, latin, electronic, pop, rock, country, jazz, indian, asian
-
-        /// worlds of their own: never mixed into something else, only played after their own kind
-        var apart: Bool {
-            switch self {
-            case .faith, .kids, .classical, .spoken, .wellness: return true
-            default: return false
-            }
-        }
-
-        /// the ones people play side by side
-        var near: Set<Family> {
-            switch self {
-            case .caribbean: return [.hipHop, .african, .rnb, .latin]
-            case .hipHop: return [.rnb, .caribbean, .african, .pop, .electronic]
-            case .rnb: return [.hipHop, .pop, .african, .caribbean, .jazz]
-            case .african: return [.caribbean, .hipHop, .rnb, .electronic]
-            case .latin: return [.pop, .caribbean, .hipHop]
-            case .electronic: return [.pop, .hipHop, .african]
-            case .pop: return [.rnb, .hipHop, .electronic, .rock, .latin, .asian]
-            case .rock: return [.pop, .country]
-            case .country: return [.rock, .pop]
-            case .jazz: return [.rnb]
-            case .indian, .asian: return [.pop, .hipHop]
-            default: return []
-            }
-        }
-    }
-
-    /// the words Apple's genre names carry; read from the top, so "Christian Rap" is faith before it's rap
-    private static let words: [(Family, [String])] = [
-        (.faith, ["christian", "gospel", "devotional", "worship", "religious"]),
-        (.kids, ["children", "kids", "lullab"]),
-        (.spoken, ["spoken", "comedy", "audiobook", "podcast"]),
-        (.wellness, ["fitness", "new age", "meditation", "healing", "karaoke"]),
-        (.caribbean, ["reggae", "dancehall", "soca", "calypso", "caribbean", "ska", "dub"]),
-        (.latin, ["latin", "reggaeton", "salsa", "bachata", "urbano", "brazil", "sertanejo", "mpb", "samba", "cumbia"]),
-        (.asian, ["k-pop", "j-pop", "anime", "mandopop", "cantopop", "c-pop"]),
-        (.indian, ["bollywood", "indian", "hindi", "punjabi", "tamil", "telugu", "chutney"]),
-        (.african, ["afro", "african", "amapiano"]),
-        (.hipHop, ["hip-hop", "hip hop", "rap"]),
-        (.rnb, ["r&b", "soul", "funk"]),
-        (.electronic, ["electronic", "dance", "house", "techno", "trance", "dubstep"]),
-        (.classical, ["classical", "opera", "chamber", "choral"]),
-        (.jazz, ["jazz", "blues"]),
-        (.country, ["country", "folk", "americana", "singer/songwriter"]),
-        (.rock, ["rock", "metal", "punk", "alternative", "indie", "grunge"]),
-        (.pop, ["pop"]),
-    ]
-
-    static func family(genre: String?) -> Family? {
-        guard let genre = genre?.lowercased(), !genre.isEmpty else { return nil }
-        // these two hold another family's word inside them
-        if genre.contains("reggaeton") { return .latin }
-        if genre.contains("dubstep") { return .electronic }
-        return words.first { entry in entry.1.contains { genre.contains($0) } }?.0
-    }
-
-    /// what the names alone give away, for songs whose artist nobody has filed under anything
-    static func marked(title: String, artist: String, album: String?) -> Family? {
-        let by = " " + (artist + " " + (album ?? "")).lowercased() + " "
-        let name = " " + title.lowercased() + " "
-        for word in ["gospel", "worship", "ministries", "tabernacle", "church choir", "hymns", "praise team"] where by.contains(word) { return .faith }
-        for word in ["worship", "hymn", "gospel mix", "gospel medley", "praise medley"] where name.contains(word) { return .faith }
-        for word in ["nursery rhymes", "kids songs", "cocomelon"] where by.contains(word) || name.contains(word) { return .kids }
-        return nil
-    }
-
-    /// `other` has no business after something from `start`
-    static func clash(_ start: Family?, _ other: Family?) -> Bool {
-        guard let other else { return false }
-        if other.apart { return start != other }
-        return start?.apart == true
-    }
-
-    /// a little up for the same kind of music, down for something far off
-    static func pull(_ start: Family?, _ other: Family?) -> Double {
-        guard let start, let other else { return 0 }
-        if start == other { return 0.8 }
-        return start.near.contains(other) ? 0.2 : -1.2
-    }
-}
-
 @MainActor
 @Observable
 final class Taste {
@@ -254,74 +168,125 @@ final class Taste {
 
     // MARK: - lining songs up
 
-    /// the songs of these stations that go with `start`, best first. Songs more than one station has, by the same artist
-    /// or by artists close to them lead; what clashes is out; `lookups` is how many unknown artists Apple is asked about
-    func line(_ stations: [[Song]], after start: Song, wide: Bool = false, lookups: Int = 10, limit: Int = 25) async -> [Song] {
-        async let started: Void = learn([start.artist], limit: 1, urgent: wide)
-        let page = await self.page(of: start.artist)
+    /// The songs of these stations that go with `start`, best first. Songs more than one station has, by the same artist
+    /// or by artists close to them lead; what clashes is out; `lookups` is how many unknown artists Apple is asked about.
+    /// `starts` are all the songs that were started, when it was a list. `queued` (song keys) are already in the queue:
+    /// with it, what you just heard, skipped or turned away stays out too.
+    func line(_ stations: [[Song]], after start: Song, wide: Bool = false, lookups: Int = 10, limit: Int = 25,
+              starts: [Song] = [], queued: Set<String>? = nil) async -> [Song] {
+        let starts = starts.isEmpty ? [start] : starts
+        // the artists that fill the list speak for it
+        let leads = Self.leads(of: starts)
+        async let started: Void = learn(leads.map(\.artist), limit: leads.count, urgent: wide)
+        var found: [ArtistPage] = []
+        for lead in leads { if let page = await self.page(of: lead.artist) { found.append(page) } }
         await started
         var all = stations
-        if wide, let radio = page?.radioId, let mix = try? await YouTube.shared.mix(radio) { all.append(mix) }
+        func ownStation() async -> [Song] {
+            guard let radio = found.first?.radioId else { return [] }
+            return (try? await YouTube.shared.mix(radio)) ?? []
+        }
+        if wide { all.append(await ownStation()) }
 
-        let own = Set(AutoplayPicks.names(start.artist))
-        let close = Set((page?.similar ?? []).map { Self.key($0.name) })
+        let own = Set(starts.flatMap { AutoplayPicks.names($0.artist) })
+        let ring = found.flatMap { $0.similar }
+        let close = Set(ring.map { Self.key($0.name) })
+        var further = Set<String>()
         let unwanted = self.unwanted()
         let mine = circle
+        let titles = starts.map(\.title)
+        let startKeys = Set(starts.map { TasteRules.songKey(title: $0.title, artist: $0.artist) })
+        let memory = queued == nil ? nil : VibeMemory.shared
+        let heard = memory?.heardLately() ?? []
 
         struct Pick {
             let song: Song
             let artist: String
+            let key: String
             var stations: Int
             var place: Int
             let order: Int
         }
-        var picks: [String: Pick] = [:]
-        for station in all {
-            var seen = Set<String>()
-            for (place, song) in station.enumerated() where song.id != start.id && seen.insert(song.id).inserted {
-                if var pick = picks[song.id] {
-                    pick.stations += 1
-                    pick.place = min(pick.place, place)
-                    picks[song.id] = pick
-                } else {
-                    picks[song.id] = Pick(song: song, artist: Self.key(song.artist), stations: 1, place: place, order: picks.count)
+        func gathered() -> [Pick] {
+            var picks: [String: Pick] = [:]
+            for station in all {
+                var seen = Set<String>()
+                for (place, song) in station.enumerated() where song.id != start.id && seen.insert(song.id).inserted {
+                    if var pick = picks[song.id] {
+                        pick.stations += 1
+                        pick.place = min(pick.place, place)
+                        picks[song.id] = pick
+                    } else {
+                        picks[song.id] = Pick(song: song, artist: Self.key(song.artist),
+                                              key: TasteRules.songKey(title: song.title, artist: song.artist),
+                                              stations: 1, place: place, order: picks.count)
+                    }
                 }
             }
+            return Array(picks.values)
         }
+        var picks = gathered()
 
         func vouched(_ pick: Pick) -> Bool {
-            close.contains(pick.artist) || !own.isDisjoint(with: AutoplayPicks.names(pick.song.artist))
+            close.contains(pick.artist) || further.contains(pick.artist) || !own.isDisjoint(with: AutoplayPicks.names(pick.song.artist))
+        }
+        func worlds() -> Set<TasteRules.Family> {
+            let kinds = Set(starts.compactMap { family(of: $0) })
+            if !kinds.isEmpty { return kinds }
+            // nobody knows what the first song is, but its station is mostly one of those worlds: then that's what it is
+            let known = picks.compactMap { family(of: $0.song) }
+            guard known.count >= 6 else { return [] }
+            return Set(known.filter { one in one.apart && known.filter { $0 == one }.count * 2 > known.count }.prefix(1))
         }
         func ranked() -> [Pick] {
-            let kind = family(of: start)
-            let known = picks.values.compactMap { family(of: $0.song) }
-            // nobody knows what the first song is, but its station is mostly one of those worlds: then that's what it is
-            let world = kind ?? known.first { one in one.apart && known.filter { $0 == one }.count * 2 > known.count && known.count >= 6 }
-            let scored: [(pick: Pick, score: Double)] = picks.values.compactMap { pick in
+            let kinds = worlds()
+            let scored: [(pick: Pick, score: Double)] = picks.compactMap { pick in
                 let theirs = family(of: pick.song)
-                if TasteRules.clash(world, theirs) { return nil }
+                if !kinds.isEmpty ? kinds.allSatisfy({ TasteRules.clash($0, theirs) }) : TasteRules.clash(nil, theirs) { return nil }
+                if startKeys.contains(pick.key) || queued?.contains(pick.key) == true { return nil }
+                if let memory, memory.turnedAway(key: pick.key, artist: pick.artist, family: theirs) { return nil }
                 var score = Double(pick.stations - 1) * 1.5 - Double(min(pick.place, 50)) * 0.04
                 if !own.isDisjoint(with: AutoplayPicks.names(pick.song.artist)) { score += 1 }
                 if close.contains(pick.artist) { score += 1.6 } else if mine.contains(pick.artist) { score += 0.6 }
-                score += TasteRules.pull(world, theirs)
+                score += kinds.map { TasteRules.pull($0, theirs) }.max() ?? 0
                 if theirs == nil, !vouched(pick) { score -= 0.6 }
                 if unwanted.contains(pick.artist) { score -= 2.5 }
+                score -= Double(memory?.skips(of: pick.artist) ?? 0) * 1.2
+                if heard.contains(pick.key) { score -= 4 }
+                if TasteRules.oddCopy(pick.song.title, after: titles) { score -= 4 }
                 return (pick, score)
             }
+            var taken = Set<String>()
             return scored.sorted { a, b in
                 if a.score != b.score { return a.score > b.score }
                 return a.pick.order < b.pick.order
-            }.map { $0.pick }
+            }.map { $0.pick }.filter { taken.insert($0.key).inserted }
+        }
+        func sorted() -> [Pick] {
+            let kinds = worlds()
+            return TasteRules.pick(ranked(), enough: 10) { pick in
+                let fit = TasteRules.fit(kinds, family(of: pick.song), known: vouched(pick) || pick.stations > 1)
+                let stale = heard.contains(pick.key) || TasteRules.oddCopy(pick.song.title, after: titles)
+                return stale && fit == .right ? .unsure : fit
+            }
         }
 
         // the ones about to play that nobody speaks for get looked up; then everything is put in order again
         let strangers = ranked().prefix(limit).filter { !vouched($0) }.map { $0.artist }
         await learn(strangers, limit: lookups, urgent: lookups >= 10)
 
-        var left = ranked()
-        // enough to go on: the ones nobody could say anything about stay out altogether
-        let sure = left.filter { vouched($0) || $0.stations > 1 || family(of: $0.song) != nil }
-        if sure.count >= 12 { left = sure }
+        if queued != nil, sorted().filter({ vouched($0) || family(of: $0.song) != nil }).count < 10 {
+            // not much here belongs, so ask further: the artist's own station, and who the artists beside them sit next to
+            if !wide { all.append(await ownStation()) }
+            var asked = Set<String>()
+            for artist in ring.filter({ asked.insert($0.id).inserted }).prefix(4) {
+                guard let page = await self.page(of: artist.name) else { continue }
+                further.formUnion(page.similar.map { Self.key($0.name) })
+            }
+            picks = gathered()
+        }
+
+        var left = sorted()
         var out: [Song] = []
         var lately: [String] = [Self.key(start.artist)]
         while !left.isEmpty, out.count < limit {
@@ -332,6 +297,23 @@ final class Taste {
             if lately.count > 2 { lately.removeFirst() }
         }
         return out
+    }
+
+    /// one song by each of the three artists there's the most of
+    private static func leads(of starts: [Song]) -> [Song] {
+        var count: [String: Int] = [:]
+        var first: [String: Int] = [:]
+        for (place, song) in starts.enumerated() {
+            let name = key(song.artist)
+            guard !name.isEmpty else { continue }
+            count[name, default: 0] += 1
+            if first[name] == nil { first[name] = place }
+        }
+        let names = count.keys.sorted { a, b in
+            if count[a] != count[b] { return (count[a] ?? 0) > (count[b] ?? 0) }
+            return (first[a] ?? 0) < (first[b] ?? 0)
+        }
+        return names.prefix(3).compactMap { first[$0].map { starts[$0] } }
     }
 
     // MARK: - Home

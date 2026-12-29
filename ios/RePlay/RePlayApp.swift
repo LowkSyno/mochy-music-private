@@ -14,6 +14,7 @@ struct RePlayApp: App {
         FirstOpen.check()
         // covers are cached on disk so scrolling back never downloads them twice
         URLCache.shared = URLCache(memoryCapacity: 64 * 1024 * 1024, diskCapacity: 512 * 1024 * 1024)
+        NetworkNow.start()
         // sets up background audio and the lock screen controls right away
         _ = Player.shared
         // the lock screen card's and Control Center's buttons reach the player through this

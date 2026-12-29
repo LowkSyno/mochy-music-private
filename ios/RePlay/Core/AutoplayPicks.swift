@@ -10,9 +10,31 @@ struct RadioTrail {
     private(set) var near: [Song] = []
     private var asked: Set<String> = []
 
+    /// the list that was playing before autoplay carried on after it; empty when it was one song's radio
+    private(set) var list: [Song] = []
+
     init(start: Song) {
         self.start = start
     }
+
+    /// carries on after a list: a few songs from all over it are asked about, so it stays like the whole list
+    init(start: Song, list: [Song]) {
+        self.start = start
+        self.list = Array(list.shuffled().prefix(60))
+        near = Array(self.list.filter { $0.id != start.id }.prefix(12))
+    }
+
+    /// back after the app was closed, with the songs it had already found
+    init(start: Song, near: [Song]) {
+        self.start = start
+        self.near = Array(near.prefix(12))
+    }
+
+    /// everything that was started, which decides what fits
+    var starts: [Song] { list.isEmpty ? [start] : [start] + list }
+
+    /// why a song came on, in the player's menu
+    var reason: String { list.isEmpty ? "Picked after \(start.title)" : "Picked to go with your list" }
 
     /// the first station arrived
     mutating func opened(with station: [Song]) {

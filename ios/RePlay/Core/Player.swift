@@ -88,7 +88,7 @@ final class Player {
     @ObservationIgnored private var realLength: Double?
     /// gives a song that ran dry right at its end a moment, then moves on
     @ObservationIgnored private var endWatch: Task<Void, Never>?
-    @ObservationIgnored private var streams: [String: (stream: Stream, at: Date)] = [:]
+    @ObservationIgnored private var streams: [String: (stream: Stream, at: Date, tier: YouTube.Tier)] = [:]
     @ObservationIgnored private var triedClients: Set<String> = []
     /// songs in a row that wouldn't play; after a few we stop skipping instead of burning through the queue
     @ObservationIgnored private var failuresInARow = 0
@@ -97,6 +97,8 @@ final class Player {
     @ObservationIgnored private var radioOn = false
     /// what the radio was started from, so it stays close to that song however long it plays
     @ObservationIgnored private var radioTrail: RadioTrail?
+    /// songs autoplay lined up, not ones you picked; the player can say why they came on
+    private(set) var autoPicked: Set<String> = []
     @ObservationIgnored private var coverFor: String?
     @ObservationIgnored private var motionTask: Task<Void, Never>?
     @ObservationIgnored private var albumCoverTask: Task<Void, Never>?
@@ -133,6 +135,7 @@ final class Player {
     func play(_ song: Song, in list: [Song]? = nil) {
         stopRadio()
         forgetOrder()
+        newList()
         Taste.shared.chose([song] + (list ?? []))
         if let list, let start = list.firstIndex(where: { $0.id == song.id }) {
             queue = list
@@ -162,6 +165,7 @@ final class Player {
         guard !list.isEmpty else { return }
         stopRadio()
         forgetOrder()
+        newList()
         Taste.shared.chose(list)
         if shuffle { plainOrder = list }
         queue = shuffle ? SmartShuffle.deal(list) : list
@@ -410,6 +414,79 @@ final class Player {
         save()
     }
 
+    /// another list is another mood: skips and "Not this vibe" start over
+    private func newList() {
+        noteHeard()
+        songListened = 0
+        autoPicked = []
+        VibeMemory.shared.newList()
+    }
+
+    /// the song that was on is over or skipped, so autoplay doesn't bring it (or, skipped, more like it) straight back
+    private func noteHeard() {
+        guard let song = current, !isPodcast else { return }
+        VibeMemory.shared.left(song, after: songListened)
+    }
+
+    /// an artist autoplay put on that got skipped twice: what it still had lined up by them goes
+    private func dropTired(of song: Song) {
+        let artist = Taste.key(song.artist)
+        guard autoPicked.contains(song.id), !artist.isEmpty, VibeMemory.shared.skips(of: artist) >= 2, index + 1 < queue.count else { return }
+        let keep = upNext.filter { !autoPicked.contains($0.id) || pinned.contains($0.id) || Taste.key($0.artist) != artist }
+        queue.replaceSubrange((index + 1)..., with: keep)
+    }
+
+    // MARK: - why this song
+
+    /// why autoplay put the song playing on, in a few words; nil when you chose it yourself
+    var pickedAfter: String? {
+        guard let song = current, !isPodcast, autoPicked.contains(song.id), !pinned.contains(song.id) else { return nil }
+        return radioTrail?.reason
+    }
+
+    /// The song playing isn't the mood: it leaves, what was lined up like it goes too, and closer songs take their place
+    func notThisVibe() {
+        guard let song = current, pickedAfter != nil, let trail = radioTrail else { return }
+        let taste = Taste.shared
+        let started = Set(trail.starts.compactMap { taste.family(of: $0) })
+        let family = taste.family(of: song)
+        let artist = Taste.key(song.artist)
+        VibeMemory.shared.reject(song, family: family, started: started)
+        taste.skipped(song)
+        clearFadeBoundary()
+        crossfade.cancel()
+        let rest = upNext.filter { next in
+            guard autoPicked.contains(next.id), !pinned.contains(next.id) else { return true }
+            let theirs = taste.family(of: next)
+            if let family, !started.contains(family), theirs == family { return false }
+            // one nobody can place goes when the odd one out couldn't be placed either
+            if family == nil, theirs == nil, !started.isEmpty { return false }
+            return Taste.key(next.artist) != artist
+        }
+        queue.replaceSubrange((index + 1)..., with: rest)
+        Toaster.shared.show("Got it, finding something closer", detail: nil, icon: "waveform.slash")
+        Haptics.tap()
+        Task { [weak self] in
+            guard let self else { return }
+            if self.index + 1 >= self.queue.count {
+                // everything lined up was more of the same: wait for the new ones before moving on
+                self.radioTask?.cancel()
+                self.radioTask = nil
+                self.fetchRadio()
+                await self.radioTask?.value
+            }
+            guard self.current?.id == song.id, self.index + 1 < self.queue.count else { return }
+            let old = self.index
+            self.load(old + 1)
+            // it doesn't stay behind in the history either
+            if self.queue[safe: old]?.id == song.id {
+                self.queue.remove(at: old)
+                self.index -= 1
+                self.save()
+            }
+        }
+    }
+
     private func forgetOrder() {
         shuffleTask?.cancel()
         plainOrder = []
@@ -456,12 +533,14 @@ final class Player {
         }
     }
 
-    /// the shuffled list is about to run out: songs like this one carry on after it, as autoplay
-    private func keepShuffling(after song: Song) {
-        guard shuffled, SmartShuffle.on, !radioOn, repeatMode == .off, !isPodcast, !DJ.shared.isOn,
-              !MyFiles.isFile(song.id), queue.count > 2, queue.count - index <= 2 else { return }
+    /// the shuffled list is about to run out: songs that go with it carry on after it, as autoplay
+    /// (and a playlist or album played in order, with Settings → Playback → Keep playing on)
+    private func keepGoing(after song: Song) {
+        guard shuffled ? SmartShuffle.on : PlaybackPrefs.keepPlaying, !radioOn, repeatMode == .off, !isPodcast, !DJ.shared.isOn,
+              !ListenTogether.shared.isGuest, !MyFiles.isFile(song.id), queue.count > 1, queue.count - index <= 2 else { return }
         radioOn = true
-        radioTrail = RadioTrail(start: song)
+        // what comes next goes with the whole list, not just its last song
+        radioTrail = RadioTrail(start: song, list: queue.filter { !MyFiles.isFile($0.id) })
     }
 
     func cycleRepeat() {
@@ -512,7 +591,10 @@ final class Player {
             }
         }
         let wentBack = i < index
+        let before = current
+        noteHeard()
         index = i
+        if let before { dropTired(of: before) }
         song = withAlbumCover(song)
         position = 0
         duration = Double(song.duration)
@@ -541,7 +623,7 @@ final class Player {
         loadTask = Task { [weak self] in
             await self?.start(song)
         }
-        keepShuffling(after: song)
+        keepGoing(after: song)
         if radioOn, queue.count - i <= 4 {
             fetchRadio()
         }
@@ -571,42 +653,29 @@ final class Player {
         }
         do {
             let stream: Stream
-            if let cached = streams[song.id], Date().timeIntervalSince(cached.at) < 3 * 3600, !triedClients.contains(cached.stream.client) {
+            if let cached = streams[song.id], cached.tier == YouTube.tier, Date().timeIntervalSince(cached.at) < 3 * 3600, !triedClients.contains(cached.stream.client) {
                 stream = cached.stream
             } else {
-                stream = try await YouTube.shared.stream(for: song.id, skipping: triedClients)
-                streams[song.id] = (stream, Date())
+                stream = try await StandIns.stream(for: song, skipping: triedClients)
+                streams[song.id] = (stream, Date(), YouTube.tier)
             }
             guard !Task.isCancelled, current?.id == song.id else { return }
             triedClients.insert(stream.client)
-            AppLog.note("play \(song.id) via \(stream.client)\(stream.isHLS ? " (hls)" : "")")
+            AppLog.note("play \(song.id) via \(stream.client)\(stream.isHLS ? " (hls)" : "")\(stream.standIn.map { " as \($0)" } ?? "")")
             attach(stream, for: song)
+            if stream.newStandIn {
+                // said once, not every time it plays
+                streams[song.id]?.stream.newStandIn = false
+                if stream.standIn != nil {
+                    Toaster.shared.show("Played another upload", detail: "This one is blocked where you live", icon: "globe")
+                } else {
+                    Toaster.shared.show("Playing through your proxy", detail: "This song is blocked where you live", icon: "globe")
+                }
+            }
             prefetchNext()
         } catch {
             guard !Task.isCancelled, current?.id == song.id else { return }
-            let reason = error.localizedDescription
-            // blocked where you are: play another upload of the same song instead (the artist's channel, a Topic
-            // upload or the music video), before giving up on it
-            if YouTube.isRegionBlock(reason), !triedClients.contains("other-upload") {
-                triedClients.insert("other-upload")
-                AppLog.note("\(song.id) is blocked in this country, looking for another upload")
-                if let other = await YouTube.shared.otherUpload(of: song),
-                   let stream = try? await YouTube.shared.stream(for: other.id) {
-                    guard !Task.isCancelled, current?.id == song.id else { return }
-                    streams[song.id] = (stream, Date())
-                    triedClients.insert(stream.client)
-                    attach(stream, for: song)
-                    Toaster.shared.show("Played another upload", detail: "The first one is blocked where you live", icon: "globe")
-                    prefetchNext()
-                    return
-                }
-                guard !Task.isCancelled, current?.id == song.id else { return }
-                failed(song, because: AppProxy.enabled
-                    ? "Blocked where you live, and no other upload plays"
-                    : "Blocked where you live. Settings → Playback → Proxy can help")
-                return
-            }
-            failed(song, because: reason)
+            failed(song, because: error.localizedDescription)
         }
     }
 
@@ -709,8 +778,8 @@ final class Player {
                   Downloads.shared.localAudio(for: next.id) == nil else { continue }
             Task { [weak self] in
                 if offset > 1 { try? await Task.sleep(nanoseconds: 3_000_000_000) }
-                guard let stream = try? await YouTube.shared.stream(for: next.id) else { return }
-                self?.streams[next.id] = (stream, Date())
+                guard let stream = try? await StandIns.stream(for: next) else { return }
+                self?.streams[next.id] = (stream, Date(), YouTube.tier)
             }
         }
     }
@@ -728,12 +797,18 @@ final class Player {
                 let station = await YouTubeRadio.songs(start.id)
                 guard let self, !Task.isCancelled else { return }
                 let known = Set(self.queue.map(\.id))
-                let added = station.filter { !known.contains($0.id) && !Taste.shared.clashes($0, with: start) }
+                let keys = self.queuedKeys
+                let added = station.filter { song in
+                    let key = TasteRules.songKey(title: song.title, artist: song.artist)
+                    return !known.contains(song.id) && !keys.contains(key) && !Taste.shared.clashes(song, with: start)
+                        && !VibeMemory.shared.turnedAway(key: key, artist: Taste.key(song.artist), family: Taste.shared.family(of: song))
+                        && !TasteRules.oddCopy(song.title, after: [start.title])
+                }
                 self.queue.append(contentsOf: added)
-                Taste.shared.cameOnByThemselves(added)
+                self.cameOn(added)
                 self.save()
                 // ...and a moment later it's put in order by what really goes with the song
-                let picked = await Taste.shared.line([station], after: start, wide: true)
+                let picked = await Taste.shared.line([station], after: start, wide: true, queued: keys)
                 guard !Task.isCancelled else { return }
                 self.settle(added, as: picked)
                 self.radioTrail?.opened(with: picked.isEmpty ? added : picked)
@@ -745,17 +820,27 @@ final class Player {
                 let stations = await [first, second, third]
                 guard let self, !Task.isCancelled else { return }
                 let had = Set(self.queue.map(\.id))
-                let picked = await Taste.shared.line(stations.map { $0.filter { !had.contains($0.id) } }, after: start)
+                let picked = await Taste.shared.line(stations.map { $0.filter { !had.contains($0.id) } }, after: start,
+                                                     starts: trail.starts, queued: self.queuedKeys)
                 // something else was started meanwhile: these songs belong to the radio before it
                 guard !Task.isCancelled else { return }
                 let known = Set(self.queue.map(\.id))
                 let added = picked.filter { !known.contains($0.id) }
                 self.queue.append(contentsOf: added)
-                Taste.shared.cameOnByThemselves(added)
+                self.cameOn(added)
+                self.prefetchNext()
             }
             self?.radioTask = nil
             self?.save()
         }
+    }
+
+    /// every song in the queue under one name, however many uploads of it there are
+    private var queuedKeys: Set<String> { Set(queue.map { TasteRules.songKey(title: $0.title, artist: $0.artist) }) }
+
+    private func cameOn(_ songs: [Song]) {
+        autoPicked.formUnion(songs.map(\.id))
+        Taste.shared.cameOnByThemselves(songs)
     }
 
     /// swaps the songs autoplay just added for the better picks; what you queued yourself stays, and so does the next song
@@ -771,7 +856,7 @@ final class Player {
         let fresh = picked.filter { !taken.contains($0.id) }
         guard !fresh.isEmpty else { return }
         queue.replaceSubrange(from..., with: first + fresh + last)
-        Taste.shared.cameOnByThemselves(fresh)
+        cameOn(fresh)
         prefetchNext()
     }
 
@@ -1455,6 +1540,9 @@ final class Player {
         var repeatMode: RepeatMode
         /// left out by older builds
         var shuffled: Bool?
+        /// what autoplay was going by, and which songs came from it
+        var radioFrom: Song?
+        var autoPicked: [String]?
     }
 
     private func save() {
@@ -1463,7 +1551,8 @@ final class Player {
             UserDefaults.standard.removeObject(forKey: "rp.queue")
             return
         }
-        let saved = Saved(queue: Array(queue.prefix(200)), index: min(index, 199), repeatMode: repeatMode, shuffled: shuffled)
+        let saved = Saved(queue: Array(queue.prefix(200)), index: min(index, 199), repeatMode: repeatMode, shuffled: shuffled,
+                          radioFrom: radioOn ? radioTrail?.start : nil, autoPicked: radioOn ? Array(autoPicked) : nil)
         if let data = try? JSONEncoder().encode(saved) {
             UserDefaults.standard.set(data, forKey: "rp.queue")
         }
@@ -1479,6 +1568,12 @@ final class Player {
         repeatMode = saved.repeatMode
         if PlaybackPrefs.keepShuffle { shuffled = saved.shuffled ?? false }
         duration = Double(saved.queue[saved.index].duration)
+        // autoplay carries on where it was when the app was last closed
+        if let from = saved.radioFrom {
+            autoPicked = Set(saved.autoPicked ?? [])
+            radioOn = true
+            radioTrail = RadioTrail(start: from, near: saved.queue.filter { autoPicked.contains($0.id) })
+        }
         if let song = current { loadCover(for: song) }
     }
 }
@@ -1490,6 +1585,7 @@ enum PlaybackPrefs {
     static let pauseWhenMutedKey = "rp.pauseWhenMuted"
     static let rememberQueueKey = "rp.saveState"
     static let keepShuffleKey = "rp.keepShuffle"
+    static let keepPlayingKey = "rp.keepPlaying"
 
     private static func flag(_ key: String, _ fallback: Bool) -> Bool {
         UserDefaults.standard.object(forKey: key) as? Bool ?? fallback
@@ -1500,4 +1596,5 @@ enum PlaybackPrefs {
     static var pauseWhenMuted: Bool { flag(pauseWhenMutedKey, false) }
     static var rememberQueue: Bool { flag(rememberQueueKey, true) }
     static var keepShuffle: Bool { flag(keepShuffleKey, false) }
+    static var keepPlaying: Bool { flag(keepPlayingKey, true) }
 }

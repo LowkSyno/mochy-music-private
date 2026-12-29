@@ -1699,7 +1699,8 @@ private struct QueuePage: View {
         let all = items
         let history = Array(all.prefix(player.index))
         let next = Array(all.dropFirst(player.index + 1))
-        let radio = player.isRadio
+        // autoplay may only carry on after the list's own last songs
+        let radio = next.first.map { player.autoPicked.contains($0.song.id) } ?? false
         ScrollViewReader { proxy in
             List {
                 if !history.isEmpty {
@@ -1731,7 +1732,7 @@ private struct QueuePage: View {
                         .listRowBackground(Color.clear)
                         .listRowSeparator(.hidden)
                 } else {
-                    heading(radio ? "Autoplay" : "Next in queue", subtitle: radio ? "Similar songs" : nil) {
+                    heading(radio ? "Autoplay" : "Next in queue", subtitle: radio ? "Similar songs" : player.isRadio ? "Then similar songs" : nil) {
                         HStack(spacing: 8) {
                             Menu {
                                 AddToPlaylistMenu(songs: player.queue, title: "Save queue to a playlist")

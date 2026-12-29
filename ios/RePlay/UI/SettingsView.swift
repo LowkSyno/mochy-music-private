@@ -810,6 +810,8 @@ struct SettingsGroupPage: View {
     @AppStorage(PlaybackPrefs.keepShuffleKey) private var keepShuffle = false
     @AppStorage(SmartShuffle.key) private var smartShuffle = true
     @AppStorage(YouTube.bestQualityKey) private var bestQuality = true
+    @AppStorage(YouTube.mobileQualityKey) private var mobileQuality = ""
+    @AppStorage(PlaybackPrefs.keepPlayingKey) private var keepPlaying = true
     @AppStorage(YouTube.regionKey) private var musicRegion = ""
     @AppStorage(YouTube.languageKey) private var musicLanguage = ""
     @AppStorage(Crossfade.secondsKey) private var crossfadeSeconds = 0.0
@@ -965,6 +967,9 @@ struct SettingsGroupPage: View {
         }
         SettingsGroupCard(label: "Sound", note: "Best quality picks the highest bitrate YouTube has. Signed in to YouTube Music with Premium, that's 256k instead of 128k. The badge next to the song's name shows what you really get. 8D audio takes the song slowly round your head. Best on headphones.") {
             SettingsToggleRow(icon: "waveform", title: "Best quality", detail: "Highest bitrate YouTube offers", isOn: $bestQuality)
+            SettingsMenuRow(icon: "antenna.radiowaves.left.and.right", title: "On mobile data", selection: $mobileQuality,
+                            options: [SettingsOption(label: "Same", value: ""), SettingsOption(label: "Standard, 128k", value: "usual"),
+                                      SettingsOption(label: "Light, 48k", value: "light")])
             SettingsLinkRow(icon: "wave.3.right", title: "Crossfade",
                             detail: crossfadeSeconds == 0 ? "Off" : "\(Int(crossfadeSeconds)) sec · \(Crossfade.style.label)") { CrossfadeSettingsView() }
             SettingsToggleRow(icon: "arrow.triangle.2.circlepath", title: "8D audio", isOn: Binding(
@@ -979,6 +984,7 @@ struct SettingsGroupPage: View {
         SettingsGroupCard(label: "Queue") {
             SettingsToggleRow(icon: "clock.arrow.circlepath", title: "Remember what was playing", detail: "Picks up your queue after a restart", isOn: $rememberQueue)
             SettingsToggleRow(icon: "sparkles", title: "Smart shuffle", detail: "Picks songs that go with what's playing, and keeps going when the list ends", isOn: $smartShuffle)
+            SettingsToggleRow(icon: "infinity", title: "Keep playing", detail: "Similar songs carry on when a playlist or album ends", isOn: $keepPlaying)
             SettingsToggleRow(icon: "shuffle", title: "Keep shuffle on", detail: "Tapping a song doesn't turn shuffle off", isOn: $keepShuffle)
         }
         SettingsGroupCard(label: "Gestures & covers") {

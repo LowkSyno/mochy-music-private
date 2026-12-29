@@ -727,12 +727,28 @@ actor YouTube {
     /// Settings → Playback → Best quality: the highest bitrate YouTube offers, and your YouTube Music sign-in first when
     /// you have one (Premium accounts get 256k instead of 128k)
     static let bestQualityKey = "rp.bestQuality"
-    static var bestQuality: Bool { UserDefaults.standard.object(forKey: bestQualityKey) as? Bool ?? true }
+    static var bestQuality: Bool { tier == .best }
 
-    func stream(for videoId: String, skipping: Set<String> = []) async throws -> Stream {
+    /// Settings → Playback → On mobile data: the same as on Wi-Fi, or a lighter one so songs use less data
+    static let mobileQualityKey = "rp.mobileQuality"
+
+    enum Tier: String {
+        /// the highest bitrate there is, the usual 128k, and the small 48k one
+        case best, usual, light
+    }
+
+    /// what songs are asked for in right now, on the network the phone is on
+    static var tier: Tier {
+        let defaults = UserDefaults.standard
+        if NetworkNow.onMobileData, let picked = Tier(rawValue: defaults.string(forKey: mobileQualityKey) ?? "") { return picked }
+        return defaults.object(forKey: bestQualityKey) as? Bool ?? true ? .best : .usual
+    }
+
+    /// `borrowProxy`: false leaves the proxy out of it, for when another upload is tried first (StandIns)
+    func stream(for videoId: String, skipping: Set<String> = [], borrowProxy: Bool = true) async throws -> Stream {
         do {
             return try await streamDirect(for: videoId, skipping: skipping)
-        } catch YouTubeError.noStream(let reason) where YouTube.isRegionBlock(reason) && AppProxy.standby != nil {
+        } catch YouTubeError.noStream(let reason) where borrowProxy && YouTube.isRegionBlock(reason) && AppProxy.standby != nil {
             // blocked where you are: this one song goes through your proxy (Proxy → Only for blocked songs)
             await AppLog.note("blocked in this country, asking through the proxy")
             var proxied = try await streamOnce(for: videoId, skipping: [], viaProxy: true)
@@ -746,19 +762,6 @@ actor YouTube {
         let text = reason.lowercased()
         return text.contains("country") || text.contains("your region") || text.contains("not available in your")
             || text.contains("isn't available in") || text.contains("is not available in")
-    }
-
-    /// Another upload of the same song (the artist's own channel, a Topic upload or the music video), for when the one
-    /// you picked is blocked where you are. Strict on title and artist: a different song would be worse than none.
-    func otherUpload(of song: Song) async -> Song? {
-        let query = "\(song.title) \(song.artist)"
-        var pool = (try? await search(query)) ?? []
-        pool += (try? await searchVideos(query)) ?? []
-        return pool.first { candidate in
-            candidate.id != song.id
-                && CanvasSources.sameSong(candidate.title, wanted: song.title)
-                && (song.artist.isEmpty || CanvasSources.sameArtist(candidate.artist, wanted: song.artist))
-        }
     }
 
     private func streamDirect(for videoId: String, skipping: Set<String>) async throws -> Stream {
@@ -856,7 +859,10 @@ actor YouTube {
                 // AAC in mp4 is what iPhones play natively; 140 is the usual 128k one
                 let audio = formats.filter { ($0["mimeType"].string ?? "").hasPrefix("audio/mp4") && $0["url"].string != nil }
                 let highest = audio.max { ($0["bitrate"].int ?? 0) < ($1["bitrate"].int ?? 0) }
-                let best = YouTube.bestQuality ? highest : (audio.first { $0["itag"].int == 140 } ?? highest)
+                let tier = YouTube.tier
+                let usual = audio.first { $0["itag"].int == 140 } ?? highest
+                let lightest = audio.min { ($0["bitrate"].int ?? 0) < ($1["bitrate"].int ?? 0) }
+                let best = tier == .best ? highest : tier == .usual ? usual : lightest
                 let hls = json["streamingData"]["hlsManifestUrl"].string.flatMap { URL(string: $0) }
                 let length = YouTube.realLength(of: best, in: json)
                 // the iPhone client's direct links can be refused without extra tokens; its HLS ones play fine
@@ -915,10 +921,13 @@ actor YouTube {
         var userAgent: String
         var client: String
         var size: Int64?
+        /// asked for through the proxy, so the file has to come through it too
+        var proxied = false
     }
 
-    func downloadLink(for videoId: String, skipping: Set<String> = []) async throws -> DownloadLink {
+    func downloadLink(for videoId: String, skipping: Set<String> = [], viaProxy: Bool = false) async throws -> DownloadLink {
         var reason = "This song can't be downloaded right now"
+        var sawRegionBlock = false
         // the visionOS clients hand out plain links that work without extra tokens; VR links stop after a few seconds now
         for client in [Client.visionOS, .visionOSNew, .iosMusic, .vr] where !skipping.contains(client.tag) {
             if client.musicOrigin { await ensureVisitorId() }
@@ -927,10 +936,11 @@ actor YouTube {
                     "videoId": videoId,
                     "contentCheckOk": true,
                     "racyCheckOk": true,
-                ])
+                ], viaProxy: viaProxy)
                 let status = json["playabilityStatus"]["status"].string ?? ""
                 guard status == "OK" else {
                     reason = json["playabilityStatus"]["reason"].string ?? reason
+                    if YouTube.isRegionBlock(reason) { sawRegionBlock = true }
                     continue
                 }
                 let audio = json["streamingData"]["adaptiveFormats"].array
@@ -939,12 +949,13 @@ actor YouTube {
                     ?? audio.max { ($0["bitrate"].int ?? 0) < ($1["bitrate"].int ?? 0) }
                 if let link = best?["url"].string, let url = URL(string: YouTube.withPlaybackNonce(link)) {
                     let size = best?["contentLength"].string.flatMap { Int64($0) }
-                    return DownloadLink(url: url, userAgent: client.userAgent, client: client.tag, size: size)
+                    return DownloadLink(url: url, userAgent: client.userAgent, client: client.tag, size: size, proxied: viaProxy)
                 }
             } catch {
                 reason = error.localizedDescription
             }
         }
+        if sawRegionBlock && !YouTube.isRegionBlock(reason) { reason = "This song isn't available in your country" }
         throw YouTubeError.noStream(reason)
     }
 
@@ -1049,7 +1060,8 @@ actor YouTube {
             return URL(string: String(rest[..<end]), relativeTo: master)?.absoluteURL
         }
         // 234 is the 128k AAC track, 233 the 48k one
-        let preferred = lines.first { $0.contains("GROUP-ID=\"234\"") && $0.contains("DEFAULT=YES") }
+        let light = tier == .light ? lines.first { $0.contains("GROUP-ID=\"233\"") } : nil
+        let preferred = light ?? lines.first { $0.contains("GROUP-ID=\"234\"") && $0.contains("DEFAULT=YES") }
             ?? lines.first { $0.contains("GROUP-ID=\"234\"") }
             ?? lines.last
         return preferred.flatMap { uri($0) }

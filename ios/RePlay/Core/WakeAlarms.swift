@@ -292,7 +292,7 @@ enum AlarmClips {
         var skipping: Set<String> = []
         for _ in 0..<3 {
             do {
-                let link = try await YouTube.shared.downloadLink(for: song.id, skipping: skipping)
+                let link = try await StandIns.downloadLink(for: song, skipping: skipping)
                 do {
                     try await Downloads.fetch(link, to: temporary) { _ in }
                     try await cut(temporary, into: file(name), fromHook: fromHook)

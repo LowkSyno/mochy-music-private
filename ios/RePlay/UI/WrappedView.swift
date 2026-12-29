@@ -910,7 +910,7 @@ final class WrappedSoundtrack {
         playingId = song.id
         task?.cancel()
         task = Task { [weak self] in
-            guard let stream = try? await YouTube.shared.stream(for: song.id), !Task.isCancelled, let self else { return }
+            guard let stream = try? await StandIns.stream(for: song), !Task.isCancelled, let self else { return }
             // fade the old song out
             if let old = self.player {
                 for step in stride(from: old.volume, through: 0, by: -0.1) {

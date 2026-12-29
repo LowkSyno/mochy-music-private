@@ -16,6 +16,7 @@ struct PlayerMenuSheet: View {
 
     @State private var glow: (Color, Color)?
     @State private var askOutput = 0
+    @Environment(\.dismiss) private var dismiss
     private var player: Player { Player.shared }
     private var library: Library { Library.shared }
 
@@ -26,6 +27,23 @@ struct PlayerMenuSheet: View {
             VStack(spacing: 14) {
                 hero
                 tiles
+                if let why = player.pickedAfter {
+                    group {
+                        Button {
+                            player.notThisVibe()
+                            dismiss()
+                        } label: {
+                            Label {
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text("Not this vibe")
+                                    Text(why).font(.inter(12, .medium)).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
+                                }
+                            } icon: {
+                                Image(systemName: "waveform.slash")
+                            }
+                        }
+                    }
+                }
                 group {
                     AddToPlaylistMenu(songs: [song])
                     DownloadMenuItem(song: song)

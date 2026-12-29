@@ -185,7 +185,7 @@ final class Downloads {
         var lastClient: String?
         for _ in 0..<3 {
             do {
-                let link = try await YouTube.shared.downloadLink(for: song.id, skipping: skipping)
+                let link = try await StandIns.downloadLink(for: song, skipping: skipping)
                 lastClient = link.client
                 let id = song.id
                 try await Self.fetch(link, to: OfflineFiles.audio(id)) { done in
@@ -235,7 +235,12 @@ final class Downloads {
         let handle = try FileHandle(forWritingTo: temp)
         defer { try? handle.close() }
         // the same way the link was asked for: through Settings → Proxy when it's on
-        let session = AppProxy.isOn ? URLSession(configuration: AppProxy.configuration(base: .ephemeral)) : URLSession.shared
+        let session: URLSession
+        if link.proxied, let borrowed = AppProxy.saved() {
+            session = URLSession(configuration: AppProxy.configuration(borrowed, base: .ephemeral))
+        } else {
+            session = AppProxy.isOn ? URLSession(configuration: AppProxy.configuration(base: .ephemeral)) : URLSession.shared
+        }
         defer { if session !== URLSession.shared { session.finishTasksAndInvalidate() } }
 
         let piece: Int64 = 2 * 1024 * 1024

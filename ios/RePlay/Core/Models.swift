@@ -138,6 +138,10 @@ struct Stream: Sendable {
     var quality: String? = nil
     /// asked for through the proxy (Proxy → Only for blocked songs), so the sound has to come through it too
     var proxied = false
+    /// the upload really playing, when the song's own one is refused (StandIns)
+    var standIn: String? = nil
+    /// it was only just found, so the player says so once
+    var newStandIn = false
 }
 
 extension Array {
