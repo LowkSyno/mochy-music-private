@@ -30,11 +30,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.Cast
-import androidx.compose.material.icons.rounded.Headphones
-import androidx.compose.material.icons.rounded.Tv
-import androidx.compose.material.icons.rounded.Usb
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -79,6 +75,8 @@ import androidx.compose.ui.unit.sp
 import com.mochyy.mochymusic.LocalPlayerConnection
 import com.mochyy.mochymusic.R
 import com.mochyy.mochymusic.playback.audio.AudioOutputs
+import com.mochyy.mochymusic.ui.player.output.rememberBluetoothFacts
+import com.mochyy.mochymusic.ui.player.output.rememberOutputLook
 import com.mochyy.mochymusic.ui.player.PlayerPageTransition
 import com.mochyy.mochymusic.ui.player.rememberMusicVolume
 import com.mochyy.mochymusic.ui.player.studio.PlayerMenuAction
@@ -320,7 +318,10 @@ private fun OutputPill(onClick: () -> Unit, modifier: Modifier = Modifier) {
     val painter: Painter = when {
         isCasting -> rememberVectorPainter(Icons.Rounded.Cast)
         active == null || active.kind == AudioOutputs.Kind.PHONE -> painterResource(R.drawable.flagship_output_phone)
-        else -> rememberVectorPainter(active.kind.icon())
+        else -> {
+            val facts = rememberBluetoothFacts(active.name.takeIf { active.kind == AudioOutputs.Kind.BLUETOOTH })
+            painterResource(rememberOutputLook(active, facts).icon)
+        }
     }
     val description = stringResource(R.string.flagship_output_change)
     val source = remember { MutableInteractionSource() }
@@ -345,7 +346,7 @@ private fun OutputPill(onClick: () -> Unit, modifier: Modifier = Modifier) {
                 .background(PillFill)
                 .padding(horizontal = 11.dp),
         ) {
-            Icon(painter = painter, contentDescription = null, tint = Color.White, modifier = Modifier.size(11.5.dp))
+            Icon(painter = painter, contentDescription = null, tint = Color.White, modifier = Modifier.size(13.dp))
             Spacer(Modifier.width(5.dp))
             Text(text = label, style = PillText, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
@@ -375,9 +376,3 @@ private fun AudioOutputs.Kind.labelRes(): Int = when (this) {
     AudioOutputs.Kind.HDMI -> R.string.flagship_output_hdmi
 }
 
-private fun AudioOutputs.Kind.icon() = when (this) {
-    AudioOutputs.Kind.PHONE, AudioOutputs.Kind.WIRED -> Icons.Rounded.Headphones
-    AudioOutputs.Kind.USB -> Icons.Rounded.Usb
-    AudioOutputs.Kind.BLUETOOTH -> Icons.Rounded.Bluetooth
-    AudioOutputs.Kind.HDMI -> Icons.Rounded.Tv
-}

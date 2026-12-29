@@ -443,6 +443,8 @@ class StyleActions(
     val onFullVideo: (() -> Unit)? = null,
     // opens the equalizer directly
     val onEqualizer: (() -> Unit)? = null,
+    // what to do with the song's cover: save it, make it the wallpaper
+    val onCover: (() -> Unit)? = null,
 )
 
 // whether the style on now is turned sideways and the switch for it, read as lambdas since the actions are built once

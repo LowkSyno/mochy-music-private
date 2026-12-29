@@ -21,6 +21,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -95,6 +96,10 @@ fun PlayerProgressSlider(
     horizontalPadding: androidx.compose.ui.unit.Dp = PlayerHorizontalPadding,
     /** the times over the bar instead of under it */
     timesOnTop: Boolean = false,
+    /** the played part's colour, for a style that takes it from the cover */
+    tint: Color? = null,
+    /** drawn between the two times */
+    middle: (@Composable () -> Unit)? = null,
 ) {
     val playerConnection = LocalPlayerConnection.current ?: return
     val haptics = com.mochyy.mochymusic.ui.component.LocalMochyHaptics.current
@@ -179,7 +184,7 @@ fun PlayerProgressSlider(
         val artworkColor = com.mochyy.mochymusic.LocalArtworkColor.current
         remember(artworkColor) { com.mochyy.mochymusic.ui.theme.ArtworkPalette.from(artworkColor).accent }
     } else {
-        Color.White
+        tint ?: Color.White
     }
 
     val failureProgress = rememberStreamFailureProgress()
@@ -288,7 +293,7 @@ fun PlayerProgressSlider(
             )
         }
     }
-    val times = @Composable {
+    val timesRow = @Composable {
         Row(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
@@ -326,6 +331,12 @@ fun PlayerProgressSlider(
                     .then(endTimeModifier)
                     .timeLift(expand, pivotX = 1f) { maxOf(stretch.floatValue, 0f) },
             )
+        }
+    }
+    val times = @Composable {
+        if (middle == null) timesRow() else Box(contentAlignment = Alignment.Center) {
+            timesRow()
+            middle()
         }
     }
     if (timesOnTop) {

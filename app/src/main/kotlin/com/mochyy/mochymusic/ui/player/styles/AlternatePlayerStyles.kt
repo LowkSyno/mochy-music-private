@@ -88,6 +88,7 @@ fun AlternatePlayerStyle(
         PlayerStyle.BEDSIDE_TILES -> com.mochyy.mochymusic.ui.player.bedside.BedsideTilesStyle(actions, modifier, preview)
         PlayerStyle.IMMERSIVE -> ImmersivePlayerStyle(actions, modifier, preview)
         PlayerStyle.PLAIN -> SimplePlayerStyle(actions, modifier, preview)
+        PlayerStyle.MELT -> MeltPlayerStyle(actions, modifier, preview)
         PlayerStyle.MODULE -> ModulePlayerStyle(actions, modifier, preview)
         PlayerStyle.FLAGSHIP, PlayerStyle.TURNTABLE -> Unit
     }

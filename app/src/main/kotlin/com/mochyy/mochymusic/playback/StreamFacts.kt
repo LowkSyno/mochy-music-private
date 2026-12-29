@@ -20,6 +20,11 @@ data class StreamFacts(
     /** from a source module, so the song's YouTube format record doesn't describe it */
     val fromModule: Boolean = false,
 ) {
+    /** nothing was thrown away to make this file: true only for formats that can't lose anything, never guessed from a bitrate */
+    val lossless: Boolean get() = codec in LosslessCodecs
+
+    val atmos: Boolean get() = codec == "DOLBY ATMOS"
+
     // the format and bitrate for discord's quality text, the bitrate comes from youtube's record of the stream and without one like lossless files and modules the sample rate stands in
     fun describe(youtubeFormat: FormatEntity?): String? {
         val kbps = youtubeFormat?.bitrate?.takeIf { it > 0 }?.let { "${(it + 500) / 1000} kbps" }
@@ -28,6 +33,8 @@ data class StreamFacts(
     }
 
     companion object {
+        private val LosslessCodecs = setOf("FLAC", "ALAC", "PCM")
+
         /** the badge's names for a decoder format */
         fun codecOf(mimeType: String?, codecs: String? = null): String? {
             val mime = mimeType?.lowercase().orEmpty()

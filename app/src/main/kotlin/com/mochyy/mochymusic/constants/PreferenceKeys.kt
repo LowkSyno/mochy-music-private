@@ -799,6 +799,8 @@ enum class PlayerStyle(val displayName: String, val selectorName: String) {
     IMMERSIVE("Immersive", "Immersive"),
     // a square cover on a plain colour with the usual buttons; not named SIMPLE, fromStored still sends that old name to the timeline
     PLAIN("Simple", "Simple"),
+    // the cover edge to edge, melting into its own blurred colours, with big plain buttons
+    MELT("Melt", "Melt"),
     // a look module's own player, drawn from its layout; kept last so the others keep their places, and only offered while such a module is on
     MODULE("Module", "Module");
 
@@ -835,6 +837,7 @@ enum class PlayerStyle(val displayName: String, val selectorName: String) {
         // the selector's columns, each look with its variants stacked under it, a swipe down away
         val selectorColumns: List<List<PlayerStyle>> = listOf(
             listOf(FLAGSHIP),
+            listOf(MELT),
             listOf(TURNTABLE),
             listOf(VIDEO),
             listOf(IMMERSIVE),
@@ -1613,3 +1616,11 @@ val FontCustomizerConfigKey = stringPreferencesKey("fontCustomizerConfig")
 
 // true = redesigned grid settings layout (default), false = classic list layout
 val SettingsGridViewKey = booleanPreferencesKey("settingsGridView")
+
+// the icon picked by hand for each thing you listen on, a line each: STEMS=Name
+val OutputLooksKey = stringPreferencesKey("outputLooks")
+
+// the Melt player's own switches
+val MeltLyricLineKey = booleanPreferencesKey("meltLyricLine")
+val MeltVolumeKey = booleanPreferencesKey("meltVolume")
+val MeltFriendKey = booleanPreferencesKey("meltFriend")

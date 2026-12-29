@@ -13,4 +13,39 @@
     <string name="proxy_what_blocked_note">Used just for a song that\'s blocked in your country. Everything else stays fast and direct.</string>
     <string name="proxy_hero_waiting">Ready for blocked songs</string>
     <string name="proxy_hero_waiting_note">Playing directly until a song is blocked where you are</string>
+
+    <!-- what you're listening on -->
+    <string name="out_phone">Phone</string>
+    <string name="out_stems">AirPods</string>
+    <string name="out_stems_pro">AirPods Pro</string>
+    <string name="out_big_cups">AirPods Max</string>
+    <string name="out_buds">Earbuds</string>
+    <string name="out_headphones">Headphones</string>
+    <string name="out_wired">Wired</string>
+    <string name="out_speaker">Speaker</string>
+    <string name="out_car">Car</string>
+    <string name="out_tv">TV</string>
+    <string name="out_dac">USB DAC</string>
+    <string name="out_pick_title">Icon for %1$s</string>
+    <string name="out_pick_note">Remembered for this device</string>
+    <string name="out_pick_auto">Automatic</string>
+    <string name="out_pick">Device icon</string>
+    <string name="out_button">Playing on %1$s</string>
+    <string name="out_battery">%1$s · %2$d%%</string>
+
+    <!-- the Melt player -->
+    <string name="melt_lyric_line">Lyric line</string>
+    <string name="melt_volume">Volume bar</string>
+    <string name="melt_friend">Friends on this song</string>
+    <string name="melt_friend_listening">%1$s is on this song too</string>
+    <string name="melt_lossless">Lossless</string>
+    <string name="melt_like">Like</string>
+    <string name="melt_more">More</string>
+    <string name="melt_sleep">Sleep timer</string>
+    <string name="melt_cover_save">Save cover</string>
+    <string name="melt_cover_save_note">Goes to your gallery</string>
+    <string name="melt_cover_wallpaper">Use as wallpaper</string>
+    <string name="melt_cover_wallpaper_note">Made to fit your screen</string>
+    <string name="melt_cover_saved">Saved to your gallery</string>
+    <string name="melt_cover_failed">Couldn\'t get this cover, try again in a moment</string>
 </resources>

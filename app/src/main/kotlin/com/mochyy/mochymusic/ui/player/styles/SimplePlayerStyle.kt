@@ -81,6 +81,9 @@ import com.mochyy.mochymusic.ui.player.SongCarousel
 import com.mochyy.mochymusic.ui.player.flagship.AnimatedPlayGlyph
 import com.mochyy.mochymusic.ui.player.flagship.AnimatedSkipGlyph
 import com.mochyy.mochymusic.ui.player.flagship.SkipCycleState
+import com.mochyy.mochymusic.ui.player.output.OutputIcon
+import com.mochyy.mochymusic.ui.player.output.OutputNow
+import com.mochyy.mochymusic.ui.player.output.rememberOutputNow
 import com.mochyy.mochymusic.ui.theme.CircleShape
 import com.mochyy.mochymusic.ui.theme.RoundedCornerShape
 import com.mochyy.mochymusic.utils.rememberDataSaverActive
@@ -110,7 +113,7 @@ private const val CanvasFadeMs = 400
 private val knownTall = LruCache<String, Boolean>(64)
 
 /** the playing song's animated cover: where it goes and how far it has faded in, 0 until its first frame is up */
-private class SimpleCanvas(val url: String, private val mediaId: String) {
+internal class SimpleCanvas(val url: String, private val mediaId: String) {
     // spotify's canvases are always tall, the others say so once their first frame is in
     var tall by mutableStateOf(knownTall[url] ?: url.contains("canvaz", ignoreCase = true))
         private set
@@ -134,7 +137,7 @@ private class SimpleCanvas(val url: String, private val mediaId: String) {
 
 // null while the player can't be seen, so nothing decodes under the mini player or the lyrics, and while animated covers are off
 @Composable
-private fun rememberSimpleCanvas(preview: Boolean): SimpleCanvas? {
+internal fun rememberSimpleCanvas(preview: Boolean): SimpleCanvas? {
     val showing = rememberStyleShowing()
     val obscured = LocalAppContentObscured.current
     val seen by remember(showing, obscured) { derivedStateOf { showing() && !obscured.value } }
@@ -157,7 +160,7 @@ private fun rememberSimpleCanvas(preview: Boolean): SimpleCanvas? {
 }
 
 @Composable
-private fun CanvasVideo(canvas: SimpleCanvas, modifier: Modifier) {
+internal fun CanvasVideo(canvas: SimpleCanvas, modifier: Modifier) {
     key(canvas) {
         CanvasArtworkPlayer(
             primaryUrl = canvas.url,
@@ -433,8 +436,18 @@ private fun LastRow(preview: Boolean, tones: StyleTones, actions: StyleActions, 
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth().height(LastButton).padding(start = (side - LastRowInset).coerceAtLeast(0.dp), end = if (side > LastRowInset) side - LastRowInset else 0.dp),
     ) {
-        PlainButton(R.drawable.cast, stringResource(R.string.devices_title), LastButton, 21.dp, tones.inkSoft, enabled = !preview) { actions.onOpenSheet?.invoke(SheetKind.Devices) }
-        Spacer(Modifier.weight(1f))
+        // what it's playing on, with its name while that isn't the phone; a tap switches, casts and changes the volume
+        val now = if (preview) OutputNow.Phone else rememberOutputNow()
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+            RoundPress(
+                stringResource(R.string.out_button, now.name.ifEmpty { stringResource(R.string.out_phone) }), LastButton, enabled = !preview,
+                onClick = { actions.onOpenSheet?.invoke(SheetKind.Output) },
+            ) { OutputIcon(now, tones.inkSoft, 22.dp) }
+            if (!now.onPhone) Text(
+                now.name, color = tones.inkSoft, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(start = 2.dp, end = 8.dp),
+            )
+        }
         PlainButton(R.drawable.lyrics, stringResource(R.string.lyrics), LastButton, 21.dp, tones.inkSoft, enabled = !preview) { actions.onLyrics?.invoke() }
         Spacer(Modifier.width(4.dp))
         PlainButton(R.drawable.queue_music, stringResource(R.string.queue), LastButton, 23.dp, tones.inkSoft, enabled = !preview) { actions.onQueue?.invoke() }
@@ -444,7 +457,7 @@ private fun LastRow(preview: Boolean, tones: StyleTones, actions: StyleActions, 
 
 /** an icon with nothing behind it; [dim] while it's off, with a small dot under it while it's on */
 @Composable
-private fun PlainButton(
+internal fun PlainButton(
     @DrawableRes icon: Int,
     label: String,
     size: Dp,
@@ -473,7 +486,7 @@ private fun PlainButton(
 }
 
 @Composable
-private fun RoundPress(
+internal fun RoundPress(
     label: String,
     size: Dp,
     enabled: Boolean,

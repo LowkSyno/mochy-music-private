@@ -291,6 +291,7 @@ private fun PlayerSheet(
     }
     var showPlaybackSpeed by remember { mutableStateOf(false) }
     var showDeviceOutput by remember { mutableStateOf(false) }
+    var showCoverSheet by remember { mutableStateOf(false) }
     var showLyricsSource by remember { mutableStateOf(false) }
     var showAddToPlaylist by remember { mutableStateOf(false) }
     var showLyricsOffset by remember { mutableStateOf(false) }
@@ -543,6 +544,7 @@ private fun PlayerSheet(
             turn = if (onTv) null else styleTurn,
             onFullVideo = { enterVideoMode() },
             onEqualizer = { openEqualizer() },
+            onCover = { showCoverSheet = true },
             onOpenSheet = { kind ->
                 when (kind) {
                     com.mochyy.mochymusic.modules.skin.SheetKind.PlayerMenu -> {
@@ -1835,6 +1837,9 @@ private fun PlayerSheet(
 
         if (showPlaybackSpeed) {
             com.mochyy.mochymusic.ui.player.menu.PlaybackSpeedSheet(onDismiss = { showPlaybackSpeed = false })
+        }
+        if (showCoverSheet) {
+            com.mochyy.mochymusic.ui.player.menu.CoverSheet(onDismiss = { showCoverSheet = false })
         }
         if (showDeviceOutput) {
             com.mochyy.mochymusic.ui.player.menu.DeviceOutputSheet(onDismiss = { showDeviceOutput = false })

@@ -50,6 +50,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -58,6 +59,10 @@ import com.mochyy.mochymusic.LocalPlayerConnection
 import com.mochyy.mochymusic.R
 import com.mochyy.mochymusic.constants.UsbPassthroughKey
 import com.mochyy.mochymusic.playback.audio.AudioOutputs
+import com.mochyy.mochymusic.playback.audio.OutputLook
+import com.mochyy.mochymusic.ui.player.output.OutputLookPicker
+import com.mochyy.mochymusic.ui.player.output.rememberBluetoothFacts
+import com.mochyy.mochymusic.ui.player.output.rememberOutputLook
 import com.mochyy.mochymusic.ui.component.RemoteFocus
 import com.mochyy.mochymusic.ui.component.SheetIcon
 import com.mochyy.mochymusic.ui.theme.CircleShape
@@ -207,10 +212,17 @@ fun DeviceOutputSheet(onDismiss: () -> Unit) {
                 )
                 devices.forEach { device ->
                     val larpRow = larping && device.isActive && !isCasting
+                    val facts = rememberBluetoothFacts(device.name.takeIf { device.kind == AudioOutputs.Kind.BLUETOOTH })
+                    val look = rememberOutputLook(device, facts)
                     DeviceRow(
                         label = if (larpRow) larpName else deviceLabel(device),
-                        detail = if (larpRow) larpDetail else deviceDetail(device, passthrough),
-                        icon = if (larpRow) AudioOutputs.Kind.USB.icon() else device.kind.icon(),
+                        detail =
+                            if (larpRow) {
+                                larpDetail
+                            } else {
+                                listOfNotNull(deviceDetail(device, passthrough), facts.battery?.let { "$it%" }).joinToString(" · ")
+                            },
+                        icon = ImageVector.vectorResource(if (larpRow) OutputLook.DAC.icon else look.icon),
                         selected = device.isChosen && playingHere,
                         playing = device.isActive && playingHere,
                         onClick = {
@@ -219,6 +231,8 @@ fun DeviceOutputSheet(onDismiss: () -> Unit) {
                             service?.setPreferredAudioDevice(device.id)
                         },
                     )
+                    // the phone always looks like a phone; anything with a name of its own can wear another icon
+                    if (device.isActive && playingHere && !larpRow && device.name.isNotBlank()) OutputLookPicker(device.name)
                 }
             }
 
@@ -317,15 +331,6 @@ private fun deviceDetail(
             listOfNotNull(stringResource(R.string.ps_device_playing).takeIf { device.isActive })
     ).joinToString(" · ")
 }
-
-private fun AudioOutputs.Kind.icon(): ImageVector =
-    when (this) {
-        AudioOutputs.Kind.PHONE -> Icons.Rounded.Smartphone
-        AudioOutputs.Kind.WIRED -> Icons.Rounded.Headphones
-        AudioOutputs.Kind.USB -> Icons.Rounded.Usb
-        AudioOutputs.Kind.BLUETOOTH -> Icons.Rounded.Bluetooth
-        AudioOutputs.Kind.HDMI -> Icons.Rounded.Tv
-    }
 
 @Composable
 private fun SectionLabel(text: String) {

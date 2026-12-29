@@ -64,7 +64,7 @@ private val VolumeBarBottomGap = 10.dp
 private val VolumeBarButtons = listOf(PlayerMenuAction.LYRICS, PlayerMenuAction.QUEUE)
 
 /** The caller pads the bar 26dp in; this brings the speakers out to the seek bar's 32dp edges. */
-private val VolumeRowInset = 6.dp
+internal val VolumeRowInset = 6.dp
 
 // how far up from the screen's bottom the volume bar reaches, the player hides the navigation bar while open so its size is read as if it were showing, the bar stays clear of the swipe that brings it back and doesn't jump when it comes and goes
 @OptIn(ExperimentalLayoutApi::class)
@@ -118,7 +118,7 @@ internal fun PlayerVolumeBar(
 
 // the volume line, quiet speaker on the left and loud on the right with its ends lined up with the seek bar's above, while held the line thickens and both speakers light up and grow a little and the quiet one turns into a muted speaker at zero
 @Composable
-private fun VolumeRow(listening: Boolean) {
+internal fun VolumeRow(listening: Boolean, tint: Color = Color.White) {
     val volume = rememberMusicVolume(listening)
     val haptics = com.mochyy.mochymusic.ui.component.LocalMochyHaptics.current
     val lastStep = remember { intArrayOf(Int.MIN_VALUE) }
@@ -140,7 +140,7 @@ private fun VolumeRow(listening: Boolean) {
         Icon(
             painter = painterResource(if (volume.shown <= 0f) R.drawable.volume_off else R.drawable.volume_down),
             contentDescription = null,
-            tint = Color.White,
+            tint = tint,
             modifier = Modifier
                 .size(18.dp)
                 .speakerLight(held),
@@ -166,7 +166,7 @@ private fun VolumeRow(listening: Boolean) {
                 SeekBarTrack(
                     style = SeekBarStyle.DEFAULT,
                     fraction = volume.shown,
-                    activeColor = Color.White,
+                    activeColor = tint,
                     inactiveColor = Color.White.copy(alpha = 0.24f),
                     animateWave = false,
                     active = dragged || pressed,
@@ -180,7 +180,7 @@ private fun VolumeRow(listening: Boolean) {
         Icon(
             painter = painterResource(R.drawable.volume_up),
             contentDescription = null,
-            tint = Color.White,
+            tint = tint,
             modifier = Modifier
                 .size(18.dp)
                 .speakerLight(held),

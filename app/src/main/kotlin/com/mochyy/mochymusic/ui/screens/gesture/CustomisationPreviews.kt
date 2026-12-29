@@ -188,6 +188,26 @@ internal fun PlayerStylePreview(style: PlayerStyle) {
                 Bar(44.dp, 5.dp, BoneDim)
             }
         }
+        // the cover from edge to edge, fading into its own colour under the title and the buttons
+        PlayerStyle.MELT -> Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color(0xFF7A7A7D), 0.34f to Color(0xFF636365), 0.62f to Color(0xFF3F3F41), 1f to FrameFill))) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp),
+            ) {
+                Column(Modifier.width(96.dp)) {
+                    Bar(58.dp, 7.dp)
+                    Spacer(Modifier.height(4.dp))
+                    Bar(36.dp, 4.dp, BoneDim)
+                }
+                Bar(96.dp, 3.5.dp, Bone)
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(11.dp).background(Bone, CircleShape))
+                    Box(Modifier.size(17.dp).background(Bone, CircleShape))
+                    Box(Modifier.size(11.dp).background(Bone, CircleShape))
+                }
+            }
+        }
         // a big cover on one colour, the title, plain buttons and the bar under them
         PlayerStyle.PLAIN -> Column(
             horizontalAlignment = Alignment.CenterHorizontally,
