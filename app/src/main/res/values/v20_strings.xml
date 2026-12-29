@@ -48,4 +48,18 @@
     <string name="melt_cover_wallpaper_note">Made to fit your screen</string>
     <string name="melt_cover_saved">Saved to your gallery</string>
     <string name="melt_cover_failed">Couldn\'t get this cover, try again in a moment</string>
+
+    <!-- sound quality -->
+    <string name="aq_mobile">On mobile data</string>
+    <string name="aq_mobile_note">YouTube\'s quality away from Wi-Fi. Same uses the one you picked for it below.</string>
+    <string name="aq_mobile_same">Same</string>
+
+    <!-- imports that keep going -->
+    <string name="import_running_channel">Imports in progress</string>
+    <string name="import_running_title">Bringing your music over</string>
+    <string name="import_running_count">%1$d of %2$d songs</string>
+
+    <!-- settings: something else is wrong -->
+    <string name="settings_fix_other">Something else is wrong</string>
+    <string name="settings_fix_other_do">Report a problem</string>
 </resources>

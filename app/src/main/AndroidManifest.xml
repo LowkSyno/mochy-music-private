@@ -1421,6 +1421,12 @@
             </intent-filter>
         </receiver>
 
+        <!-- work manager's own service, told it moves data: a big import keeps going behind its notification -->
+        <service
+            android:name="androidx.work.impl.foreground.SystemForegroundService"
+            android:foregroundServiceType="dataSync"
+            tools:node="merge" />
+
         <service
             android:name=".playback.ExoDownloadService"
             android:exported="false"

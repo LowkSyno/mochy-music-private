@@ -14,7 +14,7 @@
     <string name="aq_dl_desc_low">The smallest files, ~50–70 kbps</string>
     <string name="aq_status_sign_in">Sign in to play from it</string>
     <string name="aq_status_off_tap">Off, tap to turn on</string>
-    <string name="aq_page_title">Sound quality</string>
+    <string name="aq_page_title">Sources &amp; sound quality</string>
     <string name="aq_section_streaming_options">Streaming options</string>
     <string name="aq_studio_only">Studio version instead of the video\'s sound</string>
     <string name="aq_fast_start_upgrade">Start fast, then switch to best quality</string>

@@ -7,7 +7,7 @@ import java.io.IOException
 
 /** youtube wouldn't answer for a long while, so the import stops here instead of calling every song left "not found" */
 class ImportStalledException(
-    message: String = "YouTube stopped answering for now. The songs found so far are saved, so start the same import again in a while and it carries on from there.",
+    message: String = "YouTube stopped answering for now. The songs found so far are saved, and the rest carries on by itself in about ten minutes.",
 ) : IOException(message)
 
 /**

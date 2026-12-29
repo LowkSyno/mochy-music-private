@@ -3,7 +3,9 @@
 package com.mochyy.mochymusic.importer
 
 import com.mochyy.mochymusic.module.catalog.SongItem
+import kotlinx.serialization.Serializable
 
+@Serializable
 data class ImportedTrack(
     val title: String,
     val artist: String,
@@ -43,6 +45,7 @@ enum class ImportSource(val key: String, val label: String) {
     }
 }
 
+@Serializable
 data class ParsedImport(
     val likedSongs: List<ImportedTrack>,
     val playlists: Map<String, List<ImportedTrack>>,
@@ -62,6 +65,7 @@ data class ParsedImport(
 }
 
 /** where a playlist lives on its service. either is enough for re-sync to read it again */
+@Serializable
 data class PlaylistOrigin(
     /** its id on the service: what the service's account lists it under */
     val remoteId: String? = null,
@@ -72,6 +76,7 @@ data class PlaylistOrigin(
 )
 
 /** the person, curator or artist a playlist belongs to on its service */
+@Serializable
 data class PlaylistAuthor(
     val name: String,
     val avatarUrl: String? = null,
@@ -109,6 +114,7 @@ class ResyncRequest(
     val read: suspend () -> ResyncRead,
 )
 
+@Serializable
 data class ImportOptions(
     /** also create the playlists (and likes) on the signed-in youtube account */
     val mirrorToYouTube: Boolean = false,

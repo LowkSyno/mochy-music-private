@@ -819,6 +819,13 @@ object LyricsUtils {
         return SyncKind.LINE
     }
 
+    /** timed lyrics that go on after the song has ended belong to another version of it, so their timing is wrong here */
+    fun runsPast(rawLyrics: String, songSeconds: Int): Boolean {
+        if (songSeconds <= 0) return false
+        val last = runCatching { parseLyricsCached(rawLyrics) }.getOrNull()?.maxOfOrNull { it.time } ?: return false
+        return last > songSeconds * 1000L + 2_000L
+    }
+
     // writing systems we tell apart when deciding whether a provider gave the song or a translation of it
     enum class Script { LATIN, HAN, KANA, HANGUL, CYRILLIC, ARABIC, DEVANAGARI, THAI, GREEK, HEBREW, UNKNOWN }
 

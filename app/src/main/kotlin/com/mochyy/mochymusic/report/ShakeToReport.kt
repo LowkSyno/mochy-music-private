@@ -64,6 +64,12 @@ import com.mochyy.mochymusic.utils.rememberPreference
 import kotlinx.coroutines.launch
 import kotlin.math.sqrt
 
+/** opens the same sheet from a button */
+object ReportButton {
+    internal var asked by mutableStateOf(false)
+    fun open() { asked = true }
+}
+
 /** listens for a shake while the app is on screen, and opens the report sheet when it gets one */
 @Composable
 fun ShakeToReportHost() {
@@ -92,7 +98,10 @@ fun ShakeToReportHost() {
             onPauseOrDispose { manager?.unregisterListener(detector) }
         }
     }
-    if (open) ReportSheet { open = false }
+    if (open || ReportButton.asked) ReportSheet {
+        open = false
+        ReportButton.asked = false
+    }
 }
 
 // one quiet background thread for the accelerometer, started the first time it's needed

@@ -118,6 +118,8 @@ private class SettingsFix(
     val page: SettingsPageInfo,
     val highlight: String? = null,
     val icon: Int = page.icon,
+    /** opens the report sheet instead of a page */
+    val report: Boolean = false,
 )
 
 private val SettingsFixes = listOf(
@@ -129,6 +131,7 @@ private val SettingsFixes = listOf(
     SettingsFix(R.string.settings_fix_lyrics, R.string.settings_fix_lyrics_do, PlayerPage, "Override lyrics sorting"),
     SettingsFix(R.string.settings_fix_covers, R.string.settings_fix_covers_do, PlayerPage, "Enable animated canvas", R.drawable.slow_motion_video),
     SettingsFix(R.string.settings_fix_move, R.string.settings_fix_move_do, ImportPage),
+    SettingsFix(R.string.settings_fix_other, R.string.settings_fix_other_do, GeneralPage, icon = R.drawable.bug_report, report = true),
 )
 
 private val FixShape by squarable { RoundedCornerShape(22.dp) }
@@ -178,8 +181,12 @@ internal fun SettingsFixCards(open: (String) -> Unit, modifier: Modifier = Modif
                         .background(bubbleColor)
                         .clickable(interactionSource = interaction, indication = null) {
                             haptics.play(HapticCue.TAP)
-                            SettingsHighlight.pending = fix.highlight
-                            open(fix.page.route)
+                            if (fix.report) {
+                                com.mochyy.mochymusic.report.ReportButton.open()
+                            } else {
+                                SettingsHighlight.pending = fix.highlight
+                                open(fix.page.route)
+                            }
                         }
                         .padding(14.dp),
                 ) {

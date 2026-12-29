@@ -482,7 +482,12 @@ class MusicService :
     private val streamQuality: com.mochyy.mochymusic.constants.AudioQuality
         get() = when {
             com.mochyy.mochymusic.utils.DataSaver.isActive(this) -> com.mochyy.mochymusic.constants.AudioQuality.LOW
-            com.mochyy.mochymusic.modules.graph.AppRoutes.usesQuality(com.mochyy.mochymusic.modules.graph.Slot.Stream, com.mochyy.mochymusic.modules.SourceModules.YouTubeId) -> audioQuality
+            com.mochyy.mochymusic.modules.graph.AppRoutes.usesQuality(com.mochyy.mochymusic.modules.graph.Slot.Stream, com.mochyy.mochymusic.modules.SourceModules.YouTubeId) ->
+                StreamCacheQuality.forNetwork(
+                    usual = audioQuality,
+                    mobile = dataStore.get(com.mochyy.mochymusic.constants.MobileAudioQualityKey).toEnum(com.mochyy.mochymusic.constants.AudioQuality.AUTO),
+                    networkMetered = connectivityManager.isActiveNetworkMetered,
+                )
             else -> com.mochyy.mochymusic.constants.AudioQuality.AUTO
         }
     private lateinit var ipVersion: IpVersion

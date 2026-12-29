@@ -1177,8 +1177,24 @@ private fun matchScore(item: CatalogItem, words: List<String>, typed: String): I
     var score = found * 100 / words.size
     if (title.joinToString(" ") == typed) score += 100 else if (found == words.size) score += 40
     if (item is SongItem && item.isVideoSong) score -= 5
+    // a cover, live take or sped up copy nobody asked for goes under the song itself
+    if (isOtherTakeOf(item.title, (item as? SongItem)?.album?.name, typed)) score -= 45
     return score.coerceAtLeast(1)
 }
+
+/** whether a title is another take of a song (live, cover, sped up…) while what was typed didn't ask for one */
+internal fun isOtherTakeOf(title: String, album: String?, typed: String): Boolean {
+    val takes = OtherTakes.findAll("$title ${album.orEmpty()}".lowercase()).map { it.value.replace(" ", "") }.toSet()
+    if (takes.isEmpty()) return false
+    val asked = typed.lowercase().replace(" ", "")
+    // the words have to stand apart from the song's own name: "Live Forever" isn't a live take
+    val marked = OtherTakeMark.containsMatchIn(title.lowercase()) || album?.lowercase()?.let(OtherTakeMark::containsMatchIn) == true
+    return marked && takes.none { it in asked }
+}
+
+private const val TakeWords = "live|acoustic|karaoke|instrumental|cover|remix|sped ?up|slowed|nightcore|piano version|demo|8d(?: audio)?|tribute"
+private val OtherTakes = Regex("\\b(?:$TakeWords)\\b")
+private val OtherTakeMark = Regex("[(\\[\\-–|].*\\b(?:$TakeWords)\\b|\\b(?:sped ?up|nightcore|karaoke|8d audio)\\b|\\b(?:$TakeWords) (?:version|by)\\b")
 
 // one letter off (swapped, missing, extra or wrong) in a word of five letters or more
 private fun closeEnough(a: String, b: String): Boolean {

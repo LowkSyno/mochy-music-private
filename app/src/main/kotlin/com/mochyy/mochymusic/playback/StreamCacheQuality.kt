@@ -20,6 +20,10 @@ internal object StreamCacheQuality {
         else -> AudioQuality.HIGH
     }
 
+    /** the quality picked for this network: mobile data can have its own, and auto there means the usual one */
+    fun forNetwork(usual: AudioQuality, mobile: AudioQuality, networkMetered: Boolean): AudioQuality =
+        if (networkMetered && mobile != AudioQuality.AUTO) mobile else usual
+
     /** cache tag so a cached stream URL for one effective tier isn't reused after switching networks or quality */
     fun urlTierKey(quality: AudioQuality, networkMetered: Boolean, dataSaverActive: Boolean): String =
         effectiveTier(quality, networkMetered, dataSaverActive).name

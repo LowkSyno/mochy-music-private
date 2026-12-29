@@ -217,6 +217,8 @@ constructor(
         val hasDuet: Boolean = false,
         // backing vocals the lyrics page draws under the lead line
         val hasBackground: Boolean = false,
+        // timed for a longer version of the song than the one playing
+        val otherVersion: Boolean = false,
     )
 
     // asks every enabled provider at once for the source picker, which the user opens by hand to compare them all
@@ -277,6 +279,7 @@ constructor(
             language = LyricsUtils.latinLanguage(lyrics),
             hasDuet = LyricsUtils.hasDistinctVoices(lyrics),
             hasBackground = LyricsUtils.hasBackgroundVocals(lyrics),
+            otherVersion = LyricsUtils.runsPast(lyrics, mediaMetadata.duration),
         ).takeIf { it.sync != LyricsUtils.SyncKind.NONE }
     }
 
@@ -287,7 +290,7 @@ constructor(
 
     // good enough to stop asking: timed, and in the script the song's own title is written in when that isn't latin (romanised hindi counts for a hindi song)
     private fun isSettled(mediaMetadata: MediaMetadata, best: ProviderCandidate?): Boolean {
-        if (best == null || best.sync < LyricsUtils.SyncKind.LINE) return false
+        if (best == null || best.sync < LyricsUtils.SyncKind.LINE || best.otherVersion) return false
         val songScript = metadataScript(mediaMetadata)
         return !isNative(songScript) ||
             best.script == songScript ||
@@ -379,7 +382,7 @@ constructor(
                 isNative(c.script) -> 0
                 else -> 1
             }
-            val timedScore = if (c.sync >= LyricsUtils.SyncKind.LINE) 1 else 0
+            val timedScore = if (c.sync >= LyricsUtils.SyncKind.LINE && !c.otherVersion) 1 else 0
             val base = scriptScore * ScriptWeight + timedScore * TimedWeight
 
             // with the override on, the user's sort comes straight after the language and the timing

@@ -45,6 +45,9 @@ class MusicImportService @Inject constructor(
     /** the work itself; one import or re-sync runs at a time, so they share it */
     private val steps = ImportSteps(context, database, _progress)
 
+    /** the running import on disk, there until it's finished */
+    private val pending = PendingImport.of(context)
+
     /** re-syncs waiting behind the one running, and whether a re-sync run is going (guarded by the queue) */
     private val resyncQueue = ArrayDeque<ResyncRequest>()
     private var resyncing = false
@@ -53,20 +56,45 @@ class MusicImportService @Inject constructor(
 
     /** starts an import in the background; false if one is already running */
     fun startImport(parsed: ParsedImport, options: ImportOptions = ImportOptions()): Boolean {
+        if (!run(parsed, options, resumed = null)) return false
+        ImportWorker.start(context)
+        return true
+    }
+
+    /** carries on with an import the phone closed halfway; false when there's none, or something is running */
+    internal fun resume(): Boolean {
+        if (isRunning) return false
+        val saved = pending.next() ?: return false
+        Timber.i("Carrying on with an import, try ${saved.tries}")
+        return run(saved.parsed, saved.options, resumed = saved)
+    }
+
+    @Synchronized
+    private fun run(parsed: ParsedImport, options: ImportOptions, resumed: SavedImport?): Boolean {
         if (isRunning) return false
         steps.source = parsed.provider ?: ImportSource.OTHER
         _progress.value = ImportProgress(isRunning = true, totalTracks = parsed.totalSongs, source = parsed.provider)
         runningJob = importScope.launch {
             try {
-                steps.sessionId = database.insert(ImportSession(source = steps.source.key, startedAt = LocalDateTime.now()))
+                val session = resumed?.sessionId?.takeIf { database.importSessionExists(it) }
+                    ?: database.insert(ImportSession(source = steps.source.key, startedAt = LocalDateTime.now()))
+                steps.sessionId = session
+                pending.save(
+                    resumed?.copy(sessionId = session)
+                        ?: SavedImport(parsed, options, startedAt = System.currentTimeMillis(), sessionId = session),
+                )
                 steps.runImport(parsed, options)
+                pending.clear()
                 _progress.update { it.copy(isRunning = false, isDone = true, currentLabel = "") }
                 val done = _progress.value
                 ImportNotices.importFinished(context, done.matchedTracks, done.totalTracks)
             } catch (e: CancellationException) {
+                pending.clear()
                 _progress.update { it.copy(isRunning = false, isDone = true, cancelled = true, currentLabel = "") }
                 throw e
             } catch (e: Exception) {
+                // one youtube wouldn't answer stays saved, the worker tries it again in a while
+                if (e !is ImportStalledException) pending.clear()
                 Timber.e(e, "Import failed")
                 _progress.update {
                     it.copy(isRunning = false, isDone = true, currentLabel = "", error = e.message ?: "Import failed")

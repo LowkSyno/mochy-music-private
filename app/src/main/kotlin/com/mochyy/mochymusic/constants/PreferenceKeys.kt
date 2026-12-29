@@ -216,6 +216,9 @@ val ProfileJoinedEpochDayKey = longPreferencesKey("profileJoinedEpochDay")
 
 val AudioQualityKey = stringPreferencesKey("audioQuality")
 
+// youtube's quality while on mobile data; auto follows the one above
+val MobileAudioQualityKey = stringPreferencesKey("mobileAudioQuality")
+
 // data saver: lighter streams and no canvas or video backgrounds, on mobile data only unless the second switch is off
 val DataSaverKey = booleanPreferencesKey("dataSaver")
 val DataSaverMobileOnlyKey = booleanPreferencesKey("dataSaverMobileOnly")

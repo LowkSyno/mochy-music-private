@@ -46,7 +46,9 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
 import com.mochyy.mochymusic.R
+import com.mochyy.mochymusic.constants.AudioQuality
 import com.mochyy.mochymusic.constants.FastStartUpgradeKey
+import com.mochyy.mochymusic.constants.MobileAudioQualityKey
 import com.mochyy.mochymusic.constants.ProviderWaitDefaultSeconds
 import com.mochyy.mochymusic.constants.ProviderWaitKey
 import com.mochyy.mochymusic.constants.ProviderWaitMaxSeconds
@@ -90,6 +92,7 @@ fun AudioQualityScreen(
     var query by remember { mutableStateOf("") }
     val (studioOnly, setStudioOnly) = rememberPreference(StudioForVideosKey, defaultValue = false)
     val (fastStartUpgrade, setFastStartUpgrade) = rememberPreference(FastStartUpgradeKey, defaultValue = true)
+    val (mobileQuality, setMobileQuality) = rememberPreference(MobileAudioQualityKey, defaultValue = AudioQuality.AUTO.name)
     val (providerWait, setProviderWait) = rememberPreference(ProviderWaitKey, defaultValue = ProviderWaitDefaultSeconds)
 
     val entries by modules.entries.collectAsState()
@@ -146,6 +149,26 @@ fun AudioQualityScreen(
     }
 
     val streamingOptionItems = listOf(
+        SettingsItem(
+            title = { Text(stringResource(R.string.aq_mobile)) },
+            highlightKey = "Mobile data quality",
+            searchText = stringResource(R.string.aq_mobile),
+            description = {
+                Column {
+                    Text(stringResource(R.string.aq_mobile_note))
+                    LabSegmented(
+                        options = MobileTiers.map { stringResource(it.second) },
+                        selectedIndex = MobileTiers.indexOfFirst { it.first.name == mobileQuality }.coerceAtLeast(0),
+                        onSelect = { setMobileQuality(MobileTiers[it].first.name) },
+                        height = 38.dp,
+                        bordered = false,
+                        modifier = Modifier.padding(top = 10.dp),
+                    )
+                }
+            },
+            icon = painterResource(R.drawable.out_phone),
+            iconShape = CircleShape,
+        ),
         switchItem(
             key = "Use only studio version",
             title = stringResource(R.string.aq_studio_only),
@@ -289,6 +312,14 @@ fun AudioQualityScreen(
         Spacer(Modifier.height(120.dp))
     }
 }
+
+// auto here is the quality picked for the source, so nobody who never opens this page notices it
+private val MobileTiers = listOf(
+    AudioQuality.AUTO to R.string.aq_mobile_same,
+    AudioQuality.HIGH to R.string.aq_quality_high,
+    AudioQuality.MEDIUM to R.string.aq_quality_medium,
+    AudioQuality.LOW to R.string.aq_quality_low,
+)
 
 @Composable
 private fun ProviderOrderSection(
