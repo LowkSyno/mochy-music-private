@@ -135,6 +135,31 @@ enum FirstOpen {
 enum ShotPlan {
     static let on = false
 
+    /// the player pages: Melt with a song on, the players side by side, saving a cover, Melt's lyrics
+    static let players = true
+
+    private static var asked: String? { players ? UserDefaults.standard.string(forKey: "rpTab") : nil }
+
+    /// which player this picture is of, when it's of one
+    static var look: PlayerLook? {
+        guard players else { return nil }
+        if ["search", "friends", "library"].contains(asked ?? "") || UserDefaults.standard.bool(forKey: "rpLyrics") { return .melt }
+        return nil
+    }
+
+    static var switching: Bool { asked == "friends" }
+    static var savesCover: Bool { asked == "library" }
+
+    @MainActor static func openPlayer() {
+        guard players, look != nil, UserDefaults.standard.string(forKey: "rpPlaySearch") == nil else { return }
+        Task {
+            let songs = (try? await YouTube.shared.search("blinding lights")) ?? []
+            guard let first = songs.first else { return }
+            Player.shared.play(first, in: songs)
+            Player.shared.showFullPlayer = true
+        }
+    }
+
     enum Welcome { case style, playlists }
 
     private static var tab: String? { on ? UserDefaults.standard.string(forKey: "rpTab") : nil }

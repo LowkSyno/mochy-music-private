@@ -6,7 +6,7 @@ import SwiftUI
 
 /// the menu's actions that open another page; the player runs them once the menu has closed
 enum PlayerMenuAction {
-    case about, lyricsCard, wallpaper, karaoke, wrongVideo, fullVideo, artist, wakeUp, tapShare, canvas
+    case about, lyricsCard, wallpaper, karaoke, wrongVideo, fullVideo, artist, wakeUp, tapShare, canvas, cover, looks
 }
 
 struct PlayerMenuSheet: View {
@@ -16,6 +16,9 @@ struct PlayerMenuSheet: View {
 
     @State private var glow: (Color, Color)?
     @State private var askOutput = 0
+    @AppStorage(MeltPrefs.lyricKey) private var meltLyric = true
+    @AppStorage(MeltPrefs.volumeKey) private var meltVolume = false
+    @AppStorage(MeltPrefs.friendsKey) private var meltFriends = true
     @Environment(\.dismiss) private var dismiss
     private var player: Player { Player.shared }
     private var library: Library { Library.shared }
@@ -83,9 +86,23 @@ struct PlayerMenuSheet: View {
                 }
                 group {
                     row("Lyrics card", "quote.bubble", closes: .lyricsCard)
+                    row("Save or use cover", "square.and.arrow.down", closes: .cover)
                     row("Make wallpaper", "photo.on.rectangle.angled", closes: .wallpaper)
                     if WakeAlarms.supported {
                         row("Wake me up with this", "alarm", closes: .wakeUp)
+                    }
+                }
+                group {
+                    row("Switch player", "rectangle.on.rectangle", closes: .looks)
+                    if PlayerLooks.shared.now == .melt {
+                        toggle("Lyric line", "text.quote", $meltLyric)
+                        toggle("Volume bar", "speaker.wave.2", $meltVolume)
+                        toggle("Friends on this song", "person.2", $meltFriends)
+                    }
+                    if !OutputNow.shared.onPhone {
+                        Menu { OutputIconMenu() } label: {
+                            Label("Icon for \(OutputNow.shared.title)", systemImage: OutputIcon.symbol(OutputNow.shared.look))
+                        }
                     }
                 }
             }
@@ -254,6 +271,12 @@ struct PlayerMenuSheet: View {
         Button { run(action) } label: {
             Label(text, systemImage: icon)
         }
+    }
+
+    private func toggle(_ text: String, _ icon: String, _ on: Binding<Bool>) -> some View {
+        Toggle(isOn: on) { Label(text, systemImage: icon) }
+            .tint(accent)
+            .padding(.trailing, 10)
     }
 
     private var eightD: some View {

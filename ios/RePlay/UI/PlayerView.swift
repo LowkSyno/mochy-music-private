@@ -51,7 +51,16 @@ struct PlayerView: View {
     @AppStorage(PlayerView.oneHandKey) private var oneHand = false
     static let oneHandKey = "rp.oneHand"
     /// the Simple look (Settings → Customisation → App style)
-    private var simple: Bool { AppStyle.shared.isSimple(.player) }
+    private var look: PlayerLook { PlayerLooks.shared.now }
+    /// the players side by side, after holding the cover
+    @State private var switching = false
+    /// "Save or use cover"
+    @State private var coverOptions: Song?
+    /// where Melt's words start, from the top of the safe part of the screen
+    @State private var meltWords: CGFloat = 0
+    @AppStorage(MeltPrefs.lyricKey) private var meltLyric = true
+    @AppStorage(MeltPrefs.volumeKey) private var meltVolume = false
+    @AppStorage(MeltPrefs.friendsKey) private var meltFriends = true
     /// where this song's canvas goes in the Simple look, once its shape is known
     @State private var canvasSpot: SimpleCanvas?
     /// the canvas filling the page right now
@@ -63,7 +72,11 @@ struct PlayerView: View {
     var body: some View {
         doors(
             Group {
-                if simple { simpleLayout } else { flagshipLayout }
+                switch look {
+                case .simple: simpleLayout
+                case .melt: meltLayout
+                case .replay: flagshipLayout
+                }
             }
             .offset(y: pull)
             .foregroundStyle(.white)
@@ -101,6 +114,107 @@ struct PlayerView: View {
         .animation(.easeInOut(duration: 0.25), value: page)
         .background { simpleBackground }
         .task(id: player.movingCover) { await placeCanvas() }
+    }
+
+    /// Melt: the cover edge to edge melting into its own colours, the words and buttons on those
+    private var meltLayout: some View {
+        let ink = MeltInk(accent: palette.accent)
+        return GeometryReader { geo in
+            let top = geo.safeAreaInsets.top
+            let full = geo.size.height + top + geo.safeAreaInsets.bottom
+            if let song = player.current {
+                VStack(spacing: 0) {
+                    ZStack(alignment: .top) {
+                        switch page {
+                        case .main: meltTop(song, ink: ink).transition(.opacity)
+                        case .lyrics: lyricsPage(song).transition(.opacity)
+                        case .queue: queuePage(song).transition(.opacity)
+                        }
+                    }
+                    .frame(maxHeight: .infinity)
+                    MeltSeekBar(ink: ink, song: song)
+                        .padding(.top, 12)
+                    MeltTransport(ink: ink, width: geo.size.width)
+                        .padding(.top, 4)
+                    if meltVolume { MeltVolume(ink: ink) }
+                    MeltFoot(page: $page, song: song, ink: ink, showsFriends: meltFriends, pickOutput: { pickOutput += 1 })
+                        .padding(.top, 10)
+                        .padding(.bottom, 4)
+                }
+                .frame(width: geo.size.width, height: geo.size.height)
+                .coordinateSpace(name: "melt")
+                .background(alignment: .top) {
+                    MeltPicture(song: song, words: meltWords + top, size: CGSize(width: geo.size.width, height: full),
+                                pageCanvas: pageCanvas, coverCanvas: coverCanvas, showsVideo: showsMusicVideo, covered: page != .main) { moving in
+                        canvasMoving = moving ? pageCanvas : nil
+                    }
+                    .offset(y: -top)
+                }
+            }
+        }
+        .animation(.easeInOut(duration: 0.3), value: page)
+        .task(id: player.movingCover) { await placeCanvas() }
+    }
+
+    private func meltTop(_ song: Song, ink: MeltInk) -> some View {
+        VStack(spacing: 0) {
+            ZStack(alignment: .top) {
+                handle
+                Menu { sleepChoices } label: {
+                    MeltGlyph(icon: sleeping ? "moon.fill" : "moon", size: 17, tint: sleeping ? ink.lit : ink.soft, dot: sleeping)
+                }
+                .accessibilityLabel(sleeping ? "Sleep timer is on" : "Sleep timer")
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .padding(.trailing, MeltLook.side - MeltLook.inset)
+            }
+            if let roomLabel {
+                Text(roomLabel).font(.inter(11, .bold)).foregroundStyle(ink.ink).lineLimit(1)
+            }
+            // the picture itself: swipe it for other songs, pull it down to close, hold it for the other players
+            Color.clear
+                .frame(maxHeight: .infinity)
+                .contentShape(Rectangle())
+                .gesture(coverSwipe)
+                .simultaneousGesture(holdToSwitch)
+                .accessibilityElement()
+                .accessibilityLabel("Cover of \(song.title)")
+                .accessibilityAction(named: "Switch player") { switching = true }
+            VStack(spacing: 0) {
+                MeltHead(song: song, ink: ink, openArtist: {
+                    guard !player.isPodcast, !song.artist.isEmpty else { return }
+                    artistLookup = ArtistLookup(name: song.artist)
+                }, openInfo: {
+                    if !player.isPodcast { songInfo = song }
+                }) { meltMenuButton(song, ink: ink) }
+                if meltLyric, !player.isPodcast {
+                    MeltLyricLine(song: song, ink: ink) { open(.lyrics) }
+                }
+            }
+            .animation(.easeInOut(duration: 0.3), value: song.id)
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("melt")).minY } action: { meltWords = $0 }
+        }
+    }
+
+    @ViewBuilder
+    private func meltMenuButton(_ song: Song, ink: MeltInk) -> some View {
+        if player.isPodcast {
+            Menu { playerMenu(song) } label: { MeltGlyph(icon: "ellipsis", tint: ink.ink) }
+                .accessibilityLabel("More")
+        } else {
+            MeltButton(icon: "ellipsis", label: "More", tint: ink.ink) {
+                Haptics.tap()
+                menuOpen = true
+            }
+        }
+    }
+
+    /// hold the cover and the players come up side by side
+    private var holdToSwitch: some Gesture {
+        LongPressGesture(minimumDuration: 0.45).onEnded { _ in
+            guard pull == 0 else { return }
+            Haptics.thud()
+            switching = true
+        }
     }
 
     private var simpleBackground: some View {
@@ -160,6 +274,7 @@ struct PlayerView: View {
                 .gesture(pullToClose)
             SimplePlayerCover(song: song, canvas: coverCanvas, hidden: canvasBehind)
                 .gesture(coverSwipe)
+                .simultaneousGesture(holdToSwitch)
                 .padding(.horizontal, SimplePlayerLook.coverSide)
                 .padding(.top, 10)
                 .padding(.bottom, 20)
@@ -279,6 +394,7 @@ struct PlayerView: View {
         .sheet(item: $songInfo) { song in
             SongInfoSheet(song: song)
         }
+        .modifier(PlayerExtraDoors(switching: $switching, coverOptions: $coverOptions, closed: runMenuAction) { menuAfter = .wallpaper })
         .sheet(isPresented: $tapShare) {
             TapShareSheet()
         }
@@ -301,6 +417,16 @@ struct PlayerView: View {
         }
         .onAppear {
             updatePalette()
+            #if DEBUG && targetEnvironment(simulator)
+            Task {
+                try? await Task.sleep(for: .seconds(3))
+                if ShotPlan.switching { switching = true }
+                if ShotPlan.savesCover { coverOptions = player.current }
+            }
+            #endif
+            if PlayerLooks.shared.shouldTell() {
+                Toaster.shared.show("New: switch players", detail: "Hold the cover to pick another one", icon: "hand.tap")
+            }
             if player.openOnLyrics {
                 player.openOnLyrics = false
                 page = .lyrics
@@ -427,6 +553,8 @@ struct PlayerView: View {
         )
         .contentShape(Rectangle())
         .gesture(coverSwipe)
+        .simultaneousGesture(holdToSwitch)
+        .accessibilityAction(named: "Switch player") { switching = true }
         .id(song.id)
     }
 
@@ -464,6 +592,7 @@ struct PlayerView: View {
                     .frame(maxHeight: .infinity)
                     .contentShape(Rectangle())
                     .gesture(pullToClose)
+                    .simultaneousGesture(holdToSwitch)
             } else {
                 Spacer(minLength: 0)
             }
@@ -590,6 +719,8 @@ struct PlayerView: View {
         case .about: songInfo = song
         case .lyricsCard: lyricCard = LyricShareRequest(song: song, line: nil)
         case .wallpaper: wallpaper = song
+        case .cover: coverOptions = song
+        case .looks: switching = true
         case .karaoke: karaoke = true
         case .wrongVideo: videoPick = song
         case .fullVideo: landscape = true
@@ -726,16 +857,18 @@ struct PlayerView: View {
     }
 
     private var sleepMenu: some View {
-        Menu {
-            if sleeping {
-                Button("Turn off sleep timer") { player.sleep(after: nil) }
-            }
-            Button(player.isPodcast ? "When this episode ends" : "When this song ends") { player.sleepAtEndOfSong() }
-            ForEach([10, 20, 30, 45, 60, 90], id: \.self) { minutes in
-                Button("\(minutes) minutes") { player.sleep(after: minutes) }
-            }
-        } label: {
+        Menu { sleepChoices } label: {
             Label(sleeping ? "Sleep timer is on" : "Sleep timer", systemImage: sleeping ? "moon.zzz.fill" : "moon.zzz")
+        }
+    }
+
+    @ViewBuilder private var sleepChoices: some View {
+        if sleeping {
+            Button("Turn off sleep timer") { player.sleep(after: nil) }
+        }
+        Button(player.isPodcast ? "When this episode ends" : "When this song ends") { player.sleepAtEndOfSong() }
+        ForEach([10, 20, 30, 45, 60, 90], id: \.self) { minutes in
+            Button("\(minutes) minutes") { player.sleep(after: minutes) }
         }
     }
 
@@ -859,6 +992,25 @@ struct PlayerView: View {
             }
             QueuePage()
         }
+    }
+}
+
+/// two more pages over the player, kept apart so the big list of them stays quick to build
+private struct PlayerExtraDoors: ViewModifier {
+    @Binding var switching: Bool
+    @Binding var coverOptions: Song?
+    let closed: () -> Void
+    let wantsWallpaper: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .sheet(isPresented: $switching) { PlayerLookSheet() }
+            .sheet(item: $coverOptions, onDismiss: closed) { song in
+                CoverSheet(song: song) {
+                    wantsWallpaper()
+                    coverOptions = nil
+                }
+            }
     }
 }
 
@@ -1202,7 +1354,7 @@ private struct FlagshipTransport: View {
 }
 
 /// shrinks a little under the finger and springs back, like Android's flagship buttons
-private struct TransportPress: ButtonStyle {
+struct TransportPress: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .scaleEffect(configuration.isPressed ? 0.86 : 1)
@@ -1211,7 +1363,7 @@ private struct TransportPress: ButtonStyle {
 }
 
 /// The flagship's shapes, in the design's own units (moved to the origin, as Android's vector files have them).
-private enum TransportShapes {
+enum TransportShapes {
     static let playSize = CGSize(width: 119.25, height: 131.26)
     /// the design centres the play triangle by eye, a little right of its box's middle
     static let playShift: CGFloat = 12.88
@@ -1246,9 +1398,10 @@ private enum TransportShapes {
 }
 
 /// play (the design's rounded triangle) or pause (two thick bars with round ends), centred on the button
-private struct PlayGlyph: View {
+struct PlayGlyph: View {
     let pause: Bool
     let unit: CGFloat
+    var color: Color = .white
 
     var body: some View {
         Canvas { context, size in
@@ -1261,14 +1414,14 @@ private struct PlayGlyph: View {
                 let gap = playHeight * 0.145
                 let left = CGRect(x: cx - gap / 2 - barW, y: cy - barH / 2, width: barW, height: barH)
                 let right = CGRect(x: cx + gap / 2, y: cy - barH / 2, width: barW, height: barH)
-                context.fill(Path(roundedRect: left, cornerRadius: barW / 2), with: .color(.white))
-                context.fill(Path(roundedRect: right, cornerRadius: barW / 2), with: .color(.white))
+                context.fill(Path(roundedRect: left, cornerRadius: barW / 2), with: .color(color))
+                context.fill(Path(roundedRect: right, cornerRadius: barW / 2), with: .color(color))
             } else {
                 let w = TransportShapes.playSize.width * unit
                 var c = context
                 c.translateBy(x: cx + TransportShapes.playShift * unit - w / 2, y: cy - playHeight / 2)
                 c.scaleBy(x: unit, y: unit)
-                c.fill(TransportShapes.play, with: .color(.white))
+                c.fill(TransportShapes.play, with: .color(color))
             }
         }
         .accessibilityHidden(true)
@@ -1277,11 +1430,12 @@ private struct PlayGlyph: View {
 
 /// A skip button's two triangles at a point in its cycle: the front one runs off and shrinks away, the back one
 /// slides into its place and a new one grows in behind. `position` springs one step on per press.
-private struct SkipGlyph: View, Animatable {
+struct SkipGlyph: View, Animatable {
     var position: Double
     var target: Int
     let unit: CGFloat
     let backwards: Bool
+    var color: Color = .white
 
     var animatableData: Double {
         get { position }
@@ -1313,7 +1467,7 @@ private struct SkipGlyph: View, Animatable {
                 c.scaleBy(x: scale, y: scale)
                 c.translateBy(x: -w / 2, y: -h / 2)
                 c.scaleBy(x: unit, y: unit)
-                c.fill(TransportShapes.skip, with: .color(.white))
+                c.fill(TransportShapes.skip, with: .color(color))
             }
             // the new one, growing out of nothing where the back one was
             triangle(x: left, scale: f, alpha: min(max(f * 2.5, 0), 1))

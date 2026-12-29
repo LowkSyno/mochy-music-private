@@ -229,6 +229,7 @@ struct RootView: View {
         let options = UserDefaults.standard
         #if DEBUG && targetEnvironment(simulator)
         ShotPlan.fill()
+        ShotPlan.openPlayer()
         // Home photographed with a song on: the bar folded, as if you'd scrolled
         if options.string(forKey: "rpTab") == "home", options.string(forKey: "rpPlaySearch") == nil {
             Task {

@@ -27,7 +27,7 @@ struct SettingsView: View {
         .init(title: "Live lyrics on the Lock Screen", group: .lockScreen), .init(title: "Dynamic Island", group: .lockScreen),
         .init(title: "Moving covers", group: .lockScreen), .init(title: "Music videos in the player", group: .lockScreen),
         .init(title: "Canvas", group: .lockScreen),
-        .init(title: "App style", group: .customisation), .init(title: "Simple mode", group: .customisation),
+        .init(title: "App style", group: .customisation), .init(title: "Switch player", group: .customisation), .init(title: "Simple mode", group: .customisation),
         .init(title: "Light & dark mode", group: .customisation), .init(title: "Match my phone", group: .customisation),
         .init(title: "Ambient light", group: .customisation), .init(title: "Breathe with the music", group: .customisation),
         .init(title: "Dim when paused", group: .customisation), .init(title: "Ambient brightness", group: .customisation), .init(title: "Smooth mode", group: .customisation),
@@ -35,7 +35,7 @@ struct SettingsView: View {
         .init(title: "Banner", group: .customisation), .init(title: "Gold card", group: .customisation),
         .init(title: "Play alongside other apps", group: .playback), .init(title: "Resume on Bluetooth", group: .playback),
         .init(title: "Pause when muted", group: .playback), .init(title: "Remember what was playing", group: .playback),
-        .init(title: "Keep shuffle on", group: .playback), .init(title: "Smart shuffle", group: .playback), .init(title: "Gesture", group: .playback),
+        .init(title: "Keep playing", group: .playback), .init(title: "On mobile data", group: .playback), .init(title: "Keep shuffle on", group: .playback), .init(title: "Smart shuffle", group: .playback), .init(title: "Gesture", group: .playback),
         .init(title: "Swipe right", group: .playback), .init(title: "Swipe left", group: .playback),
         .init(title: "The DJ talks", group: .dj), .init(title: "DJ voice", group: .dj),
         .init(title: "Apple Intelligence", group: .dj), .init(title: "The DJ writes its own lines", group: .dj),
@@ -922,6 +922,11 @@ struct SettingsGroupPage: View {
     @ViewBuilder private var customisationSection: some View {
         SettingsGroupCard(label: "App style", note: "Re:Play is big cards and moving colours, Simple is plain and flat. Take one whole, or pick for each part.") {
             SettingsLinkRow(icon: "iphone", title: "App style", detail: AppStylePage.summary) { AppStylePage() }
+        }
+        SettingsGroupCard(label: "Player", note: "You can also hold the cover in the player to switch.") {
+            SettingsSearchable(words: ["Player", "Switch player", "Melt", "Simple"]) {
+                PlayerLookChooser().padding(.horizontal, 14).padding(.vertical, 16).frame(maxWidth: .infinity)
+            }
         }
         if ChristmasDrop.live {
             SettingsGroupCard(label: "Christmas", note: ChristmasDrop.note) {
