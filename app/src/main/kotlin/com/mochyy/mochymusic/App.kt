@@ -108,6 +108,7 @@ class App : Application(), SingletonImageLoader.Factory {
         // tokens saved before the vault existed are sealed on the first start after the update
         applicationScope.launch(kotlinx.coroutines.Dispatchers.IO) { (dataStore as? com.mochyy.mochymusic.utils.SecretPreferences)?.sealLeftovers() }
         com.mochyy.mochymusic.utils.NotRecommended.init(this)
+        com.mochyy.mochymusic.utils.StandIns.init(this)
         // a phone that isn't flagship-class starts in smooth mode, once, with a note saying where to change it
         if (isMainProcess(this)) applicationScope.launch(Dispatchers.IO) {
             try {

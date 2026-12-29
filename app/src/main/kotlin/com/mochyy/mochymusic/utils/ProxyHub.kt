@@ -14,6 +14,7 @@ import com.mochyy.mochymusic.constants.ProxyEnabledKey
 import com.mochyy.mochymusic.constants.ProxyFailoverKey
 import com.mochyy.mochymusic.constants.ProxyLimitGbKey
 import com.mochyy.mochymusic.constants.ProxyListKey
+import com.mochyy.mochymusic.constants.ProxyOnlyBlockedKey
 import com.mochyy.mochymusic.constants.ProxyPasswordKey
 import com.mochyy.mochymusic.constants.ProxyStopAtLimitKey
 import com.mochyy.mochymusic.constants.ProxyTypeKey
@@ -70,7 +71,7 @@ sealed interface ProxyHealth {
 }
 
 /** why everything goes straight out although the proxy is on */
-enum class ProxyRest { None, Down, Limit }
+enum class ProxyRest { None, Down, Limit, Waiting }
 
 data class ProxyHubState(
     val proxies: List<SavedProxy> = emptyList(),
@@ -83,6 +84,8 @@ data class ProxyHubState(
     val failover: Boolean = true,
     val directWhenDown: Boolean = true,
     val coversDirect: Boolean = false,
+    /** straight out, except for a song that's blocked in your country */
+    val onlyBlocked: Boolean = false,
     val limitGb: Int = 0,
     val stopAtLimit: Boolean = false,
 ) {
@@ -138,11 +141,35 @@ object ProxyHub {
                 failover = prefs[ProxyFailoverKey] ?: true,
                 directWhenDown = prefs[ProxyDirectWhenDownKey] ?: true,
                 coversDirect = AppProxy.coversDirect,
+                onlyBlocked = prefs[ProxyOnlyBlockedKey] ?: false,
                 limitGb = prefs[ProxyLimitGbKey] ?: 0,
                 stopAtLimit = prefs[ProxyStopAtLimitKey] ?: false,
             )
         }
+        if (_state.value.rest.let { it == ProxyRest.None || it == ProxyRest.Waiting }) rest(calm())
         metered(ProxyMeter.month.value)
+    }
+
+    // the song the proxy is on for while it only does blocked ones
+    @Volatile
+    private var lentTo: String? = null
+
+    private fun calm(): ProxyRest = if (_state.value.onlyBlocked && lentTo == null) ProxyRest.Waiting else ProxyRest.None
+
+    /** switches the proxy on for one blocked song, false when it isn't set up for that or has a reason to rest */
+    fun lend(songId: String): Boolean {
+        val now = _state.value
+        if (!now.on || !now.onlyBlocked || now.active == null || now.rest != ProxyRest.Waiting) return false
+        lentTo = songId
+        rest(ProxyRest.None)
+        return true
+    }
+
+    /** [playing] is what's on now: once it's another song everything goes straight out again */
+    fun giveBack(playing: String?) {
+        if (lentTo == null || lentTo == playing) return
+        lentTo = null
+        if (_state.value.rest == ProxyRest.None) rest(calm())
     }
 
     // the list and the keys the network reads always change together
@@ -187,14 +214,14 @@ object ProxyHub {
         val now = _state.value
         val picked = now.proxies.firstOrNull { it.id == id } ?: return
         lastGood = 0
-        if (now.rest == ProxyRest.Down) rest(ProxyRest.None)
+        if (now.rest == ProxyRest.Down) rest(calm())
         write(now.proxies, picked)
     }
 
     suspend fun setOn(on: Boolean) {
         val now = _state.value
         val active = now.active ?: now.proxies.firstOrNull() ?: return
-        rest(ProxyRest.None)
+        rest(calm())
         write(now.proxies, active, on)
         _state.update { it.copy(on = on, activeId = active.id) }
         metered(ProxyMeter.month.value)
@@ -281,7 +308,7 @@ object ProxyHub {
                 val back = mine.takeIf { check(it) } ?: if (now.failover) quickest(mine.id) else null
                 if (back == null || _state.value.rest != ProxyRest.Down) continue
                 lastGood = System.currentTimeMillis()
-                rest(ProxyRest.None, keepWaiting = true)
+                rest(calm(), keepWaiting = true)
                 if (back.id != mine.id) write(_state.value.proxies, back)
                 toast(R.string.proxy_toast_back, back.name)
                 return@launch
@@ -307,7 +334,7 @@ object ProxyHub {
         val now = _state.value
         val limit = now.limitGb * 1_000_000_000.0
         val used = if (limit > 0) bytes / limit else 0.0
-        if (now.rest == ProxyRest.Limit && (used < 1 || !now.stopAtLimit)) rest(ProxyRest.None)
+        if (now.rest == ProxyRest.Limit && (used < 1 || !now.stopAtLimit)) rest(calm())
         if (!now.on || used < 0.8) return
         if (used >= 1 && now.stopAtLimit && now.rest != ProxyRest.Limit) rest(ProxyRest.Limit)
         val notes = context.getSharedPreferences("proxy_notes", Context.MODE_PRIVATE)

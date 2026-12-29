@@ -257,6 +257,7 @@ private fun RouteCard(hub: ProxyHubState) {
                         !hub.on -> stringResource(R.string.proxy_hero_off)
                         hub.rest == ProxyRest.Down -> stringResource(R.string.proxy_hero_direct)
                         hub.rest == ProxyRest.Limit -> stringResource(R.string.proxy_hero_limit)
+                        hub.rest == ProxyRest.Waiting -> stringResource(R.string.proxy_hero_waiting)
                         else -> hub.active?.name.orEmpty()
                     },
                     23, Color.White, weight = FontWeight.Black, lines = 1,
@@ -267,6 +268,7 @@ private fun RouteCard(hub: ProxyHubState) {
                         !hub.on -> stringResource(R.string.proxy_hero_off_note)
                         hub.rest == ProxyRest.Down -> stringResource(R.string.proxy_hero_direct_note)
                         hub.rest == ProxyRest.Limit -> stringResource(R.string.proxy_hero_limit_note)
+                        hub.rest == ProxyRest.Waiting -> stringResource(R.string.proxy_hero_waiting_note)
                         else -> listOfNotNull(hub.places[hub.activeId]?.let(::country), health.word()).joinToString(" · ")
                     },
                     13, Color.White.copy(alpha = 0.65f), lines = 2,
@@ -561,11 +563,14 @@ private fun MenuLine(icon: Int, text: Int, onClick: () -> Unit) = LookDropdownMe
 @Composable
 private fun WhatGoesThrough(hub: ProxyHubState) {
     var coversDirect by rememberPreference(ProxyCoversDirectKey, defaultValue = false)
+    var onlyBlocked by rememberPreference(com.mochyy.mochymusic.constants.ProxyOnlyBlockedKey, defaultValue = false)
     Section(stringResource(R.string.proxy_what)) {
         LabCard(padding = 8.dp) {
-            Choice(R.drawable.globe, R.string.proxy_what_all, R.string.proxy_what_all_note, !coversDirect) { coversDirect = false }
+            Choice(R.drawable.globe, R.string.proxy_what_all, R.string.proxy_what_all_note, !coversDirect && !onlyBlocked) { coversDirect = false; onlyBlocked = false }
             Spacer(Modifier.height(4.dp))
-            Choice(R.drawable.image, R.string.proxy_what_covers, R.string.proxy_what_covers_note, coversDirect) { coversDirect = true }
+            Choice(R.drawable.image, R.string.proxy_what_covers, R.string.proxy_what_covers_note, coversDirect && !onlyBlocked) { coversDirect = true; onlyBlocked = false }
+            Spacer(Modifier.height(4.dp))
+            Choice(R.drawable.lock_open, R.string.proxy_what_blocked, R.string.proxy_what_blocked_note, onlyBlocked) { onlyBlocked = true; coversDirect = true }
         }
         val active = hub.active
         if (active != null && !active.socks && (active.username.isNotEmpty() || active.password.isNotEmpty())) {

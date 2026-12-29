@@ -30,14 +30,19 @@ object TasteGuard {
         stations: List<List<MediaItem>>,
         starts: List<MediaMetadata>,
         wide: Boolean = false,
+        // songs already in the queue, under every name they go by
+        queued: Set<String> = emptySet(),
         allowed: (MediaItem) -> Boolean = { true },
     ): List<MediaItem> = withContext(Dispatchers.IO) {
         val names = starts.flatMapTo(HashSet()) { start -> start.artists.map { it.name } }
-        withTimeoutOrNull(Patience) { checked(context, stations, starts, names, wide, allowed) }
+        withTimeoutOrNull(Patience) { checked(context, stations, starts, names, wide, queued, allowed) }
             // too slow a connection to ask anyone: what's known already has to do
             ?: ArtistGenres.load(context).let { genres ->
                 val worlds = starts.mapNotNullTo(HashSet()) { familyOf(it, genres) }
-                blend(stations, names, emptySet()) { item -> if (TasteRules.clash(worlds, familyOf(item.metadata, genres))) null else 0.0 }
+                val memory = VibeMemory.snapshot()
+                blend(stations, names, emptySet()) { item ->
+                    if (TasteRules.clash(worlds, familyOf(item.metadata, genres)) || turnedAway(item, memory, genres) || keyOf(item) in queued) null else 0.0
+                }
             }
     }
 
@@ -47,6 +52,7 @@ object TasteGuard {
         starts: List<MediaMetadata>,
         names: Set<String>,
         wide: Boolean,
+        queued: Set<String>,
         allowed: (MediaItem) -> Boolean,
     ): List<MediaItem> = coroutineScope {
         // the artists that fill the list speak for it
@@ -55,40 +61,83 @@ object TasteGuard {
         val leadPages = leads.map { async { page(it) } }
         var genres = ArtistGenres.lookUp(context, leads.map { it.leadArtist() })
         val found = leadPages.awaitAll().filterNotNull()
-        val close = found.flatMapTo(HashSet()) { page ->
-            page.sections.flatMap { it.items }.filterIsInstance<ArtistItem>().map { it.title }
-        }
-        val own = if (!wide) null else found.firstOrNull()?.artist?.radioEndpoint?.let { radio ->
+        val ring = found.flatMap(::neighbours)
+        val close = ring.mapTo(HashSet()) { it.title }
+        var further: Set<String> = emptySet()
+        var all = stations
+        suspend fun ownStation() = found.firstOrNull()?.artist?.radioEndpoint?.let { radio ->
             CatalogBackend.next(radio).getOrNull()?.items?.map { it.toMediaItem() }?.filter(allowed)
+        }.orEmpty()
+        if (wide) all = all + listOf(ownStation())
+
+        val skipped = ListeningSignals(context).recentSkips()
+        val skippedIds = skipped.mapTo(HashSet()) { it.songId }
+        val skippedArtists = skipped.flatMap { it.artists }.groupingBy { ArtistGenres.keyOf(it) }.eachCount().filterValues { it >= 3 }.keys
+        val memory = VibeMemory.snapshot()
+        val titles = starts.map { it.title }
+        val mine = starts.mapTo(HashSet()) { TasteRules.songKey(it.title, it.artists.map { artist -> artist.name }) }
+
+        fun vouched(item: MediaItem): Boolean {
+            val by = item.metadata?.artists.orEmpty().map { ArtistGenres.keyOf(it.name) }
+            return by.any { key -> names.any { ArtistGenres.keyOf(it) == key } || close.any { ArtistGenres.keyOf(it) == key } || key in further }
         }
-        val all = stations + listOfNotNull(own)
-        val skipped = ListeningSignals(context).recentSkips().flatMap { it.artists }.groupingBy { ArtistGenres.keyOf(it) }.eachCount()
-            .filterValues { it >= 3 }.keys
-        val speaks = (names + close).mapTo(HashSet(), ArtistGenres::keyOf)
-        fun vouched(item: MediaItem) = item.metadata?.artists.orEmpty().any { ArtistGenres.keyOf(it.name) in speaks }
+        fun worlds(): Set<TasteRules.Family> {
+            val known = starts.mapNotNullTo(HashSet()) { familyOf(it, genres) }
+            if (known.isEmpty()) TasteRules.worldOf(all.flatten().distinctBy { it.mediaId }.map { familyOf(it.metadata, genres) })?.let(known::add)
+            return known
+        }
 
         fun lined(limit: Int): List<MediaItem> {
-            val worlds = starts.mapNotNullTo(HashSet()) { familyOf(it, genres) }
-            if (worlds.isEmpty()) TasteRules.worldOf(all.flatten().distinctBy { it.mediaId }.map { familyOf(it.metadata, genres) })?.let(worlds::add)
+            val worlds = worlds()
+            val seen = HashSet<String>()
             return blend(all, names, close, limit) { item ->
+                val key = keyOf(item)
                 val theirs = familyOf(item.metadata, genres)
-                if (TasteRules.clash(worlds, theirs)) return@blend null
+                if (key in mine || key in queued || TasteRules.clash(worlds, theirs) || turnedAway(item, memory, genres)) return@blend null
                 var fit = TasteRules.pull(worlds, theirs)
                 if (theirs == null && !vouched(item)) fit -= 0.6
-                if (ArtistGenres.keyOf(item.metadata?.leadArtist().orEmpty()) in skipped) fit -= 2.5
+                val lead = ArtistGenres.keyOf(item.metadata?.leadArtist().orEmpty())
+                if (lead in skippedArtists) fit -= 2.5
+                fit -= (memory.skippedArtists[lead] ?: 0) * 1.2
+                if (key in memory.heard) fit -= 4.0
+                if (item.mediaId in skippedIds) fit -= 4.0
+                if (TasteRules.oddCopy(item.metadata?.title.orEmpty(), titles)) fit -= 4.0
                 fit
+            }.filter { seen.add(keyOf(it)) }
+        }
+        fun sorted(): List<MediaItem> {
+            val worlds = worlds()
+            return TasteRules.pick(lined(Batch * 2), Enough) { item ->
+                val twice = all.count { station -> station.any { it.mediaId == item.mediaId } } > 1
+                val stale = keyOf(item) in memory.heard || item.mediaId in skippedIds || TasteRules.oddCopy(item.metadata?.title.orEmpty(), titles)
+                val fit = TasteRules.fit(worlds, familyOf(item.metadata, genres), vouched(item) || twice)
+                if (stale && fit == TasteRules.Fit.Right) TasteRules.Fit.Unsure else fit
             }
         }
+        fun sure() = sorted().let { list -> list.count { vouched(it) || familyOf(it.metadata, genres) != null } }
+
         // the ones about to play that nobody speaks for get looked up, then everything is put in order again
-        val strangers = lined(Batch).filterNot(::vouched).mapNotNull { it.metadata?.leadArtist() }.distinct()
-        genres = ArtistGenres.lookUp(context, strangers)
-        val picks = lined(Batch * 2)
-        // enough to go on: the ones nobody could say anything about stay out altogether
-        val sure = picks.filter { item ->
-            vouched(item) || familyOf(item.metadata, genres) != null || all.count { station -> station.any { it.mediaId == item.mediaId } } > 1
+        genres = ArtistGenres.lookUp(context, lined(Batch).filterNot(::vouched).mapNotNull { it.metadata?.leadArtist() }.distinct())
+        if (sure() < Enough) {
+            // not much here belongs, so ask further: the artist's own station, and who the artists beside them sit next to
+            val station = if (wide) null else async { ownStation() }
+            val pages = ring.distinctBy { it.id }.take(RingPages).map { artist -> async { page(artist.title, artist.id) } }
+            further = pages.awaitAll().filterNotNull().flatMap(::neighbours).mapTo(HashSet()) { ArtistGenres.keyOf(it.title) }
+            station?.await()?.let { all = all + listOf(it) }
         }
-        (if (sure.size >= Enough) sure else picks).take(Batch)
+        sorted().take(Batch)
     }
+
+    // what you skipped or turned away in this list doesn't come back in it
+    private fun turnedAway(item: MediaItem, memory: VibeMemory.Snapshot, genres: Map<String, String>): Boolean =
+        keyOf(item) in memory.skippedSongs ||
+            ArtistGenres.keyOf(item.metadata?.leadArtist().orEmpty()) in memory.rejectedArtists ||
+            familyOf(item.metadata, genres)?.let { it in memory.rejectedFamilies } == true
+
+    fun keyOf(item: MediaItem): String =
+        item.metadata?.let { TasteRules.songKey(it.title, it.artists.map { artist -> artist.name }) } ?: item.mediaId
+
+    private fun neighbours(page: ArtistPage): List<ArtistItem> = page.sections.flatMap { it.items }.filterIsInstance<ArtistItem>()
 
     private fun blend(stations: List<List<MediaItem>>, artists: Set<String>, close: Set<String>, limit: Int = Batch, fit: (MediaItem) -> Double?) =
         AutoplayPicks.blend(
@@ -107,11 +156,15 @@ object TasteGuard {
     // only ever the page of the artist by exactly this name, somebody else's would be worse than none
     private suspend fun page(song: MediaMetadata): ArtistPage? {
         val artist = song.artists.firstOrNull() ?: return null
-        val key = ArtistGenres.keyOf(artist.name)
+        return page(artist.name, artist.id)
+    }
+
+    private suspend fun page(name: String, artistId: String?): ArtistPage? {
+        val key = ArtistGenres.keyOf(name)
         pages[key]?.let { return it }
-        val id = artist.id?.takeIf { it.startsWith("UC") }
-            ?: CatalogBackend.search(artist.name, SearchFilter.FILTER_ARTIST).getOrNull()?.items
-                ?.filterIsInstance<ArtistItem>()?.firstOrNull { it.title.equals(artist.name, ignoreCase = true) }?.id
+        val id = artistId?.takeIf { it.startsWith("UC") }
+            ?: CatalogBackend.search(name, SearchFilter.FILTER_ARTIST).getOrNull()?.items
+                ?.filterIsInstance<ArtistItem>()?.firstOrNull { it.title.equals(name, ignoreCase = true) }?.id
             ?: return null
         val page = CatalogBackend.artist(id).getOrNull() ?: return null
         if (pages.size >= KeptPages) pages.clear()
@@ -123,6 +176,7 @@ object TasteGuard {
 
     private const val Patience = 12_000L
     private const val Batch = 25
-    private const val Enough = 12
+    private const val Enough = 10
+    private const val RingPages = 4
     private const val KeptPages = 20
 }

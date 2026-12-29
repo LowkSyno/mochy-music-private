@@ -866,6 +866,17 @@ class PlayerConnection(
         )
     }
 
+    // the song playing isn't the mood of the list: more like it goes too, and something closer takes its place
+    fun notThisVibe() {
+        val metadata = player.currentMetadata ?: return
+        service.notThisVibe()
+        TopToaster.show(
+            text = context.getString(R.string.not_this_vibe_done),
+            thumbnail = metadata.thumbnailUrl,
+            iconRes = R.drawable.wrong_vibe,
+        )
+    }
+
     // the playing song's artists count as ai from now on, so home, radio and autoplay leave them out, and we skip past the song right away
     fun markCurrentAsAi() {
         val metadata = player.currentMetadata ?: return

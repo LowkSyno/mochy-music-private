@@ -178,13 +178,20 @@ constructor(
             }
 
             val playbackData = runBlocking(Dispatchers.IO) {
-                CatalogBackend.resolveAudioStream(
+                com.mochyy.mochymusic.utils.StandIns.play(
                     videoId = mediaId,
+                    wanted = {
+                        database.song(mediaId).first()?.let { song ->
+                            com.mochyy.mochymusic.utils.StandIns.Wanted(song.song.title, song.artists.firstOrNull()?.name.orEmpty(), song.song.duration)
+                        }
+                    },
+                ) { id -> CatalogBackend.resolveAudioStream(
+                    videoId = id,
                     // the catalog's download quality node unplugged on a split download: it saves at the default high
                     quality = (if (com.mochyy.mochymusic.modules.graph.AppRoutes.usesQuality(com.mochyy.mochymusic.modules.graph.Slot.Download, SourceModules.YouTubeId)) downloadQuality else DownloadQuality.HIGH).youTubeQuality.name,
                     networkMetered = connectivityManager.isActiveNetworkMetered,
-                )
-            }.getOrThrow()
+                ) }
+            }.getOrThrow().stream
 
             val startedItag = downloadItags.put(mediaId, playbackData.itag)
             if (dataSpec.position > 0 && startedItag != null && startedItag != playbackData.itag) {

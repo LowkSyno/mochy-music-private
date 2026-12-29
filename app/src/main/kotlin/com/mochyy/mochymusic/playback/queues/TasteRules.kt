@@ -86,4 +86,49 @@ object TasteRules {
         if (known.size < 6) return null
         return known.firstOrNull { one -> one.apart && known.count { it == one } * 2 > known.size }
     }
+
+    // how sure we are that a song belongs, best first
+    enum class Fit { Right, Unsure, Off }
+
+    // [known] is whether anything speaks for it: its artist is close to the first ones, or more than one station has it
+    fun fit(started: Set<Family>, other: Family?, known: Boolean): Fit = when {
+        other != null && started.isNotEmpty() -> when {
+            other in started || started.any { other in near[it].orEmpty() } -> Fit.Right
+            known -> Fit.Unsure
+            else -> Fit.Off
+        }
+        known || other != null -> Fit.Right
+        else -> Fit.Unsure
+    }
+
+    // the songs that surely belong; the doubtful ones only come in while there are fewer than [enough]
+    fun <T> pick(songs: List<T>, enough: Int, fit: (T) -> Fit): List<T> {
+        val groups = songs.groupBy(fit)
+        var list = groups[Fit.Right].orEmpty()
+        if (list.size < enough) list = list + groups[Fit.Unsure].orEmpty().take(enough - list.size)
+        // music from somewhere else altogether is only better than silence
+        return list.ifEmpty { groups[Fit.Off].orEmpty().take(FarAtMost) }
+    }
+
+    // one name for every upload of a song, so its video or its album version isn't lined up as something new
+    fun songKey(title: String, artists: List<String>): String {
+        val name = title.lowercase().replace(Brackets, " ").substringBefore(" feat.").substringBefore(" ft.")
+            .filter { it.isLetterOrDigit() }.ifEmpty { title.lowercase().trim() }
+        val by = artists.firstOrNull().orEmpty().lowercase().removeSuffix(" - topic").removeSuffix("vevo").filter { it.isLetterOrDigit() }
+        return "$name|$by"
+    }
+
+    // a sped up, karaoke or hour long copy nobody asked for; fine when the first songs are the same kind of thing
+    fun oddCopy(title: String, startedTitles: List<String>): Boolean {
+        val odd = OddCopies.find(title)?.value ?: return false
+        return startedTitles.none { it.contains(odd, ignoreCase = true) }
+    }
+
+    const val HeardLately = 6 * 60 * 60 * 1000L
+    private const val FarAtMost = 5
+    private val Brackets = Regex("\\([^)]*\\)|\\[[^]]*]")
+    private val OddCopies = Regex(
+        "\\b(?:karaoke|sped ?up|slowed|nightcore|8d audio|type beat|reaction|tutorial|1 hour|10 hours|instrumental)\\b",
+        RegexOption.IGNORE_CASE,
+    )
 }

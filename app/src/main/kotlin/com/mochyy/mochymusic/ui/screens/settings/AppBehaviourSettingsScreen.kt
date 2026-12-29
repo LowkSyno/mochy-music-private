@@ -324,6 +324,7 @@ private fun networkItems(navController: NavController): List<SettingsItem> {
                 !proxies.on -> stringResource(R.string.proxy_status_off)
                 proxies.rest == ProxyRest.Down -> stringResource(R.string.proxy_hero_direct)
                 proxies.rest == ProxyRest.Limit -> stringResource(R.string.proxy_hero_limit)
+                proxies.rest == ProxyRest.Waiting -> stringResource(R.string.proxy_hero_waiting)
                 else -> stringResource(R.string.proxy_status_on, proxies.active?.name.orEmpty())
             },
             icon = painterResource(R.drawable.wifi_proxy),

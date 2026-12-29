@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- next songs -->
+    <string name="not_this_vibe">Not this vibe</string>
+    <string name="not_this_vibe_done">Got it, finding something closer</string>
+    <string name="why_this_song">Picked after %1$s</string>
+
+    <!-- songs that won't play here -->
+    <string name="playing_other_upload">This upload is blocked, playing another one of the same song</string>
+    <string name="playing_through_proxy">Blocked where you are, playing through your proxy</string>
+    <string name="error_blocked_here">This song is blocked in your country and no other upload of it plays. Your own proxy can help: Settings, Proxy, Only blocked songs.</string>
+    <string name="proxy_what_blocked">Only blocked songs</string>
+    <string name="proxy_what_blocked_note">Used just for a song that\'s blocked in your country. Everything else stays fast and direct.</string>
+    <string name="proxy_hero_waiting">Ready for blocked songs</string>
+    <string name="proxy_hero_waiting_note">Playing directly until a song is blocked where you are</string>
+</resources>

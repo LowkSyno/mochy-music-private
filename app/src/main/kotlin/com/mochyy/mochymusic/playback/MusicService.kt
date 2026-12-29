@@ -242,6 +242,7 @@ import android.os.VibratorManager
 import android.os.VibrationEffect
 import com.mochyy.mochymusic.playback.queues.AutoplayPicks
 import com.mochyy.mochymusic.playback.queues.TasteGuard
+import com.mochyy.mochymusic.playback.queues.TasteRules
 import com.mochyy.mochymusic.playback.queues.EmptyQueue
 import com.mochyy.mochymusic.playback.queues.ListQueue
 import kotlinx.coroutines.cancel
@@ -498,6 +499,7 @@ class MusicService :
     // The radios of the songs that were started, used to keep the queue going once it runs out (infinite queue).
     private var infiniteSources: List<Queue> = emptyList()
     private val usedInfiniteSeeds = HashSet<String>()
+    private var heardRecalled = false
     // Seeds whose radio couldn't be loaded (usually a network error), given another go on a retry.
     private val failedInfiniteSeeds = HashSet<String>()
 
@@ -2700,6 +2702,7 @@ class MusicService :
             val hideVideos = dataStore.get(HideVideoSongsKey, false)
             val hidden = NotRecommended.songs
             val hideAi = AiMusicFilter.isOn
+            recallHeard()
             val picked = TasteGuard.line(this@MusicService, listOf(station.filter { it.mediaId != start.id }), listOf(start), wide = true) { item ->
                 item.mediaId !in hidden && !(hideAi && AiMusicFilter.looksAi(item))
             }.filterExplicit(hideExplicit).filterVideoSongs(hideVideos)
@@ -2802,6 +2805,7 @@ class MusicService :
 
     private fun resetQueueRunway() {
         queueGeneration++
+        com.mochyy.mochymusic.playback.queues.VibeMemory.newList()
         runwayJob?.cancel()
         runwayJob = null
         resetInfiniteSource()
@@ -3038,7 +3042,7 @@ class MusicService :
             val page = rawPage.filterVideoSongs(hideVideos).ifEmpty { rawPage }
             // a radio wanders off the further it goes, so every page of it is checked too
             val start = queue.preloadItem?.takeIf { queue.isSongRadio }
-            val kept = if (start != null && page.isNotEmpty()) TasteGuard.line(this, listOf(page), listOf(start)).ifEmpty { page } else page
+            val kept = if (start != null && page.isNotEmpty()) TasteGuard.line(this, listOf(page), listOf(start), queued = queuedKeys()).ifEmpty { if (keepsFindingMore()) emptyList() else page } else page
             if (kept.isNotEmpty()) return kept to false
         }
 
@@ -3091,7 +3095,7 @@ class MusicService :
         suspend fun List<List<MediaItem>>.blended(): List<MediaItem> {
             val stations = map { it.fresh() }
             if (stations.all { it.isEmpty() }) return emptyList()
-            return TasteGuard.line(this@MusicService, stations, chosen)
+            return TasteGuard.line(this@MusicService, stations, chosen, queued = queuedKeys())
         }
 
         // a few of the songs that were started, never autoplay's own picks: seeding from those took it one step further away each time
@@ -3132,7 +3136,7 @@ class MusicService :
                     ?: return@withContext emptyList()
                 CatalogBackend.related(relatedEndpoint).getOrNull()?.songs.orEmpty().map { it.toMediaItem() }
             }
-        }.getOrDefault(emptyList()).fresh()
+        }.getOrDefault(emptyList()).let { listOf(it).blended() }
         if (relatedItems.isNotEmpty()) return relatedItems
 
         // last resort when a signed out session gets no radio or related songs, use the seed artist's own songs
@@ -3151,6 +3155,73 @@ class MusicService :
         // nothing came back for this seed, so skip it this round but let a retry use it again
         failedInfiniteSeeds += seeds + seed
         return emptyList()
+    }
+
+    private fun queuedKeys(): Set<String> = (0 until player.mediaItemCount).mapTo(HashSet()) { TasteGuard.keyOf(player.getMediaItemAt(it)) }
+
+    // the app may have just been opened, so what was played before that is read back from the history once
+    private suspend fun recallHeard() {
+        if (heardRecalled) return
+        heardRecalled = true
+        withContext(Dispatchers.IO) {
+            runCatching { database.eventsSince(System.currentTimeMillis() - TasteRules.HeardLately) }.getOrDefault(emptyList()).asReversed().forEach { play ->
+                val at = play.event.timestamp.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+                com.mochyy.mochymusic.playback.queues.VibeMemory.remember(TasteRules.songKey(play.song.song.title, play.song.artists.map { it.name }), at)
+            }
+        }
+    }
+
+    /** true while the song playing is one we picked, by autoplay or a song's own radio, and not one the listener chose */
+    fun pickedForYou(): Boolean {
+        val item = player.currentMediaItem ?: return false
+        return !item.isManualQueued && (item.isAutoplay || (currentQueue.radioSeedId != null && item.mediaId != currentQueue.radioSeedId))
+    }
+
+    // the song all of this is lined up after, for "why this song"
+    fun pickedBecauseOf(): String? = if (pickedForYou()) startedSongs().firstOrNull()?.metadata?.let { start ->
+        // a whole playlist was started, so no single song is the reason
+        queueTitle.takeIf { currentQueue.radioSeedId == null && !it.isNullOrBlank() } ?: start.title
+    } else null
+
+    /** the song playing isn't the mood: it leaves, what was lined up like it goes too, and new songs take their place */
+    fun notThisVibe() {
+        val item = player.currentMediaItem ?: return
+        val song = item.metadata ?: return
+        if (!pickedForYou()) return
+        scope.launch(SilentHandler) {
+            val genres = com.mochyy.mochymusic.utils.ArtistGenres.load(this@MusicService)
+            val started = startedSongs().mapNotNullTo(HashSet()) { TasteGuard.familyOf(it.metadata, genres) }
+            val family = TasteGuard.familyOf(song, genres)
+            val lead = song.artists.firstOrNull()?.name.orEmpty()
+            com.mochyy.mochymusic.playback.queues.VibeMemory.reject(song, family, started)
+
+            val current = player.currentMediaItemIndex
+            if (player.currentMediaItem?.mediaId != item.mediaId) return@launch
+            fun ours(index: Int) = player.getMediaItemAt(index).let {
+                !it.isManualQueued && (it.isAutoplay || currentQueue.radioSeedId != null)
+            }
+            for (index in player.mediaItemCount - 1 downTo current + 1) {
+                if (!ours(index)) continue
+                val next = player.getMediaItemAt(index).metadata ?: continue
+                val theirs = TasteGuard.familyOf(next, genres)
+                val sameKind = family != null && family !in started && theirs == family
+                // one nobody can place goes when the odd one out couldn't be placed either
+                val alsoUnknown = family == null && theirs == null && started.isNotEmpty()
+                if (sameKind || alsoUnknown || next.artists.firstOrNull()?.name.equals(lead, ignoreCase = true)) player.removeMediaItem(index)
+            }
+            autoplayPreviewRetryAt = 0L
+            if (!player.hasNextMediaItem()) {
+                // everything lined up was more of the same: wait for the new ones before moving on
+                ensureQueueRunway()
+                runwayJob?.join()
+            }
+            if (player.hasNextMediaItem() && player.currentMediaItem?.mediaId == item.mediaId) {
+                val at = player.currentMediaItemIndex
+                player.seekToNextMediaItem()
+                player.removeMediaItem(at)
+            }
+            ensureQueueRunway()
+        }
     }
 
     // the online songs someone chose themselves: the one a radio was started from, or the list that was played, without what autoplay added
@@ -3789,6 +3860,7 @@ class MusicService :
         reason: Int,
     ) {
         clearStreamFailure()
+        com.mochyy.mochymusic.utils.ProxyHub.giveBack(mediaItem?.mediaId)
         // A delayed retry must never seek or restart the next item.
         retryJob?.cancel()
         waitingForNetworkConnection.value = false
@@ -4082,6 +4154,8 @@ class MusicService :
 
             originalIndices.shuffle()
             addedIndices.shuffle()
+            spreadOut(originalIndices, currentIndex)
+            spreadOut(addedIndices, originalIndices.lastOrNull() ?: currentIndex)
 
             val shuffledIndices = IntArray(totalCount)
             var pos = 0
@@ -4105,8 +4179,20 @@ class MusicService :
                 shuffledIndices[0] = shuffledIndices[currentItemIndexInShuffled]
                 shuffledIndices[currentItemIndexInShuffled] = temp
             }
+            val rest = shuffledIndices.drop(1).toMutableList()
+            spreadOut(rest, shuffledIndices[0])
+            rest.forEachIndexed { at, index -> shuffledIndices[at + 1] = index }
             player.setShuffleOrder(DefaultShuffleOrder(shapeShuffleOrder(shuffledIndices, currentIndex, keepHistory), System.currentTimeMillis()))
         }
+    }
+
+    // a shuffle that plays one artist twice in a row, or opens with what was on an hour ago, doesn't feel shuffled
+    private fun spreadOut(order: MutableList<Int>, after: Int) {
+        if (order.size < 3) return
+        fun artist(index: Int) = player.getMediaItemAt(index).metadata?.artists?.firstOrNull()?.name?.lowercase().orEmpty()
+        val heard = com.mochyy.mochymusic.playback.queues.VibeMemory.snapshot().heard
+        val spread = AutoplayPicks.spread(order.toList(), artist(after), ::artist) { TasteGuard.keyOf(player.getMediaItemAt(it)) in heard }
+        spread.forEachIndexed { at, index -> order[at] = index }
     }
 
     /** Autoplay to the back; with [keepHistory], the songs before [currentIndex] to the front, in order. */
@@ -4780,6 +4866,7 @@ class MusicService :
                 val name = CatalogBackend.activeProviderName.value ?: "YouTube"
                 getString(if (CatalogBackend.cookie == null) R.string.error_no_stream_from else R.string.error_no_stream_signed_in, name)
             }
+            com.mochyy.mochymusic.utils.StandIns.refusalOf(throwable) == com.mochyy.mochymusic.utils.StandIns.Refusal.Country -> getString(R.string.error_blocked_here)
             msg.contains("bot", ignoreCase = true) && msg.contains("sign in", ignoreCase = true) -> getString(R.string.error_bot_check)
             msg.contains("premium", ignoreCase = true) ->
                 getString(if (CatalogBackend.cookie == null) R.string.error_premium_only_login else R.string.error_premium_only)
@@ -4901,7 +4988,7 @@ class MusicService :
 
             Timber.tag("MusicService").i("FETCHING STREAM: $mediaId | quality=$streamQuality")
             val playbackData = runBlocking(Dispatchers.IO) {
-                resolveAudioStreamWithStudio(mediaId)
+                playableStream(mediaId)
             }.getOrElse { throwable ->
                 when (throwable) {
                     is PlaybackException -> throw throwable
@@ -4994,6 +5081,34 @@ class MusicService :
 
                 return@Factory resolved.resolve(dataSpec)
             }
+        }
+    }
+
+    // youtube's stream for a song, or another upload of it when this one is refused
+    private suspend fun playableStream(mediaId: String): Result<com.mochyy.mochymusic.module.catalog.BackendAudioStream> {
+        if (com.mochyy.mochymusic.podcasts.Podcasts.isEpisode(mediaId)) return resolveAudioStreamWithStudio(mediaId)
+        val isPlaying = withContext(Dispatchers.Main) { player.currentMediaItem?.mediaId == mediaId }
+        return com.mochyy.mochymusic.utils.StandIns.play(
+            videoId = mediaId,
+            wanted = {
+                trackQueryOf(mediaId)?.let { song ->
+                    com.mochyy.mochymusic.utils.StandIns.Wanted(song.title, song.artists.firstOrNull().orEmpty(), ((song.durationMs ?: 0L) / 1000L).toInt())
+                }
+            },
+            // the song before it is still coming in over the usual way, so only the one playing may change it
+            borrowProxy = { isPlaying && com.mochyy.mochymusic.utils.ProxyHub.lend(mediaId) },
+        ) { id ->
+            if (id == mediaId) resolveAudioStreamWithStudio(id) else CatalogBackend.resolveAudioStream(
+                videoId = id,
+                quality = streamQuality.name,
+                networkMetered = connectivityManager.isActiveNetworkMetered,
+            )
+        }.map { played ->
+            if (played.videoId != mediaId || played.throughProxy) {
+                val text = if (played.throughProxy) R.string.playing_through_proxy else R.string.playing_other_upload
+                scope.launch { if (player.currentMediaItem?.mediaId == mediaId) showBanner(getString(text)) }
+            }
+            if (played.videoId == mediaId) played.stream else played.stream.copy(tracking = null)
         }
     }
 
@@ -5371,6 +5486,7 @@ class MusicService :
         val historyDurationMs = dataStore[HistoryDuration]?.times(1000f) ?: 30000f
         // what the song played on its first copy before a quality swap took over
         val playTimeMs = playbackStats.totalPlayTimeMs + (carriedPlayTimeMs.remove(mediaItem.mediaId) ?: 0L)
+        mediaItem.metadata?.let { com.mochyy.mochymusic.playback.queues.VibeMemory.left(it, playTimeMs) }
         if (playTimeMs >= historyDurationMs) {
             val source = resolvedSourceIds[mediaItem.mediaId]
             if (source != null && source != com.mochyy.mochymusic.modules.SourceModules.YouTubeId) {
@@ -5804,7 +5920,7 @@ class MusicService :
         return withContext(Dispatchers.IO) {
             try {
                 CatalogBackend.resolveAudioStream(
-                    videoId = mediaId,
+                    videoId = com.mochyy.mochymusic.utils.StandIns.of(mediaId) ?: mediaId,
                     quality = streamQuality.name,
                     networkMetered = connectivityManager.isActiveNetworkMetered,
                 ).getOrNull()?.streamUrl
@@ -5826,7 +5942,7 @@ class MusicService :
     suspend fun getCastStream(mediaId: String, preferMp4: Boolean = true): CastStream? = withContext(Dispatchers.IO) {
         try {
             CatalogBackend.resolveAudioStream(
-                videoId = mediaId,
+                videoId = com.mochyy.mochymusic.utils.StandIns.of(mediaId) ?: mediaId,
                 quality = streamQuality.name,
                 networkMetered = connectivityManager.isActiveNetworkMetered,
                 preferMp4 = preferMp4,

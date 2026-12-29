@@ -51,7 +51,13 @@ object SongVersions {
     suspend fun songVersionId(videoTitle: String, artists: String): String? = gate.withPermit { findSong(videoTitle, artists) }?.id
 
     // the artist's other uploads of the same song (another release, its music video), closest length first, for when youtube won't serve this one
-    suspend fun otherUploads(videoId: String, title: String, artists: String, lengthSeconds: Int): List<SongItem> {
+    suspend fun otherUploads(
+        videoId: String,
+        title: String,
+        artists: String,
+        lengthSeconds: Int,
+        slackSeconds: Int = STAND_IN_LENGTH_SLACK_SECONDS,
+    ): List<SongItem> {
         val artist = normalizeCanvasArtistName(artists.removeSuffix(" - Topic"))
         val name = normalizeCanvasSongTitle(stripArtistPrefix(title, artist))
         if (name.length < 2 || artist.length < 2) return emptyList()
@@ -66,12 +72,12 @@ object SongVersions {
             .filterIsInstance<SongItem>()
             .filter { it.id != videoId }
             // a longer intro or outro would leave the lyrics out of step
-            .filter { song -> song.duration?.let { abs(it - lengthSeconds) <= STAND_IN_LENGTH_SLACK_SECONDS } == true }
+            .filter { song -> lengthSeconds <= 0 || song.duration?.let { abs(it - lengthSeconds) <= slackSeconds } == true }
             .filter { sameTitle(normalizeCanvasSongTitle(stripArtistPrefix(it.title, artist)), name) }
             // an upload from anyone but the artist is a lyric video, a cover or a karaoke track
             .filter { song -> song.artists.any { sameArtist(normalizeCanvasArtistName(it.name), artist) } }
             .filter { wantsOtherTake || !OtherTake.containsMatchIn("${it.title} ${it.album?.name.orEmpty()}") }
-            .sortedBy { abs((it.duration ?: 0) - lengthSeconds) }
+            .sortedBy { if (lengthSeconds <= 0) 0 else abs((it.duration ?: 0) - lengthSeconds) }
             .distinctBy { it.id }
             .toList()
     }

@@ -67,6 +67,28 @@ object AutoplayPicks {
         return result
     }
 
+    // keeps a shuffled order but pulls songs by one artist apart, and lets what was [heard] a moment ago wait at the back
+    fun <T> spread(order: List<T>, before: String, artistOf: (T) -> String, heard: (T) -> Boolean): List<T> {
+        val (late, first) = order.partition(heard)
+        var last = before
+        return listOf(first, late).flatMap { part ->
+            // the artist with the most songs left goes whenever they'd otherwise pile up at the end
+            val byArtist = part.groupBy(artistOf).mapValuesTo(HashMap()) { ArrayDeque(it.value) }
+            val left = LinkedHashSet(part)
+            buildList {
+                while (left.isNotEmpty()) {
+                    val crowd = byArtist.maxByOrNull { it.value.size }?.takeIf { it.value.size * 2 > left.size && it.key != last }
+                    val next = crowd?.value?.first() ?: left.firstOrNull { artistOf(it).let { by -> by.isEmpty() || by != last } } ?: left.first()
+                    left.remove(next)
+                    val by = artistOf(next)
+                    byArtist[by]?.let { it.remove(next); if (it.isEmpty()) byArtist.remove(by) }
+                    last = by
+                    add(next)
+                }
+            }
+        }
+    }
+
     private fun Started.leadArtist() = artists.firstOrNull()?.let(::plain)?.takeIf { it.isNotEmpty() } ?: id
 
     private fun plain(name: String) = name.trim().lowercase()

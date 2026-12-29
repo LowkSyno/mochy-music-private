@@ -130,6 +130,7 @@ fun PlayerActionMenu(
     // only a song autoplay picked is ours to stop recommending, a song you chose yourself stays as it is
     val queue by playerConnection.queueSnapshot.collectAsState()
     val isAutoplaySong = queue.items.getOrNull(queue.currentIndex)?.isAutoplay == true
+    val pickedAfter = remember(queue, songId) { playerConnection.service.pickedBecauseOf() }
     val (aiFilterOff) = rememberPreference(DisableAiFilterKey, defaultValue = false)
 
     var showChoosePlaylistDialog by remember { mutableStateOf(false) }
@@ -598,6 +599,18 @@ fun PlayerActionMenu(
                     enabled = currentMetadata != null,
                     onClick = { songToEdit = currentMetadata },
                 )
+                if (pickedAfter != null) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    MenuRow(
+                        icon = R.drawable.wrong_vibe,
+                        title = stringResource(R.string.not_this_vibe),
+                        note = stringResource(R.string.why_this_song, pickedAfter),
+                        onClick = {
+                            onDismiss()
+                            playerConnection.notThisVibe()
+                        },
+                    )
+                }
                 if (isAutoplaySong) {
                     Spacer(modifier = Modifier.height(8.dp))
                     MenuRow(
@@ -707,6 +720,8 @@ internal fun MenuRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    // a small line under the title
+    note: String? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val contentAlpha = if (enabled) 1f else 0.35f
@@ -728,15 +743,25 @@ internal fun MenuRow(
     ) {
         SheetIcon(icon, tint = Color.White.copy(alpha = contentAlpha))
         Spacer(modifier = Modifier.width(14.dp))
-        Text(
-            text = title,
-            color = Color.White.copy(alpha = contentAlpha),
-            fontSize = 14.sp,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.weight(1f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                color = Color.White.copy(alpha = contentAlpha),
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (note != null) {
+                Text(
+                    text = note,
+                    color = Color.White.copy(alpha = contentAlpha * 0.6f),
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
         trailing?.invoke()
     }
 }

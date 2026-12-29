@@ -151,6 +151,8 @@ val ProxyDirectWhenDownKey = booleanPreferencesKey("proxyDirectWhenDown")
 /** covers load straight, which saves the proxy's data */
 val ProxyCoversDirectKey = booleanPreferencesKey("proxyCoversDirect")
 /** this month's limit in GB, 0 for none */
+// the proxy waits until a song is blocked where you are, and is only used for that one
+val ProxyOnlyBlockedKey = booleanPreferencesKey("proxyOnlyBlocked")
 val ProxyLimitGbKey = intPreferencesKey("proxyLimitGb")
 val ProxyStopAtLimitKey = booleanPreferencesKey("proxyStopAtLimit")
 val YtmSyncKey = booleanPreferencesKey("ytmSync")
