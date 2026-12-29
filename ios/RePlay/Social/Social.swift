@@ -222,6 +222,7 @@ final class Social {
         func taste(_ list: [Song]) -> [TasteSong] { list.map { TasteSong(id: $0.id, title: $0.title, artist: $0.artist, art: $0.artworkSmall?.absoluteString) } }
         demoTastes = ["aa": taste(songs + more), "bb": taste(Array(more + songs.prefix(2)))]
         for song in songs.prefix(6) where !Library.shared.isLiked(song) { Library.shared.toggleLike(song) }
+        if Library.shared.playlists.isEmpty { Library.shared.createPlaylist("Night drive", with: Array((songs + more).prefix(12))) }
         state = .ready
     }
 

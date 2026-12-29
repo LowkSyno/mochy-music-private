@@ -1001,15 +1001,46 @@ struct ToastView: View {
 }
 
 #if DEBUG && targetEnvironment(simulator)
-/// for the build's screenshots: the first playlist on YouTube's home page, opened
-/// for the build's screenshots only: a friend's profile, then Settings
+/// for the build's screenshots only: the ReEditor on a made-up playlist, then that playlist wearing a look
 private struct ShotOverlay: View {
+    @State private var cover: UIImage?
+
     var body: some View {
-        switch ShotPlan.page {
-        case .profile: FriendSheet(friendId: "aa").environment(\.colorScheme, .dark)
-        case .settings: NavigationStack { SettingsView() }
-        case nil: EmptyView()
+        if let page = ShotPlan.page, let list = Library.shared.playlists.first {
+            let key = RePageKind.playlist.key(list.id)
+            ZStack {
+                Color.black.ignoresSafeArea()
+                if page == .playlist {
+                    NavigationStack { PlaylistView(id: list.id) }
+                } else if let cover {
+                    ReEditorSheet(albumId: key, title: list.name, cover: cover, songs: list.songs, autoPage: PageLight(of: cover).page,
+                                  autoButton: PageLight(of: cover).accent,
+                                  info: RePageInfo(key: key, pageId: list.id, kind: .playlist, title: list.name))
+                }
+            }
+            .task {
+                guard let song = list.songs.first, let url = song.artworkLarge, let image = await ArtCache.shared.image(for: url) else { return }
+                if page == .playlist {
+                    AlbumExtras.shared.setLook(ReStyle.makeover(from: RePalette.colors(of: image), onto: Self.drawn, turn: 3, artist: false), for: key)
+                } else {
+                    AlbumExtras.shared.setLook(Self.drawn, for: key)
+                }
+                cover = image
+            }
         }
+    }
+
+    /// a wave in neon and a turning star
+    private static var drawn: AlbumLook {
+        var look = AlbumLook()
+        look.drawing = [ReStroke(points: (0..<40).flatMap { [0.12 + Double($0) * 0.0195, 0.24 + 0.05 * sin(Double($0) / 3)] }, color: 0xFFFF_4FD8, size: 7, brush: .neon)]
+        var star = ReSticker(kind: .symbol, value: "star.fill")
+        star.x = 0.8
+        star.y = 0.36
+        star.color = 0xFFFF_D23F
+        star.move = .spin
+        look.stickers = [star]
+        return look
     }
 }
 

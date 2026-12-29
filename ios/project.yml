@@ -9,8 +9,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "20.1.0"
-    CURRENT_PROJECT_VERSION: "39"
+    MARKETING_VERSION: "20.2.0"
+    CURRENT_PROJECT_VERSION: "40"
 targets:
   RePlay:
     type: application
@@ -57,7 +57,7 @@ targets:
         UIBackgroundModes: [audio, fetch]
         BGTaskSchedulerPermittedIdentifiers: [com.replay.music.refresh]
         NSSupportsLiveActivities: true
-        NSPhotoLibraryAddUsageDescription: "Re:Play saves the lyrics cards you make to your photos."
+        NSPhotoLibraryAddUsageDescription: "Re:Play saves the pictures you make, like lyrics cards and wallpapers, to your photos."
         NSAlarmKitUsageDescription: "Re:Play rings your alarms with the songs you pick, even on silent."
         NSAppleMusicUsageDescription: "Re:Play reads your Apple Music playlists so you can bring them over."
         # Tap to share: phones nearby find each other, an Android's NFC tap is read, QR codes are scanned

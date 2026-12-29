@@ -1,3 +1,4 @@
+import PhotosUI
 import SwiftUI
 
 /// Home's "describe a vibe" pill, styled like Mochy's search field: tap it to make a playlist from words.
@@ -43,6 +44,9 @@ struct VibeSheet: View {
     @State private var ask = ""
     @State private var making = false
     @State private var problem: String?
+    @State private var photo: PhotosPickerItem?
+    @State private var seen: UIImage?
+    @State private var looking = false
     @FocusState private var focused: Bool
 
     private static let ideas = [
@@ -67,6 +71,7 @@ struct VibeSheet: View {
                 .padding(.top, 6)
 
             field.padding(.top, 20)
+            fromPhoto.padding(.top, 10)
 
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
@@ -131,6 +136,66 @@ struct VibeSheet: View {
         .frame(height: 50)
         .background(Capsule().fill(focused ? Color(red: 0x1E / 255, green: 0x1E / 255, blue: 0x21 / 255) : Color(red: 0x14 / 255, green: 0x14 / 255, blue: 0x16 / 255)))
         .animation(.easeOut(duration: 0.2), value: focused)
+    }
+
+    /// a photo instead of words: what's in it lands in the field, so you can change it before making the playlist
+    private var fromPhoto: some View {
+        PhotosPicker(selection: $photo, matching: .images) {
+            HStack(spacing: 12) {
+                Group {
+                    if let seen {
+                        Image(uiImage: seen).resizable().scaledToFill()
+                    } else {
+                        Image(systemName: "photo").font(.system(size: 16, weight: .semibold)).frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .background(Color.white.opacity(0.1))
+                    }
+                }
+                .frame(width: 42, height: 42)
+                .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(seen == nil ? "Use a photo" : "Use another photo").font(.inter(14, .bold))
+                    Text("Your iPhone looks at it. It isn't sent anywhere").font(.inter(12, .medium)).foregroundStyle(.white.opacity(0.55))
+                }
+                Spacer(minLength: 0)
+                if looking { ProgressView().tint(.white) }
+            }
+            .padding(8)
+            .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Color.white.opacity(0.06)))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(Pressable(scale: 0.98))
+        .disabled(making || looking)
+        .onChange(of: photo) { _, item in
+            guard let item else { return }
+            photo = nil
+            look(at: item)
+        }
+    }
+
+    private func look(at item: PhotosPickerItem) {
+        looking = true
+        problem = nil
+        focused = false
+        Task {
+            defer { looking = false }
+            guard let data = try? await item.loadTransferable(type: Data.self), let full = UIImage(data: data) else {
+                problem = "That photo didn't load."
+                return
+            }
+            let image = await full.byPreparingThumbnail(ofSize: Self.fit(full.size, 900)) ?? full
+            seen = image
+            if let words = await PhotoVibe.words(in: image) {
+                ask = words
+                Haptics.success()
+            } else {
+                problem = "Couldn't tell what's in that one. Say the vibe in your own words."
+            }
+        }
+    }
+
+    private static func fit(_ size: CGSize, _ most: CGFloat) -> CGSize {
+        let scale = min(most / max(size.width, size.height, 1), 1)
+        return CGSize(width: size.width * scale, height: size.height * scale)
     }
 
     private var makeButton: some View {

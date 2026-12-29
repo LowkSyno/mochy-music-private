@@ -152,13 +152,13 @@ enum ShotPlan {
     static var savesCover: Bool { false }
     static var demoFriends: Bool { players }
 
-    enum Page { case profile, settings }
-    /// what lies over Home: a friend's profile the first time the app opens, Settings the second time
+    enum Page { case editor, playlist }
+    /// what lies over Home: the ReEditor the first time the app opens, a dressed-up playlist the second time
     static let page: Page? = {
         guard asked == "home", UserDefaults.standard.string(forKey: "rpPlaySearch") == nil else { return nil }
         let seen = UserDefaults.standard.bool(forKey: "rp.shot.profile")
         UserDefaults.standard.set(true, forKey: "rp.shot.profile")
-        return seen ? .settings : .profile
+        return seen ? .playlist : .editor
     }()
 
     @MainActor static func openPlayer() {
