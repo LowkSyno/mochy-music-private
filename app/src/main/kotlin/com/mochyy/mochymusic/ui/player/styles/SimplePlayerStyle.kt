@@ -128,11 +128,12 @@ internal class SimpleCanvas(val url: String, private val mediaId: String) {
     /** how much of it shows while a finger drags its song away */
     fun shown(carousel: SongCarousel?): Float {
         if (carousel == null) return fade.value
-        val offset = carousel.offsetOfSong(mediaId) ?: return 0f
+        val offset = offset(carousel)
         return fade.value * (1f - abs(offset)).coerceIn(0f, 1f)
     }
 
-    fun offset(carousel: SongCarousel?): Float? = if (carousel == null) 0f else carousel.offsetOfSong(mediaId)
+    // a row that knows the playing song under another id (a stand-in upload) still has it in the middle
+    fun offset(carousel: SongCarousel?): Float = if (carousel == null) 0f else carousel.offsetOfSong(mediaId) ?: carousel.playingOffset
 }
 
 // null while the player can't be seen, so nothing decodes under the mini player or the lyrics, and while animated covers are off
@@ -316,7 +317,7 @@ private fun Cover(carousel: SongCarousel?, track: StyleTrack, canvas: SimpleCanv
             canvas,
             Modifier.fillMaxSize().graphicsLayer {
                 val offset = canvas.offset(carousel)
-                alpha = if (offset == null || abs(offset) >= 1f) 0f else canvas.fade.value
+                alpha = if (abs(offset) >= 1f) 0f else canvas.fade.value
                 translationX = (offset ?: 0f) * (size.width + CoverSide.toPx())
                 shape = CoverShape
                 clip = true

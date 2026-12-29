@@ -6,6 +6,18 @@ package com.mochyy.mochymusic.ui.utils
 private val YtimgQualityRegex = Regex("(default|mqdefault|hqdefault|sddefault|hq720|maxresdefault)\\.(jpg|webp)")
 private val GoogleUserContentRegex = Regex("https://lh\\d\\.googleusercontent\\.com/.*")
 
+private val AppleSizeRegex = Regex("/\\d+x\\d+(bb|sr|cc)")
+
+/**
+ * The biggest version of a cover its host has, up to about [px], for a picture as big as the screen. YouTube's signed
+ * links only fit the small size they were made for, so theirs goes without the signature.
+ */
+fun String.sharpestCover(px: Int): String = when {
+    contains("i.ytimg.com") -> substringBefore("?").resize(px, px)
+    contains("mzstatic.com") -> replace(AppleSizeRegex) { "/${px}x$px${it.groupValues[1]}" }
+    else -> resize(px, px)
+}
+
 fun String.resize(
     width: Int? = null,
     height: Int? = null,

@@ -24,8 +24,8 @@ import java.io.File
 // how long a found cover is trusted before the sources are asked again
 private const val FoundForMs = 30L * 24 * 60 * 60 * 1000
 
-// a song with no cover is asked about again after half a day, in case one turns up or a source was only down for a moment
-private const val MissingForMs = 12L * 60 * 60 * 1000
+// a song with no cover is asked about again after an hour: a source that was only down for a moment looks the same as none at all
+private const val MissingForMs = 60L * 60 * 1000
 
 // a megabyte or so of names and links at most
 private const val MaxSongs = 4000

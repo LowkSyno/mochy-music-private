@@ -46,4 +46,12 @@ class YouTubeUtilsResizeTest {
             fallbacks,
         )
     }
+
+    @Test
+    fun `the sharpest cover drops youtube's signature and asks apple for the size`() {
+        assertEquals("https://i.ytimg.com/vi/abc/maxresdefault.jpg", "https://i.ytimg.com/vi/abc/hq720.jpg?sqp=xx&rs=yy".sharpestCover(1600))
+        assertEquals("https://is1-ssl.mzstatic.com/image/thumb/a/b.jpg/1600x1600bb.jpg", "https://is1-ssl.mzstatic.com/image/thumb/a/b.jpg/600x600bb.jpg".sharpestCover(1600))
+        assertEquals("https://lh3.googleusercontent.com/x=w1600-h1600-c-l90-rj", "https://lh3.googleusercontent.com/x=w120-h120-l90-rj".sharpestCover(1600))
+        assertEquals("content://covers/1", "content://covers/1".sharpestCover(1600))
+    }
 }

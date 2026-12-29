@@ -38,8 +38,8 @@ extensions.configure<ApplicationExtension> {
         // Re:Play release numbering: the first part stays the Mochy version this is built on, each Re:Play
         // release adds one to the build number and to versionCode, so the in-app updater sees it as newer.
         // When a new Mochy comes in, take its version and keep versionCode above everything shipped before
-        versionCode = 136
-        versionName = "20.1.0 build#2036"
+        versionCode = 137
+        versionName = "20.2.0 build#2037"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true

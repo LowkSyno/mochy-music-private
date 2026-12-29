@@ -41,9 +41,11 @@ import com.mochyy.mochymusic.utils.rememberDataSaverActive
 import com.mochyy.mochymusic.utils.rememberPreference
 import java.io.File
 import kotlin.math.abs
+import kotlinx.coroutines.delay
 
 // skipping through songs shouldn't ask every animated cover source about each one passed on the way
 private const val AnimatedLookupSettleMs = 400L
+private val AnimatedLookupTries = longArrayOf(0L, 6_000L, 20_000L)
 
 /** what a cover's moving part plays right now */
 private sealed interface MediaPick {
@@ -185,10 +187,15 @@ internal fun rememberAnimatedCover(mediaId: String, title: String, artist: Strin
             found = AnimatedLookup(null, searching = false)
             return@LaunchedEffect
         }
-        val url = findPlaybackCanvas(
-            context, mediaId, title, artist, wifiOnly, durationSec, settleMillis = AnimatedLookupSettleMs,
-        )?.preferredAnimationUrl
-        found = AnimatedLookup(url, searching = false)
+        // a source can miss its moment (the app just opened, the wifi just came back), so a song without one is asked about again while it plays
+        for (wait in AnimatedLookupTries) {
+            delay(wait)
+            val url = findPlaybackCanvas(
+                context, mediaId, title, artist, wifiOnly, durationSec, settleMillis = AnimatedLookupSettleMs,
+            )?.preferredAnimationUrl
+            found = AnimatedLookup(url, searching = false)
+            if (url != null) break
+        }
     }
     return found
 }

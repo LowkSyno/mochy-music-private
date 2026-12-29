@@ -31,9 +31,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.requiredWidth
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.material3.Icon
@@ -43,6 +43,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -82,6 +83,8 @@ import androidx.media3.common.Player
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.allowHardware
+import coil3.request.allowRgb565
+import coil3.request.crossfade
 import coil3.request.transformations
 import com.mochyy.mochymusic.LocalArtworkColor
 import com.mochyy.mochymusic.LocalPlayerConnection
@@ -90,6 +93,7 @@ import com.mochyy.mochymusic.constants.InfiniteQueueKey
 import com.mochyy.mochymusic.constants.MeltFriendKey
 import com.mochyy.mochymusic.constants.MeltLyricLineKey
 import com.mochyy.mochymusic.constants.MeltVolumeKey
+import com.mochyy.mochymusic.constants.PlayVideoBackgroundKey
 import com.mochyy.mochymusic.modules.skin.SheetKind
 import com.mochyy.mochymusic.social.Friend
 import com.mochyy.mochymusic.social.Social
@@ -99,8 +103,10 @@ import com.mochyy.mochymusic.ui.player.CarouselPictures
 import com.mochyy.mochymusic.ui.player.PlayerProgressSlider
 import com.mochyy.mochymusic.ui.player.SeekLine
 import com.mochyy.mochymusic.ui.player.SongCarousel
+import com.mochyy.mochymusic.ui.player.SongVideo
 import com.mochyy.mochymusic.ui.player.VolumeRow
 import com.mochyy.mochymusic.ui.player.VolumeRowInset
+import com.mochyy.mochymusic.ui.player.YouTubeVideoBackground
 import com.mochyy.mochymusic.ui.player.buildFallbackBlurredRequest
 import com.mochyy.mochymusic.ui.player.drawSeekLine
 import com.mochyy.mochymusic.ui.player.flagship.AnimatedPlayGlyph
@@ -109,10 +115,14 @@ import com.mochyy.mochymusic.ui.player.flagship.SkipCycleState
 import com.mochyy.mochymusic.ui.player.output.OutputIcon
 import com.mochyy.mochymusic.ui.player.output.OutputNow
 import com.mochyy.mochymusic.ui.player.output.rememberOutputNow
+import com.mochyy.mochymusic.ui.player.rememberSongVideoLookup
 import com.mochyy.mochymusic.ui.screens.friends.Avatar
 import com.mochyy.mochymusic.ui.theme.ArtworkPalette
 import com.mochyy.mochymusic.ui.theme.CircleShape
+import com.mochyy.mochymusic.ui.utils.sharpestCover
+import com.mochyy.mochymusic.utils.rememberDataSaverActive
 import com.mochyy.mochymusic.utils.rememberPreference
+import kotlin.math.abs
 import kotlinx.coroutines.launch
 
 // ---- Melt --------------------------------------------------------------------------------
@@ -183,7 +193,9 @@ internal fun MeltPlayerStyle(actions: StyleActions, modifier: Modifier, preview:
     val carousel = rememberStyleCarousel(preview)
     val showing = rememberStyleShowing()
     val shown by remember(showing) { derivedStateOf { showing() } }
-    val canvas = rememberSimpleCanvas(preview)
+    val clip = rememberMeltVideo(preview)
+    // the music video goes first when it's switched on, like in Re:Play's own player, and nothing flashes in before it
+    val canvas = rememberSimpleCanvas(preview).takeIf { clip.found == null && !clip.searching }
     val (lyricLine, setLyricLine) = rememberPreference(MeltLyricLineKey, defaultValue = false)
     val (volume, setVolume) = rememberPreference(MeltVolumeKey, defaultValue = false)
     val (friendsOn, setFriendsOn) = rememberPreference(MeltFriendKey, defaultValue = true)
@@ -198,7 +210,7 @@ internal fun MeltPlayerStyle(actions: StyleActions, modifier: Modifier, preview:
         val pageCanvas = canvas?.takeIf { it.tall && !landscape }
         // where the words start, in pixels from the top (from the left on its side); the melt ends there
         val wordsAt = remember(landscape) { mutableFloatStateOf(0f) }
-        MeltPicture(carousel, track, canvas, pageCanvas, landscape) { wordsAt.floatValue }
+        MeltPicture(carousel, track, canvas, pageCanvas, clip.found, landscape) { wordsAt.floatValue }
 
         if (landscape) {
             Column(
@@ -301,6 +313,7 @@ private fun BoxScope.MeltPicture(
     track: StyleTrack,
     canvas: SimpleCanvas?,
     pageCanvas: SimpleCanvas?,
+    video: MeltClip?,
     landscape: Boolean,
     wordsAt: () -> Float,
 ) {
@@ -319,11 +332,10 @@ private fun BoxScope.MeltPicture(
         val reachDp = with(density) { reach.toDp() }
         val pictureSize = if (landscape) Modifier.fillMaxHeight().width(reachDp) else Modifier.fillMaxWidth().height(reachDp)
         CarouselPictures(carousel = carousel, fallbackUrl = track.artwork, modifier = pictureSize) { url, m ->
-            val context = LocalContext.current
-            val clean = remember(context, url) { ImageRequest.Builder(context).data(url).allowHardware(false).transformations(TrimBorder).build() }
-            AsyncImage(clean, contentDescription = null, contentScale = ContentScale.Crop, modifier = m)
+            SharpCover(url, m)
         }
-        if (canvas != null) CanvasVideo(
+        if (video != null) MeltVideo(video, carousel, pictureSize)
+        else if (canvas != null) CanvasVideo(
             canvas,
             (if (pageCanvas != null) Modifier.fillMaxSize() else pictureSize).graphicsLayer { alpha = canvas.shown(carousel) },
         )
@@ -362,10 +374,80 @@ private fun BoxScope.MeltPicture(
         // the clock and the grip stay readable on a bright cover
         Box(
             Modifier.fillMaxWidth().height(120.dp).drawBehind {
-                drawRect(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.34f), Color.Transparent)))
+                drawRect(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.24f), Color.Transparent)))
             },
         )
     }
+}
+
+/** the cover as sharp as it gets: the biggest one there is, drawn up to the screen's size when that's still too small */
+@Composable
+private fun SharpCover(url: String?, modifier: Modifier) {
+    if (url == null) return
+    val context = LocalContext.current
+    val saving = rememberDataSaverActive()
+    var sharp by remember(url) { mutableStateOf(false) }
+    val request = remember(context, url, saving) {
+        ImageRequest.Builder(context)
+            .data(if (saving) url else url.sharpestCover(SharpCoverPx))
+            .allowHardware(false)
+            // two bytes a pixel drew bands into a sunset
+            .allowRgb565(false)
+            .crossfade(false)
+            .transformations(TrimBorder, SharpUpscale)
+            .build()
+    }
+    Box(modifier) {
+        // the one already on the phone stands in, and stays when the big one can't be had
+        if (!sharp) AsyncImage(url, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        AsyncImage(request, contentDescription = null, contentScale = ContentScale.Crop, onSuccess = { sharp = true }, modifier = Modifier.fillMaxSize())
+    }
+}
+
+private const val SharpCoverPx = 1600
+
+/** the song's music video, and the song it's for */
+private class MeltClip(val video: SongVideo, val mediaId: String)
+
+private class MeltClipLookup(val found: MeltClip?, val searching: Boolean)
+
+// only while the player can be seen and the music video background is switched on
+@Composable
+private fun rememberMeltVideo(preview: Boolean): MeltClipLookup {
+    val none = remember { MeltClipLookup(null, false) }
+    val showing = rememberStyleShowing()
+    val seen by remember(showing) { derivedStateOf { showing() } }
+    val on by rememberPreference(PlayVideoBackgroundKey, defaultValue = false)
+    val connection = LocalPlayerConnection.current
+    if (preview || !seen || !on || connection == null || rememberDataSaverActive()) return none
+    val track by connection.uiState.trackInfo.collectAsState()
+    val metadata by connection.mediaMetadata.collectAsState()
+    val lookup = rememberSongVideoLookup(
+        mediaId = track.mediaId,
+        title = track.title,
+        artist = track.artist,
+        isVideoSong = metadata?.takeIf { it.id == track.mediaId }?.isVideoSong == true,
+        enabled = true,
+    )
+    return remember(lookup, track.mediaId) { MeltClipLookup(lookup.video?.let { MeltClip(it, track.mediaId) }, lookup.searching) }
+}
+
+@Composable
+private fun MeltVideo(clip: MeltClip, carousel: SongCarousel?, modifier: Modifier) {
+    val connection = LocalPlayerConnection.current ?: return
+    val playing by connection.isPlaying.collectAsState()
+    var up by remember(clip.mediaId) { mutableStateOf(false) }
+    val fade by animateFloatAsState(if (up) 1f else 0f, tween(400), label = "meltVideo")
+    YouTubeVideoBackground(
+        video = clip.video,
+        isPlaying = playing,
+        glassState = null,
+        onShowingChange = { up = it },
+        modifier = modifier.graphicsLayer {
+            val away = if (carousel == null) 0f else carousel.offsetOfSong(clip.mediaId) ?: carousel.playingOffset
+            alpha = fade * (1f - abs(away)).coerceIn(0f, 1f)
+        },
+    )
 }
 
 // eased, so there's no line where the melt starts or stops

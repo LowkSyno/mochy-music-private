@@ -121,16 +121,17 @@ internal suspend fun findCanvas(
         album = album,
         durationMs = durationSec?.takeIf { it > 0 }?.times(1000L),
     )
-    val found = withContext(Dispatchers.IO) {
-        CanvasBackend.canvasForTrack(
+    val answer = withContext(Dispatchers.IO) {
+        CanvasBackend.askForCanvas(
             track = query,
             preferredOrder = orderKeys,
             allowSpotify = spotify,
             storefront = storefront,
         )
     }
-    if (key != null) CanvasLookupStore.keep(context, key, found)
-    return found
+    // a source that broke or took too long hasn't said the song has none, so that isn't remembered
+    if (key != null && (answer.artwork != null || answer.sure)) CanvasLookupStore.keep(context, key, answer.artwork)
+    return answer.artwork
 }
 
 // check the connection once off the ui thread before either a saved url or a fresh lookup can start a video
@@ -162,7 +163,11 @@ internal suspend fun findPlaybackCanvas(
     val minLength = if (home) 1 else 2
     if (cleanTitle.length < minLength || cleanArtist.length < minLength) return@withContext null
     val storefront = if (home) Locale.getDefault().country.takeIf { it.length == 2 }?.lowercase(Locale.ROOT) ?: "us" else "us"
-    findCanvas(context, cleanTitle, cleanArtist, album, storefront, durationSec)?.also { CanvasArtworkPlaybackCache.put(mediaId, it) }
+    val found = findCanvas(context, cleanTitle, cleanArtist, album, storefront, durationSec)
+        // a slowed, sped up or bass boosted copy hardly ever has its own, so it borrows the original's, whose length is another
+        ?: originalSongTitle(cleanTitle).takeIf { it.length >= minLength && it != cleanTitle }
+            ?.let { findCanvas(context, it, cleanArtist, storefront = storefront) }
+    found?.also { CanvasArtworkPlaybackCache.put(mediaId, it) }
 }
 
 private object CanvasPatterns {
@@ -183,6 +188,20 @@ internal fun normalizeCanvasSongTitle(raw: String): String {
         .replace(CanvasPatterns.Spaces, " ")
         .trim()
     return stripped.trim('-').replace(CanvasPatterns.Spaces, " ").trim()
+}
+
+private const val EditWords = "slowed|sped[ -]?up|speed[ -]?up|nightcore|bass[ -]?boost(?:ed)?|reverb(?:ed)?|8d(?: audio)?|daycore"
+private val BracketedEdit = Regex("\\s*\\([^)]*\\b(?:$EditWords)\\b[^)]*\\)", RegexOption.IGNORE_CASE)
+private val DashedEdit = Regex("\\s+[-–|~]\\s+[^-–|~]*\\b(?:$EditWords)\\b.*$", RegexOption.IGNORE_CASE)
+private val TrailingEdit = Regex("(?:\\s+(?:(?:ultra|super|perfectly)\\s+)?(?:$EditWords|\\+|&|and|n))+\\s*$", RegexOption.IGNORE_CASE)
+private val AnyEdit = Regex("\\b(?:$EditWords)\\b", RegexOption.IGNORE_CASE)
+
+/** the title of the song a slowed, sped up, reverb or bass boosted copy was made from; any other title comes back as it is */
+internal fun originalSongTitle(title: String): String {
+    if (!AnyEdit.containsMatchIn(title)) return title
+    val bare = title.replace(BracketedEdit, "").replace(DashedEdit, "")
+    // "Slowed" on its own is a name, not a mark on one
+    return (if (AnyEdit.containsMatchIn(bare)) bare.replace(TrailingEdit, "") else bare).trim().ifEmpty { title }
 }
 
 internal fun normalizeCanvasArtistName(raw: String): String {

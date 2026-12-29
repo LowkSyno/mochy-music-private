@@ -98,23 +98,38 @@ object CanvasBackend {
         artistProviders = list
     }
 
+    /** what the sources said; [sure] is false when one of them broke or ran out of time, so "nothing" may not be true */
+    class CanvasAnswer(val artwork: CanvasArtwork?, val sure: Boolean)
+
     suspend fun canvasForTrack(
         track: TrackQuery,
         preferredOrder: List<String> = emptyList(),
         allowSpotify: Boolean = false,
         storefront: String = "us",
-    ): CanvasArtwork? = withContext(Dispatchers.IO) {
-        if (OfflineMode.isOn || providers.isEmpty()) return@withContext null
+    ): CanvasArtwork? = askForCanvas(track, preferredOrder, allowSpotify, storefront).artwork
+
+    suspend fun askForCanvas(
+        track: TrackQuery,
+        preferredOrder: List<String>,
+        allowSpotify: Boolean,
+        storefront: String,
+    ): CanvasAnswer = withContext(Dispatchers.IO) {
+        if (OfflineMode.isOn || providers.isEmpty()) return@withContext CanvasAnswer(null, sure = false)
+        var sure = true
         for (provider in providers) {
             val found = runCatching {
-                withTimeoutOrNull(12_000L) { provider.canvasForTrack(track, preferredOrder, allowSpotify, storefront) }
+                var answered = false
+                withTimeoutOrNull(12_000L) {
+                    provider.canvasForTrack(track, preferredOrder, allowSpotify, storefront).also { answered = true }
+                }.also { if (!answered) sure = false }
             }.onFailure {
                 if (it is CancellationException) throw it
+                sure = false
                 Timber.tag("CanvasBackend").w(it, "Canvas provider %s failed", provider.info.id)
             }.getOrNull()
-            if (found != null && !found.preferredAnimationUrl.isNullOrBlank()) return@withContext found
+            if (found != null && !found.preferredAnimationUrl.isNullOrBlank()) return@withContext CanvasAnswer(found, sure = true)
         }
-        null
+        CanvasAnswer(null, sure)
     }
 
     @Synchronized

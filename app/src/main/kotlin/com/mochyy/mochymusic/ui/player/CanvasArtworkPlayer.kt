@@ -513,7 +513,8 @@ internal class CanvasVideoSession(
         trackSelectionParameters = trackSelectionParameters.buildUpon().apply {
             // Cover clips never play their own sound.
             setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
-            setMaxVideoSize(side, side)
+            // a tall one is as wide as the screen and nearly twice as high; held to a square it came in far below what the screen shows
+            setMaxVideoSize(side, side * 16 / 9)
             setMaxVideoBitrate(maxBitrate)
             setViewportSizeToPhysicalDisplaySize(true)
             // one picture size for the whole clip: switching sizes mid-loop drew the picture in a corner of the cover on some phones
