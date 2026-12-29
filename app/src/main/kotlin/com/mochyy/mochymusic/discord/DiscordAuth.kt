@@ -129,7 +129,7 @@ class DiscordAuth @Inject constructor(
         if (code == null) {
             _login.value = DiscordLogin.Failed(
                 if (redirect.getQueryParameter("error") == "access_denied") {
-                    "You said no on Discord's page, so Mochy isn't connected."
+                    "You said no on Discord's page, so Re:Play isn't connected."
                 } else {
                     "Discord didn't let the sign-in through. Try again."
                 },
@@ -284,8 +284,8 @@ class DiscordAuth @Inject constructor(
         val ClientId: String get() = BuildConfig.DISCORD_CLIENT_ID
         val RedirectUri: String get() = "discord-$ClientId:/authorize/callback"
 
-        // the social layer presence scope is discord's own bundle for apps that show what the user is doing, any app can turn it on in the developer portal unlike the activities write scope on its own which needs discord's approval; guilds.members.read lets mochy's server see whether you're in mochy's bar, which listen 2gather rooms need
-        private const val Scopes = "openid identify sdk.social_layer_presence guilds.members.read"
+        // the social layer presence scope is discord's own bundle for apps that show what the user is doing, any app can turn it on in the developer portal unlike the activities write scope on its own which needs discord's approval. mochy also asks for guilds.members.read, for rooms on its own server, which Re:Play can't use
+        private const val Scopes = "openid identify sdk.social_layer_presence"
 
         /** renew a little before Discord's deadline, so a long song never meets an expired token */
         private const val RenewEarlyMs = 10 * 60_000L

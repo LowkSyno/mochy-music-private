@@ -1,18 +1,11 @@
-Update 20.3: covers that move
+Update 20.4: your canvas, on Discord
 
-- Sign in with Spotify and get its canvases, full screen in Melt. It's in Settings, Player & lyrics, Spotify login and cover check. Your login stays on your phone
-- Re:Play now asks Apple Music, Spotify and a community list for moving covers itself, so there are more of them
-- No canvas for a song? Melt plays the music video instead, on Wi-Fi
-- New "Why isn't it moving?" check: tap it while a song plays and it shows exactly what's in the way, with a Fix button where there is one
-- Moving covers work with a VPN on Wi-Fi now. It used to count as mobile data
-- Melt's buttons slide away over a full-screen canvas after 5 seconds. Tap to bring them back, or turn it off in the ••• menu
-- The lossless badge has a new icon and shimmers. Hi-Res Lossless and High Quality have their own badge
-- Melt's bar grows under your finger, and its sizes are tidied up
-- Sharper covers in Melt, with no more stripes in smooth colours like sunsets
-- Slowed, sped up and reverb versions can use the original song's canvas
+- Connect Discord and show your friends what you're playing. It's in Settings, Integrations, Discord
+- New "Moving cover on Discord" switch: the song's canvas loops on your status instead of the still cover
+- It uses Spotify's canvas when you're signed in to Spotify in Re:Play, or Apple Music's moving cover. Songs without one keep the still cover
+- The moving cover goes straight to Discord, which deletes it after a day. If Discord won't take it, a GIF goes on a public file host instead
+- Live lyrics: the line being sung can show on your status too
 
-Lossless only shows when a song really is lossless. Songs from YouTube aren't
+The moving Discord cover is based on Morphe Patches: github.com/MorpheApp/morphe-patches
 
-The canvas sources, the badge and Melt's look come from BitChord by TeamBitChord: github.com/TeamBitChord/BitChord
-
-New moves, same dance floor: Re:Play is made out of Mochy Music, thanks to realidkroo: github.com/realidkroo/mochy-music
+Status: listening, thanks to Mochy Music by realidkroo, the app Re:Play is made from: github.com/realidkroo/mochy-music

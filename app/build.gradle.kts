@@ -38,8 +38,8 @@ extensions.configure<ApplicationExtension> {
         // Re:Play release numbering: the first part stays the Mochy version this is built on, each Re:Play
         // release adds one to the build number and to versionCode, so the in-app updater sees it as newer.
         // When a new Mochy comes in, take its version and keep versionCode above everything shipped before
-        versionCode = 138
-        versionName = "20.3.0 build#2038"
+        versionCode = 139
+        versionName = "20.4.0 build#2039"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
@@ -135,7 +135,9 @@ extensions.configure<ApplicationExtension> {
 
         // the discord app mochy signs in throught, discord sends the login back to the discord callback so the manifest needs the id too, and without one the discord page says so instead of opening a login that can't come back
         val discordClientId = localProperties.getProperty("DISCORD_CLIENT_ID")
-            ?: System.getenv("DISCORD_CLIENT_ID") ?: ""
+            ?: System.getenv("DISCORD_CLIENT_ID")?.takeIf { it.isNotBlank() }
+            // Re:Play's own discord app. this number is public, discord shows it in every login link; its secret never goes in here
+            ?: "1587587956644909058"
         buildConfigField("String", "DISCORD_CLIENT_ID", "\"$discordClientId\"")
         manifestPlaceholders["discordRedirectScheme"] =
             if (discordClientId.isNotBlank()) "discord-$discordClientId" else "mochy-discord-unset"
