@@ -26,7 +26,7 @@ struct SettingsView: View {
         .init(title: "Status", group: .profile), .init(title: "Show friends what I'm playing", group: .profile),
         .init(title: "Live lyrics on the Lock Screen", group: .lockScreen), .init(title: "Dynamic Island", group: .lockScreen),
         .init(title: "Moving covers", group: .lockScreen), .init(title: "Music videos in the player", group: .lockScreen),
-        .init(title: "Canvas", group: .lockScreen),
+        .init(title: "Canvas", group: .lockScreen), .init(title: "Why isn't it moving?", group: .lockScreen),
         .init(title: "App style", group: .customisation), .init(title: "Switch player", group: .customisation), .init(title: "Simple mode", group: .customisation),
         .init(title: "Light & dark mode", group: .customisation), .init(title: "Match my phone", group: .customisation),
         .init(title: "Ambient light", group: .customisation), .init(title: "Breathe with the music", group: .customisation),
@@ -43,6 +43,7 @@ struct SettingsView: View {
         .init(title: "fanart.tv key", group: .integrations), .init(title: "Artist logos", group: .integrations),
         .init(title: "Import from a playlist link", group: .integrations),
         .init(title: "Sign in to Spotify", group: .integrations), .init(title: "Sign in to Apple Music", group: .integrations), .init(title: "Spotify Canvas", group: .integrations),
+        .init(title: "Discord", group: .integrations), .init(title: "Discord live lyrics", group: .integrations),
         .init(title: "Sign in to YouTube Music", group: .integrations), .init(title: "Best quality", group: .playback), .init(title: "Crossfade", group: .playback), .init(title: "Proxy", group: .playback),
         .init(title: "Music region", group: .playback), .init(title: "Results language", group: .playback),
         .init(title: "Download songs I like", group: .downloads), .init(title: "Downloaded songs", group: .downloads),
@@ -935,6 +936,7 @@ struct SettingsGroupPage: View {
         SettingsGroupCard(label: "Player", note: movingCoversNote) {
             SettingsToggleRow(icon: "hand.raised", title: "One-hand mode", isOn: $oneHandPlayer)
             SettingsToggleRow(icon: "play.rectangle", title: "Moving covers", isOn: $movingCovers)
+            SettingsLinkRow(icon: "stethoscope", title: "Why isn't it moving?", detail: "Checks the song that's playing") { MovingCheckView() }
             SettingsLinkRow(icon: "square.stack.3d.up", title: "Canvas", detail: "Where moving covers come from") { CanvasOrderView() }
             SettingsToggleRow(icon: "film", title: "Music videos in the player", isOn: Binding(
                 get: { VideoMode.shared.isOn },
@@ -1015,6 +1017,12 @@ struct ReplayCredits: View {
                 .foregroundStyle(Theme.muted)
             Text("Free forever: no ads, no paywalls, no tracking.")
                 .foregroundStyle(Theme.muted)
+            Text("The Melt player, the Spotify canvas lookup and the community canvas list come from BitChord by TeamBitChord (GPL v3). Moving covers on Discord follow Morphe's idea (GPL v3).")
+                .foregroundStyle(Theme.muted)
+            Link("github.com/TeamBitChord/BitChord", destination: URL(string: "https://github.com/TeamBitChord/BitChord")!)
+                .foregroundStyle(Theme.accent)
+            Link("github.com/MorpheApp/morphe-patches", destination: URL(string: "https://github.com/MorpheApp/morphe-patches")!)
+                .foregroundStyle(Theme.accent)
             // the font's license asks for this; its full text ships in the app as Inter-OFL.txt
             Text("Type set in Inter by Rasmus Andersson and the Inter Project Authors, under the SIL Open Font License 1.1.")
                 .foregroundStyle(Theme.muted)

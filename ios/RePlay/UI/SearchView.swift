@@ -26,9 +26,13 @@ struct SearchView: View {
     @State private var path = NavigationPath()
     @State private var moods: [MoodSection] = []
     @State private var suggestions: [String] = []
+    /// artists YouTube already has in mind for what's typed; only the one that fits it is shown
+    @State private var maybe: [ArtistRef] = []
     @State private var searching = false
     @State private var problem: String?
     @State private var searched = ""
+    /// the search that's on its way
+    @State private var asked = ""
     @State private var typingTask: Task<Void, Never>?
     /// songs you already keep that match what's typed, found on the phone while you type
     @State private var mine: [Song] = []
@@ -37,7 +41,7 @@ struct SearchView: View {
     @State private var videosFor = ""
     @State private var playlists: [MusicList] = []
     @State private var playlistsFor = ""
-    /// the top artist's biggest songs, for the big card
+    /// the top artist's songs out of the results, for the big card: there from the start, so it never grows under your finger
     @State private var topSongs: [Song] = []
     /// a pasted YouTube link, turned into its song
     @State private var linkSong: Song?
@@ -54,6 +58,9 @@ struct SearchView: View {
     private var player: Player { Player.shared }
     private var typedNothing: Bool { query.trimmingCharacters(in: .whitespaces).isEmpty }
     private var folded: Bool { fieldFocused || !typedNothing }
+    /// the results on hand are for what's in the field right now
+    private var settled: Bool { !searched.isEmpty && Self.trim(searched) == Self.trim(query) }
+    private static func trim(_ text: String) -> String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -209,31 +216,15 @@ struct SearchView: View {
     private var resultsPage: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                if !suggestions.isEmpty && searched != query {
-                    suggestionList
-                        .padding(.bottom, 22)
-                }
-                if let problem {
-                    problemCard(problem)
-                }
-                Group {
-                    switch filter {
-                    case .all: allResults
-                    case .songs: songsResults
-                    case .videos: videosResults
-                    case .artists: artistsResults
-                    case .albums: listsResults(finds.albums, none: "No albums for this one")
-                    case .playlists: playlistsResults
-                    case .yours: yoursResults
-                    }
-                }
-                // the last search's answers step back while the next ones load
-                .opacity(searching && !results.isEmpty ? 0.55 : 1)
-                if searching && results.isEmpty && linkSong == nil {
-                    SearchSkeleton(big: filter == .all)
-                }
-                if !searching && results.isEmpty && finds.top == nil && problem == nil && searched == query && !searched.isEmpty {
-                    nothingFound
+                // two pages, never mixed: what you might mean while you type, then the whole answer at once
+                if let song = linkSong {
+                    linkResult(song)
+                } else if filter == .yours {
+                    yoursResults
+                } else if settled {
+                    finished
+                } else {
+                    typingResults
                 }
             }
             .padding(.top, 116)
@@ -252,6 +243,100 @@ struct SearchView: View {
         .scrollIndicators(.hidden)
         .scrollDismissesKeyboard(.immediately)
         .barRoom(20)
+    }
+
+    @ViewBuilder
+    private var finished: some View {
+        if let problem {
+            problemCard(problem)
+        } else {
+            if finds.corrected != nil || finds.meant != nil {
+                spelling
+            }
+            Group {
+                switch filter {
+                case .all: allResults
+                case .songs: songsResults
+                case .videos: videosResults
+                case .artists: artistsResults
+                case .albums: listsResults(finds.albums, none: "No albums for this one")
+                case .playlists: playlistsResults
+                case .yours: EmptyView()
+                }
+            }
+            .opacity(searching ? 0.55 : 1)
+            if !searching, results.isEmpty, finds.top == nil, filter == .all {
+                nothingFound
+            }
+        }
+    }
+
+    /// while you type: the artist it's turning into, how the words might go on, and what you already keep
+    @ViewBuilder
+    private var typingResults: some View {
+        let artist = SearchRank.match(query, in: maybe)
+        if let artist {
+            SimpleTopResult(hero: artistHero(artist), open: { open(artist) }, play: { playArtist(artist) })
+                .padding(12)
+                .background(Theme.surface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                .padding(.horizontal, 20)
+                .padding(.bottom, 14)
+        }
+        if !suggestions.isEmpty {
+            suggestionList
+                .padding(.bottom, 22)
+        }
+        if !mine.isEmpty {
+            SearchHeading(title: "In your library")
+            VStack(spacing: 2) {
+                ForEach(mine.prefix(3)) { song in songRow(song, in: mine) }
+            }
+        }
+        if artist == nil, suggestions.isEmpty, mine.isEmpty {
+            SearchSkeleton(big: filter == .all)
+        }
+    }
+
+    private func linkResult(_ song: Song) -> some View {
+        let hero = songHero(song, kind: "From your link")
+        return Group {
+            if simple {
+                SimpleTopResult(hero: hero, open: { openHero(hero) }, play: { playHero(hero) }).padding(.horizontal, 24)
+            } else {
+                TopResultCard(hero: hero, songs: [], open: { openHero(hero) }, play: { playHero(hero) }, second: { secondHero(hero) },
+                              playSong: { _ in })
+                    .padding(.horizontal, 20)
+            }
+        }
+    }
+
+    /// YouTube changed the spelling (or thinks you should), said out loud, with a way back to your own words
+    private var spelling: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let corrected = finds.corrected {
+                Text("Showing results for ").font(.inter(14, .medium)).foregroundStyle(Theme.muted)
+                    + Text(corrected).font(.inter(14, .bold)).foregroundStyle(Theme.ink)
+                Button { run(query, exact: true) } label: {
+                    Text("Search for “\(Self.trim(searched))” instead").font(.inter(14, .semibold)).foregroundStyle(Theme.accent)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            } else if let meant = finds.meant {
+                Button {
+                    query = meant
+                    run(meant)
+                } label: {
+                    (Text("Did you mean ").font(.inter(14, .medium)).foregroundStyle(Theme.muted)
+                        + Text(meant).font(.inter(14, .bold)).foregroundStyle(Theme.ink))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .multilineTextAlignment(.leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 24)
+        .padding(.bottom, 16)
     }
 
     private var suggestionList: some View {
@@ -338,13 +423,15 @@ struct SearchView: View {
                 .padding(.horizontal, 24)
                 .padding(.bottom, 26)
         } else if let hero {
-            TopResultCard(hero: hero, songs: hero.artist == nil ? [] : Array(topSongs.prefix(3)),
+            TopResultCard(hero: hero, songs: topSongs,
                           open: { openHero(hero) }, play: { playHero(hero) }, second: { secondHero(hero) },
                           playSong: { play($0, in: topSongs) })
                 .padding(.horizontal, 20)
                 .padding(.bottom, 30)
         }
-        let songs = linkSong == nil ? Array(results.dropFirst(finds.top == nil ? 1 : 0)) : results
+        let shown = simple ? [] : topSongs
+        // without an artist on top the first song is the card, and the card's own songs aren't listed twice
+        let songs = results.dropFirst(finds.top == nil ? 1 : 0).filter { !shown.contains($0) }
         if !songs.isEmpty {
             SearchHeading(title: "Songs", more: { show(.songs) })
             songPages(Array(songs.prefix(16)))
@@ -523,10 +610,18 @@ struct SearchView: View {
     /// the artist, or the song when no artist fits better
     private var hero: SearchHero? {
         if let song = linkSong { return songHero(song, kind: "From your link") }
-        if let top = finds.top {
-            return SearchHero(url: top.artworkURL, title: top.name, kind: "Artist", detail: top.subtitle ?? "", artist: top)
-        }
+        guard settled else { return nil }
+        if let top = finds.top { return artistHero(top) }
         return results.first.map { songHero($0, kind: "Song") }
+    }
+
+    private func artistHero(_ artist: ArtistRef) -> SearchHero {
+        SearchHero(url: artist.artworkURL, title: artist.name, kind: "Artist", detail: artist.subtitle ?? "", artist: artist)
+    }
+
+    private func open(_ artist: ArtistRef) {
+        Library.shared.remember(search: settled ? searched : artist.name)
+        path.append(artist)
     }
 
     private func songHero(_ song: Song, kind: String) -> SearchHero {
@@ -536,8 +631,7 @@ struct SearchView: View {
 
     private func openHero(_ hero: SearchHero) {
         if let artist = hero.artist {
-            Library.shared.remember(search: searched)
-            path.append(artist)
+            open(artist)
         } else if let song = hero.song {
             play(song, in: nil)
         }
@@ -568,7 +662,7 @@ struct SearchView: View {
 
     private func play(_ song: Song, in list: [Song]?) {
         // a pasted link isn't worth keeping as a search
-        if linkSong == nil { Library.shared.remember(search: searched.isEmpty ? query : searched) }
+        if linkSong == nil { Library.shared.remember(search: settled ? searched : query) }
         if let list { player.play(song, in: list) } else { player.play(song) }
     }
 
@@ -850,10 +944,15 @@ struct SearchView: View {
 
     // searches by itself once you stop typing for a moment
     private func typed(_ text: String) {
-        typingTask?.cancel()
-        let trimmed = text.trimmingCharacters(in: .whitespaces)
+        let trimmed = Self.trim(text)
         mine = Self.inLibrary(trimmed)
+        // tapped a suggestion or a past search: that search is already on its way
+        if searching, trimmed == asked, !trimmed.isEmpty { return }
+        typingTask?.cancel()
+        searching = false
         linkSong = nil
+        // only a space more, or back to what was just searched: the results are still here
+        if trimmed == Self.trim(searched), !trimmed.isEmpty, problem == nil { return }
         guard !trimmed.isEmpty else {
             results = []
             videos = []
@@ -864,6 +963,7 @@ struct SearchView: View {
             filter = .all
             finds = SearchFinds()
             suggestions = []
+            maybe = []
             problem = nil
             searched = ""
             return
@@ -882,9 +982,13 @@ struct SearchView: View {
             guard !Task.isCancelled else { return }
             // suggestions and results load side by side now; results used to wait for the suggestions first
             let suggest = Task {
-                let words = await YouTube.shared.suggestions(trimmed)
-                guard !Task.isCancelled else { return }
-                suggestions = words
+                let found = await YouTube.shared.suggestions(trimmed)
+                // an answer that comes in late is for something you've typed past already
+                guard !Task.isCancelled, let found, Self.trim(query) == trimmed else { return }
+                withAnimation(.easeOut(duration: 0.15)) {
+                    suggestions = found.words
+                    maybe = found.artists
+                }
             }
             try? await Task.sleep(nanoseconds: 320_000_000)
             guard !Task.isCancelled else {
@@ -916,48 +1020,50 @@ struct SearchView: View {
         return Array((starts + rest).prefix(limit))
     }
 
-    private func run(_ text: String) {
+    /// `exact`: just as it's spelled
+    private func run(_ text: String, exact: Bool = false) {
         typingTask?.cancel()
         Library.shared.remember(search: text)
-        typingTask = Task { await search(text) }
+        asked = Self.trim(text)
+        searching = !asked.isEmpty
+        typingTask = Task { await search(text, exact: exact) }
     }
 
-    private func search(_ text: String) async {
-        let trimmed = text.trimmingCharacters(in: .whitespaces)
+    private func search(_ text: String, exact: Bool = false) async {
+        let trimmed = Self.trim(text)
         guard !trimmed.isEmpty else { return }
+        asked = trimmed
         searching = true
-        problem = nil
         do {
-            let found = try await YouTube.shared.searchAll(trimmed)
+            let found: (songs: [Song], finds: SearchFinds)
+            do {
+                found = try await YouTube.shared.searchAll(trimmed, exact: exact)
+            } catch {
+                guard !Task.isCancelled else { return }
+                // one quiet retry before telling you it failed: a dropped answer on mobile data is the usual cause
+                found = try await YouTube.shared.searchAll(trimmed, exact: exact)
+            }
             // a newer search took over; it owns the spinner from here
             guard !Task.isCancelled else { return }
             withAnimation(.easeOut(duration: 0.25)) {
-                if found.finds.top?.id != finds.top?.id { topSongs = [] }
+                problem = nil
                 results = found.songs
                 finds = found.finds
-                searched = text
+                topSongs = found.finds.top.map { SearchRank.songs(by: $0, in: found.songs, most: 3) } ?? []
+                searched = trimmed
+                searching = false
             }
             warmUp(found.finds)
             loadMore()
         } catch {
             guard !Task.isCancelled else { return }
-            // one quiet retry before telling you it failed: a dropped answer on mobile data is the usual cause
-            if let again = try? await YouTube.shared.searchAll(trimmed), !Task.isCancelled {
-                withAnimation(.easeOut(duration: 0.25)) {
-                    topSongs = []
-                    results = again.songs
-                    finds = again.finds
-                    searched = text
-                }
-                searching = false
-                return
-            }
-            guard !Task.isCancelled else { return }
             problem = "Search didn't work: \(error.localizedDescription)"
+            results = []
+            topSongs = []
             finds = SearchFinds()
-            searched = text
+            searched = trimmed
+            searching = false
         }
-        searching = false
     }
 
     /// what the picked filter shows on top of the songs, artists and albums
@@ -995,7 +1101,7 @@ struct SearchView: View {
     /// the artist's top songs, from the Top result's buttons
     private func playArtist(_ artist: ArtistRef, shuffle: Bool = false) {
         Haptics.tap()
-        Library.shared.remember(search: searched)
+        Library.shared.remember(search: settled ? searched : artist.name)
         Task {
             guard let page = try? await YouTube.shared.artist(artist.id), !page.topSongs.isEmpty else {
                 Toaster.shared.show("Couldn't load \(artist.name)", icon: "exclamationmark.triangle")
@@ -1015,7 +1121,6 @@ struct SearchView: View {
             try? await Task.sleep(nanoseconds: 700_000_000)
             guard asked == searched else { return }
             if let page = try? await YouTube.shared.artist(top.id) {
-                if asked == searched { withAnimation(.easeOut(duration: 0.3)) { topSongs = page.topSongs } }
                 AppLog.note("artist page: \(page.topSongs.count) top songs, \(page.shelves.count) shelves (\(page.shelves.map(\.title).joined(separator: ", "))), \(page.similar.count) similar, all songs \(page.allSongs != nil ? "yes" : "no"), radio \(page.radioId != nil ? "yes" : "no")")
             } else {
                 AppLog.note("artist page didn't load")

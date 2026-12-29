@@ -91,6 +91,9 @@ actor YouTube {
 
     /// YouTube's filter for "songs only" in search
     private static let songsFilter = "EgWKAQIIAWoKEAkQBRAKEAMQBA=="
+    /// the same, and everything, searched as it's spelled ("Search instead for …")
+    private static let songsAsTyped = "EgWKAQIIAUICCAFqDBAOEAoQAxAEEAkQBQ=="
+    private static let allAsTyped = "EhGKAQ4IARABGAEgASgAOAFAAUICCAE="
     private static let typeWords: Set<String> = ["Song", "Video", "Episode", "Podcast", "Single", "EP", "Album", "Playlist", "Artist", "Profile"]
 
     private var connection: URLSession
@@ -233,8 +236,10 @@ actor YouTube {
 
     // MARK: - search, home, radio
 
-    func search(_ query: String) async throws -> [Song] {
-        let filtered = try await post("search", client: .web, body: ["query": query, "params": YouTube.songsFilter])
+    /// `exact`: as it's spelled, without YouTube fixing it
+    func search(_ query: String, exact: Bool = false) async throws -> [Song] {
+        let filtered = try await post("search", client: .web,
+                                      body: ["query": query, "params": exact ? YouTube.songsAsTyped : YouTube.songsFilter])
         var songs = YouTube.songs(in: filtered)
         if songs.isEmpty {
             let everything = try await post("search", client: .web, body: ["query": query])
@@ -256,10 +261,11 @@ actor YouTube {
         return YouTube.unique(YouTube.songs(in: try await post("search", client: .web, body: body)))
     }
 
-    func suggestions(_ text: String) async -> [String] {
-        guard let json = try? await post("music/get_search_suggestions", client: .web, body: ["input": text]) else { return [] }
+    /// what YouTube Music would finish the words with, and the artists it already has in mind (the same answer has both)
+    func suggestions(_ text: String) async -> (words: [String], artists: [ArtistRef])? {
+        guard let json = try? await post("music/get_search_suggestions", client: .web, body: ["input": text]) else { return nil }
         let words = json.findAll("searchSuggestionRenderer").map { $0["suggestion"].runsText }
-        return Array(words.filter { !$0.isEmpty }.prefix(6))
+        return (Array(words.filter { !$0.isEmpty }.prefix(6)), ArtistParse.finds(in: json).artists)
     }
 
     func home() async throws -> [Shelf] {
@@ -314,10 +320,12 @@ actor YouTube {
     }
 
     /// the songs (filtered search) plus the artists and albums (unfiltered search), side by side
-    func searchAll(_ query: String) async throws -> (songs: [Song], finds: SearchFinds) {
-        async let filtered = search(query)
-        let everything = try await post("search", client: .web, body: ["query": query])
-        let finds = ArtistParse.finds(in: everything)
+    func searchAll(_ query: String, exact: Bool = false) async throws -> (songs: [Song], finds: SearchFinds) {
+        async let filtered = search(query, exact: exact)
+        var body: [String: Any] = ["query": query]
+        if exact { body["params"] = YouTube.allAsTyped }
+        let everything = try await post("search", client: .web, body: body)
+        let finds = ArtistParse.ranked(ArtistParse.finds(in: everything), typed: query)
         let songs = (try? await filtered) ?? SongTakes.originalsFirst(YouTube.unique(YouTube.songs(in: everything)), typed: query)
         return (songs, finds)
     }

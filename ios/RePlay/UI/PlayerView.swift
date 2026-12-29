@@ -61,6 +61,11 @@ struct PlayerView: View {
     @AppStorage(MeltPrefs.lyricKey) private var meltLyric = false
     @AppStorage(MeltPrefs.volumeKey) private var meltVolume = false
     @AppStorage(MeltPrefs.friendsKey) private var meltFriends = true
+    @AppStorage(MeltPrefs.restKey) private var meltRest = true
+    /// Melt's buttons are out of the way, so a canvas has the page to itself
+    @State private var rested = false
+    /// counts your taps, so the wait starts over with each
+    @State private var meltTouches = 0
     /// where this song's canvas goes in the Simple look, once its shape is known
     @State private var canvasSpot: SimpleCanvas?
     /// the canvas filling the page right now
@@ -124,31 +129,29 @@ struct PlayerView: View {
             let top = geo.safeAreaInsets.top
             let full = geo.size.height + top + geo.safeAreaInsets.bottom
             let place = MeltPlace(full: full, top: top, width: geo.size.width)
+            // with the buttons away the title waits at the foot of the page
+            let drop = rested ? max(geo.size.height - 58 - (place.above - place.underHead - 42), 0) : 0
             if let song = player.current {
                 VStack(spacing: 0) {
                     ZStack(alignment: .top) {
                         switch page {
-                        case .main: meltTop(song, ink: ink, place: place).transition(.opacity)
+                        case .main: meltTop(song, ink: ink, place: place, drop: drop).transition(.opacity)
                         case .lyrics: lyricsPage(song).transition(.opacity)
                         case .queue: queuePage(song).transition(.opacity)
                         }
                     }
                     .frame(height: place.above)
-                    MeltSeekBar(ink: ink, song: song, side: place.side)
-                        .frame(height: MeltPlace.line)
-                    MeltTransport(ink: ink, width: geo.size.width)
-                        .padding(.top, place.overButtons)
-                    ZStack {
-                        if meltVolume { MeltVolume(ink: ink, side: place.side) }
-                    }
-                    .frame(height: place.overFoot)
-                    MeltFoot(page: $page, song: song, ink: ink, width: geo.size.width, gap: place.overName, showsFriends: meltFriends,
-                             pickOutput: { pickOutput += 1 })
+                    .zIndex(1)
+                    meltControls(song, ink: ink, place: place, width: geo.size.width)
+                        .opacity(rested ? 0 : 1)
+                        .offset(y: rested ? 90 : 0)
                 }
                 .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
+                .simultaneousGesture(TapGesture().onEnded { meltTouches += 1 })
+                .overlay { if rested { meltWaker } }
                 .coordinateSpace(name: "melt")
                 .background(alignment: .top) {
-                    MeltPicture(song: song, words: meltWords + top, size: CGSize(width: geo.size.width, height: full),
+                    MeltPicture(song: song, words: meltWords + top + drop, size: CGSize(width: geo.size.width, height: full),
                                 pageCanvas: pageCanvas, coverCanvas: coverCanvas, showsVideo: showsMusicVideo, covered: page != .main) { moving in
                         canvasMoving = moving ? pageCanvas : nil
                     }
@@ -158,9 +161,54 @@ struct PlayerView: View {
         }
         .animation(.easeInOut(duration: 0.3), value: page)
         .task(id: player.movingCover) { await placeCanvas() }
+        .task(id: "\(meltMayRest) \(meltTouches)") {
+            guard meltMayRest else { return wakeMelt() }
+            try? await Task.sleep(for: .seconds(5))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeInOut(duration: 0.6)) { rested = true }
+        }
     }
 
-    private func meltTop(_ song: Song, ink: MeltInk, place: MeltPlace) -> some View {
+    private func meltControls(_ song: Song, ink: MeltInk, place: MeltPlace, width: CGFloat) -> some View {
+        VStack(spacing: 0) {
+            MeltSeekBar(ink: ink, song: song, side: place.side)
+                .frame(height: MeltPlace.line)
+            MeltTransport(ink: ink, width: width)
+                .padding(.top, place.overButtons)
+            ZStack {
+                if meltVolume { MeltVolume(ink: ink, side: place.side) }
+            }
+            .frame(height: place.overFoot)
+            MeltFoot(page: $page, song: song, ink: ink, width: width, gap: place.overName, showsFriends: meltFriends,
+                     pickOutput: { pickOutput += 1 })
+        }
+    }
+
+    /// over the buttons while they're away: a tap brings them back and never presses one you can't see
+    private var meltWaker: some View {
+        Color.clear
+            .contentShape(Rectangle())
+            .onTapGesture { wakeMelt() }
+            .gesture(coverSwipe)
+            .accessibilityElement()
+            .accessibilityLabel("Show the buttons")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { wakeMelt() }
+    }
+
+    /// only over a canvas that fills the page and really moves, with nothing open, and never with VoiceOver on
+    private var meltMayRest: Bool {
+        guard meltRest, page == .main, player.isPlaying, let canvasMoving, canvasMoving == pageCanvas else { return false }
+        return !menuOpen && !switching && coverOptions == nil && !UIAccessibility.isVoiceOverRunning
+    }
+
+    private func wakeMelt() {
+        guard rested else { return }
+        withAnimation(.easeInOut(duration: 0.4)) { rested = false }
+        meltTouches += 1
+    }
+
+    private func meltTop(_ song: Song, ink: MeltInk, place: MeltPlace, drop: CGFloat) -> some View {
         VStack(spacing: 0) {
             ZStack(alignment: .top) {
                 // nothing to see on the cover: a tap at the very top still closes the player
@@ -199,6 +247,7 @@ struct PlayerView: View {
                 if !player.isPodcast { songInfo = song }
             }) { meltMenuButton(song, ink: ink) }
             .animation(.easeInOut(duration: 0.3), value: song.id)
+            .offset(y: drop)
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("melt")).minY } action: { meltWords = $0 }
             ZStack {
                 if meltLyric, !player.isPodcast {
@@ -206,6 +255,7 @@ struct PlayerView: View {
                 }
             }
             .frame(height: place.underHead)
+            .opacity(drop > 0 ? 0 : 1)
         }
     }
 

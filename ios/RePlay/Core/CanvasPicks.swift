@@ -38,7 +38,7 @@ struct CanvasAsk: Equatable, Sendable {
 
     /// a video's title without its "(Official Video)", which no music catalog has in a song's name
     static func clean(_ title: String) -> String {
-        let bare = title.replacingOccurrences(
+        let bare = CanvasMatch.original(title).replacingOccurrences(
             of: #"\s*[(\[][^)\]]*\b(official|video|audio|lyrics?|visuali[sz]er|hd|hq|4k)\b[^)\]]*[)\]]"#,
             with: "", options: [.regularExpression, .caseInsensitive])
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -153,7 +153,7 @@ enum CanvasClips {
     }
 }
 
-/// Asks Apple Music, Tidal and Spotify at the same time for every moving cover that could fit, and says how each did.
+/// Asks Apple Music, Tidal, Spotify and the community list at the same time for every moving cover that could fit, and says how each did.
 @MainActor
 @Observable
 final class CanvasSearch {
@@ -204,6 +204,7 @@ final class CanvasSearch {
         case .apple: return await AppleMusicArt.shared.loops(ask)
         case .tidal: return await CanvasSources.tidalLoops(ask)
         case .spotify: return await SpotifyCanvas.shared.loops(ask)
+        case .community: return await CommunityLoops.shared.options(ask)
         }
     }
 }

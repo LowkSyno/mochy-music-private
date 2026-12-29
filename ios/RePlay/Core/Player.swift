@@ -1012,14 +1012,14 @@ final class Player {
         let appleFirst = CanvasOrder.enabled.first == .apple
         let appleLater = !appleFirst && CanvasOrder.isOn(.apple)
         motionTask = Task { [weak self] in
-            let apple = appleFirst ? await AppleMusicArt.shared.motion(title: song.title, album: song.album, artist: song.artist) : nil
+            let apple = appleFirst ? await AppleMusicArt.shared.motion(title: CanvasMatch.original(song.title), album: song.album, artist: song.artist) : nil
             guard !Task.isCancelled, let self, self.current?.id == song.id else { return }
             guard let found = apple else {
                 // no Apple Music moving cover yet: Mochy's other canvas sources
                 var other = await CanvasSources.shared.find(for: song)
                 var square: URL?
                 if other == nil, appleLater,
-                   let late = await AppleMusicArt.shared.motion(title: song.title, album: song.album, artist: song.artist) {
+                   let late = await AppleMusicArt.shared.motion(title: CanvasMatch.original(song.title), album: song.album, artist: song.artist) {
                     other = late.tall ?? late.square
                     square = late.square
                 }
@@ -1050,6 +1050,7 @@ final class Player {
     func canvasChanged(for songId: String) {
         guard let song = current, song.id == songId else { return }
         loadMovingCover(for: song)
+        DiscordPresence.shared.canvasChanged(for: song.id)
         updateNowPlaying()
     }
 
@@ -1441,9 +1442,11 @@ final class Player {
         }
         guard let song = current else {
             LiveLyrics.shared.update(song: nil, position: 0, duration: 0, isPlaying: false)
+            DiscordPresence.shared.nudge()
             return
         }
         LiveLyrics.shared.update(song: song, position: position, duration: duration, isPlaying: isPlaying)
+        DiscordPresence.shared.nudge()
         // a listen together host tells the room
         ListenTogether.shared.playerChanged()
     }

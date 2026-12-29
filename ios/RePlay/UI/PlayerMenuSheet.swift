@@ -19,6 +19,7 @@ struct PlayerMenuSheet: View {
     @AppStorage(MeltPrefs.lyricKey) private var meltLyric = false
     @AppStorage(MeltPrefs.volumeKey) private var meltVolume = false
     @AppStorage(MeltPrefs.friendsKey) private var meltFriends = true
+    @AppStorage(MeltPrefs.restKey) private var meltRest = true
     @Environment(\.dismiss) private var dismiss
     private var player: Player { Player.shared }
     private var library: Library { Library.shared }
@@ -98,6 +99,7 @@ struct PlayerMenuSheet: View {
                         toggle("Lyric line", "text.quote", $meltLyric)
                         toggle("Volume bar", "speaker.wave.2", $meltVolume)
                         toggle("Friends on this song", "person.2", $meltFriends)
+                        toggle("Hide buttons over a canvas", "rectangle.expand.vertical", $meltRest)
                     }
                     if !OutputNow.shared.onPhone {
                         Menu { OutputIconMenu() } label: {

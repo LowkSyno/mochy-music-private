@@ -112,7 +112,7 @@ private struct SettingsFix: Identifiable {
         .init(problem: "It uses too much data", answer: "Go lighter on mobile data", icon: "arrow.down.circle.fill", group: .playback, row: "On mobile data"),
         .init(problem: "The app feels slow", answer: "Turn on Smooth mode", icon: "speedometer", group: .customisation, row: "Smooth mode"),
         .init(problem: "There's too much going on", answer: "Switch to Simple", icon: "sparkles", group: .customisation, row: "App style"),
-        .init(problem: "Covers don't move", answer: "Check moving covers", icon: "play.square.stack.fill", group: .lockScreen, row: "Moving covers"),
+        .init(problem: "Covers don't move", answer: "Check moving covers", icon: "play.square.stack.fill", group: .lockScreen, row: "Why isn't it moving?"),
         .init(problem: "My playlists are elsewhere", answer: "Bring them over", icon: "square.and.arrow.down.fill", group: .integrations, row: "Import from a playlist link"),
         .init(problem: "Something else is wrong", answer: "Report a problem", icon: "ladybug.fill", group: .help),
     ]

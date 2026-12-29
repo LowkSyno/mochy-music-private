@@ -36,6 +36,20 @@ final class MyFiles {
             formats = saved.formats
             files = saved.files
         }
+        // files brought in before Re:Play told Hi-Res apart get looked at once more
+        Task { await lookAgain() }
+    }
+
+    private func lookAgain() async {
+        let key = "rp.myFiles.hiRes"
+        guard !UserDefaults.standard.bool(forKey: key) else { return }
+        for (id, format) in formats where format.hasSuffix(" Lossless") && !format.contains("Hi-Res") {
+            guard let file = self.url(for: id) else { continue }
+            let now = await Self.describe(AVURLAsset(url: file), ext: file.pathExtension.lowercased())
+            if formats[id] != nil, now.contains("Hi-Res") { formats[id] = now }
+        }
+        save()
+        UserDefaults.standard.set(true, forKey: key)
     }
 
     nonisolated static func isFile(_ id: String?) -> Bool { id?.hasPrefix(idPrefix) ?? false }
@@ -130,10 +144,13 @@ final class MyFiles {
         let kind = CMFormatDescriptionGetMediaSubType(description)
         let rate = (try? await track.load(.estimatedDataRate)) ?? 0
         let kbps = rate > 0 ? " \(Int((Double(rate) / 1000).rounded()))k" : ""
+        // more samples a second than a CD or a DVD has
+        let samples = CMAudioFormatDescriptionGetStreamBasicDescription(description)?.pointee.mSampleRate ?? 0
+        let lossless = samples > 48_000 ? " Hi-Res Lossless" : " Lossless"
         switch kind {
-        case kAudioFormatFLAC: return "FLAC Lossless"
-        case kAudioFormatAppleLossless: return "ALAC Lossless"
-        case kAudioFormatLinearPCM: return ext == "aiff" || ext == "aif" ? "AIFF Lossless" : "WAV Lossless"
+        case kAudioFormatFLAC: return "FLAC" + lossless
+        case kAudioFormatAppleLossless: return "ALAC" + lossless
+        case kAudioFormatLinearPCM: return (ext == "aiff" || ext == "aif" ? "AIFF" : "WAV") + lossless
         case kAudioFormatMPEGLayer3: return "MP3" + kbps
         case kAudioFormatMPEG4AAC, kAudioFormatMPEG4AAC_HE, kAudioFormatMPEG4AAC_HE_V2: return "AAC" + kbps
         default: return ext.uppercased() + kbps

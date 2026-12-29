@@ -39,6 +39,12 @@ struct SearchFinds {
     var artists: [ArtistRef] = []
     var albums: [MusicList] = []
     var playlists: [MusicList] = []
+    /// the big card's title, when YouTube put a song or album on it
+    var cardSong: String?
+    /// what YouTube searched for in place of what was typed ("Showing results for …")
+    var corrected: String?
+    /// what it thinks was meant, though it searched for what was typed ("Did you mean …")
+    var meant: String?
 }
 
 /// Reads YouTube Music's artist pages and the artist and album rows in search.
@@ -76,8 +82,14 @@ enum ArtistParse {
                 finds.top = ArtistRef(id: id, name: name, subtitle: subtitle(card["subtitle"].runs, dropping: ["Artist"]),
                                       thumbnail: largest(card["thumbnail"]))
                 seenArtists.insert(id)
+            } else {
+                finds.cardSong = card["title"].runsText
             }
         }
+        // YouTube fixed the spelling, or offers to
+        let fixed = json.first("showingResultsForRenderer")
+        finds.corrected = [fixed["correctedQuery"].runsText].first { !$0.isEmpty }
+        finds.meant = [json.first("didYouMeanRenderer")["correctedQuery"].runsText].first { !$0.isEmpty }
 
         for row in json.findAll("musicResponsiveListItemRenderer") {
             let browse = row["navigationEndpoint"]["browseEndpoint"]
@@ -102,13 +114,18 @@ enum ArtistParse {
                 continue
             }
         }
-        // no card: the first artist that's an exact match counts as the top result
-        if finds.top == nil, let first = finds.artists.first {
-            finds.top = first
-        }
         if let top = finds.top {
             finds.artists.removeAll { $0.id == top.id }
         }
+        return finds
+    }
+
+    /// the same finds with the artist that was really typed on top, or none (SearchRank)
+    static func ranked(_ found: SearchFinds, typed: String) -> SearchFinds {
+        var finds = found
+        let all = [found.top].compactMap { $0 } + found.artists
+        finds.top = SearchRank.top(typed: typed, corrected: found.corrected, card: found.top, cardSong: found.cardSong, artists: found.artists)
+        finds.artists = all.filter { $0.id != finds.top?.id }
         return finds
     }
 

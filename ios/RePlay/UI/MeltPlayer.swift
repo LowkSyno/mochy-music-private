@@ -4,6 +4,7 @@ import SwiftUI
 // Melt: the cover from edge to edge, its foot melting into its own blurred colours, and on those the title, a tinted seek
 // bar, three big buttons and one quiet row: lyrics, what you're listening on, the queue. Where the melt ends follows the
 // title, so a small phone or the extra lines only ever move it. Android's MeltPlayerStyle; PlayerView lays it out.
+// Ported from BitChord by TeamBitChord (GPL v3): https://github.com/TeamBitChord/BitChord
 
 enum MeltLook {
     static let button: CGFloat = 46
@@ -437,32 +438,88 @@ struct MeltSeekBar: View {
     }
 }
 
-/// Only there when the song really is lossless: one of your own files that is. What streams is never called that.
+/// Only called lossless when the song really is: one of your own files. The light only runs over those; a good compressed
+/// stream says so quietly, and the usual one says nothing. The light is BitChord's, like the player itself.
 struct TrueQualityPill: View {
     let song: Song
     let ink: MeltInk
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage(SmoothMode.key) private var smooth = false
 
     static func isLossless(_ format: String) -> Bool {
         let words = format.uppercased()
         return ["FLAC", "ALAC", "WAV", "AIFF"].contains { words.contains($0) }
     }
 
+    /// "AAC 256k" is 256
+    private static func kbps(_ format: String) -> Int {
+        guard let last = format.split(separator: " ").last, last.hasSuffix("k") else { return 0 }
+        return Int(last.dropLast()) ?? 0
+    }
+
     var body: some View {
         let format = Player.shared.quality
         if MyFiles.isFile(song.id), Self.isLossless(format) {
-            Button {
-                Haptics.tap()
-                Toaster.shared.show("Lossless", detail: "Your own file, played as it is: \(format)", icon: "waveform")
-            } label: {
-                HStack(spacing: 4) {
-                    MeltWaves().stroke(ink.quiet, style: StrokeStyle(lineWidth: 0.9, lineCap: .round)).frame(width: 16, height: 10)
-                    Text("Lossless").font(.inter(10.5, .medium)).foregroundStyle(ink.quiet)
-                }
+            pill("Your own file, played as it is: \(format)", title: format.contains("Hi-Res") ? "Hi-Res Lossless" : "Lossless") {
+                MeltWaves().stroke(Color.white.opacity(0.7), style: StrokeStyle(lineWidth: 0.9, lineCap: .round)).frame(width: 15, height: 8)
+                Shining(text: format.contains("Hi-Res") ? "Hi-Res Lossless" : "Lossless", still: smooth || reduceMotion)
+            }
+        } else if Self.kbps(format) >= 240 {
+            pill("\(format): very good, but compressed, so not lossless", title: "High Quality") {
+                Image(systemName: "headphones").font(.system(size: 9.5, weight: .semibold))
+                Text("High Quality")
+            }
+            .foregroundStyle(Color.white.opacity(0.45))
+        }
+    }
+
+    private func pill<Label: View>(_ detail: String, title: String, @ViewBuilder label: () -> Label) -> some View {
+        Button {
+            Haptics.tap()
+            Toaster.shared.show(title, detail: detail, icon: "waveform")
+        } label: {
+            HStack(spacing: 4) { label() }
+                .font(.inter(10.5, .medium))
                 .padding(.horizontal, 9)
                 .frame(height: 28)
                 .contentShape(Rectangle())
+        }
+        .buttonStyle(Pressable())
+    }
+
+    /// words with a light running across them every three seconds
+    private struct Shining: View {
+        let text: String
+        let still: Bool
+
+        var body: some View {
+            if still {
+                Text(text).foregroundStyle(Color.white.opacity(0.8))
+            } else {
+                Text(text)
+                    .foregroundStyle(Color.white.opacity(0.55))
+                    .overlay {
+                        TimelineView(.animation(minimumInterval: 1 / 30)) { time in
+                            let at = time.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 3) / 3
+                            Text(text).foregroundStyle(Color.white).mask { Light(at: at) }
+                        }
+                    }
             }
-            .buttonStyle(Pressable())
+        }
+    }
+
+    private struct Light: View {
+        /// 0...1, from before the first letter to past the last
+        let at: Double
+
+        var body: some View {
+            GeometryReader { box in
+                let band = box.size.width * 0.6
+                LinearGradient(colors: [.white.opacity(0), .white, .white.opacity(0)], startPoint: .leading, endPoint: .trailing)
+                    .frame(width: band * 2)
+                    .offset(x: -band * 2 + CGFloat(at) * (box.size.width + band * 2))
+            }
         }
     }
 }

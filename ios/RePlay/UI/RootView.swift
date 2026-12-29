@@ -216,6 +216,7 @@ struct RootView: View {
             Task { await Social.shared.appBecameActive() }
             // the live lyrics card can only be put up while the app is on screen
             LiveLyrics.shared.appCameForward()
+            DiscordPresence.shared.appCameForward()
             // downloads pause in the background; pick them back up
             Downloads.shared.resume()
             PlaylistImport.shared.carryOn()
@@ -1005,13 +1006,35 @@ struct ToastView: View {
 private struct ShotOverlay: View {
     @State private var cover: UIImage?
 
+    private func quarter<Page: View>(_ size: CGSize, @ViewBuilder page: () -> Page) -> some View {
+        NavigationStack { page() }
+            .frame(width: size.width, height: size.height)
+            .scaleEffect(0.5)
+            .frame(width: size.width / 2, height: size.height / 2)
+            .clipped()
+    }
+
     var body: some View {
         if let page = ShotPlan.page, let list = Library.shared.playlists.first {
             let key = RePageKind.playlist.key(list.id)
             ZStack {
                 Color.black.ignoresSafeArea()
                 if page == .playlist {
-                    NavigationStack { PlaylistView(id: list.id) }
+                    // four pages in one picture
+                    GeometryReader { box in
+                        let size = box.size
+                        VStack(spacing: 0) {
+                            HStack(spacing: 0) {
+                                quarter(size) { PlaylistView(id: list.id) }
+                                quarter(size) { DiscordView() }
+                            }
+                            HStack(spacing: 0) {
+                                quarter(size) { MovingCheckView() }
+                                quarter(size) { SettingsGroupPage(group: .integrations) }
+                            }
+                        }
+                    }
+                    .ignoresSafeArea()
                 } else if let cover {
                     ReEditorSheet(albumId: key, title: list.name, cover: cover, songs: list.songs, autoPage: PageLight(of: cover).page,
                                   autoButton: PageLight(of: cover).accent,

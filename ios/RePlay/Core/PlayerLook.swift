@@ -65,4 +65,6 @@ enum MeltPrefs {
     static let lyricKey = "rp.melt.lyric"
     static let volumeKey = "rp.melt.volume"
     static let friendsKey = "rp.melt.friends"
+    /// the buttons slide away over a canvas that fills the page
+    static let restKey = "rp.melt.rest"
 }

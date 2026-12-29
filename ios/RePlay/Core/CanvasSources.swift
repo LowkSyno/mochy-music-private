@@ -2,7 +2,7 @@ import Foundation
 
 /// More moving covers, from Mochy's Animated Canvas pack on Android, for when Apple Music has none: the album's
 /// moving cover through artwork.boidu.dev, then the song's Spotify Canvas (only when you signed in to Spotify in
-/// Settings), then Tidal's video cover through the Monochrome servers. Matching is strict on purpose: no moving cover is
+/// Settings), then Tidal's video cover through the Monochrome servers, and last the list people keep by hand. Matching is strict on purpose: no moving cover is
 /// fine, another song's is a bug.
 actor CanvasSources {
     static let shared = CanvasSources()
@@ -29,6 +29,11 @@ actor CanvasSources {
         if await CanvasPicks.shared.keepsStill(song.id) { return nil }
         if let hit = known[song.id], hit.url != nil || Date().timeIntervalSince(hit.at) < 600 { return hit.url }
         let album = song.album.flatMap { $0.isEmpty ? nil : $0 }
+        // a slowed or sped up copy asks for the original's canvas, whose length is a different one
+        let title = CanvasMatch.original(song.title), copy = title != song.title
+        var asked = song
+        asked.title = title
+        if copy { asked.duration = 0 }
         var found: URL?
         // in the order picked in Settings → Canvas, skipping the ones switched off
         for source in CanvasOrder.enabled {
@@ -36,9 +41,11 @@ actor CanvasSources {
             case .apple:
                 if let album { found = await Self.boidu(album: album, artist: song.artist) }
             case .tidal:
-                found = await Self.tidal(title: song.title, artist: song.artist, album: album, seconds: song.duration)
+                found = await Self.tidal(title: title, artist: song.artist, album: copy ? nil : album, seconds: asked.duration)
             case .spotify:
-                if await SpotifyLink.shared.canvasReady { found = await SpotifyCanvas.shared.find(for: song) }
+                if await SpotifyLink.shared.canvasReady { found = await SpotifyCanvas.shared.find(for: asked) }
+            case .community:
+                found = await CommunityLoops.shared.find(title: title, artist: song.artist)
             }
             if found != nil { break }
         }
@@ -131,10 +138,7 @@ actor CanvasSources {
         return !candidateTake || wantedTake
     }
 
-    static func sameArtist(_ candidate: String, wanted: String) -> Bool {
-        let a = fold(candidate), b = fold(wanted)
-        return !a.isEmpty && !b.isEmpty && (a.contains(b) || b.contains(a))
-    }
+    static func sameArtist(_ candidate: String, wanted: String) -> Bool { CanvasMatch.credited(candidate, wanted: wanted) }
 
     private static func titleKey(_ title: String) -> String {
         fold(title
@@ -151,7 +155,7 @@ actor CanvasSources {
 
 /// a place moving covers come from, in Settings → Canvas
 enum CanvasSource: String, CaseIterable, Identifiable {
-    case apple, tidal, spotify
+    case apple, tidal, spotify, community
 
     var id: String { rawValue }
 
@@ -160,15 +164,17 @@ enum CanvasSource: String, CaseIterable, Identifiable {
         case .apple: "Apple Music"
         case .tidal: "Tidal"
         case .spotify: "Spotify"
+        case .community: "Community"
         }
     }
 
-    /// the logo in the app's pictures
-    var logo: String {
+    /// the logo in the app's pictures; the community list has none
+    var logo: String? {
         switch self {
         case .apple: "providerAppleMusic"
         case .tidal: "providerTidal"
         case .spotify: "providerSpotify"
+        case .community: nil
         }
     }
 }
@@ -178,7 +184,7 @@ enum CanvasOrder {
     static let orderKey = "rp.canvasOrder"
     static let offKey = "rp.canvasOff"
 
-    /// every source in the picked order (Android's default: Apple Music, Tidal, Spotify)
+    /// every source in the picked order (Android's default: Apple Music, Tidal, Spotify, then the community list)
     static var order: [CanvasSource] {
         let saved = (UserDefaults.standard.string(forKey: orderKey) ?? "")
             .split(separator: ",")

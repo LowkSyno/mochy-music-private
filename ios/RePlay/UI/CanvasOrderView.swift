@@ -1,5 +1,27 @@
 import SwiftUI
 
+/// a source's logo, or a plain mark for the list that has none
+struct CanvasSourceMark: View {
+    let source: CanvasSource
+    var size: CGFloat = 42
+
+    var body: some View {
+        Group {
+            if let logo = source.logo {
+                Image(logo).resizable().scaledToFill()
+            } else {
+                Image(systemName: "person.3.fill")
+                    .font(.system(size: size * 0.36, weight: .semibold))
+                    .foregroundStyle(SettingsKit.iconInk)
+                    .frame(width: size, height: size)
+                    .background(SettingsKit.iconCircle)
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(RoundedRectangle(cornerRadius: size * 0.28, style: .continuous))
+    }
+}
+
 /// Settings → Canvas, like Android's Canvas providers sheet: where moving covers come from and in what order. Re:Play
 /// asks them top to bottom and plays the first loop it finds. Drag a row by the lines on its right to move it.
 struct CanvasOrderView: View {
@@ -17,6 +39,9 @@ struct CanvasOrderView: View {
         SettingsPage(title: "Canvas", searchable: false) {
             SettingsGroupCard(note: "The album's moving cover, or the song's own loop, plays behind the full screen player.") {
                 SettingsToggleRow(icon: "play.rectangle", title: "Moving covers", isOn: $movingCovers)
+            }
+            SettingsGroupCard {
+                SettingsLinkRow(icon: "stethoscope", title: "Why isn't it moving?", detail: "Checks the song that's playing") { MovingCheckView() }
             }
             SettingsGroupCard(label: "Order", note: orderNote) {
                 SettingsSearchable(words: ["Order", "Canvas"]) {
@@ -57,11 +82,7 @@ struct CanvasOrderView: View {
         let on = !off.contains(source)
         let lifted = dragging == source
         return HStack(spacing: 14) {
-            Image(source.logo)
-                .resizable()
-                .scaledToFill()
-                .frame(width: 42, height: 42)
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            CanvasSourceMark(source: source)
                 .overlay(alignment: .topLeading) {
                     if let number = place(of: source) {
                         Text("\(number)")
@@ -122,7 +143,8 @@ struct CanvasOrderView: View {
         switch source {
         case .apple: return "Album moving covers"
         case .tidal: return "Video covers"
-        case .spotify: return "Song Canvas loops"
+        case .spotify: return SpotifyLink.shared.signedIn ? "Song Canvas loops" : "Song Canvas loops, needs a sign-in"
+        case .community: return "Loops people collected by hand"
         }
     }
 
