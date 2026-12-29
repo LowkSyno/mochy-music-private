@@ -208,9 +208,10 @@ struct DiscordView: View {
                             options: DiscordPictureChoice.allCases.map { SettingsOption(label: $0.label, value: $0) })
             if let makingWords { SettingsValueRow(icon: "sparkles", title: "This song", value: makingWords) }
             if settings.picture == .custom {
+                let words = pictures.own == nil ? "Choose a picture" : "Change picture"
                 SettingsSearchable(words: ["Choose a picture"]) {
                     PhotosPicker(selection: $picked, matching: .images) {
-                        SettingsRowLayout(icon: "photo.badge.plus", title: pictures.own == nil ? "Choose a picture" : "Change picture") { SettingsChevron() }
+                        SettingsRowLayout(icon: "photo.badge.plus", title: words) { SettingsChevron() }
                     }
                     .buttonStyle(SettingsRowPress())
                 }

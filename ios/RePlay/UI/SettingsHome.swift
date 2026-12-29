@@ -124,7 +124,7 @@ struct SettingsFixCards: View {
 
     var body: some View {
         // someone who's on simple already doesn't need to be sent there
-        let fixes = SettingsFix.all.filter { $0.row != "App style" || !AppStyle.isSimple(.player) }
+        let fixes = SettingsFix.all.filter { $0.row != "App style" || !AppStyle.shared.isSimple(.player) }
         VStack(alignment: .leading, spacing: 10) {
             Text("Fix something")
                 .font(.inter(20, .bold))
