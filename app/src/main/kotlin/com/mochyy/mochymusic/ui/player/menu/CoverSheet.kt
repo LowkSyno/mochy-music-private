@@ -62,7 +62,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** holding the cover: keep the picture, or make it the phone's wallpaper */
+/** the cover, from the player's menu: keep the picture, or make it the phone's wallpaper */
 @Composable
 fun CoverSheet(onDismiss: () -> Unit) {
     val context = LocalContext.current

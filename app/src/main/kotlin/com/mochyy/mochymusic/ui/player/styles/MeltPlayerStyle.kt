@@ -16,7 +16,6 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -56,7 +55,6 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
@@ -148,8 +146,6 @@ internal fun MeltPlayerStyle(actions: StyleActions, modifier: Modifier, preview:
     val showing = rememberStyleShowing()
     val shown by remember(showing) { derivedStateOf { showing() } }
     val canvas = rememberSimpleCanvas(preview)
-    val connection = LocalPlayerConnection.current
-    val haptics = LocalMochyHaptics.current
     val (lyricLine, setLyricLine) = rememberPreference(MeltLyricLineKey, defaultValue = true)
     val (volume, setVolume) = rememberPreference(MeltVolumeKey, defaultValue = false)
     val (friendsOn, setFriendsOn) = rememberPreference(MeltFriendKey, defaultValue = true)
@@ -165,22 +161,6 @@ internal fun MeltPlayerStyle(actions: StyleActions, modifier: Modifier, preview:
         // where the words start, in pixels from the top (from the left on its side); the melt ends there
         val wordsAt = remember(landscape) { mutableFloatStateOf(0f) }
         MeltPicture(carousel, track, canvas, pageCanvas, landscape) { wordsAt.floatValue }
-
-        // its own touch: a hold opens the cover's sheet, a double tap plays or pauses as everywhere else on the page
-        if (!preview) Box(
-            Modifier
-                .align(Alignment.TopStart)
-                .then(if (landscape) Modifier.fillMaxHeight().fillMaxWidth(0.46f) else Modifier.fillMaxWidth().fillMaxHeight(0.46f))
-                .pointerInput(actions, connection) {
-                    detectTapGestures(
-                        onDoubleTap = { connection?.togglePlayPause() },
-                        onLongPress = {
-                            haptics.play(HapticCue.TAP)
-                            actions.onCover?.invoke()
-                        },
-                    )
-                },
-        )
 
         val controls = @Composable { controlsModifier: Modifier, side: Dp ->
             Column(controlsModifier) {
@@ -229,6 +209,8 @@ internal fun MeltPlayerStyle(actions: StyleActions, modifier: Modifier, preview:
                 StyleMenuExtra(stringResource(R.string.melt_lyric_line), R.drawable.lyrics, active = lyricLine, keepsOpen = true) { setLyricLine(!lyricLine) },
                 StyleMenuExtra(stringResource(R.string.melt_volume), R.drawable.volume_up, active = volume, keepsOpen = true) { setVolume(!volume) },
                 StyleMenuExtra(stringResource(R.string.melt_friend), R.drawable.person, active = friendsOn, keepsOpen = true) { setFriendsOn(!friendsOn) },
+            ) + listOfNotNull(
+                actions.onCover?.let { open -> StyleMenuExtra(stringResource(R.string.melt_cover_options), R.drawable.save_cover) { open() } },
             ),
         )
     }

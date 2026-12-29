@@ -1301,7 +1301,7 @@
     <string name="menu_change_output">Change device output</string>
     <string name="menu_add_to_liked">Add to liked</string>
     <string name="menu_remove_from_liked">Remove from liked</string>
-    <string name="menu_edit_player">Edit player</string>
+    <string name="menu_edit_player">Switch or edit player</string>
     <string name="menu_keep_screen_on">Keep screen on</string>
     <string name="menu_sort_by">Sort by</string>
     <string name="menu_resync_title">Re-sync with %1$s</string>

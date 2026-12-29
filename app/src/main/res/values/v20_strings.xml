@@ -42,6 +42,7 @@
     <string name="melt_like">Like</string>
     <string name="melt_more">More</string>
     <string name="melt_sleep">Sleep timer</string>
+    <string name="melt_cover_options">Save or use cover</string>
     <string name="melt_cover_save">Save cover</string>
     <string name="melt_cover_save_note">Goes to your gallery</string>
     <string name="melt_cover_wallpaper">Use as wallpaper</string>

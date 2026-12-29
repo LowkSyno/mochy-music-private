@@ -79,6 +79,9 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
+/** what holding a style anywhere does: the player opens its switcher */
+val LocalStyleHold = androidx.compose.runtime.staticCompositionLocalOf<(() -> Unit)?> { null }
+
 // whether a style takes touches, only on the open player since collapsed into the mini pill its gestures would swallow the swipe and tap that open it, asked when a touch lands and never in composition or it rebuilt the style as a close began
 val LocalStyleInteractive = androidx.compose.runtime.compositionLocalOf<() -> Boolean> { { true } }
 
@@ -471,10 +474,14 @@ fun Modifier.styleGestures(
     onToggle: () -> Unit,
     carousel: com.mochyy.mochymusic.ui.player.SongCarousel?,
     player: () -> androidx.media3.common.Player?,
+    // waiting for a double tap takes the touch, so a hold has to be heard here too or the player around it never gets it
+    onHold: (() -> Unit)? = null,
 ): Modifier =
     if (!enabled) this else this
-        .pointerInput(enabled, interactive) {
-            whileStyleInteractive(interactive) { detectTapGestures(onDoubleTap = { onToggle() }) }
+        .pointerInput(enabled, interactive, onHold) {
+            whileStyleInteractive(interactive) {
+                detectTapGestures(onDoubleTap = { onToggle() }, onLongPress = onHold?.let { hold -> { hold() } })
+            }
         }
         .styleSongSwipe(interactive, carousel, player)
 

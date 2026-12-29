@@ -4,7 +4,8 @@ Update 20.0: the basics, done right
 - Why is this playing? The player menu tells you, and "Not this vibe" steers away from it
 - Blocked songs find another way. When a song won't play where you are, Re:Play looks for another upload of the same song and remembers it, in playlists and imports too
 - New: use your own proxy only for the songs that are blocked, so everything else stays fast
-- New player: Melt. The cover melts into its own colours, with one lyric line, big buttons and nothing in the way. Hold the cover to save it or make it your wallpaper
+- New player: Melt. The cover melts into its own colours, with one lyric line, big buttons and nothing in the way. Its menu can save the cover or make it your wallpaper
+- Hold any player to switch to another one. Before, holding did nothing on some of them
 - See what you're listening on: headphones, earbuds, speaker, car or TV, with its name and battery. Pick a different icon for each one
 - The Lossless tag only shows when the sound really is lossless. Tap it for the details
 - Pick a separate sound quality for mobile data. The page is now called Sources & sound quality, where you also choose where songs come from first

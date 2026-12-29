@@ -179,6 +179,7 @@ internal fun StyleFrame(
                     onToggle = { connection?.togglePlayPause() },
                     carousel = rememberStyleCarousel(preview),
                     player = { connection?.player },
+                    onHold = LocalStyleHold.current,
                 ),
         ) {
             // Inter and nothing else, in every style
