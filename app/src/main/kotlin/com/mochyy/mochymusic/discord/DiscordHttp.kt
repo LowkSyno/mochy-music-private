@@ -5,6 +5,7 @@ package com.mochyy.mochymusic.discord
 import com.mochyy.mochymusic.utils.await
 import okhttp3.FormBody
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -44,6 +45,19 @@ internal object DiscordHttp {
             .url(Api + path)
             .header("Authorization", "Bearer $token")
             .post(json.toRequestBody("application/json".toMediaType()))
+            .build(),
+    )
+
+    /** one file as a form upload */
+    suspend fun postFile(path: String, token: String, bytes: ByteArray, name: String, mime: String): Reply = send(
+        Request.Builder()
+            .url(Api + path)
+            .header("Authorization", "Bearer $token")
+            .post(
+                MultipartBody.Builder().setType(MultipartBody.FORM)
+                    .addFormDataPart("file", name, bytes.toRequestBody(mime.toMediaType()))
+                    .build(),
+            )
             .build(),
     )
 

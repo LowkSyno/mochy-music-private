@@ -153,6 +153,12 @@ private val MoreCredits =
             url = "https://github.com/TeamBitChord/BitChord",
         ),
         CreditEntry(
+            name = "MorpheApp",
+            subtitle = "Morphe Patches · how a moving cover gets onto Discord",
+            githubUser = "MorpheApp",
+            url = "https://github.com/MorpheApp/morphe-patches",
+        ),
+        CreditEntry(
             name = "maxrave-dev",
             subtitle = "SimpMusic · lyrics API provider",
             githubUser = "maxrave-dev",

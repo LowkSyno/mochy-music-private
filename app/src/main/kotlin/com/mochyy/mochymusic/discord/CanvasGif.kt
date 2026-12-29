@@ -21,11 +21,14 @@ import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.Transformer
 import com.mochyy.mochymusic.R
-import com.mochyy.mochymusic.backend.CanvasBackend
+import com.mochyy.mochymusic.canvas.CanvasFinder
+import com.mochyy.mochymusic.canvas.SpotifyLogin
 import com.mochyy.mochymusic.module.TrackQuery
 import com.mochyy.mochymusic.discord.CanvasGifProgress.Stage
+import com.mochyy.mochymusic.modules.graph.SlotItems
 import com.mochyy.mochymusic.ui.player.normalizeCanvasArtistName
 import com.mochyy.mochymusic.ui.player.normalizeCanvasSongTitle
+import com.mochyy.mochymusic.ui.player.originalSongTitle
 import com.mochyy.mochymusic.utils.get
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -35,6 +38,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -167,7 +171,10 @@ private object CanvasQueue {
 internal class CanvasGif(
     appContext: Context,
     private val onReady: () -> Unit,
+    private val token: suspend () -> String?,
+    private val renew: suspend (rejected: String) -> String?,
 ) {
+    @Volatile private var discordRefusedUntil = 0L
     private val context = appContext.applicationContext
     private val made = ConcurrentHashMap<String, PictureHosts.Hosted>()
     private val failedAt = ConcurrentHashMap<String, Long>()
@@ -179,11 +186,13 @@ internal class CanvasGif(
         made[key]?.let { if (now < it.usableUntilMs) return it.url }
         if (made.size > 64) made.entries.removeIf { now >= it.value.usableUntilMs }
         if (failedAt.size > 64) failedAt.entries.removeIf { now - it.value >= RetryAfterFailureMs }
-        if (failedAt[key]?.let { now - it < RetryAfterFailureMs } == true) return null
+        // signing in to spotify is a reason to look again right away
+        val tryKey = "$key|${SpotifyLogin.isSignedIn(context)}"
+        if (failedAt[tryKey]?.let { now - it < RetryAfterFailureMs } == true) return null
         if (working.add(key)) {
             CanvasQueue.add(
                 CanvasQueue.Task(
-                    work = { make(key, title, artist, durationSec, source, fps, size) },
+                    work = { make(key, tryKey, title, artist, durationSec, source, fps, size) },
                     onDrop = { working.remove(key) },
                 ),
             )
@@ -191,20 +200,23 @@ internal class CanvasGif(
         return null
     }
 
-    private suspend fun make(key: String, title: String, artist: String, durationSec: Int?, source: PresencePicture.CanvasSource, fps: Int, size: Int) {
+    private suspend fun make(key: String, tryKey: String, title: String, artist: String, durationSec: Int?, source: PresencePicture.CanvasSource, fps: Int, size: Int) {
         CanvasGifProgress.begin(title, sourceName(source))
         try {
             Timber.tag(LogTag).i("making a gif for $title - $artist ($source, $fps fps, $size px)")
-            // the gif is kept on the phone, after a restart or when the host deleted it we only upload it again
             val storeKey = "$key|$MaxFrames"
-            val gif = withContext(Dispatchers.IO) { CanvasGifStore.read(context, storeKey) } ?: run {
+            var found: String? = null
+            suspend fun video(): String = found ?: run {
                 CanvasGifProgress.update(Stage.FIND, 0f)
-                val video = CanvasVideo.find(context, title, artist, durationSec, source)
-                    ?: error("no canvas or animated cover for this song")
-                CanvasGifProgress.update(Stage.FIND, 1f)
-                render(video, fps, size).also { withContext(Dispatchers.IO) { CanvasGifStore.write(context, storeKey, it) } }
+                (CanvasVideo.find(context, title, artist, durationSec, source) ?: error("no canvas or animated cover for this song"))
+                    .also { found = it; CanvasGifProgress.update(Stage.FIND, 1f) }
             }
-            made[key] = upload(gif)
+            made[key] = straightToDiscord(storeKey, fps, size, ::video) ?: run {
+                // the gif is kept on the phone, after a restart or when the host deleted it we only upload it again
+                val gif = withContext(Dispatchers.IO) { CanvasGifStore.read(context, storeKey) }
+                    ?: render(video(), fps, size).also { withContext(Dispatchers.IO) { CanvasGifStore.write(context, storeKey, it) } }
+                upload { PictureHosts.upload(gif, "canvas.gif", "image/gif") }
+            }
             CanvasGifProgress.done()
             onReady()
         } catch (e: CancellationException) {
@@ -212,7 +224,7 @@ internal class CanvasGif(
             throw e
         } catch (e: Exception) {
             Timber.tag(LogTag).w(e, "couldn't make the canvas gif")
-            failedAt[key] = System.currentTimeMillis()
+            failedAt[tryKey] = System.currentTimeMillis()
             CanvasGifProgress.failed()
         } finally {
             working.remove(key)
@@ -225,8 +237,50 @@ internal class CanvasGif(
         PresencePicture.CanvasSource.EITHER -> "Spotify Canvas or Apple Music Animated Cover"
     }
 
+    // discord keeps a picture for a day itself, which is quicker and more private than a file host. only works while activities are
+    // switched on for the discord app in its developer portal; null sends it round the old way, as a gif on a host
+    private suspend fun straightToDiscord(storeKey: String, fps: Int, size: Int, video: suspend () -> String): PictureHosts.Hosted? {
+        if (System.currentTimeMillis() < discordRefusedUntil) return null
+        val login = token() ?: return null
+        val webpKey = "$storeKey|webp"
+        val webp = withContext(Dispatchers.IO) { CanvasGifStore.read(context, webpKey) } ?: run {
+            val link = video()
+            try {
+                withContext(Dispatchers.IO) {
+                    val file = fetchVideo(link)
+                    val job = coroutineContext
+                    MovingWebp.of(file, size, fps) { part ->
+                        job.ensureActive()
+                        CanvasGifProgress.update(Stage.FRAMES, part)
+                    }.also { CanvasGifStore.write(context, webpKey, it) }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // a phone whose decoder hands out frames in a shape of its own
+                Timber.tag(LogTag).w("couldn't make a webp: %s", e.javaClass.simpleName)
+                return null
+            }
+        }
+        return try {
+            upload {
+                var reply = DiscordHttp.postFile("/applications/${DiscordAuth.ClientId}/attachment", login, webp, "cover.webp", "image/webp")
+                if (reply.code == 401) renew(login)?.let { reply = DiscordHttp.postFile("/applications/${DiscordAuth.ClientId}/attachment", it, webp, "cover.webp", "image/webp") }
+                if (!reply.ok) {
+                    Timber.tag(LogTag).w("discord didn't take the picture: HTTP %d", reply.code)
+                    if (reply.code in 400..499 && reply.code !in PassingCodes) discordRefusedUntil = System.currentTimeMillis() + RefusedMs
+                }
+                if (reply.ok) DiscordAttachment.read(reply.body) else null
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+    }
+
     // the host doesnt tell us how far the upload is, so the bar just creeps up while we wait
-    private suspend fun upload(gif: ByteArray): PictureHosts.Hosted = coroutineScope {
+    private suspend fun <T> upload(send: suspend () -> T): T = coroutineScope {
         val t0 = SystemClock.elapsedRealtime()
         CanvasGifProgress.update(Stage.UPLOAD, 0f)
         val ticker = launch {
@@ -237,7 +291,7 @@ internal class CanvasGif(
             }
         }
         try {
-            withContext(Dispatchers.IO) { PictureHosts.upload(gif, "canvas.gif", "image/gif") }
+            withContext(Dispatchers.IO) { send() }
         } finally {
             ticker.cancel()
         }
@@ -485,6 +539,9 @@ internal class CanvasGif(
         private const val MaxFrames = 360
         // what discord still takes without trouble, as far as i know
         private const val MaxGifBytes = 4 * 1024 * 1024
+        private const val RefusedMs = 60 * 60_000L
+        // signed out for a moment, too slow, or too many at once
+        private val PassingCodes = setOf(401, 408, 429)
         private const val RetryAfterFailureMs = 10 * 60_000L
         private const val HlsTimeoutMs = 120_000L
     }
@@ -492,31 +549,37 @@ internal class CanvasGif(
 
 // finds the video of a song's canvas or apple music animated cover, the status and the preview in the app both use it
 internal object CanvasVideo {
-    suspend fun find(context: Context, title: String, artist: String, durationSec: Int?, source: PresencePicture.CanvasSource): String? = coroutineScope {
+    suspend fun find(context: Context, title: String, artist: String, durationSec: Int?, source: PresencePicture.CanvasSource): String? {
         val song = normalizeCanvasSongTitle(title)
         val by = normalizeCanvasArtistName(artist)
         val named = song.length >= 2 && by.length >= 2
+        // only the sources the app graph's canvas stack has switched on
+        val order = orderFor(source, com.mochyy.mochymusic.ui.player.canvasSources(context))
+        if (order.isEmpty()) return null
 
-        // only the sources the app graph's canvas stack has, in its order
-        val allowed = com.mochyy.mochymusic.ui.player.canvasSources(context)
-        val allowSpotify = source != PresencePicture.CanvasSource.APPLE && "spotify" in allowed
-        val order = when (source) {
-            PresencePicture.CanvasSource.SPOTIFY -> listOf("spotify")
-            PresencePicture.CanvasSource.APPLE -> listOf("apple_music")
-            else -> listOf("spotify", "apple_music")
-        }.filter { it in allowed }
-        if (order.isEmpty()) return@coroutineScope null
-        val query = TrackQuery(
-            title = if (named) song else title,
-            artists = listOf(if (named) by else artist).filter { it.isNotBlank() },
-            durationMs = durationSec?.takeIf { it > 0 }?.times(1000L),
-        )
-        val url = safe {
-            CanvasBackend.canvasForTrack(query, preferredOrder = order, allowSpotify = allowSpotify, storefront = "us")?.preferredAnimationUrl
+        suspend fun look(name: String, seconds: Int?): String? = safe {
+            val query = TrackQuery(
+                title = name,
+                artists = listOf(if (named) by else artist).filter { it.isNotBlank() },
+                durationMs = seconds?.takeIf { it > 0 }?.times(1000L),
+            )
+            // the same search the player uses, so the status shows spotify's canvas through the person's own sign-in too
+            CanvasFinder.find(context, query, order, "us", community = source == PresencePicture.CanvasSource.EITHER).artwork?.preferredAnimationUrl
         }
-        Timber.tag("CanvasGif").i(if (url == null) "no video for $title ($source)" else "video found for $title ($source): $url")
-        url
+
+        val name = if (named) song else title
+        // a slowed or sped up copy borrows the original's, like in the player
+        val url = look(name, durationSec) ?: originalSongTitle(name).takeIf { it.length >= 2 && it != name }?.let { look(it, null) }
+        Timber.tag("CanvasGif").i(if (url == null) "no video found ($source)" else "video found ($source)")
+        return url
     }
+
+    /** where to look, best first: spotify's canvas before apple's cover when either will do */
+    internal fun orderFor(source: PresencePicture.CanvasSource, allowed: List<String>): List<String> = when (source) {
+        PresencePicture.CanvasSource.SPOTIFY -> listOf(SlotItems.CanvasSpotify)
+        PresencePicture.CanvasSource.APPLE -> listOf(SlotItems.CanvasApple)
+        PresencePicture.CanvasSource.EITHER -> listOf(SlotItems.CanvasSpotify, SlotItems.CanvasApple)
+    }.filter { it in allowed }
 
     // one source blowing up shouldnt take the other one down with it
     private suspend fun <T> safe(block: suspend () -> T?): T? = try {

@@ -150,9 +150,9 @@ data class PresenceSettings(
 
         // the canvas gif: what the bars offer, it starts at 30 fps and 128 px
         val CanvasFpsSteps = listOf(10, 15, 20, 24, 30, 40, 50)
-        const val DefaultCanvasFps = 30
+        const val DefaultCanvasFps = 15
         val CanvasSizeSteps = listOf(96, 128, 160, 192, 240)
-        const val DefaultCanvasSize = 128
+        const val DefaultCanvasSize = 240
 
         private val Defaults = PresenceSettings()
 

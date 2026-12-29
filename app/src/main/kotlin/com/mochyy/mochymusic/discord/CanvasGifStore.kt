@@ -10,7 +10,7 @@ private fun hashName(key: String, ext: String): String =
     MessageDigest.getInstance("SHA-256").digest(key.toByteArray())
         .joinToString("") { "%02x".format(it) }.take(32) + ext
 
-// the canvas gifs we made, kept in the cache folder so they count in the storage page and android can clean them
+// the canvas gifs and webps we made (both named .gif, only the app reads them), kept in the cache folder so they count in the storage page and android can clean them
 internal object CanvasGifStore {
     class Stats(val bytes: Long, val count: Int)
 

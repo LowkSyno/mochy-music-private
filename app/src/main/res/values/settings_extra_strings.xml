@@ -160,9 +160,13 @@
     <string name="discord_image_spotify_canvas">Spotify Canvas</string>
     <string name="discord_image_apple_cover">Apple Music Animated Cover</string>
     <string name="discord_image_canvas_or_apple">Spotify Canvas or Apple Music Animated Cover</string>
+    <string name="discord_section_cover">Cover</string>
+    <string name="discord_moving_cover">Moving cover on Discord</string>
+    <string name="discord_moving_cover_desc">The song\'s canvas loops on your status. Songs without one keep the still cover</string>
+    <string name="discord_moving_cover_login">Sign in to Spotify to get its canvases</string>
     <string name="discord_canvas_smoothness">Smoothness</string>
     <string name="discord_canvas_size">Picture size</string>
-    <string name="discord_canvas_note">Discord can\'t play video, so Mochy makes a looping GIF of it and puts it on a free file host (uguu.se, which deletes it after three hours). Higher fps and bigger pictures make a bigger GIF that takes longer to show up, and the still artwork stands in meanwhile. A GIF over 4 MB loses every other frame. If the song ends before it\'s done, the GIF keeps going in the background so it\'s ready next time.</string>
+    <string name="discord_canvas_note">Discord can\'t play video, so Re:Play makes a small looping picture of it and sends it to Discord, which deletes it after a day. If Discord won\'t take it, a GIF goes on a free file host instead, where anyone with the link can see it (uguu.se for three hours, or catbox.moe, which keeps it). Higher fps and bigger pictures take longer to show up, and the still artwork stands in meanwhile.</string>
     <string name="discord_canvas_idle">Progress shows up here while a GIF is being made</string>
     <string name="discord_canvas_making">Making the GIF for %1$s</string>
     <string name="discord_canvas_ready">GIF ready for %1$s</string>

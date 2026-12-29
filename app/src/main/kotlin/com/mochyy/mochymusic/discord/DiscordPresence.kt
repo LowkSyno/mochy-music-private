@@ -110,7 +110,7 @@ class DiscordPresence @Inject constructor(
     private val refusedUrls = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
     private val spinning = SpinningArtwork(scope, onReady = ::nudge, loadLocal = { source, size -> loadLocalPicture(context, source, size) })
-    private val canvasGif = CanvasGif(context, onReady = ::nudge)
+    private val canvasGif = CanvasGif(context, onReady = ::nudge, token = auth::accessToken, renew = auth::renew)
 
     // covers of local songs and pictures the user picked, put on the web first
     private val uploads = UploadedPictures(context, scope, onReady = ::nudge)
@@ -240,7 +240,7 @@ class DiscordPresence @Inject constructor(
             if (picture !is PresencePicture.Spinning && picture !is PresencePicture.Local && picture !is PresencePicture.Canvas) return false
             // discord turned the better one down already: what it fell back to stays
             val best = candidatesFor(picture).firstOrNull { it !in refusedUrls } ?: return false
-            return synchronized(assetPaths) { assetPaths[best] } != sentAsset
+            return synchronized(assetPaths) { assetOf(best) } != sentAsset
         }
         return readyNow(activity.largeImage, previous.largeAsset) ||
             readyNow(activity.smallImage, previous.smallAsset)
@@ -335,15 +335,18 @@ class DiscordPresence @Inject constructor(
 
     private fun backoffMs(): Long = Backoff[(connectFailures - 1).coerceIn(0, Backoff.lastIndex)]
 
+    // a picture uploaded to discord itself already goes by discord's name
+    private fun assetOf(address: String): String? = if (address.startsWith("mp:")) address else assetPaths[address]
+
     /** Hands each picture's address to Discord once and returns Discord's name for it. */
     private suspend fun assetsFor(activity: PresenceActivity, token: String): Pair<String?, String?> {
         val large = candidatesFor(activity.largeImage)
         val small = candidatesFor(activity.smallImage)
         val missing = (large + small).distinct()
-            .filter { it !in refusedUrls && synchronized(assetPaths) { it !in assetPaths } }
+            .filter { it !in refusedUrls && synchronized(assetPaths) { assetOf(it) == null } }
         if (missing.isNotEmpty()) register(missing, token)
         return synchronized(assetPaths) {
-            large.firstNotNullOfOrNull { assetPaths[it] } to small.firstNotNullOfOrNull { assetPaths[it] }
+            large.firstNotNullOfOrNull(::assetOf) to small.firstNotNullOfOrNull(::assetOf)
         }
     }
 

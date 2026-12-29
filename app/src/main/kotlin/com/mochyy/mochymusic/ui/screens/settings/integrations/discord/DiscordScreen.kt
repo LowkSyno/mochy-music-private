@@ -58,6 +58,9 @@ import com.mochyy.mochymusic.discord.PresenceSettings
 import com.mochyy.mochymusic.discord.PresenceText
 import com.mochyy.mochymusic.ui.component.SubSettingsScaffold
 import com.mochyy.mochymusic.ui.screens.settings.integrations.IntegrationPageSubtitle
+import com.mochyy.mochymusic.constants.SpotifyCanvasCookieKey
+import com.mochyy.mochymusic.ui.screens.settings.MovingCoversRoute
+import com.mochyy.mochymusic.utils.rememberPreference
 import com.mochyy.mochymusic.ui.theme.CircleShape
 import com.mochyy.mochymusic.viewmodels.DiscordViewModel
 import kotlinx.coroutines.delay
@@ -153,6 +156,7 @@ fun DiscordScreen(
             )
             CustomizeSection(
                 settings = settings,
+                onSpotifyLogin = { navController.navigate(MovingCoversRoute) },
                 edit = viewModel::edit,
                 onPickCustom = { large, picked ->
                     scope.launch {
@@ -251,6 +255,7 @@ private fun LoginNote(text: String, modifier: Modifier = Modifier) {
 @Composable
 private fun CustomizeSection(
     settings: PresenceSettings,
+    onSpotifyLogin: () -> Unit,
     edit: (PresenceSettings.() -> PresenceSettings) -> Unit,
     // a picture picked for the big (true) or small slot's "your own picture"
     onPickCustom: (large: Boolean, picked: android.net.Uri) -> Unit,
@@ -264,6 +269,34 @@ private fun CustomizeSection(
         if (picked != null) onPickCustom(true, picked)
     }
     val imagesOnly = PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+
+    DiscordSectionTitle(stringResource(R.string.discord_section_cover))
+    DiscordSwitchCard(
+        title = stringResource(R.string.discord_moving_cover),
+        description = stringResource(R.string.discord_moving_cover_desc),
+        checked = settings.largeImage.isCanvas,
+        onCheckedChange = { on -> edit { copy(largeImage = if (on) PresenceImage.CANVAS_OR_APPLE else PresenceImage.ARTWORK) } },
+    )
+    AnimatedVisibility(settings.largeImage.isCanvas) {
+        DiscordCard(Modifier.padding(top = 12.dp)) {
+            CanvasGifProgressRow()
+            val cookie by rememberPreference(SpotifyCanvasCookieKey, defaultValue = "")
+            if (cookie.isBlank() && settings.largeImage != PresenceImage.APPLE_COVER) {
+                Text(
+                    text = stringResource(R.string.discord_moving_cover_login),
+                    color = Color.White,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 10.dp)
+                        .clip(CircleShape)
+                        .clickable(onClick = onSpotifyLogin)
+                        .padding(vertical = 8.dp),
+                )
+            }
+        }
+    }
 
     DiscordSectionTitle(stringResource(R.string.discord_section_customize))
     DiscordPlaceholderCard()
