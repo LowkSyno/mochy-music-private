@@ -6473,14 +6473,14 @@ class MusicService :
         playerEqProcessors.remove(player)?.let { equalizerService.removeAudioProcessor(it) }
     }
 
-    // the decoder's format for the song, a module's own codec name wins and youtube's record fills in what's missing
+    // the file's own format for the song: a module that promised flac and sent something else doesn't keep its lossless badge
     private fun recordDecodedFormat(mediaId: String, format: androidx.media3.common.Format) {
         val codec = StreamFacts.codecOf(format.sampleMimeType, format.codecs)
         val sampleRate = format.sampleRate.takeIf { it > 0 }
         streamFacts.update { all ->
             val old = all[mediaId]
             val merged = if (old?.fromModule == true) {
-                old.copy(codec = old.codec ?: codec, sampleRate = sampleRate ?: old.sampleRate)
+                old.copy(codec = StreamFacts.played(old.codec, codec), sampleRate = sampleRate ?: old.sampleRate)
             } else StreamFacts(codec = codec, sampleRate = sampleRate)
             // HE-AAC's container can give its core's rate; the decoder plays it at twice that
             val facts = if (merged.codec == "HE-AAC" && (merged.sampleRate ?: 0) in 1..24_000) {

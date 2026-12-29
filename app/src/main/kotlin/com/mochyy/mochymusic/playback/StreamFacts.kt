@@ -13,7 +13,7 @@ import com.mochyy.mochymusic.db.entities.FormatEntity
 
 @Immutable
 data class StreamFacts(
-    /** "OPUS", "AAC", "FLAC"...: the decoder's own format once it's known, the provider's before */
+    /** "OPUS", "AAC", "FLAC"...: the file's own format once it's open, the provider's word before */
     val codec: String? = null,
     /** samples per second, as the decoder is given them */
     val sampleRate: Int? = null,
@@ -58,6 +58,15 @@ data class StreamFacts(
                 mime == "audio/mp4" -> "AAC"
                 else -> null
             }
+        }
+
+        /** what's really playing when a source named its codec: the file itself is believed over the source, which only gets to be more exact about the same thing */
+        fun played(claimed: String?, decoded: String?): String? = when {
+            decoded == null -> claimed
+            // the container calls both of these by their plainer name
+            claimed == "DOLBY ATMOS" && decoded in setOf("E-AC-3", "AC-4") -> claimed
+            claimed == "HE-AAC" && decoded == "AAC" -> claimed
+            else -> decoded
         }
 
         /** from YouTube's record of the format it handed over */

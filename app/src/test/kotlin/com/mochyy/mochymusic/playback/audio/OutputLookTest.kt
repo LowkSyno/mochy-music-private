@@ -60,4 +60,17 @@ class OutputLookTest {
         listOf("FLAC", "ALAC", "PCM").forEach { assertTrue(it, StreamFacts(it).lossless) }
         listOf("OPUS", "AAC", "MP3", "VORBIS", "DOLBY ATMOS", null).forEach { assertFalse("$it", StreamFacts(it).lossless) }
     }
+
+    @Test fun `a source that promises lossless and sends something else isn't believed`() {
+        listOf("AAC", "MP3", "OPUS").forEach { assertFalse(it, StreamFacts(StreamFacts.played("FLAC", it), fromModule = true).lossless) }
+        assertEquals("AAC", StreamFacts.played("DOLBY ATMOS", "AAC"))
+        assertEquals("FLAC", StreamFacts.played("AAC", "FLAC"))
+    }
+
+    @Test fun `a source's word stands while the file is unread or only names it plainer`() {
+        assertEquals("FLAC", StreamFacts.played("FLAC", null))
+        assertEquals("FLAC", StreamFacts.played(null, "FLAC"))
+        assertEquals("DOLBY ATMOS", StreamFacts.played("DOLBY ATMOS", "E-AC-3"))
+        assertEquals("HE-AAC", StreamFacts.played("HE-AAC", "AAC"))
+    }
 }
