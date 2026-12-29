@@ -240,7 +240,7 @@ actor YouTube {
             let everything = try await post("search", client: .web, body: ["query": query])
             songs = YouTube.songs(in: everything)
         }
-        return YouTube.unique(songs)
+        return SongTakes.originalsFirst(YouTube.unique(songs), typed: query)
     }
 
     enum SearchPlace { case songs, videos, everything }
@@ -318,7 +318,7 @@ actor YouTube {
         async let filtered = search(query)
         let everything = try await post("search", client: .web, body: ["query": query])
         let finds = ArtistParse.finds(in: everything)
-        let songs = (try? await filtered) ?? YouTube.unique(YouTube.songs(in: everything))
+        let songs = (try? await filtered) ?? SongTakes.originalsFirst(YouTube.unique(YouTube.songs(in: everything)), typed: query)
         return (songs, finds)
     }
 

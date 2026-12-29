@@ -6,7 +6,7 @@ import UIKit
 /// Bring a playlist over from another app by pasting its link: Spotify, Apple Music, YouTube Music, YouTube or Deezer.
 /// Re:Play reads the song list from the service's public page (no login, no key), finds each song on YouTube Music
 /// and makes a playlist of them on this phone. Only public (or unlisted) playlists can be read this way.
-enum ImportSource: String, Sendable {
+enum ImportSource: String, Codable, Sendable {
     case spotify, appleMusic, youtube, deezer
 
     var name: String {
@@ -19,7 +19,7 @@ enum ImportSource: String, Sendable {
     }
 }
 
-struct ImportTrack: Sendable, Hashable {
+struct ImportTrack: Sendable, Hashable, Codable {
     var title: String
     var artists: [String]
     /// seconds, 0 when the service didn't say
@@ -29,7 +29,7 @@ struct ImportTrack: Sendable, Hashable {
 }
 
 /// what a link turned out to hold, shown before anything gets brought over
-struct ImportedList: Sendable {
+struct ImportedList: Sendable, Codable {
     var source: ImportSource
     var name: String
     var by: String?
@@ -640,6 +640,7 @@ final class PlaylistImport {
     /// reads a list some other way (a signed-in account's playlist), then waits for "Import N songs" like a link does
     func load(_ reader: @escaping () async throws -> ImportedList) {
         job?.cancel()
+        PendingImport.clear()
         batch = nil
         list = nil
         missing = []
@@ -665,6 +666,7 @@ final class PlaylistImport {
         job?.cancel()
         missing = []
         paused = nil
+        if !list.single, !carryingOn { PendingImport(list: list).save() }
         job = Task { [weak self] in
             guard let self else { return }
             let songs: [Song?]
@@ -683,6 +685,7 @@ final class PlaylistImport {
                 return
             }
             guard !Task.isCancelled else { return }
+            PendingImport.clear()
             let found = songs.compactMap { $0 }
             self.missing = zip(list.tracks, songs).filter { $0.1 == nil }.map { $0.0 }
             if list.single {
@@ -698,8 +701,14 @@ final class PlaylistImport {
     }
 
     /// brings several lists over in one go, each becoming its own playlist; one that can't be read doesn't stop the rest
-    func bringOver(all lists: [AccountList], reader: @escaping (AccountList) async throws -> ImportedList) {
+    func bringOver(all lists: [AccountList], from: AccountSource) {
         guard !busy, !lists.isEmpty else { return }
+        // the ones still to come, kept in case iOS closes the app
+        var waiting = PendingImport.running ?? PendingImport()
+        waiting.lists = lists
+        waiting.from = from
+        waiting.save()
+        let kept = waiting
         job?.cancel()
         list = nil
         missing = []
@@ -708,13 +717,16 @@ final class PlaylistImport {
         stage = .reading
         job = Task { [weak self] in
             var found = 0, total = 0
+            var waiting = kept
             for (index, one) in lists.enumerated() {
                 guard let self, !Task.isCancelled else { return }
                 self.batch?.index = index
                 self.batch?.name = one.name
                 self.list = nil
                 self.stage = .reading
-                guard let read = try? await reader(one) else {
+                waiting.lists = Array(lists[index...])
+                waiting.save()
+                guard let read = try? await from.read(one) else {
                     if Task.isCancelled { return }
                     self.batch?.failed.append(one.name)
                     continue
@@ -746,11 +758,41 @@ final class PlaylistImport {
                 }
             }
             guard let self, !Task.isCancelled else { return }
+            PendingImport.clear()
             self.list = nil
             self.stage = .finished(playlistId: nil, found: found, of: total)
             self.tellOutside("Import finished", detail: "\(self.batch?.made ?? 0) of \(lists.count) playlists came over")
             AppLog.note("import: \(self.batch?.made ?? 0) of \(lists.count) lists, \(found) of \(total) songs")
         }
+    }
+
+    /// true while an import from before is being started again
+    @ObservationIgnored private var carryingOn = false
+
+    /// The app opened, or came back: an import iOS closed halfway, or one YouTube stopped answering for, goes on by itself.
+    func carryOn() {
+        guard !busy, !pageOpen else { return }
+        switch stage {
+        case .idle, .failed: break
+        default: if paused == nil { return }
+        }
+        guard let saved = PendingImport.next() else { return }
+        if let from = saved.from, !saved.lists.isEmpty {
+            PendingImport.running = saved
+            bringOver(all: saved.lists, from: from)
+            PendingImport.running = nil
+        } else if let list = saved.list {
+            self.list = list
+            stage = .ready
+            carryingOn = true
+            bringOver()
+            carryingOn = false
+        } else {
+            PendingImport.clear()
+            return
+        }
+        Toaster.shared.show("Your import carries on", detail: "It picks up where it was", icon: "square.and.arrow.down")
+        AppLog.note("import: carried on, try \(saved.tries)")
     }
 
     /// stops whatever is running; stopping the search goes back to the read playlist
@@ -759,6 +801,7 @@ final class PlaylistImport {
         if case .matching = stage { wasMatching = true } else { wasMatching = false }
         job?.cancel()
         job = nil
+        PendingImport.clear()
         letSleep()
         if wasMatching, list != nil, batch == nil {
             stage = .ready
@@ -770,6 +813,7 @@ final class PlaylistImport {
     func reset() {
         job?.cancel()
         job = nil
+        PendingImport.clear()
         letSleep()
         batch = nil
         list = nil
@@ -886,7 +930,7 @@ final class PlaylistImport {
 // MARK: - from a signed-in account (Select provider)
 
 /// One list in a signed-in account: its liked songs or one of its playlists.
-struct AccountList: Identifiable, Hashable, Sendable {
+struct AccountList: Identifiable, Hashable, Codable, Sendable {
     let id: String
     let name: String
     let detail: String

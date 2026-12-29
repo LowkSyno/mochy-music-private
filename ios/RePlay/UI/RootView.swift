@@ -195,6 +195,7 @@ struct RootView: View {
             applyLaunchOptions()
             // an icon shortcut that opened the app from closed
             quickAction(QuickActions.shared.requested)
+            PlaylistImport.shared.carryOn()
             await Social.shared.start()
             await Tastes.upload()
             await BlendStore.refreshSaved()
@@ -214,6 +215,7 @@ struct RootView: View {
             LiveLyrics.shared.appCameForward()
             // downloads pause in the background; pick them back up
             Downloads.shared.resume()
+            PlaylistImport.shared.carryOn()
             // your taste for friends' Blends, and saved Blends mixed again once a day
             Task {
                 await Tastes.upload()

@@ -113,7 +113,7 @@ enum LyricSources {
     /// take, a different song with the same name), so they'd drift out of time: like Android, they don't count as a match.
     static func sameVersion(_ found: FoundLyrics, seconds: Int) -> Bool {
         guard found.synced, seconds > 30, let last = found.lines.last(where: { $0.time != nil })?.time else { return true }
-        return last <= Double(seconds) + 12
+        return last <= Double(seconds) + 2
     }
 
     static func best(for song: Song) async -> [LyricLine] {
@@ -129,10 +129,10 @@ enum LyricSources {
             seen += second.seen
             if let hit = second.hit { return await use(hit) }
         }
-        // nothing timed in the song's own script: timed in another one, then plain words, then YouTube Music's own
+        // nothing timed in the song's own script: timed in another one, then plain words, then another version's times
         if let timed = seen.first(where: { $0.synced && sameVersion($0, seconds: query.seconds) }) { return await use(timed) }
+        if let plain = seen.first(where: { !$0.synced && fits($0.lines, title: query.title, artist: query.fullArtist) }) { return await use(plain) }
         if let timed = seen.first(where: { $0.synced }) { return await use(timed) }
-        if let plain = seen.first(where: { fits($0.lines, title: query.title, artist: query.fullArtist) }) { return await use(plain) }
         if let youTube = await LyricSource.youTubeMusic.fetch(query) { return await use(youTube) }
         if let any = seen.first { return await use(any) }
         await AppLog.note("lyrics: none found")

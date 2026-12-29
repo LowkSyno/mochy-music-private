@@ -335,8 +335,8 @@ struct PlaylistImportSheet: View {
                         if picking {
                             if picked.remove(list.id) == nil { picked.insert(list.id) }
                         } else {
-                            let read = reader(provider)
-                            job.load { try await read(list) }
+                            let from = source(provider)
+                            job.load { try await from.read(list) }
                         }
                     } label: {
                         ImportCard {
@@ -417,7 +417,7 @@ struct PlaylistImportSheet: View {
         switch job.stage {
         case .idle where picking && !picked.isEmpty:
             ImportButton(title: picked.count == 1 ? "Bring over 1 playlist" : "Bring over \(picked.count) playlists") {
-                job.bringOver(all: lists.filter { picked.contains($0.id) }, reader: reader(provider))
+                job.bringOver(all: lists.filter { picked.contains($0.id) }, from: source(provider))
                 picking = false
                 picked = []
             }
@@ -475,17 +475,12 @@ struct PlaylistImportSheet: View {
         loadingLists = false
     }
 
-    private func reader(_ provider: ImportProvider) -> (AccountList) async throws -> ImportedList {
-        let onPhone = appleOnPhone
-        return { list in
-            switch provider {
-            case .spotify: return try await LinkReader.spotifyRead(list)
-            case .youtubeMusic: return try await LinkReader.youTubeRead(list)
-            case .appleMusic:
-                if onPhone { return try await LinkReader.appleRead(list) }
-                return try await LinkReader.appleAccountRead(list)
-            case .tidal: throw AccountImportError.nothing
-            }
+    private func source(_ provider: ImportProvider) -> AccountSource {
+        switch provider {
+        case .spotify: return AccountSource(source: .spotify)
+        case .youtubeMusic: return AccountSource(source: .youtube)
+        case .appleMusic: return AccountSource(source: .appleMusic, onPhone: appleOnPhone)
+        case .tidal: return AccountSource(source: .deezer)
         }
     }
 
