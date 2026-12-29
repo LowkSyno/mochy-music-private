@@ -61,6 +61,8 @@ struct Presence: Hashable {
 struct Friend: Identifiable, Hashable {
     var profile: Profile
     var presence: Presence?
+    /// when you two became friends (when the request was sent)
+    var since: Date?
 
     var id: String { profile.id }
 
@@ -176,6 +178,8 @@ final class Social {
     @ObservationIgnored private var starting = false
     @ObservationIgnored private var avatarVersions: [String: String] = [:]
     @ObservationIgnored private var reactionSentAt: [String: Date] = [:]
+    @ObservationIgnored private var songSentAt: [String: Date] = [:]
+    @ObservationIgnored private var bannerSend: Task<Void, Never>?
     @ObservationIgnored private var cardSend: Task<Void, Never>?
     @ObservationIgnored private var showcaseSend: Task<Void, Never>?
 
@@ -248,6 +252,8 @@ final class Social {
         await publish(force: true)
         // your card's finish, if it changed since it was last sent
         await sendCard()
+        // your banner, if it changed or never got there
+        await sendBanner()
         await sendShowcase()
         await uploadWeeks()
     }
@@ -371,7 +377,7 @@ final class Social {
     func refreshFriends() async {
         guard let api, let mine = me else { return }
         do {
-            let links = try await api.rest("GET", "friendships", ["select": "requester,addressee,status"]).array
+            let links = try await api.rest("GET", "friendships", ["select": "requester,addressee,status,created_at"]).array
             func other(_ link: J) -> String? {
                 guard let requester = link["requester"].string, let addressee = link["addressee"].string else { return nil }
                 return requester == mine.id ? addressee : requester
@@ -410,7 +416,10 @@ final class Social {
                 }
             }
             loadedOnce = true
-            friends = Social.sorted(accepted.map { Friend(profile: $0, presence: presenceById[$0.id]) })
+            var since: [String: Date] = [:]
+            for link in links { if let id = other(link) { since[id] = Presence.date(link["created_at"].string) } }
+            friends = Social.sorted(accepted.map { Friend(profile: $0, presence: presenceById[$0.id], since: since[$0.id]) })
+            Banners.keepOnly(accepted.map(\.id))
             requests = fresh
             await fetchAvatars(for: Array(byId.values))
             await fetchCards(for: accepted.map(\.id))
@@ -514,6 +523,49 @@ final class Social {
         }
     }
 
+    // MARK: - banners
+
+    /// you put another banner on: sent a moment after you stop picking, then friends are told through your showcase
+    func bannerChanged() {
+        bannerSend?.cancel()
+        bannerSend = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            guard !Task.isCancelled else { return }
+            await self?.sendBanner()
+        }
+    }
+
+    private func sendBanner() async {
+        guard let api, let mine = me else { return }
+        let media = ProfileMedia.shared
+        let wire = media.wire ?? ""
+        let sent = UserDefaults.standard.string(forKey: ShowcaseStore.bannerSentKey) ?? ""
+        guard wire != sent else { return }
+        do {
+            if BannerWire.isOwn(wire) {
+                guard let data = media.banner, data.count <= Banners.maxBytes, let kind = BannerWire.kind(of: data) else { return }
+                try await api.putFile("banners/\(mine.id)/banner", data, type: BannerWire.type(of: kind))
+            } else if BannerWire.isOwn(sent) {
+                try await api.removeFile("banners/\(mine.id)/banner")
+            }
+            UserDefaults.standard.set(wire, forKey: ShowcaseStore.bannerSentKey)
+            await sendShowcase()
+        } catch {
+            // tried again the next time the app connects
+            AppLog.note("banner not sent")
+        }
+    }
+
+    func loadBanner(of friendId: String, version: String) async -> Data? {
+        guard let api, friends.contains(where: { $0.id == friendId }) else { return nil }
+        do {
+            return try await api.file("banners/\(friendId)/banner", version: version)
+        } catch {
+            AppLog.note("a friend's banner didn't load")
+            return nil
+        }
+    }
+
     private func fetchAvatars(for people: [Profile]) async {
         guard let api else { return }
         let stale = people.filter { $0.avatarAt != nil && avatarVersions[$0.id] != $0.avatarAt }
@@ -556,12 +608,13 @@ final class Social {
         case "broadcast":
             let body = message["payload"]
             if body["event"].string == "react" { received(body["payload"]) }
+            if body["event"].string == "song" { receivedSong(body["payload"]) }
         case "postgres_changes":
             let data = message["payload"]["data"]
             switch data["table"].string {
             case "presence":
                 guard let row = Presence(data["record"]), friends.contains(where: { $0.id == row.userId }) else { return }
-                friends = Social.sorted(friends.map { $0.id == row.userId ? Friend(profile: $0.profile, presence: row) : $0 })
+                friends = Social.sorted(friends.map { $0.id == row.userId ? Friend(profile: $0.profile, presence: row, since: $0.since) : $0 })
             case "friendships":
                 scheduleRefresh()
             default:
@@ -594,6 +647,36 @@ final class Social {
             return true
         } catch {
             AppLog.note("reaction failed: \(error.localizedDescription)")
+            return false
+        }
+    }
+
+    /// a song a friend sent: only from friends, and only real song ids and https pictures
+    private func receivedSong(_ body: J) {
+        guard let from = body["from"].string, let id = body["id"].string, SongMail.canSend(id),
+              let title = body["title"].string, !title.isEmpty,
+              let friend = friends.first(where: { $0.id == from }) else { return }
+        let art = body["art"].string.flatMap { $0.hasPrefix("https://") && $0.count < 600 ? $0 : nil }
+        SongMail.shared.keep(SentSong(from: from, songId: id, title: String(title.prefix(120)),
+                                      artist: String((body["artist"].string ?? "").prefix(120)), art: art, at: Date()))
+        guard status != "dnd" else { return }
+        Haptics.thud()
+        Toaster.shared.show("\(friend.profile.name) sent you a song", detail: String(title.prefix(120)), icon: "paperplane.fill",
+                            picture: art.flatMap(URL.init(string:)), seconds: 4)
+    }
+
+    /// sends a song to a friend whose app is open; false when it was too soon after the last one or didn't go through
+    func send(_ song: Song, to friend: Friend) async -> Bool {
+        guard let api, let mine = me, SongMail.canSend(song.id) else { return false }
+        if let last = songSentAt[friend.id], Date().timeIntervalSince(last) < 4 { return false }
+        songSentAt[friend.id] = Date()
+        var payload: [String: Any] = ["from": mine.id, "id": song.id, "title": String(song.title.prefix(120)), "artist": String(song.artist.prefix(120))]
+        if let art = song.artworkSmall?.absoluteString, art.hasPrefix("https://"), art.count < 600 { payload["art"] = art }
+        do {
+            try await api.broadcast(topic: "social-\(friend.id)", event: "song", payload: payload)
+            return true
+        } catch {
+            AppLog.note("song not sent: \(error.localizedDescription)")
             return false
         }
     }
@@ -755,7 +838,7 @@ final class Social {
         }
         let updated = friends.map { friend in
             guard let fresh = byId[friend.id], fresh != friend.presence else { return friend }
-            return Friend(profile: friend.profile, presence: fresh)
+            return Friend(profile: friend.profile, presence: fresh, since: friend.since)
         }
         // set even when nothing changed: someone whose last check-in got too old now shows as offline
         friends = Social.sorted(updated)

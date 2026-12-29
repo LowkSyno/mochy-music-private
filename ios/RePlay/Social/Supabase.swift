@@ -119,6 +119,36 @@ actor Supabase {
         }
     }
 
+    /// one file from the server's storage, e.g. a friend's banner
+    func file(_ path: String, version: String) async throws -> Data {
+        let token = try await accessToken()
+        return try await send("GET", "storage/v1/object/authenticated/\(path)", query: [URLQueryItem(name: "v", value: version)], token: token)
+    }
+
+    /// puts a file in the server's storage, over the one that's there
+    func putFile(_ path: String, _ data: Data, type: String) async throws {
+        let token = try await accessToken()
+        var request = URLRequest(url: config.url.appendingPathComponent("storage/v1/object/\(path)"))
+        request.httpMethod = "POST"
+        request.timeoutInterval = 90
+        request.setValue(config.key, forHTTPHeaderField: "apikey")
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue(type, forHTTPHeaderField: "Content-Type")
+        request.setValue("true", forHTTPHeaderField: "x-upsert")
+        request.setValue("no-cache", forHTTPHeaderField: "cache-control")
+        let (_, response) = try await http.upload(for: request, from: data)
+        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(code) else { throw SupabaseError.http(code, "") }
+    }
+
+    /// takes a file off the server's storage; already gone is fine too
+    func removeFile(_ path: String) async throws {
+        let token = try await accessToken()
+        do {
+            _ = try await send("DELETE", "storage/v1/object/\(path)", token: token)
+        } catch let error as SupabaseError where error.status == 400 || error.status == 404 {}
+    }
+
     /// says something on a friend's live channel without joining it (how reactions travel)
     func broadcast(topic: String, event: String, payload: [String: Any]) async throws {
         let token = try await accessToken()

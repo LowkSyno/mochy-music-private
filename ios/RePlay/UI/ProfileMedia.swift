@@ -4,8 +4,9 @@ import SwiftUI
 import UIKit
 
 // Your profile banner and a moving profile picture, like Android's ProfileBanner.kt and AvatarLoop.kt: a picture,
-// a GIF or an animated WebP, kept on this phone only. A moving one is kept as it is (so it has to stay small enough
-// to play smoothly); a still one is shrunk. Friends still get a still picture of you, as before.
+// a GIF or an animated WebP. A moving one is kept as it is (so it has to stay small enough
+// to play smoothly); a still one is shrunk. Friends see the banner too (Social/Banners.swift);
+// of your profile picture they still get a still one, as before.
 
 @MainActor
 @Observable
@@ -60,6 +61,7 @@ final class ProfileMedia {
 
     /// returns a problem to show, or nil when the banner was saved; taking a Christmas one off brings yours back
     func setBanner(_ data: Data?) -> String? {
+        defer { Social.shared.bannerChanged() }
         guard holiday != nil else { return store(data) }
         let own = Self.file("profile-banner-own")
         if let problem = store(data ?? (try? Data(contentsOf: own))) { return problem }
@@ -81,7 +83,17 @@ final class ProfileMedia {
         if let problem = store(data) { return problem }
         holiday = name
         UserDefaults.standard.set(name, forKey: Self.holidayKey)
+        Social.shared.bannerChanged()
         return nil
+    }
+
+    /// what friends are told about the banner that's on; nil without one
+    var wire: String? {
+        guard let banner else { return nil }
+        if let holiday { return BannerWire.forBuiltIn(asset: holiday) }
+        guard let kind = BannerWire.kind(of: banner) else { return nil }
+        let made = (try? FileManager.default.attributesOfItem(atPath: Self.file("profile-banner").path)[.modificationDate]) as? Date
+        return BannerWire.own(at: Int((made ?? Date(timeIntervalSince1970: 1)).timeIntervalSince1970 * 1000), kind: kind)
     }
 
     private func store(_ data: Data?) -> String? {
@@ -226,7 +238,7 @@ struct ProfileBannerPicker: View {
             .buttonStyle(Pressable(scale: 0.98))
             .disabled(saving)
             .accessibilityLabel(media.banner == nil ? "Add a banner" : "Change your banner")
-            Text("Shows behind your card. A GIF keeps moving.")
+            Text("Behind your card, and on your profile for friends. A GIF keeps moving.")
                 .font(.inter(12, .medium))
                 .foregroundStyle(SettingsLook.path)
                 .padding(.horizontal, 4)

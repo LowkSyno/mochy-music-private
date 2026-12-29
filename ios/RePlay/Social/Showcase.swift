@@ -45,6 +45,8 @@ struct Showcase: Codable, Hashable {
     /// the first one is the title shown under your name
     var pinned: [String] = []
     var bio: String?
+    /// the profile banner, see BannerWire; filled in when it's sent, never in the editor
+    var banner: String?
 
     init() {}
 
@@ -58,6 +60,7 @@ struct Showcase: Codable, Hashable {
         badges = (try? c.decodeIfPresent([String].self, forKey: .badges)) ?? []
         pinned = (try? c.decodeIfPresent([String].self, forKey: .pinned)) ?? []
         bio = try? c.decodeIfPresent(String.self, forKey: .bio)
+        banner = BannerWire.clean(try? c.decodeIfPresent(String.self, forKey: .banner))
     }
 
     /// kept small and sane before it leaves the phone, the same limits Android uses
@@ -72,6 +75,7 @@ struct Showcase: Codable, Hashable {
         s.pinned = Array(pinned.prefix(3))
         let trimmed = bio?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         s.bio = trimmed.isEmpty ? nil : String(trimmed.prefix(120))
+        s.banner = BannerWire.clean(banner)
         return s
     }
 
@@ -84,6 +88,14 @@ struct Showcase: Codable, Hashable {
 enum ShowcaseStore {
     static let key = "rp.showcase"
     static let sentKey = "rp.showcaseSent"
+    /// the banner friends can open right now, as they're told about it; empty after you took yours off
+    static let bannerSentKey = "rp.bannerSent"
+    /// in a fixed order, so the same showcase is never sent twice
+    private static let encoder: JSONEncoder = {
+        let made = JSONEncoder()
+        made.outputFormatting = .sortedKeys
+        return made
+    }()
 
     static func load() -> Showcase {
         guard let text = UserDefaults.standard.string(forKey: key), let data = text.data(using: .utf8),
@@ -98,8 +110,11 @@ enum ShowcaseStore {
     }
 
     static func wire() -> String? {
-        guard UserDefaults.standard.string(forKey: key) != nil else { return nil }
-        guard let data = try? JSONEncoder().encode(load().cleaned) else { return nil }
+        let banner = UserDefaults.standard.string(forKey: bannerSentKey)
+        guard UserDefaults.standard.string(forKey: key) != nil || banner != nil else { return nil }
+        var mine = load()
+        mine.banner = banner
+        guard let data = try? encoder.encode(mine.cleaned) else { return nil }
         return String(data: data, encoding: .utf8)
     }
 }
