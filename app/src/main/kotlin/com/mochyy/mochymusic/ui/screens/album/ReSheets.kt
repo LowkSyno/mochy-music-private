@@ -125,7 +125,7 @@ internal fun ThemeSongSheet(tracks: List<ReTrack>, current: String?, onPick: (Re
 internal fun SongLoopSheet(tracks: List<ReTrack>, current: String?, album: String, albumArtist: String, onPick: (String, String) -> Unit) {
     val context = LocalContext.current
     SheetTitle("Song loop", "Use a song's moving background, the loop the player shows, as the page's artwork")
-    if (com.mochyy.mochymusic.backend.CanvasBackend.providers.isEmpty() || com.mochyy.mochymusic.ui.player.canvasSources(context).isEmpty()) {
+    if (com.mochyy.mochymusic.ui.player.canvasSources(context).isEmpty()) {
         Text(
             "No canvas sources are on. Turn one on in Settings → Now playing (Canvas), then come back",
             color = EditorMuted,

@@ -8,6 +8,7 @@ import android.os.HandlerThread
 import android.os.Looper
 import android.os.SystemClock
 import android.view.Surface
+import com.mochyy.mochymusic.utils.onCostlyNetwork
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -315,7 +316,7 @@ class YouTubeVideoSession internal constructor(context: Context, val videoId: St
             }
 
     private fun onUnmeteredNetwork(): Boolean = runCatching {
-        appContext.getSystemService(android.net.ConnectivityManager::class.java)?.isActiveNetworkMetered == false
+        !appContext.onCostlyNetwork()
     }.getOrDefault(false)
 
     private fun capLines() = minOf(decoderCap, if (quality == VideoQuality.AUTO) autoCap else quality.shortSide)

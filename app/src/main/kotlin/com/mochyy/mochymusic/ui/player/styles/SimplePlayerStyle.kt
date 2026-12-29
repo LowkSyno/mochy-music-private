@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
@@ -113,9 +114,12 @@ private const val CanvasFadeMs = 400
 private val knownTall = LruCache<String, Boolean>(64)
 
 /** the playing song's animated cover: where it goes and how far it has faded in, 0 until its first frame is up */
-internal class SimpleCanvas(val url: String, private val mediaId: String) {
+internal class SimpleCanvas(val url: String, private val mediaId: String, /** another cut of the same clip, for when this one won't play */ val spare: String? = null) {
+    /** one of spotify's, made to fill a whole phone */
+    val pageSized = url.contains("canvaz", ignoreCase = true) || url.contains(".cnvs.", ignoreCase = true)
+
     // spotify's canvases are always tall, the others say so once their first frame is in
-    var tall by mutableStateOf(knownTall[url] ?: url.contains("canvaz", ignoreCase = true))
+    var tall by mutableStateOf(knownTall[url] ?: pageSized)
         private set
     var ready by mutableStateOf(false)
     val fade = Animatable(0f)
@@ -138,26 +142,37 @@ internal class SimpleCanvas(val url: String, private val mediaId: String) {
 
 // null while the player can't be seen, so nothing decodes under the mini player or the lyrics, and while animated covers are off
 @Composable
-internal fun rememberSimpleCanvas(preview: Boolean): SimpleCanvas? {
+internal fun rememberSimpleCanvas(preview: Boolean): SimpleCanvas? = rememberCanvasLookup(preview).canvas
+
+/** [none] once the sources were asked and had nothing, not while covers are off or still being looked for */
+@Immutable
+internal class CanvasLookup(val canvas: SimpleCanvas?, val none: Boolean)
+
+private val NoLookup = CanvasLookup(null, none = false)
+
+/** [portrait] takes the taller cut of a clip where the source has both */
+@Composable
+internal fun rememberCanvasLookup(preview: Boolean, portrait: Boolean = false): CanvasLookup {
     val showing = rememberStyleShowing()
     val obscured = LocalAppContentObscured.current
     val seen by remember(showing, obscured) { derivedStateOf { showing() && !obscured.value } }
     val connection = LocalPlayerConnection.current
-    if (preview || !seen || connection == null) return null
+    if (preview || !seen || connection == null) return NoLookup
     val track by connection.uiState.trackInfo.collectAsState()
     val metadata by connection.mediaMetadata.collectAsState()
     val animatedCovers by rememberPreference(CanvasThumbnailAnimationKey, defaultValue = true)
+    val on = animatedCovers && !rememberDataSaverActive()
     val found = rememberAnimatedCover(
         mediaId = track.mediaId,
         title = track.title,
         artist = track.artist,
         durationSec = metadata?.takeIf { it.id == track.mediaId }?.duration?.takeIf { it > 0 },
-        enabled = animatedCovers && !rememberDataSaverActive(),
+        enabled = on,
     )
-    val url = found.url ?: return null
-    val canvas = remember(url, track.mediaId) { SimpleCanvas(url, track.mediaId) }
+    val url = found.tall?.takeIf { portrait } ?: found.url ?: return remember(on, found) { CanvasLookup(null, none = on && !found.searching) }
+    val canvas = remember(url, track.mediaId) { SimpleCanvas(url, track.mediaId, spare = found.url?.takeIf { it != url }) }
     LaunchedEffect(canvas, canvas.ready) { canvas.fade.animateTo(if (canvas.ready) 1f else 0f, tween(CanvasFadeMs)) }
-    return canvas
+    return remember(canvas) { CanvasLookup(canvas, none = false) }
 }
 
 @Composable
@@ -165,7 +180,7 @@ internal fun CanvasVideo(canvas: SimpleCanvas, modifier: Modifier) {
     key(canvas) {
         CanvasArtworkPlayer(
             primaryUrl = canvas.url,
-            fallbackUrl = null,
+            fallbackUrl = canvas.spare,
             isPlaying = true,
             onReadyChange = { canvas.ready = it },
             onAspectRatio = canvas::shaped,

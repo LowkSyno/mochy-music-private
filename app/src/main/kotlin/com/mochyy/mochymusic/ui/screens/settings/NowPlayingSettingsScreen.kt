@@ -311,6 +311,14 @@ private fun canvasItems(navController: NavController): List<SettingsItem> {
     val overlay = LocalZoomOutOverlayState.current
     val canvasRows = slots[com.mochyy.mochymusic.modules.graph.Slot.Canvas]?.rows.orEmpty()
     return listOf(
+        // first, so it never splits the switch from the rows tucked under it
+        linkItem(
+            key = "Moving covers page",
+            title = stringResource(R.string.moving_covers_row),
+            note = stringResource(R.string.moving_covers_note),
+            icon = painterResource(R.drawable.person),
+            onClick = { navController.navigate(MovingCoversRoute) },
+        ),
         switchItem(
             key = "Enable animated canvas",
             title = stringResource(R.string.appearance_canvas),

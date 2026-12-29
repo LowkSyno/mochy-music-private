@@ -8,12 +8,12 @@ import androidx.datastore.preferences.core.edit
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mochyy.mochymusic.R
-import com.mochyy.mochymusic.backend.CanvasBackend
 import com.mochyy.mochymusic.backend.CatalogBackend
 import com.mochyy.mochymusic.backend.ServiceIntegrationBackend
 import com.mochyy.mochymusic.constants.AudioQuality
 import com.mochyy.mochymusic.constants.AudioQualityKey
 import com.mochyy.mochymusic.constants.CanvasSourcesKey
+import com.mochyy.mochymusic.constants.CanvasThumbnailAnimationKey
 import com.mochyy.mochymusic.constants.DownloadQuality
 import com.mochyy.mochymusic.constants.DownloadQualityKey
 import com.mochyy.mochymusic.constants.LyricsOrderOverrideKey
@@ -143,7 +143,8 @@ class AppManagerViewModel @Inject constructor(
                 usable = AppRoutes::usable,
                 usableForStream = modules::isUsable,
                 usableForDownload = modules::isUsableForDownload,
-                hasCanvas = CanvasBackend.providers.isNotEmpty(),
+                // apple music and spotify are asked by the app itself, a pack only adds to them
+                hasCanvas = true,
                 catalogStream = catalogStream,
                 catalogStreamPicked = prefs.streamQuality.name,
                 catalogDownload = catalogDownload,
@@ -175,6 +176,12 @@ class AppManagerViewModel @Inject constructor(
             }
             else -> graphStore.edit { it.withStack(slot, ids + it.stack(slot).filter { id -> id !in ids }) }
         }
+    }
+
+    /** moving covers back on: their switch, and their node in the graph if that was unplugged */
+    fun setCanvasOn() {
+        viewModelScope.launch { context.dataStore.edit { it[CanvasThumbnailAnimationKey] = true } }
+        if (!AppRoutes.isLive(Slot.Canvas)) setPlugged(Slot.Canvas, true)
     }
 
     fun setPaused(slot: Slot, id: String, paused: Boolean) = graphStore.edit { graph ->

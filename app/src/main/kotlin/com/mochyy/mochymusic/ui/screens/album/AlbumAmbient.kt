@@ -10,7 +10,7 @@ import coil3.imageLoader
 import coil3.request.ImageRequest
 import coil3.request.allowHardware
 import coil3.toBitmap
-import com.mochyy.mochymusic.backend.CanvasBackend
+import com.mochyy.mochymusic.canvas.CanvasFinder
 import com.mochyy.mochymusic.constants.CanvasThumbnailAnimationKey
 import com.mochyy.mochymusic.constants.CanvasWifiOnlyKey
 import com.mochyy.mochymusic.module.TrackQuery
@@ -23,6 +23,7 @@ import com.mochyy.mochymusic.utils.DataSaver
 import com.mochyy.mochymusic.utils.OfflineMode
 import com.mochyy.mochymusic.utils.dataStore
 import com.mochyy.mochymusic.utils.get
+import com.mochyy.mochymusic.utils.onCostlyNetwork
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -160,8 +161,7 @@ object AlbumAmbientLight {
         if (OfflineMode.isOn) return null
         if (!context.dataStore.get(CanvasThumbnailAnimationKey, true)) return null
         if (DataSaver.isActive(context)) return null
-        val network = context.getSystemService(android.net.ConnectivityManager::class.java)
-        if (context.dataStore.get(CanvasWifiOnlyKey, true) && network?.isActiveNetworkMetered == true) return null
+        if (context.dataStore.get(CanvasWifiOnlyKey, true) && context.onCostlyNetwork()) return null
         val power = context.getSystemService(android.os.PowerManager::class.java)
         if (power?.isPowerSaveMode == true) return null
         if (artist.isBlank() || album.isBlank()) return null
@@ -200,7 +200,6 @@ object AlbumAmbientLight {
     }
 
     private suspend fun fromCanvasSources(context: Context, album: String, artist: String, firstSong: String?, durationSec: Int?): CanvasArtwork? {
-        if (CanvasBackend.providers.isEmpty()) return null
         // spotify's canvas belongs to one song, not the album, so it stays on the player
         val order = canvasSources(context).filter { it != SlotItems.CanvasSpotify }
         if (order.isEmpty()) return null
@@ -212,12 +211,8 @@ object AlbumAmbientLight {
         // with the album first, then without it the way the player asks, since a source can miss on the album's spelling
         for (withAlbum in listOf(album, null)) {
             val query = TrackQuery(title = title, artists = listOf(lead), album = withAlbum, durationMs = durationMs)
-            val found = CanvasBackend.canvasForTrack(
-                track = query,
-                preferredOrder = order,
-                allowSpotify = false,
-                storefront = storefront,
-            )
+            // the hand-made list is about single songs too
+            val found = CanvasFinder.find(context, query, order, storefront, community = false).artwork
             if (!found?.preferredAnimationUrl.isNullOrBlank()) return found
         }
         return null

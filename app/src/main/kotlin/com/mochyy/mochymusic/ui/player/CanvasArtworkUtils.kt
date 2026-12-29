@@ -1,14 +1,13 @@
-// animated cover cache and lookup delegated solely to installed .mochypck canvas providers; zero built-in online sources
+// animated cover cache and lookup: which sources may answer, what's remembered, and when nothing should be looked for
 
 package com.mochyy.mochymusic.ui.player
 
 import android.content.Context
-import android.net.ConnectivityManager
-import androidx.core.content.getSystemService
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
-import com.mochyy.mochymusic.backend.CanvasBackend
+import com.mochyy.mochymusic.canvas.CanvasFinder
+import com.mochyy.mochymusic.canvas.SpotifyLogin
 import com.mochyy.mochymusic.constants.CanvasOrder
 import com.mochyy.mochymusic.constants.CanvasOrderKey
 import com.mochyy.mochymusic.constants.CanvasSourcesKey
@@ -24,6 +23,7 @@ import com.mochyy.mochymusic.module.catalog.CanvasArtwork
 import com.mochyy.mochymusic.utils.DataSaver
 import com.mochyy.mochymusic.utils.dataStore
 import com.mochyy.mochymusic.utils.get
+import com.mochyy.mochymusic.utils.onCostlyNetwork
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -46,6 +46,10 @@ object PlayerCanvasPlayback {
 }
 
 object CanvasArtworkPlaybackCache {
+    /** goes up when everything found so far was forgotten, so a player on screen asks again for the song it's on */
+    var round by mutableIntStateOf(0)
+        private set
+
     private const val defaultMaxSize = 256
     private val map = LinkedHashMap<String, CanvasArtwork>(defaultMaxSize, 0.75f, true)
     @Volatile private var maxSize = defaultMaxSize
@@ -70,6 +74,7 @@ object CanvasArtworkPlaybackCache {
     @Synchronized
     fun clear() {
         map.clear()
+        round++
     }
 
     @Synchronized
@@ -99,6 +104,11 @@ internal fun canvasSources(context: Context): List<String> {
     return (order + SlotItems.CanvasSources.filter { saved != null && it !in order }).distinct().filterNot { AppRoutes.isPaused(Slot.Canvas, it) }
 }
 
+// what an answer depended on: the sources, their order, and whether spotify could answer at all. the number goes up when the app
+// itself learns to find more, so an old "none" is asked about again
+private fun lookupSources(order: List<String>, signedIn: Boolean): String =
+    "v2-" + order.joinToString("-") + if (signedIn && SlotItems.CanvasSpotify in order) "-in" else ""
+
 // asks the canvas sources in the app graph's order and keeps the first loop one of them has; with keep animated covers on, a song seen before is answered from the phone
 internal suspend fun findCanvas(
     context: Context,
@@ -108,11 +118,9 @@ internal suspend fun findCanvas(
     storefront: String = "us",
     durationSec: Int? = null,
 ): CanvasArtwork? {
-    if (CanvasBackend.providers.isEmpty()) return null
     val orderKeys = canvasSources(context).takeIf { it.isNotEmpty() } ?: return null
-    val spotify = SlotItems.CanvasSpotify in orderKeys
     val key = if (context.dataStore.get(KeepCanvasesKey, true)) {
-        CanvasLookupStore.keyFor(orderKeys.joinToString("-"), storefront, title, artist, album, durationSec)
+        CanvasLookupStore.keyFor(lookupSources(orderKeys, SpotifyLogin.isSignedIn(context)), storefront, title, artist, album, durationSec)
     } else null
     if (key != null) CanvasLookupStore.find(context, key)?.let { return it.artwork }
     val query = TrackQuery(
@@ -121,14 +129,7 @@ internal suspend fun findCanvas(
         album = album,
         durationMs = durationSec?.takeIf { it > 0 }?.times(1000L),
     )
-    val answer = withContext(Dispatchers.IO) {
-        CanvasBackend.askForCanvas(
-            track = query,
-            preferredOrder = orderKeys,
-            allowSpotify = spotify,
-            storefront = storefront,
-        )
-    }
+    val answer = CanvasFinder.find(context, query, orderKeys, storefront)
     // a source that broke or took too long hasn't said the song has none, so that isn't remembered
     if (key != null && (answer.artwork != null || answer.sure)) CanvasLookupStore.keep(context, key, answer.artwork)
     return answer.artwork
@@ -147,8 +148,7 @@ internal suspend fun findPlaybackCanvas(
     settleMillis: Long = 0L,
 ): CanvasArtwork? = withContext(Dispatchers.IO) {
     val cached = CanvasArtworkPlaybackCache.get(mediaId)
-    if (cached == null && CanvasBackend.providers.isEmpty()) return@withContext null
-    val metered = context.getSystemService<ConnectivityManager>()?.isActiveNetworkMetered == true
+    val metered = context.onCostlyNetwork()
     if ((wifiOnly && metered) || DataSaver.isActive(metered)) return@withContext null
     if (cached != null) return@withContext cached
     if (settleMillis > 0L) {

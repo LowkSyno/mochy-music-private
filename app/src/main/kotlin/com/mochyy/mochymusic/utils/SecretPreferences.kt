@@ -21,6 +21,7 @@ import com.mochyy.mochymusic.constants.MonochromeTurnstileJwtKey
 import com.mochyy.mochymusic.constants.OpenRouterApiKey
 import com.mochyy.mochymusic.constants.ProxyListKey
 import com.mochyy.mochymusic.constants.ProxyPasswordKey
+import com.mochyy.mochymusic.constants.SpotifyCanvasCookieKey
 import com.mochyy.mochymusic.constants.TurnstileBypassTokenKey
 import com.mochyy.mochymusic.constants.VisitorDataKey
 import kotlinx.coroutines.flow.Flow
@@ -104,6 +105,7 @@ class SecretPreferences(private val raw: DataStore<Preferences>) : DataStore<Pre
             TurnstileBypassTokenKey,
             ProxyPasswordKey,
             ProxyListKey,
+            SpotifyCanvasCookieKey,
         )
 
         private fun registerGuard(plain: Preferences) {

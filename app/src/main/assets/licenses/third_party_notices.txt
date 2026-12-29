@@ -19,6 +19,9 @@ https://github.com/realidkroo/Mochy-Music
 - InnerTune (GPL-3.0) by Zion Huang
   https://github.com/z-huang/InnerTune
 
+- BitChord (GPL-3.0) by TeamBitChord
+  https://github.com/TeamBitChord/BitChord
+
 - SimpMusic (GPL-3.0) by maxrave-dev
   https://github.com/maxrave-dev/SimpMusic
 

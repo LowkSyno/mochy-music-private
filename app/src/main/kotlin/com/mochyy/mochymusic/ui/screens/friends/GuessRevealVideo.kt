@@ -4,7 +4,6 @@
 package com.mochyy.mochymusic.ui.screens.friends
 
 import android.content.Context
-import android.net.ConnectivityManager
 import android.view.TextureView
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -23,6 +22,7 @@ import com.mochyy.mochymusic.backend.CatalogBackend
 import com.mochyy.mochymusic.lyrics.SongVideoMap
 import com.mochyy.mochymusic.playback.MusicService
 import com.mochyy.mochymusic.utils.AppProxy
+import com.mochyy.mochymusic.utils.onCostlyNetwork
 import com.mochyy.mochymusic.utils.VideoStreams
 import com.mochyy.mochymusic.utils.toVideoStreams
 import kotlinx.coroutines.CoroutineScope
@@ -80,7 +80,7 @@ internal class GuessVideoDeck(
             if (this@GuessVideoDeck.videoId != videoId) return@launch
             streams = s
             // light on mobile data, a bit sharper on wifi; h264 so every phone decodes it in hardware
-            val metered = (context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager)?.isActiveNetworkMetered != false
+            val metered = context.onCostlyNetwork()
             val track = s.trackFor(if (metered) 360 else 480) ?: return@launch
             val http = OkHttpDataSource.Factory(AppProxy.sharedClient).setDefaultRequestProperties(s.headers)
             // buffers most of the clip's stretch ahead while paused, so wherever the round ends the picture is already there

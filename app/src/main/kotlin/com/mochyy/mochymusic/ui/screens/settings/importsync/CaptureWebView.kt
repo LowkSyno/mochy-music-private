@@ -55,7 +55,7 @@ internal const val BRIDGE_NAME = "MochyCapture"
 private val SESSION_HEADERS = setOf("authorization", "media-user-token", "client-token", "app-platform", "spotify-app-version")
 
 // wraps fetch and xhr so session headers, spotify token responses and pathfinder queries reach the app
-private val HOOK_JS = """
+internal val HOOK_JS = """
 (function() {
   if (window.__mochyHooked) return;
   window.__mochyHooked = true;

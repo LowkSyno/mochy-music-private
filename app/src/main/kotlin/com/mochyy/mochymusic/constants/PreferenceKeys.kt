@@ -1223,6 +1223,9 @@ val CanvasOrderKey = stringPreferencesKey("canvasOrder")
 val CanvasSourcesKey = stringPreferencesKey("canvasSources")
 val SpotifyCanvasKey = booleanPreferencesKey("spotifyCanvas")
 
+// the person's own spotify cookie for canvases, sealed on disk like the other secrets
+val SpotifyCanvasCookieKey = stringPreferencesKey("spotifyCanvasCookie")
+
 enum class CanvasSource { APPLE_MUSIC, TIDAL, SPOTIFY }
 
 enum class CanvasOrder(val sources: List<CanvasSource>) {
@@ -1627,3 +1630,9 @@ val OutputLooksKey = stringPreferencesKey("outputLooks")
 val MeltLyricLineKey = booleanPreferencesKey("meltLyricLine")
 val MeltVolumeKey = booleanPreferencesKey("meltVolume")
 val MeltFriendKey = booleanPreferencesKey("meltFriend")
+
+// a song without a moving cover gets its music video there instead, on wi-fi
+val MeltVideoKey = booleanPreferencesKey("meltVideo")
+
+// the buttons step aside after a moment over a canvas that fills the screen
+val MeltRestKey = booleanPreferencesKey("meltRest")

@@ -25,12 +25,14 @@ import androidx.compose.ui.platform.LocalContext
 import coil3.compose.AsyncImage
 import com.mochyy.mochymusic.LocalAppContentObscured
 import com.mochyy.mochymusic.LocalPlayerConnection
+import com.mochyy.mochymusic.canvas.tallUrl
 import com.mochyy.mochymusic.constants.CanvasThumbnailAnimationKey
 import com.mochyy.mochymusic.constants.CanvasWifiOnlyKey
 import com.mochyy.mochymusic.constants.DisableVideoAutoplayKey
 import com.mochyy.mochymusic.constants.PlayVideoBackgroundKey
 import com.mochyy.mochymusic.modules.skin.CoverMedia
 import com.mochyy.mochymusic.modules.skin.ModuleSkin
+import com.mochyy.mochymusic.ui.player.CanvasArtworkPlaybackCache
 import com.mochyy.mochymusic.ui.player.CanvasArtworkPlayer
 import com.mochyy.mochymusic.ui.player.SongVideo
 import com.mochyy.mochymusic.ui.player.SongVideoLookup
@@ -57,7 +59,7 @@ private sealed interface MediaPick {
 }
 
 /** an animated cover lookup so far: the link once found, and whether the sources are still being asked */
-internal class AnimatedLookup(val url: String?, val searching: Boolean)
+internal class AnimatedLookup(val url: String?, val searching: Boolean, /** the taller cut of the same clip, when the source has one */ val tall: String? = null)
 
 /** the first of [media] the song has, over the picture; [rides] slides it with the song on a swipe and [turn] spins it with a record-like cover */
 @Composable
@@ -178,10 +180,11 @@ private fun rememberMediaKinds(media: List<CoverMedia>, songIsVideo: Boolean, da
 internal fun rememberAnimatedCover(mediaId: String, title: String, artist: String, durationSec: Int?, enabled: Boolean): AnimatedLookup {
     val context = LocalContext.current
     val wifiOnly by rememberPreference(CanvasWifiOnlyKey, defaultValue = true)
-    var found by remember(mediaId, enabled, wifiOnly) {
+    val round = CanvasArtworkPlaybackCache.round
+    var found by remember(mediaId, enabled, wifiOnly, round) {
         mutableStateOf(AnimatedLookup(null, searching = enabled))
     }
-    LaunchedEffect(mediaId, title, artist, enabled, wifiOnly) {
+    LaunchedEffect(mediaId, title, artist, enabled, wifiOnly, round) {
         if (!enabled || found.url != null) return@LaunchedEffect
         if (mediaId.isBlank() || title.isBlank() || artist.isBlank()) {
             found = AnimatedLookup(null, searching = false)
@@ -190,10 +193,11 @@ internal fun rememberAnimatedCover(mediaId: String, title: String, artist: Strin
         // a source can miss its moment (the app just opened, the wifi just came back), so a song without one is asked about again while it plays
         for (wait in AnimatedLookupTries) {
             delay(wait)
-            val url = findPlaybackCanvas(
+            val artwork = findPlaybackCanvas(
                 context, mediaId, title, artist, wifiOnly, durationSec, settleMillis = AnimatedLookupSettleMs,
-            )?.preferredAnimationUrl
-            found = AnimatedLookup(url, searching = false)
+            )
+            val url = artwork?.preferredAnimationUrl
+            found = AnimatedLookup(url, searching = false, tall = artwork?.tallUrl)
             if (url != null) break
         }
     }

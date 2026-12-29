@@ -63,4 +63,62 @@
     <!-- settings: something else is wrong -->
     <string name="settings_fix_other">Something else is wrong</string>
     <string name="settings_fix_other_do">Report a problem</string>
+
+    <!-- moving covers -->
+    <string name="moving_covers">Moving covers</string>
+    <string name="moving_covers_row">Spotify login and cover check</string>
+    <string name="moving_covers_note">Get Spotify\'s canvases, or find out why a cover isn\'t moving</string>
+    <string name="moving_check">Why isn\'t it moving?</string>
+    <string name="moving_check_go">Check this song</string>
+    <string name="moving_check_again">Check again</string>
+    <string name="moving_check_play">Play a song first</string>
+    <string name="moving_check_note">Goes through every setting and source, and shows where it stops</string>
+    <string name="moving_fix">Fix</string>
+    <string name="moving_spotify_login">Sign in to Spotify</string>
+    <string name="moving_spotify_note">Spotify only shows its canvases to signed-in people. Your login stays on this phone</string>
+    <string name="moving_spotify_use">Use your Spotify login</string>
+    <string name="moving_spotify_use_note">You already signed in for importing, so one tap is enough</string>
+    <string name="moving_spotify_done">Signed in. Spotify canvases are on</string>
+    <string name="moving_spotify_on">Spotify canvases</string>
+    <string name="moving_spotify_first">Ask Spotify first</string>
+    <string name="moving_spotify_first_note">Its canvases fill the whole screen. Off, the others go first</string>
+    <string name="moving_spotify_out">Sign out of Spotify</string>
+    <string name="moving_paste">Paste sp_dc instead</string>
+    <string name="moving_paste_note">Only if signing in doesn\'t work. It\'s like a password, so never send it to anyone</string>
+    <string name="moving_paste_hint">Your sp_dc cookie</string>
+    <string name="moving_paste_bad">That isn\'t an sp_dc cookie. Copy the whole value and try again</string>
+    <string name="moving_when">What moves, and when</string>
+    <string name="moving_video">Music video in Melt</string>
+    <string name="moving_video_note">Plays when a song has no moving cover, on Wi-Fi only</string>
+    <string name="moving_rest">Hide the buttons over a canvas</string>
+    <string name="moving_rest_note">After 5 seconds in Melt. Tap the screen to bring them back</string>
+    <string name="moving_part_offline">Offline mode</string>
+    <string name="moving_part_connection">Connection</string>
+    <string name="moving_part_saver">Data saver</string>
+    <string name="moving_part_community">Community canvases</string>
+    <string name="moving_part_video">Music video</string>
+    <string name="moving_part_player">On this phone</string>
+    <string name="moving_say_played">The cover played</string>
+    <string name="moving_say_unplayed">The cover was found, but its video wouldn\'t play</string>
+    <string name="moving_say_untried">Found one. Open the player for a few seconds, then check again</string>
+    <string name="moving_say_asking">Asking…</string>
+    <string name="moving_say_on">On</string>
+    <string name="moving_say_off">Switched off</string>
+    <string name="moving_say_in_way">On, so nothing moves</string>
+    <string name="moving_say_connection">Fine for moving covers</string>
+    <string name="moving_say_mobile">Mobile data or a hotspot, and moving covers are set to Wi-Fi only</string>
+    <string name="moving_say_found">Has one for this song</string>
+    <string name="moving_say_none">Has none for this song</string>
+    <string name="moving_say_video">Found the official video</string>
+    <string name="moving_say_no_video">No official video found</string>
+    <string name="moving_say_signed_out">Needs your Spotify login</string>
+    <string name="moving_say_expired">Your Spotify login ran out, sign in again</string>
+    <string name="moving_say_stuck">Spotify didn\'t open. Try again in a few minutes</string>
+    <string name="moving_say_no_answer">Didn\'t answer</string>
+    <string name="melt_video">Video when there\'s no canvas</string>
+    <string name="melt_rest">Hide buttons over a canvas</string>
+    <string name="melt_rest_show">Show the buttons</string>
+    <string name="melt_atmos" translatable="false">Dolby Atmos</string>
+    <string name="melt_hires">Hi-Res Lossless</string>
+    <string name="melt_high">High Quality</string>
 </resources>

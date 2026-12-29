@@ -94,6 +94,15 @@ internal suspend fun keptCanvasBytes(context: Context): Long = kotlinx.coroutine
     videos + CanvasLookupStore.bytes(context)
 }
 
+/** how each clip's video went on this phone, 0 when it played and the player's own error number when it didn't, for "why isn't it moving?" */
+internal object CanvasPlays {
+    private val known = android.util.LruCache<String, Int>(64)
+
+    fun note(url: String, error: Int) { known.put(url, error) }
+
+    fun of(url: String?): Int? = url?.let { known.get(it) }
+}
+
 /** how long a canvas has to stay before its video starts */
 private const val CanvasSettleMs = 700L
 
@@ -250,6 +259,7 @@ fun CanvasArtworkPlayer(
             object : Player.Listener {
                 override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                     if (session.stepDownOnError(error)) return
+                    CanvasPlays.note(currentUrl, error.errorCode)
                     aspectRatioFrameLayout.post {
                         val next =
                             when (currentUrl) {
@@ -264,6 +274,7 @@ fun CanvasArtworkPlayer(
                 }
 
                 override fun onRenderedFirstFrame() {
+                    CanvasPlays.note(currentUrl, 0)
                     aspectRatioFrameLayout.post { isVideoReady = true }
                 }
 

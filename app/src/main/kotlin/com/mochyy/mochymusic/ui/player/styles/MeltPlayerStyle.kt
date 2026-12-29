@@ -6,7 +6,14 @@ import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -18,6 +25,9 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -39,6 +49,8 @@ import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -52,6 +64,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -60,6 +73,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -70,6 +85,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -92,9 +108,12 @@ import com.mochyy.mochymusic.R
 import com.mochyy.mochymusic.constants.InfiniteQueueKey
 import com.mochyy.mochymusic.constants.MeltFriendKey
 import com.mochyy.mochymusic.constants.MeltLyricLineKey
+import com.mochyy.mochymusic.constants.MeltRestKey
+import com.mochyy.mochymusic.constants.MeltVideoKey
 import com.mochyy.mochymusic.constants.MeltVolumeKey
 import com.mochyy.mochymusic.constants.PlayVideoBackgroundKey
 import com.mochyy.mochymusic.modules.skin.SheetKind
+import com.mochyy.mochymusic.playback.StreamFacts
 import com.mochyy.mochymusic.social.Friend
 import com.mochyy.mochymusic.social.Social
 import com.mochyy.mochymusic.ui.component.RemoteFocus
@@ -117,12 +136,18 @@ import com.mochyy.mochymusic.ui.player.output.OutputNow
 import com.mochyy.mochymusic.ui.player.output.rememberOutputNow
 import com.mochyy.mochymusic.ui.player.rememberSongVideoLookup
 import com.mochyy.mochymusic.ui.screens.friends.Avatar
+import com.mochyy.mochymusic.ui.screens.settings.MovingCoversRoute
 import com.mochyy.mochymusic.ui.theme.ArtworkPalette
 import com.mochyy.mochymusic.ui.theme.CircleShape
+import com.mochyy.mochymusic.ui.theme.InterFontFamily
+import com.mochyy.mochymusic.ui.utils.AppMotion
+import com.mochyy.mochymusic.ui.utils.isTvLayout
 import com.mochyy.mochymusic.ui.utils.sharpestCover
+import com.mochyy.mochymusic.utils.onCostlyNetwork
 import com.mochyy.mochymusic.utils.rememberDataSaverActive
 import com.mochyy.mochymusic.utils.rememberPreference
 import kotlin.math.abs
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 // ---- Melt --------------------------------------------------------------------------------
@@ -155,15 +180,16 @@ private const val SoftRadius = 9
 private const val OverVideo = 0.8f
 
 /** white words, and the cover's colours for the quiet parts, running from [from] on the left to [to] on the right */
-private class MeltInk(val from: Color, val to: Color, val quiet: Color, glow: Float) {
+internal class MeltInk(val from: Color, val to: Color, val quiet: Color, glow: Float) {
     val ink = Color.White
     val soft = Color.White.copy(alpha = 0.52f)
     val line = SeekLine(
-        height = 6.dp,
+        height = 7.dp,
+        held = 12.dp,
         played = listOf(from.copy(alpha = 0.94f), to.copy(alpha = 0.94f)),
         rest = listOf(from.copy(alpha = 0.4f * glow), to.copy(alpha = 0.5f * glow)),
         times = listOf(from.copy(alpha = 0.76f * glow), to.copy(alpha = 0.82f * glow)),
-        timeStyle = TextStyle(fontSize = 10.5.sp, lineHeight = 14.sp, letterSpacing = (-0.01f).em, fontWeight = FontWeight.Medium),
+        timeStyle = TextStyle(fontFamily = InterFontFamily, fontSize = 10.5.sp, lineHeight = 14.sp, letterSpacing = (-0.01f).em, fontWeight = FontWeight.Medium),
         timesUp = 6.dp,
     )
 }
@@ -193,9 +219,12 @@ internal fun MeltPlayerStyle(actions: StyleActions, modifier: Modifier, preview:
     val carousel = rememberStyleCarousel(preview)
     val showing = rememberStyleShowing()
     val shown by remember(showing) { derivedStateOf { showing() } }
-    val clip = rememberMeltVideo(preview)
-    // the music video goes first when it's switched on, like in Re:Play's own player, and nothing flashes in before it
-    val canvas = rememberSimpleCanvas(preview).takeIf { clip.found == null && !clip.searching }
+    val lookup = rememberCanvasLookup(preview, portrait = true)
+    val (videoInstead, setVideoInstead) = rememberPreference(MeltVideoKey, defaultValue = true)
+    val clip = rememberMeltVideo(preview, instead = videoInstead && lookup.none)
+    // the music video goes first when it's switched on for every song, like in Re:Play's own player, and nothing flashes in before it
+    val canvas = lookup.canvas.takeIf { clip.found == null && !clip.searching }
+    val (stepAside, setStepAside) = rememberPreference(MeltRestKey, defaultValue = true)
     val (lyricLine, setLyricLine) = rememberPreference(MeltLyricLineKey, defaultValue = false)
     val (volume, setVolume) = rememberPreference(MeltVolumeKey, defaultValue = false)
     val (friendsOn, setFriendsOn) = rememberPreference(MeltFriendKey, defaultValue = true)
@@ -210,7 +239,10 @@ internal fun MeltPlayerStyle(actions: StyleActions, modifier: Modifier, preview:
         val pageCanvas = canvas?.takeIf { it.tall && !landscape }
         // where the words start, in pixels from the top (from the left on its side); the melt ends there
         val wordsAt = remember(landscape) { mutableFloatStateOf(0f) }
-        MeltPicture(carousel, track, canvas, pageCanvas, clip.found, landscape) { wordsAt.floatValue }
+        val rest = rememberMeltRest(whole = pageCanvas?.takeIf { it.pageSized && it.ready }?.url, on = stepAside, held = menuOpen || !shown)
+        MeltPicture(carousel, track, canvas, pageCanvas, clip.found, landscape, rest) { wordsAt.floatValue }
+        // under the buttons, so only a tap on the picture itself sends them away
+        if (rest.whole) RestTaps(rest)
 
         if (landscape) {
             Column(
@@ -233,8 +265,9 @@ internal fun MeltPlayerStyle(actions: StyleActions, modifier: Modifier, preview:
             }
         } else MeltPage(
             bottom = insets.bottom,
+            rest = { rest.away.value },
             onWords = { wordsAt.floatValue = it },
-            modifier = Modifier.fillMaxSize().padding(start = insets.start, end = insets.end),
+            modifier = Modifier.fillMaxSize().padding(start = insets.start, end = insets.end).then(rest.watch),
             head = { Head(carousel, track, ink, preview, onMore = { setMenuOpen(true) }, onOpenArtist = actions.onOpenArtist) },
             lyric = { if (lyricLine) LyricLine(preview, ink) { actions.onLyrics?.invoke() } },
             line = { Seek(preview, shown, ink) { actions.onOpenSheet?.invoke(SheetKind.StreamInfo) } },
@@ -244,6 +277,8 @@ internal fun MeltPlayerStyle(actions: StyleActions, modifier: Modifier, preview:
             name = { DeviceName(preview, ink) },
         )
 
+        // over the buttons while they're away, so a tap brings them back and never presses one that can't be seen
+        if (rest.whole && !rest.up) RestTaps(rest)
         TopBar(preview, ink, insets, landscape, actions)
         StyleMenu(
             open = menuOpen, onOpenChange = setMenuOpen,
@@ -256,6 +291,9 @@ internal fun MeltPlayerStyle(actions: StyleActions, modifier: Modifier, preview:
                 StyleMenuExtra(stringResource(R.string.melt_lyric_line), R.drawable.lyrics, active = lyricLine, keepsOpen = true) { setLyricLine(!lyricLine) },
                 StyleMenuExtra(stringResource(R.string.melt_volume), R.drawable.volume_up, active = volume, keepsOpen = true) { setVolume(!volume) },
                 StyleMenuExtra(stringResource(R.string.melt_friend), R.drawable.person, active = friendsOn, keepsOpen = true) { setFriendsOn(!friendsOn) },
+                StyleMenuExtra(stringResource(R.string.melt_video), R.drawable.slow_motion_video, active = videoInstead, keepsOpen = true) { setVideoInstead(!videoInstead) },
+                StyleMenuExtra(stringResource(R.string.melt_rest), R.drawable.fullscreen, active = stepAside, keepsOpen = true) { setStepAside(!stepAside) },
+                StyleMenuExtra(stringResource(R.string.moving_covers), R.drawable.sparks) { actions.onOpenRoute(MovingCoversRoute) },
             ) + listOfNotNull(
                 actions.onCover?.let { open -> StyleMenuExtra(stringResource(R.string.melt_cover_options), R.drawable.save_cover) { open() } },
             ),
@@ -270,6 +308,8 @@ internal fun MeltPlayerStyle(actions: StyleActions, modifier: Modifier, preview:
 @Composable
 private fun MeltPage(
     bottom: Dp,
+    /** 1 with the buttons away: the title waits at the foot of the page and the rest is out of sight under it */
+    rest: () -> Float,
     onWords: (Float) -> Unit,
     modifier: Modifier,
     head: @Composable () -> Unit,
@@ -301,7 +341,19 @@ private fun MeltPage(
         put(0, page * HeadAt - tall(0) / 2f)
         onWords(top[0].toFloat())
         layout(limits.maxWidth, limits.maxHeight) {
-            laid.forEachIndexed { i, part -> part.forEach { it.place((limits.maxWidth - it.width) / 2, top[i]) } }
+            val foot = page - 14.dp.roundToPx() - tall(0)
+            laid.forEachIndexed { i, part ->
+                part.forEach {
+                    it.placeWithLayer((limits.maxWidth - it.width) / 2, top[i]) {
+                        val away = rest()
+                        if (i == 0) translationY = (foot - top[0]) * away
+                        else {
+                            alpha = 1f - away
+                            translationY = (limits.maxHeight - top[1]) * 0.5f * away
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -315,6 +367,7 @@ private fun BoxScope.MeltPicture(
     pageCanvas: SimpleCanvas?,
     video: MeltClip?,
     landscape: Boolean,
+    rest: MeltRest,
     wordsAt: () -> Float,
 ) {
     BoxWithConstraints(Modifier.matchParentSize()) {
@@ -344,7 +397,8 @@ private fun BoxScope.MeltPicture(
                 .fillMaxSize()
                 .graphicsLayer {
                     compositingStrategy = CompositingStrategy.Offscreen
-                    alpha = 1f - (1f - OverVideo) * (pageCanvas?.shown(carousel) ?: 0f)
+                    // a canvas made for the whole phone is seen whole, the others melt into their colours
+                    alpha = 1f - (if (rest.whole) 1f else 1f - OverVideo) * (pageCanvas?.shown(carousel) ?: 0f)
                 }
                 .drawWithContent {
                     drawContent()
@@ -371,6 +425,14 @@ private fun BoxScope.MeltPicture(
                 },
             )
         }
+        if (rest.whole && pageCanvas != null) Box(
+            Modifier.fillMaxSize().drawBehind {
+                val seen = pageCanvas.shown(carousel)
+                drawRect(Color.Black.copy(alpha = 0.5f * (1f - rest.away.value) * seen))
+                // the title keeps a little shade of its own once that has gone
+                drawRect(Brush.verticalGradient(0.78f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.55f * seen)))
+            },
+        )
         // the clock and the grip stay readable on a bright cover
         Box(
             Modifier.fillMaxWidth().height(120.dp).drawBehind {
@@ -411,14 +473,17 @@ private class MeltClip(val video: SongVideo, val mediaId: String)
 
 private class MeltClipLookup(val found: MeltClip?, val searching: Boolean)
 
-// only while the player can be seen and the music video background is switched on
+// only while the player can be seen: for every song with the music video background on, or [instead] of a moving cover the song doesn't have
 @Composable
-private fun rememberMeltVideo(preview: Boolean): MeltClipLookup {
+private fun rememberMeltVideo(preview: Boolean, instead: Boolean): MeltClipLookup {
     val none = remember { MeltClipLookup(null, false) }
     val showing = rememberStyleShowing()
     val seen by remember(showing) { derivedStateOf { showing() } }
-    val on by rememberPreference(PlayVideoBackgroundKey, defaultValue = false)
+    val always by rememberPreference(PlayVideoBackgroundKey, defaultValue = false)
     val connection = LocalPlayerConnection.current
+    val context = LocalContext.current
+    // a video nobody asked for is never worth someone's mobile data
+    val on = always || instead && remember(context, instead) { !context.onCostlyNetwork() }
     if (preview || !seen || !on || connection == null || rememberDataSaverActive()) return none
     val track by connection.uiState.trackInfo.collectAsState()
     val metadata by connection.mediaMetadata.collectAsState()
@@ -447,6 +512,85 @@ private fun MeltVideo(clip: MeltClip, carousel: SongCarousel?, modifier: Modifie
             val away = if (carousel == null) 0f else carousel.offsetOfSong(clip.mediaId) ?: carousel.playingOffset
             alpha = fade * (1f - abs(away)).coerceIn(0f, 1f)
         },
+    )
+}
+
+// ---- a canvas that fills the phone ----
+
+/**
+ * The buttons over a canvas made for the whole page: after a moment they step aside and leave the title at the foot, and
+ * a tap brings them back. Ported from BitChord by TeamBitChord (GPL v3): https://github.com/TeamBitChord/BitChord
+ */
+@Stable
+internal class MeltRest(val away: Animatable<Float, AnimationVector1D>) {
+    /** whether there's such a canvas on the page */
+    var whole by mutableStateOf(false)
+    var up by mutableStateOf(true)
+    /** a finger on the bar or a button; the wait starts over once it lifts */
+    var touched by mutableStateOf(false)
+
+    val watch: Modifier = Modifier.pointerInput(this) {
+        awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            touched = true
+            try {
+                do { val event = awaitPointerEvent(PointerEventPass.Initial) } while (event.changes.any { it.pressed })
+            } finally {
+                touched = false
+            }
+        }
+    }
+}
+
+@Composable
+private fun rememberMeltRest(whole: String?, on: Boolean, held: Boolean): MeltRest {
+    val rest = remember { MeltRest(Animatable(0f)) }
+    val connection = LocalPlayerConnection.current
+    val playing = connection?.isPlaying?.collectAsState()?.value == true
+    val context = LocalContext.current
+    val onTv = isTvLayout()
+    // someone who can't see the buttons come and go, or has no finger to bring them back with, keeps them
+    val stays = remember(context, whole) {
+        onTv || context.getSystemService(android.view.accessibility.AccessibilityManager::class.java)?.isTouchExplorationEnabled == true
+    }
+    // a new canvas starts with everything there, so the song is always introduced
+    LaunchedEffect(whole) {
+        rest.whole = whole != null
+        rest.up = true
+    }
+    val waits = whole != null && on && !stays && playing && !held
+    LaunchedEffect(whole, waits, rest.up, rest.touched) {
+        if (!waits || !rest.up || rest.touched) return@LaunchedEffect
+        delay(MeltRestAfterMs)
+        rest.up = false
+    }
+    val away = whole != null && !rest.up && !held && playing
+    LaunchedEffect(away) { rest.away.animateTo(if (away) 1f else 0f, tween(MeltRestMs, easing = FastOutSlowInEasing)) }
+    // paused, or with the menu open, they're back for good and not only drawn again
+    LaunchedEffect(held, playing) { if (held || !playing) rest.up = true }
+    return rest
+}
+
+private const val MeltRestAfterMs = 5_000L
+private const val MeltRestMs = 420
+
+/** the picture's own touches while a canvas fills the page; a swipe to another song still goes to the page under it */
+@Composable
+private fun RestTaps(rest: MeltRest) {
+    val connection = LocalPlayerConnection.current
+    val hold = LocalStyleHold.current
+    val label = stringResource(R.string.melt_rest_show)
+    Box(
+        Modifier
+            .fillMaxSize()
+            .pointerInput(rest, connection, hold) {
+                detectTapGestures(
+                    onTap = { rest.up = !rest.up },
+                    onDoubleTap = { connection?.togglePlayPause() },
+                    onLongPress = hold?.let { open -> { open() } },
+                )
+            }
+            .semantics { if (!rest.up) onClick(label) { rest.up = true; true } },
     )
 }
 
@@ -515,7 +659,7 @@ private fun Head(
     val connection = LocalPlayerConnection.current
     val liked = connection?.uiState?.trackInfo?.collectAsState()?.value?.liked == true
     val artistId = connection?.mediaMetadata?.collectAsState()?.value?.artists?.firstOrNull()?.id
-    val size = (maxWidth.value * 0.039f).coerceIn(15f, 21f)
+    val size = (maxWidth.value * 0.0345f).coerceIn(14.5f, 20f)
     Row(
         Modifier.fillMaxWidth().padding(start = maxWidth * SidePart, end = (maxWidth * 0.098f - HeadButton / 2).coerceAtLeast(0.dp)),
         verticalAlignment = Alignment.CenterVertically,
@@ -540,7 +684,7 @@ private fun Head(
             if (liked) R.drawable.melt_star_filled else R.drawable.melt_star, stringResource(R.string.melt_like),
             HeadButton, 20.dp, ink.ink, enabled = !preview, on = liked,
         ) { connection?.toggleLike() }
-        PlainButton(R.drawable.more_horiz, stringResource(R.string.melt_more), HeadButton, 21.dp, ink.ink, enabled = !preview, onClick = onMore)
+        PlainButton(R.drawable.more_horiz, stringResource(R.string.melt_more), HeadButton, 24.dp, ink.ink, enabled = !preview, onClick = onMore)
     }
 }
 
@@ -606,30 +750,80 @@ private fun MeltVolume(preview: Boolean, shown: Boolean, ink: MeltInk) = BoxWith
     else Box(Modifier.padding(horizontal = (side - VolumeRowInset).coerceAtLeast(0.dp))) { VolumeRow(listening = shown, tint = ink.from) }
 }
 
-/** only there when the song really is lossless or atmos right now; a tap tells the format, the bits and the rate */
+/** what's really playing right now; a tap tells the format, the bits and the rate */
 @Composable
 private fun TrueQuality(ink: MeltInk, onClick: () -> Unit) {
     val connection = LocalPlayerConnection.current ?: return
     val track by connection.uiState.trackInfo.collectAsState()
     val facts by remember(track.mediaId) { connection.streamFacts(track.mediaId) }.collectAsState(initial = null)
-    val words = when {
-        facts?.atmos == true -> "Dolby Atmos"
-        facts?.lossless == true -> stringResource(R.string.melt_lossless)
-        else -> null
+    val format by connection.currentFormat.collectAsState(initial = null)
+    val badge = facts?.let { MeltBadge.of(it, format?.takeIf { f -> f.id == track.mediaId }?.bitrate) }
+    val last = remember { arrayOf(MeltBadge.Lossless) }
+    if (badge != null) last[0] = badge
+    AnimatedVisibility(badge != null, enter = fadeIn(tween(400)), exit = fadeOut(tween(200))) {
+        QualityBadge(badge ?: last[0], ink, onClick)
     }
-    val last = remember { arrayOf("") }
-    if (words != null) last[0] = words
-    AnimatedVisibility(words != null, enter = fadeIn(tween(400)), exit = fadeOut(tween(200))) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .clip(CircleShape)
-                .clickable(interactionSource = null, indication = RemoteFocus, role = Role.Button, onClick = onClick)
-                .padding(horizontal = 9.dp),
-        ) {
-            Icon(painterResource(R.drawable.melt_waves), null, tint = ink.quiet, modifier = Modifier.size(width = 16.dp, height = 10.dp))
-            Text(words ?: last[0], color = ink.quiet, style = ink.line.timeStyle, maxLines = 1, modifier = Modifier.padding(start = 4.dp))
+}
+
+/** the sheen only runs over what's truly lossless or atmos; a good compressed stream says so quietly */
+internal enum class MeltBadge(val words: Int, val shines: Boolean) {
+    Atmos(R.string.melt_atmos, true),
+    HiRes(R.string.melt_hires, true),
+    Lossless(R.string.melt_lossless, true),
+    High(R.string.melt_high, false);
+
+    companion object {
+        /** more than a cd's or a dvd's samples a second */
+        private const val HiResAbove = 48_000
+        // what the services call high: 256 kbps, give or take what a real file averages
+        private const val HighBits = 240_000
+
+        fun of(facts: StreamFacts, bitrate: Int?): MeltBadge? = when {
+            facts.atmos -> Atmos
+            facts.lossless -> if ((facts.sampleRate ?: 0) > HiResAbove) HiRes else Lossless
+            // the record of the bitrate is youtube's, so it says nothing about another source's file
+            !facts.fromModule && (bitrate ?: 0) >= HighBits -> High
+            else -> null
         }
+    }
+}
+
+// the wave, its sizes and the light running across are ported from BitChord by TeamBitChord (GPL v3): https://github.com/TeamBitChord/BitChord
+@Composable
+internal fun QualityBadge(badge: MeltBadge, ink: MeltInk, onClick: () -> Unit, at: Float? = null) {
+    val quiet = Color.White.copy(alpha = 0.45f)
+    val style = ink.line.timeStyle
+    val shines = badge.shines
+    val still = !shines || !AppMotion.enabled
+    val run = if (still || at != null) null else rememberInfiniteTransition(label = "meltShine").animateFloat(
+        0f, 1f, infiniteRepeatable(tween(3000, easing = LinearEasing)), label = "meltShineAt",
+    )
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .clip(CircleShape)
+            .clickable(interactionSource = null, indication = RemoteFocus, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 9.dp),
+    ) {
+        if (shines) Icon(painterResource(R.drawable.melt_waves), null, tint = Color.White.copy(alpha = 0.7f), modifier = Modifier.size(width = 15.dp, height = 8.dp))
+        else Icon(painterResource(R.drawable.re_headphones), null, tint = quiet, modifier = Modifier.size(13.dp))
+        Text(
+            stringResource(badge.words), color = if (!shines) quiet else if (still) Color.White.copy(alpha = 0.8f) else Color.White, style = style, maxLines = 1,
+            modifier = Modifier.padding(start = 4.dp).then(
+                if (still) Modifier else Modifier
+                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                    .drawWithContent {
+                        drawContent()
+                        val band = size.width * 0.6f
+                        val centre = -band + (at ?: run?.value ?: 0f) * (size.width + band * 2)
+                        val base = Color.White.copy(alpha = 0.55f)
+                        drawRect(
+                            Brush.linearGradient(0f to base, 0.5f to Color.White, 1f to base, start = Offset(centre - band, 0f), end = Offset(centre + band, 0f)),
+                            blendMode = BlendMode.SrcIn,
+                        )
+                    },
+            ),
+        )
     }
 }
 
@@ -643,7 +837,7 @@ private fun BigTransport(preview: Boolean, ink: MeltInk) = BoxWithConstraints {
     val live = !preview && connection != null
     val shapes = rememberMeltShapes()
     val play = 72.dp
-    val skip = (maxWidth * 0.099f).coerceIn(36.dp, 54.dp)
+    val skip = (maxWidth * 0.096f).coerceIn(35.dp, 54.dp)
     Row(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
@@ -677,7 +871,7 @@ private fun Foot(preview: Boolean, ink: MeltInk, friendsOn: Boolean, actions: St
     val context = LocalContext.current
     Box(Modifier.fillMaxWidth().padding(horizontal = (maxWidth * FootPart - FootButton / 2).coerceAtLeast(0.dp))) {
         Box(Modifier.align(Alignment.CenterStart)) {
-            PlainButton(R.drawable.melt_lyrics, stringResource(R.string.lyrics), FootButton, 21.dp, ink.quiet, enabled = !preview) { actions.onLyrics?.invoke() }
+            PlainButton(R.drawable.melt_lyrics, stringResource(R.string.lyrics), FootButton, 24.dp, ink.quiet, enabled = !preview) { actions.onLyrics?.invoke() }
         }
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -685,7 +879,7 @@ private fun Foot(preview: Boolean, ink: MeltInk, friendsOn: Boolean, actions: St
         ) {
             val label = stringResource(R.string.out_button, now.name.ifEmpty { stringResource(R.string.out_phone) })
             RoundPress(label, FootButton, enabled = !preview, onClick = { actions.onOpenSheet?.invoke(SheetKind.Output) }) {
-                OutputIcon(now, tint = ink.quiet, size = 24.dp)
+                OutputIcon(now, tint = ink.quiet, size = 26.dp)
             }
             friends.take(2).forEach { friend ->
                 val name = friend.profile.displayName.ifBlank { friend.profile.username }
@@ -707,7 +901,7 @@ private fun DeviceName(preview: Boolean, ink: MeltInk) {
     val now = if (preview) OutputNow.Phone else rememberOutputNow()
     AnimatedContent(now.name, transitionSpec = { fadeIn(tween(300)) togetherWith fadeOut(tween(200)) }, label = "meltDevice") { words ->
         Text(
-            words, color = ink.soft, fontSize = 10.5.sp, lineHeight = 14.sp, letterSpacing = (-0.01f).em, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center,
+            words, color = ink.soft, fontSize = 9.5.sp, lineHeight = 14.sp, letterSpacing = (-0.01f).em, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center,
             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth().padding(horizontal = 40.dp),
         )
     }
@@ -718,7 +912,7 @@ private fun DeviceName(preview: Boolean, ink: MeltInk) {
 private fun QueueButton(preview: Boolean, ink: MeltInk, onClick: () -> Unit) {
     val endless by rememberPreference(InfiniteQueueKey, defaultValue = true)
     Box {
-        PlainButton(R.drawable.melt_queue, stringResource(R.string.queue), FootButton, 22.dp, ink.quiet, enabled = !preview, onClick = onClick)
+        PlainButton(R.drawable.melt_queue, stringResource(R.string.queue), FootButton, 24.dp, ink.quiet, enabled = !preview, onClick = onClick)
         if (endless) Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier.align(Alignment.BottomEnd).padding(end = 5.dp, bottom = 6.dp).size(16.dp).background(Color(0xFF38343A), CircleShape),

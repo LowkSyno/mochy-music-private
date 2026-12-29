@@ -27,8 +27,7 @@ object DataSaver {
 
     /** whether data saver is working right now on [context]'s network */
     fun isActive(context: Context): Boolean {
-        val metered = context.getSystemService<ConnectivityManager>()?.isActiveNetworkMetered == true
-        return isActive(context, metered)
+        return isActive(context, context.onCostlyNetwork())
     }
 
     /** the same for a caller that already knows whether the network is metered */
@@ -49,18 +48,18 @@ fun rememberDataSaverActive(): Boolean {
     val (enabled) = rememberPreference(DataSaverKey, defaultValue = false)
     val (mobileOnly) = rememberPreference(DataSaverMobileOnlyKey, defaultValue = true)
     if (!enabled || !mobileOnly) return enabled
-    var metered by remember(context) { mutableStateOf(context.getSystemService<ConnectivityManager>()?.isActiveNetworkMetered == true) }
+    var metered by remember(context) { mutableStateOf(context.onCostlyNetwork()) }
     // only listened for while data saver is on and cares which network this is
     DisposableEffect(context) {
         val manager = context.getSystemService<ConnectivityManager>()
         if (manager == null) return@DisposableEffect onDispose {}
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onCapabilitiesChanged(network: android.net.Network, capabilities: android.net.NetworkCapabilities) {
-                metered = manager.isActiveNetworkMetered
+                metered = context.onCostlyNetwork()
             }
 
             override fun onLost(network: android.net.Network) {
-                metered = manager.isActiveNetworkMetered
+                metered = context.onCostlyNetwork()
             }
         }
         runCatching { manager.registerDefaultNetworkCallback(callback) }

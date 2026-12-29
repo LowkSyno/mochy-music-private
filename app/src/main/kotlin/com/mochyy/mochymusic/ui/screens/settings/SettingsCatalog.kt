@@ -240,6 +240,7 @@ internal val SettingsIndex = listOf(
     SettingsEntry("Video quality", "Now playing", NowPlayingSettingsRoute, "video quality resolution 4k 2160p 1440p 1080p 720p 480p sharp", R.string.video_quality),
     SettingsEntry("Disable auto-playing YouTube video", "Now playing", NowPlayingSettingsRoute, "music video live autoplay cover"),
     SettingsEntry("Enable animated canvas", "Now playing", NowPlayingSettingsRoute, "canvas animation spotify looping visual"),
+    SettingsEntry("Moving covers page", "Now playing", NowPlayingSettingsRoute, "moving covers canvas spotify login sign in sp_dc not moving still check why video melt", R.string.moving_covers_row),
     SettingsEntry("Canvas order", "Now playing", NowPlayingSettingsRoute, "canvas providers order apple music tidal spotify source priority sort", R.string.canvas_providers),
     SettingsEntry("Canvas on Wi-Fi only", "Now playing", NowPlayingSettingsRoute, "canvas wifi mobile data", R.string.appearance_canvas_wifi),
     SettingsEntry("Sharpest animated covers", "Now playing", NowPlayingSettingsRoute, "canvas animated cover motion apple music quality hd 4k sharp resolution", R.string.canvas_best_quality),

@@ -147,6 +147,12 @@ private val BaseCredits =
 private val MoreCredits =
     listOf(
         CreditEntry(
+            name = "TeamBitChord",
+            subtitle = "BitChord · Spotify, Apple Music and community canvases, Melt's look and lossless badge",
+            githubUser = "TeamBitChord",
+            url = "https://github.com/TeamBitChord/BitChord",
+        ),
+        CreditEntry(
             name = "maxrave-dev",
             subtitle = "SimpMusic · lyrics API provider",
             githubUser = "maxrave-dev",

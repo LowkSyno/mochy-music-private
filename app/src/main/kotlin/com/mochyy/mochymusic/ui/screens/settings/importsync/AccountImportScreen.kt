@@ -116,7 +116,7 @@ internal fun isSpotifyPostLoginUrl(rawUrl: String?): Boolean {
 }
 
 // reads the inline session and server config scripts on open.spotify.com as a fallback if /api/token finished before the hook attached
-private val SpotifySessionProbeJs = """
+internal val SpotifySessionProbeJs = """
 (function() {
   try {
     if (window.__mochySessionProbed) return 'done';

@@ -92,14 +92,15 @@ import kotlinx.coroutines.launch
 
 /**
  * a plain line without a thumb, its colours running from one end to the other: [played] over [rest], the times in their
- * own colours close under it, the right one counting down
+ * own colours close under it, the right one counting down. a finger on it opens it from [height] to [held]
  */
 @Immutable
-class SeekLine(val height: Dp, val played: List<Color>, val rest: List<Color>, val times: List<Color>, val timeStyle: TextStyle, val timesUp: Dp)
+class SeekLine(val height: Dp, val held: Dp, val played: List<Color>, val rest: List<Color>, val times: List<Color>, val timeStyle: TextStyle, val timesUp: Dp)
 
 /** the line itself; [open] is how far it has grown under the finger, 0 to 1 */
 internal fun DrawScope.drawSeekLine(line: SeekLine, fraction: Float, open: Float) {
-    val tall = line.height.toPx() * (1f + 0.5f * open)
+    // the spring overshoots a little on its way, but never past what the row has room for
+    val tall = (line.height.toPx() + (line.held - line.height).toPx() * open).coerceIn(1f, size.height)
     val top = (size.height - tall) / 2f
     val round = CornerRadius(tall / 2f)
     drawRoundRect(Brush.horizontalGradient(line.rest), Offset(0f, top), Size(size.width, tall), round)
