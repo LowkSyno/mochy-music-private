@@ -211,8 +211,9 @@ struct SimpleTransport: View {
             } else {
                 Button { player.toggleShuffle() } label: {
                     SimpleGlyph(icon: "shuffle", opacity: player.shuffled ? 1 : 0.6, dot: player.shuffled)
+                        .overlay(alignment: .topTrailing) { if player.shuffled, player.smartShuffle { SmartSpark().padding(7) } }
                 }
-                .accessibilityLabel(player.shuffled ? "Shuffle on" : "Shuffle off")
+                .accessibilityLabel(ShuffleWords.now(player))
                 Spacer(minLength: 0)
                 button("backward.fill", "Previous", size: 31) { player.previous() }
                 Spacer(minLength: 0)

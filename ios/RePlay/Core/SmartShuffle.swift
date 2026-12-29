@@ -1,15 +1,19 @@
 import Foundation
 
-/// Shuffle for the songs you have: hands them to ShuffleOrder with what Re:Play knows about each one. The order is dealt
-/// once and stays put, so what the queue says is next really is next.
+/// Shuffle's two kinds. Shuffle: your own songs, every one once, handed to ShuffleOrder with what Re:Play knows about each.
+/// Smart Shuffle: the same, with songs you might like mixed in (Player.tuneShuffle). Either way the order is dealt once
+/// and stays put, so what the queue says is next really is next.
 @MainActor
 enum SmartShuffle {
     static let key = "rp.smartShuffle"
-    static var on: Bool { UserDefaults.standard.object(forKey: key) as? Bool ?? true }
+    /// the kind shuffle starts as: the one you used last
+    static var on: Bool {
+        get { UserDefaults.standard.bool(forKey: key) }
+        set { UserDefaults.standard.set(newValue, forKey: key) }
+    }
 
     /// `rest` mixed up to follow `song`; `station` holds songs known to go with it
     static func arrange(_ rest: [Song], after song: Song?, station: [Song] = []) -> [Song] {
-        guard on else { return rest.shuffled() }
         guard rest.count > 1 else { return rest }
         let now = Date()
         var fits = Set(station.map(\.id))

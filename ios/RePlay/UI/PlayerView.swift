@@ -813,7 +813,7 @@ struct PlayerView: View {
         let library = Library.shared
         ControlGroup {
             Button { player.toggleShuffle() } label: {
-                Label(player.shuffled ? "Shuffle on" : "Shuffle", systemImage: "shuffle")
+                Label(player.shuffled ? ShuffleWords.now(player) : "Shuffle", systemImage: player.shuffled && player.smartShuffle ? "sparkles" : "shuffle")
             }
             Button { player.cycleRepeat() } label: {
                 Label(shortRepeatTitle, systemImage: player.repeatMode == .one ? "repeat.1" : "repeat")
@@ -1044,9 +1044,10 @@ struct PlayerView: View {
                 if !player.isPodcast {
                     Button { player.toggleShuffle() } label: {
                         RoundIcon(systemName: "shuffle", lit: player.shuffled)
+                            .overlay(alignment: .topTrailing) { if player.shuffled, player.smartShuffle { SmartSpark() } }
                     }
                     .buttonStyle(Pressable(scale: 0.85))
-                    .accessibilityLabel(player.shuffled ? "Shuffle on" : "Shuffle off")
+                    .accessibilityLabel(ShuffleWords.now(player))
                     Button { player.cycleRepeat() } label: {
                         RoundIcon(systemName: player.repeatMode == .one ? "repeat.1" : "repeat", lit: player.repeatMode != .off)
                     }
@@ -1093,6 +1094,22 @@ private struct FlagshipLayout {
         // Android: (screen × 0.19 − 37 − what's below + 30 + 64) ÷ 2
         gap = max((fullHeight * 0.19 + 57 - deckHeight) / 2, 20)
         transportHeight = max(min(76, width * 0.27), 36)
+    }
+}
+
+/// the little spark that marks Smart Shuffle and the songs it added
+struct SmartSpark: View {
+    var body: some View {
+        Image(systemName: "sparkle")
+            .font(.system(size: 10, weight: .black))
+            .foregroundStyle(Theme.accent)
+    }
+}
+
+/// what the shuffle button is set to, in words
+enum ShuffleWords {
+    @MainActor static func now(_ player: Player) -> String {
+        player.shuffled ? (player.smartShuffle ? "Smart Shuffle on" : "Shuffle on") : "Shuffle off"
     }
 }
 
@@ -2132,11 +2149,16 @@ private struct QueuePage: View {
                     .font(.inter(15, .semibold))
                     .tracking(-0.75)
                     .lineLimit(1)
-                Text(item.song.artist)
-                    .font(.inter(13, .semibold))
-                    .tracking(-0.65)
-                    .foregroundStyle(Color.white.opacity(0.6))
-                    .lineLimit(1)
+                HStack(spacing: 4) {
+                    if player.suggested.contains(item.song.id) {
+                        SmartSpark().accessibilityLabel("Suggested by Smart Shuffle")
+                    }
+                    Text(item.song.artist)
+                        .font(.inter(13, .semibold))
+                        .tracking(-0.65)
+                        .foregroundStyle(Color.white.opacity(0.6))
+                        .lineLimit(1)
+                }
             }
             Spacer(minLength: 8)
             if movable && !editing.isEditing {

@@ -97,6 +97,21 @@ enum ShuffleOrder {
         return cost
     }
 
+    /// `extras` slipped into `list`, one after `first` songs and then one after every `every`; the ones there's no room for
+    /// are left out
+    static func weave<T>(_ list: [T], with extras: [T], every: Int, first: Int) -> [T] {
+        var out: [T] = [], left = extras[...], wait = first
+        for one in list {
+            out.append(one)
+            wait -= 1
+            if wait <= 0, let extra = left.popFirst() {
+                out.append(extra)
+                wait = every
+            }
+        }
+        return out
+    }
+
     /// `skipped` wasn't it: songs by that artist coming up soon move further back. Places in `cards` again.
     static func ease(_ cards: [Card], skipped artist: String, soon: Int = 8, back: Int = 14) -> [Int] {
         guard !artist.isEmpty else { return Array(cards.indices) }

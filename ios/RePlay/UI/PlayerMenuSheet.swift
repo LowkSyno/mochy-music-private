@@ -226,7 +226,8 @@ struct PlayerMenuSheet: View {
     private var tiles: some View {
         LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
             Button { player.toggleShuffle() } label: {
-                QuickTile(icon: "shuffle", title: "Shuffle", value: player.shuffled ? "On" : "Off", lit: player.shuffled, accent: accent)
+                QuickTile(icon: player.shuffled && player.smartShuffle ? "sparkles" : "shuffle", title: "Shuffle",
+                          value: player.shuffled ? (player.smartShuffle ? "Smart" : "On") : "Off", lit: player.shuffled, accent: accent)
             }
             Button { player.cycleRepeat() } label: {
                 QuickTile(icon: player.repeatMode == .one ? "repeat.1" : "repeat", title: "Repeat", value: repeatText,

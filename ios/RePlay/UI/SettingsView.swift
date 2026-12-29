@@ -35,7 +35,7 @@ struct SettingsView: View {
         .init(title: "Banner", group: .customisation), .init(title: "Gold card", group: .customisation),
         .init(title: "Play alongside other apps", group: .playback), .init(title: "Resume on Bluetooth", group: .playback),
         .init(title: "Pause when muted", group: .playback), .init(title: "Remember what was playing", group: .playback),
-        .init(title: "Keep playing", group: .playback), .init(title: "On mobile data", group: .playback), .init(title: "Keep shuffle on", group: .playback), .init(title: "Smart shuffle", group: .playback), .init(title: "Gesture", group: .playback),
+        .init(title: "Keep playing", group: .playback), .init(title: "On mobile data", group: .playback), .init(title: "Keep shuffle on", group: .playback), .init(title: "Smart Shuffle", group: .playback), .init(title: "Gesture", group: .playback),
         .init(title: "Swipe right", group: .playback), .init(title: "Swipe left", group: .playback),
         .init(title: "The DJ talks", group: .dj), .init(title: "DJ voice", group: .dj),
         .init(title: "Apple Intelligence", group: .dj), .init(title: "The DJ writes its own lines", group: .dj),
@@ -724,7 +724,6 @@ struct SettingsGroupPage: View {
     @AppStorage(PlaybackPrefs.pauseWhenMutedKey) private var pauseWhenMuted = false
     @AppStorage(PlaybackPrefs.rememberQueueKey) private var rememberQueue = true
     @AppStorage(PlaybackPrefs.keepShuffleKey) private var keepShuffle = true
-    @AppStorage(SmartShuffle.key) private var smartShuffle = true
     @AppStorage(YouTube.bestQualityKey) private var bestQuality = true
     @AppStorage(YouTube.mobileQualityKey) private var mobileQuality = ""
     @AppStorage(PlaybackPrefs.keepPlayingKey) private var keepPlaying = true
@@ -904,7 +903,8 @@ struct SettingsGroupPage: View {
         }
         SettingsGroupCard(label: "Queue") {
             SettingsToggleRow(icon: "clock.arrow.circlepath", title: "Remember what was playing", detail: "Picks up your queue after a restart", isOn: $rememberQueue)
-            SettingsToggleRow(icon: "sparkles", title: "Smart shuffle", detail: "Spreads artists out, holds back what you just heard, and starts with songs that go together", isOn: $smartShuffle)
+            SettingsToggleRow(icon: "sparkles", title: "Smart Shuffle", detail: "Shuffle mixes in songs you might like. Off plays only the songs in your list",
+                              isOn: Binding(get: { Player.shared.smartShuffle }, set: { Player.shared.setSmart($0) }))
             SettingsToggleRow(icon: "infinity", title: "Keep playing", detail: "Similar songs carry on when a playlist or album ends", isOn: $keepPlaying)
             SettingsToggleRow(icon: "shuffle", title: "Keep shuffle on", detail: "Tapping a song doesn't turn shuffle off", isOn: $keepShuffle)
         }
