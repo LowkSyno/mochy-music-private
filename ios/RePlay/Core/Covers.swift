@@ -19,7 +19,7 @@ enum Covers {
     }
 
     /// the middle square of a picture; a 4:3 YouTube still is a 16:9 frame with black bars, so those go first
-    static func square(_ image: UIImage, maxSide: CGFloat = 1200) -> UIImage {
+    static func square(_ image: UIImage, maxSide: CGFloat = 1500) -> UIImage {
         let w = image.size.width * image.scale, h = image.size.height * image.scale
         guard w > 0, h > 0 else { return image }
         var crop = CGRect(x: 0, y: 0, width: w, height: h)

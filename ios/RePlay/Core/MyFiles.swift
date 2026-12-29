@@ -32,7 +32,13 @@ final class MyFiles {
     private init() {
         try? FileManager.default.createDirectory(at: Self.folder, withIntermediateDirectories: true)
         if let data = try? Data(contentsOf: Self.index), let saved = try? JSONDecoder().decode(Saved.self, from: data) {
-            songs = saved.songs
+            // iOS moves the app's folder with every update, so a cover is found by its name, not by where it used to be
+            songs = saved.songs.map { song in
+                guard let art = song.artwork.flatMap({ URL(string: $0) }), art.isFileURL else { return song }
+                var moved = song
+                moved.artwork = Self.folder.appendingPathComponent(art.lastPathComponent).absoluteString
+                return moved
+            }
             formats = saved.formats
             files = saved.files
         }
@@ -61,6 +67,38 @@ final class MyFiles {
     }
 
     func format(of id: String) -> String? { formats[id] }
+
+    /// Library → My files → Play my own files first
+    static let ownFirstKey = "rp.myFiles.first"
+    static var ownFirst: Bool { UserDefaults.standard.object(forKey: ownFirstKey) as? Bool ?? true }
+
+    /// your own better-sounding file of a song that would otherwise be streamed
+    func ownCopy(of song: Song) -> (url: URL, format: String)? {
+        guard Self.ownFirst, !songs.isEmpty, !Self.isFile(song.id), !Podcasts.shared.isEpisode(song.id) else { return nil }
+        let good = songs.filter { OwnCopy.better(formats[$0.id]) }
+        guard let file = OwnCopy.match(song, in: good), let url = url(for: file.id), let format = formats[file.id] else { return nil }
+        return (url, format)
+    }
+
+    /// the music files inside a picked folder, folders in it included
+    nonisolated private static func inside(_ folder: URL) -> [URL] {
+        let kinds: Set<String> = ["flac", "m4a", "alac", "wav", "aif", "aiff", "mp3", "aac", "caf"]
+        let all = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])
+        return (all?.compactMap { $0 as? URL } ?? []).filter { kinds.contains($0.pathExtension.lowercased()) }
+            .sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
+    }
+
+    /// everything in a folder picked in the Files app
+    func bringIn(folder: URL) async {
+        let open = folder.startAccessingSecurityScopedResource()
+        defer { if open { folder.stopAccessingSecurityScopedResource() } }
+        let found = await Task.detached { Self.inside(folder) }.value
+        guard !found.isEmpty else {
+            Toaster.shared.show("No music in that folder", detail: "Looked for FLAC, ALAC, WAV, AIFF, MP3 and AAC", icon: "folder")
+            return
+        }
+        await bringIn(found)
+    }
 
     /// copies the picked files in, reading the title, artist, album and cover each file carries
     func bringIn(_ picked: [URL]) async {

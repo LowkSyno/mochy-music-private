@@ -51,6 +51,7 @@ final class SongBeatFinder {
     /// the song's file on this phone, if it has one
     private func localFile(_ song: Song) -> URL? {
         if MyFiles.isFile(song.id) { return MyFiles.shared.url(for: song.id) }
+        if let own = MyFiles.shared.ownCopy(of: song) { return own.url }
         let saved = OfflineFiles.audio(song.id)
         return Downloads.shared.isSaved(song.id) && FileManager.default.fileExists(atPath: saved.path) ? saved : nil
     }

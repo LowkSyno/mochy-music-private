@@ -745,7 +745,7 @@ struct ArtistView: View {
         starting = true
         defer { starting = false }
         if shuffle, let id = page.shuffleId, let songs = try? await YouTube.shared.mix(id), !songs.isEmpty {
-            player.playAll(songs)
+            player.playAll(songs, shuffle: true)
             return
         }
         var songs = page.topSongs

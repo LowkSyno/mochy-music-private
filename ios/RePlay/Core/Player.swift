@@ -25,6 +25,8 @@ final class Player {
     @ObservationIgnored private var plainOrder: [Song] = []
     /// songs you queued or moved by hand: smart shuffle leaves them where you put them
     @ObservationIgnored private var pinned: Set<String> = []
+    /// what has played since this list started, so turning shuffle on knows what's left of it
+    @ObservationIgnored private var heardHere: Set<String> = []
     @ObservationIgnored private var shuffleTask: Task<Void, Never>?
     private(set) var sleepAt: Date?
     /// the sleep timer waits for the song (or episode) that's playing to end
@@ -149,16 +151,17 @@ final class Player {
             fetchRadio()
         }
         // Settings → Playback → Keep shuffle on: tapping a song in a list keeps shuffle going, the rest comes after it mixed up
-        if shuffled, PlaybackPrefs.keepShuffle, list != nil, index + 1 < queue.count || index > 0 {
+        if shuffled, PlaybackPrefs.keepShuffle {
             plainOrder = queue
             var rest = queue
             rest.remove(at: index)
-            queue = [song] + mixed(rest, after: song)
+            queue = [song] + SmartShuffle.arrange(rest, after: song)
             index = 0
         } else {
             shuffled = false
         }
         load(index)
+        tuneShuffle()
     }
 
     func playAll(_ list: [Song], shuffle: Bool = false) {
@@ -168,10 +171,11 @@ final class Player {
         newList()
         Taste.shared.chose(list)
         if shuffle { plainOrder = list }
-        queue = shuffle ? SmartShuffle.deal(list) : list
+        queue = shuffle ? SmartShuffle.arrange(list, after: nil) : list
         index = 0
         shuffled = shuffle
         load(0)
+        tuneShuffle()
     }
 
     /// podcast episodes: plays one from a list, picking up where you stopped
@@ -250,6 +254,8 @@ final class Player {
         guard queue.indices.contains(spot) else { return }
         Taste.shared.chose([queue[spot]])
         load(spot)
+        // picked by hand: that's the mood now
+        tuneShuffle()
     }
 
     /// the queue page's Clear: takes the songs already played out of the queue
@@ -279,8 +285,8 @@ final class Player {
 
     /// puts a whole saved queue back and starts it
     func playSaved(_ songs: [Song]) {
-        guard let first = songs.first else { return }
-        play(first, in: songs)
+        // in the order it was saved, whatever shuffle is set to
+        playAll(songs)
     }
 
     func moveUpNext(from source: IndexSet, to destination: Int) {
@@ -368,11 +374,14 @@ final class Player {
     }
 
     func next() {
-        if let song = current, !isPodcast, position > 1, position < 25, !Taste.shared.wasPicked(song) { Taste.shared.skipped(song) }
+        if let song = current, !isPodcast, position > 1, position < 25 {
+            if !Taste.shared.wasPicked(song) { Taste.shared.skipped(song) }
+            easeShuffle(song)
+        }
         if index + 1 < queue.count {
             load(index + 1)
         } else if repeatMode == .all, !queue.isEmpty {
-            load(0)
+            startOver()
         }
     }
 
@@ -402,8 +411,15 @@ final class Player {
         shuffled.toggle()
         if shuffled {
             plainOrder = queue
-            if let song = current, index + 1 < queue.count {
-                queue.replaceSubrange((index + 1)..., with: mixed(upNext, after: song))
+            if let song = current {
+                // the whole list gets mixed, with the songs above the one you started on too, not only what came after it
+                let missed = queue[..<index].filter { !heardHere.contains($0.id) && $0.id != song.id }
+                let before = queue[..<index].filter { heardHere.contains($0.id) }
+                let next = Array(upNext.prefix { pinned.contains($0.id) })
+                let left: [Song] = missed + Array(upNext.dropFirst(next.count))
+                let dealt = SmartShuffle.arrange(left, after: next.last ?? song)
+                queue = before + [song] + next + dealt
+                index = before.count
                 tuneShuffle()
             }
         } else {
@@ -419,6 +435,7 @@ final class Player {
         noteHeard()
         songListened = 0
         autoPicked = []
+        heardHere = []
         VibeMemory.shared.newList()
     }
 
@@ -493,17 +510,9 @@ final class Player {
         pinned = []
     }
 
-    /// shuffled, with the songs that go with `song` first when smart shuffle is on; ones you queued next stay next
-    private func mixed(_ rest: [Song], after song: Song) -> [Song] {
-        let next = Array(rest.prefix { pinned.contains($0.id) })
-        let others = rest.dropFirst(next.count).shuffled()
-        guard SmartShuffle.on, !isPodcast else { return next + others }
-        return SmartShuffle.arrange(next + others, after: song, station: [], pinned: pinned)
-    }
-
     /// shuffle went off: the list goes on from this song the way it was, after anything you queued to play next
     private func backInOrder() {
-        guard let song = current, let place = plainOrder.firstIndex(where: { $0.id == song.id }), index + 1 < queue.count else {
+        guard let song = current, let place = plainOrder.firstIndex(where: { $0.id == song.id }) else {
             plainOrder = []
             return
         }
@@ -513,24 +522,53 @@ final class Player {
         // songs that joined later (added by hand, or by autoplay) go to the end
         let listed = Set(plainOrder.map(\.id))
         let joined = upNext.filter { !listed.contains($0.id) && !waiting.contains($0.id) }
-        queue.replaceSubrange((index + 1)..., with: next + after + joined)
+        let before = plainOrder[..<place].filter { !waiting.contains($0.id) }
+        queue = before + [song]
+        queue += next + after + joined
+        index = before.count
         plainOrder = []
     }
 
-    /// a new song on shuffle: YouTube Music's station for it says which songs of the list fit, and those move up next
+    /// Shuffle just started, or you picked a song yourself: YouTube Music's station for it says which songs of the list go
+    /// with it, and some of those come up early. Only then: the order stays as it is from one song to the next.
     private func tuneShuffle() {
         shuffleTask?.cancel()
         // the DJ lines its own sets up, and its talking belongs to that order
-        guard shuffled, SmartShuffle.on, !isPodcast, !DJ.shared.isOn, let song = current, index + 2 < queue.count else { return }
+        guard shuffled, SmartShuffle.on, !isPodcast, !radioOn, !DJ.shared.isOn, let song = current, !MyFiles.isFile(song.id),
+              index + 3 < queue.count else { return }
         shuffleTask = Task { [weak self] in
-            let station = MyFiles.isFile(song.id) ? [] : await YouTubeRadio.songs(song.id)
-            guard let self, !Task.isCancelled, self.shuffled, self.current?.id == song.id,
-                  self.index + 2 < self.queue.count, self.fadeBoundary == nil else { return }
-            let rest = SmartShuffle.arrange(self.upNext, after: song, station: station, pinned: self.pinned)
-            self.queue.replaceSubrange((self.index + 1)..., with: rest)
+            let station = await YouTubeRadio.songs(song.id)
+            guard let self, !station.isEmpty, !Task.isCancelled, self.shuffled, self.current?.id == song.id, let first = self.upNext.first else { return }
+            // the very next one is already loading, and ones you queued by hand stay where you put them
+            let keep = max(1, self.upNext.prefix { self.pinned.contains($0.id) }.count)
+            let rest = Array(self.upNext.dropFirst(keep))
+            guard rest.count > 1 else { return }
+            self.queue.replaceSubrange((self.index + 1 + keep)..., with: SmartShuffle.arrange(rest, after: first, station: station))
             self.save()
             self.prefetchNext()
         }
+    }
+
+    /// round again with Repeat on: a shuffled list gets a new order instead of the same one twice
+    private func startOver() {
+        if shuffled, !isPodcast, !DJ.shared.isOn, queue.count > 2 {
+            if plainOrder.isEmpty { plainOrder = queue }
+            noteHeard()
+            songListened = 0
+            queue = SmartShuffle.arrange(queue, after: current)
+            index = 0
+            pinned = []
+            heardHere = []
+        }
+        load(0)
+    }
+
+    /// skipped within seconds while on shuffle: more by the same artist waits a while
+    private func easeShuffle(_ song: Song) {
+        guard shuffled, SmartShuffle.on, !DJ.shared.isOn, index + 3 < queue.count else { return }
+        let next = upNext.prefix { pinned.contains($0.id) }.count
+        let rest = Array(upNext.dropFirst(next))
+        queue.replaceSubrange((index + 1 + next)..., with: SmartShuffle.ease(rest, skipped: song))
     }
 
     /// the shuffled list is about to run out: songs that go with it carry on after it, as autoplay
@@ -590,10 +628,10 @@ final class Player {
                 player.volume = 1
             }
         }
-        let wentBack = i < index
         let before = current
         noteHeard()
         index = i
+        heardHere.insert(song.id)
         if let before { dropTired(of: before) }
         song = withAlbumCover(song)
         position = 0
@@ -627,8 +665,8 @@ final class Player {
         if radioOn, queue.count - i <= 4 {
             fetchRadio()
         }
-        // going back keeps what comes next, so Next returns to the song you were on
-        if wentBack { shuffleTask?.cancel() } else { tuneShuffle() }
+        // a station still on its way was for the song before this one
+        shuffleTask?.cancel()
     }
 
     private func start(_ song: Song) async {
@@ -640,6 +678,14 @@ final class Player {
             }
             triedClients.insert("file")
             attach(Stream(url: file, userAgent: "", client: "file", quality: MyFiles.shared.format(of: song.id)), for: song)
+            prefetchNext()
+            return
+        }
+        // you own this song as a better file: that one plays, not the stream
+        if !triedClients.contains("own"), let own = MyFiles.shared.ownCopy(of: song) {
+            triedClients.insert("own")
+            AppLog.note("play \(song.id) from my files")
+            attach(Stream(url: own.url, userAgent: "", client: "own", quality: own.format), for: song)
             prefetchNext()
             return
         }
@@ -737,7 +783,7 @@ final class Player {
         case .failed:
             // the link was refused: ask YouTube again with the next phone client before giving up
             streams[songId] = nil
-            if triedClients.subtracting(["offline"]).count < YouTube.Client.playback.count {
+            if triedClients.subtracting(["offline", "own"]).count < YouTube.Client.playback.count {
                 loadTask?.cancel()
                 loadTask = Task { [weak self] in
                     await self?.start(song)
@@ -775,7 +821,7 @@ final class Player {
     private func prefetchNext() {
         for offset in 1...2 {
             guard let next = queue[safe: index + offset], !MyFiles.isFile(next.id), streams[next.id] == nil,
-                  Downloads.shared.localAudio(for: next.id) == nil else { continue }
+                  Downloads.shared.localAudio(for: next.id) == nil, MyFiles.shared.ownCopy(of: next) == nil else { continue }
             Task { [weak self] in
                 if offset > 1 { try? await Task.sleep(nanoseconds: 3_000_000_000) }
                 guard let stream = try? await StandIns.stream(for: next) else { return }
@@ -925,7 +971,7 @@ final class Player {
         if index + 1 < queue.count {
             load(index + 1)
         } else if repeatMode == .all, !queue.isEmpty {
-            load(0)
+            startOver()
         } else {
             player.pause()
             player.seek(to: .zero)
@@ -1347,7 +1393,7 @@ final class Player {
         AppLog.note("crossfade \(Int(fade))s")
         player.volume = 0
         crossing = true
-        if index + 1 < queue.count { load(index + 1) } else { load(0) }
+        if index + 1 < queue.count { load(index + 1) } else { startOver() }
         crossing = false
         fadingIn = true
         volumeTask?.cancel()
@@ -1554,7 +1600,9 @@ final class Player {
             UserDefaults.standard.removeObject(forKey: "rp.queue")
             return
         }
-        let saved = Saved(queue: Array(queue.prefix(200)), index: min(index, 199), repeatMode: repeatMode, shuffled: shuffled,
+        // the part around the song that's on: a long list used to come back at the wrong song
+        let from = max(0, min(index, queue.count) - 30)
+        let saved = Saved(queue: Array(queue.dropFirst(from).prefix(500)), index: index - from, repeatMode: repeatMode, shuffled: shuffled,
                           radioFrom: radioOn ? radioTrail?.start : nil, autoPicked: radioOn ? Array(autoPicked) : nil)
         if let data = try? JSONEncoder().encode(saved) {
             UserDefaults.standard.set(data, forKey: "rp.queue")
@@ -1570,6 +1618,7 @@ final class Player {
         index = saved.index
         repeatMode = saved.repeatMode
         if PlaybackPrefs.keepShuffle { shuffled = saved.shuffled ?? false }
+        if saved.shuffled == true { heardHere = Set(saved.queue.prefix(saved.index + 1).map(\.id)) }
         duration = Double(saved.queue[saved.index].duration)
         // autoplay carries on where it was when the app was last closed
         if let from = saved.radioFrom {
@@ -1598,6 +1647,6 @@ enum PlaybackPrefs {
     static var resumeOnBluetooth: Bool { flag(resumeOnBluetoothKey, false) }
     static var pauseWhenMuted: Bool { flag(pauseWhenMutedKey, false) }
     static var rememberQueue: Bool { flag(rememberQueueKey, true) }
-    static var keepShuffle: Bool { flag(keepShuffleKey, false) }
+    static var keepShuffle: Bool { flag(keepShuffleKey, true) }
     static var keepPlaying: Bool { flag(keepPlayingKey, true) }
 }

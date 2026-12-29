@@ -54,9 +54,20 @@ struct Artwork: View {
     let url: URL?
     var corner: CGFloat = 10
 
+    @Environment(\.displayScale) private var scale
     @State private var image: UIImage?
+    /// the cover the picture on show belongs to, and the size it was fetched in
+    @State private var shown: (url: URL?, step: Int) = (nil, 0)
+    /// the size this one is really drawn at; 0 until it's laid out
+    @State private var step = 0
+
+    private struct Want: Equatable {
+        var url: URL?
+        var step: Int
+    }
 
     var body: some View {
+        let dots = scale
         Rectangle()
             .fill(Theme.ink.opacity(0.05))
             .overlay {
@@ -71,17 +82,38 @@ struct Artwork: View {
             .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
             // our own loader instead of AsyncImage: covers are kept in memory, the same cover isn't fetched twice at
             // once, and a cover that fails (or got cancelled by scrolling) is tried again instead of staying blank
-            .task(id: url) {
-                if let url, let cached = ArtCache.shared.cached(url) {
-                    image = cached
-                    return
-                }
-                image = nil
-                guard let url else { return }
-                let loaded = await ArtCache.shared.image(for: url)
-                guard !Task.isCancelled else { return }
-                withAnimation(.easeOut(duration: 0.2)) { image = loaded }
-            }
+            .onGeometryChange(for: Int.self) { Song.coverStep(Double(max($0.size.width, $0.size.height) * dots)) } action: { step = $0 }
+            .task(id: Want(url: url, step: step)) { await load() }
+    }
+
+    /// fetched in the size it's drawn at: sharp when it's big, light when it's a small row
+    private func load() async {
+        guard let url else {
+            image = nil
+            shown = (nil, 0)
+            return
+        }
+        let same = shown.url == url && image != nil
+        // made smaller: what's there is more than sharp enough
+        if same, shown.step >= step { return }
+        let links = Song.covers(for: url, step: step)
+        if step > 0, let sharp = links.first, let cached = ArtCache.shared.cached(sharp) {
+            image = cached
+            shown = (url, step)
+            return
+        }
+        // something to look at meanwhile
+        if !same { image = ArtCache.shared.cached(url) }
+        guard step > 0 else { return }
+        for (place, link) in links.enumerated() {
+            // the last one is tried again if it fails; a sharper one that isn't there is simply left out
+            let loaded = await ArtCache.shared.image(for: link, tries: place == links.count - 1 ? 3 : 1)
+            guard !Task.isCancelled else { return }
+            guard let loaded else { continue }
+            withAnimation(.easeOut(duration: 0.2)) { image = loaded }
+            shown = (url, step)
+            return
+        }
     }
 }
 
@@ -103,12 +135,12 @@ final class ArtCache: @unchecked Sendable {
 
     init() {
         memory.countLimit = 400
-        memory.totalCostLimit = 80 * 1024 * 1024
+        memory.totalCostLimit = 140 * 1024 * 1024
     }
 
     func cached(_ url: URL) -> UIImage? { memory.object(forKey: url as NSURL) }
 
-    func image(for url: URL) async -> UIImage? {
+    func image(for url: URL, tries: Int = 3) async -> UIImage? {
         if let hit = cached(url) { return hit }
         let task: Task<UIImage?, Never>
         lock.lock()
@@ -116,7 +148,7 @@ final class ArtCache: @unchecked Sendable {
             task = running
         } else {
             task = Task.detached(priority: .userInitiated) { [session] in
-                for attempt in 0..<3 {
+                for attempt in 0..<tries {
                     if attempt > 0 { try? await Task.sleep(nanoseconds: UInt64(attempt) * 700_000_000) }
                     guard let reply = try? await session.data(from: url) else { continue }
                     let status = (reply.1 as? HTTPURLResponse)?.statusCode ?? 200

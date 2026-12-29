@@ -121,10 +121,11 @@ enum ArtistParse {
     }
 
     /// the same finds with the artist that was really typed on top, or none (SearchRank)
-    static func ranked(_ found: SearchFinds, typed: String) -> SearchFinds {
+    static func ranked(_ found: SearchFinds, typed: String, songs: [Song], sure: Bool) -> SearchFinds {
         var finds = found
         let all = [found.top].compactMap { $0 } + found.artists
-        finds.top = SearchRank.top(typed: typed, corrected: found.corrected, card: found.top, cardSong: found.cardSong, artists: found.artists)
+        finds.top = SearchRank.top(typed: typed, corrected: found.corrected, card: found.top, cardSong: found.cardSong, artists: found.artists,
+                                   songs: songs, sure: sure)
         finds.artists = all.filter { $0.id != finds.top?.id }
         return finds
     }

@@ -723,7 +723,7 @@ struct SettingsGroupPage: View {
     @AppStorage(PlaybackPrefs.resumeOnBluetoothKey) private var resumeOnBluetooth = false
     @AppStorage(PlaybackPrefs.pauseWhenMutedKey) private var pauseWhenMuted = false
     @AppStorage(PlaybackPrefs.rememberQueueKey) private var rememberQueue = true
-    @AppStorage(PlaybackPrefs.keepShuffleKey) private var keepShuffle = false
+    @AppStorage(PlaybackPrefs.keepShuffleKey) private var keepShuffle = true
     @AppStorage(SmartShuffle.key) private var smartShuffle = true
     @AppStorage(YouTube.bestQualityKey) private var bestQuality = true
     @AppStorage(YouTube.mobileQualityKey) private var mobileQuality = ""
@@ -904,7 +904,7 @@ struct SettingsGroupPage: View {
         }
         SettingsGroupCard(label: "Queue") {
             SettingsToggleRow(icon: "clock.arrow.circlepath", title: "Remember what was playing", detail: "Picks up your queue after a restart", isOn: $rememberQueue)
-            SettingsToggleRow(icon: "sparkles", title: "Smart shuffle", detail: "Picks songs that go with what's playing, and keeps going when the list ends", isOn: $smartShuffle)
+            SettingsToggleRow(icon: "sparkles", title: "Smart shuffle", detail: "Spreads artists out, holds back what you just heard, and starts with songs that go together", isOn: $smartShuffle)
             SettingsToggleRow(icon: "infinity", title: "Keep playing", detail: "Similar songs carry on when a playlist or album ends", isOn: $keepPlaying)
             SettingsToggleRow(icon: "shuffle", title: "Keep shuffle on", detail: "Tapping a song doesn't turn shuffle off", isOn: $keepShuffle)
         }

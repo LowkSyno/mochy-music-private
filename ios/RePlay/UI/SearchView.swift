@@ -26,8 +26,6 @@ struct SearchView: View {
     @State private var path = NavigationPath()
     @State private var moods: [MoodSection] = []
     @State private var suggestions: [String] = []
-    /// artists YouTube already has in mind for what's typed; only the one that fits it is shown
-    @State private var maybe: [ArtistRef] = []
     @State private var searching = false
     @State private var problem: String?
     @State private var searched = ""
@@ -271,17 +269,9 @@ struct SearchView: View {
         }
     }
 
-    /// while you type: the artist it's turning into, how the words might go on, and what you already keep
+    /// while you type: how the words might go on, and what you already keep. No artist yet: half a name is a guess
     @ViewBuilder
     private var typingResults: some View {
-        let artist = SearchRank.match(query, in: maybe)
-        if let artist {
-            SimpleTopResult(hero: artistHero(artist), open: { open(artist) }, play: { playArtist(artist) })
-                .padding(12)
-                .background(Theme.surface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-                .padding(.horizontal, 20)
-                .padding(.bottom, 14)
-        }
         if !suggestions.isEmpty {
             suggestionList
                 .padding(.bottom, 22)
@@ -292,7 +282,7 @@ struct SearchView: View {
                 ForEach(mine.prefix(3)) { song in songRow(song, in: mine) }
             }
         }
-        if artist == nil, suggestions.isEmpty, mine.isEmpty {
+        if suggestions.isEmpty, mine.isEmpty {
             SearchSkeleton(big: filter == .all)
         }
     }
@@ -963,7 +953,6 @@ struct SearchView: View {
             filter = .all
             finds = SearchFinds()
             suggestions = []
-            maybe = []
             problem = nil
             searched = ""
             return
@@ -986,16 +975,16 @@ struct SearchView: View {
                 // an answer that comes in late is for something you've typed past already
                 guard !Task.isCancelled, let found, Self.trim(query) == trimmed else { return }
                 withAnimation(.easeOut(duration: 0.15)) {
-                    suggestions = found.words
-                    maybe = found.artists
+                    suggestions = found
                 }
             }
-            try? await Task.sleep(nanoseconds: 320_000_000)
+            // the answer waits until you've really stopped; the keyboard's Search key doesn't
+            try? await Task.sleep(nanoseconds: 750_000_000)
             guard !Task.isCancelled else {
                 suggest.cancel()
                 return
             }
-            await search(text)
+            await search(text, sure: false)
         }
     }
 
@@ -1029,7 +1018,7 @@ struct SearchView: View {
         typingTask = Task { await search(text, exact: exact) }
     }
 
-    private func search(_ text: String, exact: Bool = false) async {
+    private func search(_ text: String, exact: Bool = false, sure: Bool = true) async {
         let trimmed = Self.trim(text)
         guard !trimmed.isEmpty else { return }
         asked = trimmed
@@ -1037,11 +1026,11 @@ struct SearchView: View {
         do {
             let found: (songs: [Song], finds: SearchFinds)
             do {
-                found = try await YouTube.shared.searchAll(trimmed, exact: exact)
+                found = try await YouTube.shared.searchAll(trimmed, exact: exact, sure: sure)
             } catch {
                 guard !Task.isCancelled else { return }
                 // one quiet retry before telling you it failed: a dropped answer on mobile data is the usual cause
-                found = try await YouTube.shared.searchAll(trimmed, exact: exact)
+                found = try await YouTube.shared.searchAll(trimmed, exact: exact, sure: sure)
             }
             // a newer search took over; it owns the spinner from here
             guard !Task.isCancelled else { return }
@@ -1107,7 +1096,7 @@ struct SearchView: View {
                 Toaster.shared.show("Couldn't load \(artist.name)", icon: "exclamationmark.triangle")
                 return
             }
-            player.playAll(page.topSongs, shuffle: shuffle)
+            player.playAll(shuffle ? await YouTube.shared.artistSongs(page) : page.topSongs, shuffle: shuffle)
         }
     }
 

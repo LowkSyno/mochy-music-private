@@ -332,7 +332,8 @@ private struct HeroArt: View {
         }
         .task(id: url) {
             guard let url else { return }
-            let loaded = await ArtCache.shared.image(for: url)
+            var loaded: UIImage?
+            for link in Song.covers(for: url, step: 1400) where loaded == nil { loaded = await ArtCache.shared.image(for: link, tries: 2) }
             if !Task.isCancelled { picture = loaded }
         }
     }

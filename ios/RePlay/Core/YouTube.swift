@@ -262,10 +262,10 @@ actor YouTube {
     }
 
     /// what YouTube Music would finish the words with, and the artists it already has in mind (the same answer has both)
-    func suggestions(_ text: String) async -> (words: [String], artists: [ArtistRef])? {
+    func suggestions(_ text: String) async -> [String]? {
         guard let json = try? await post("music/get_search_suggestions", client: .web, body: ["input": text]) else { return nil }
         let words = json.findAll("searchSuggestionRenderer").map { $0["suggestion"].runsText }
-        return (Array(words.filter { !$0.isEmpty }.prefix(6)), ArtistParse.finds(in: json).artists)
+        return Array(words.filter { !$0.isEmpty }.prefix(6))
     }
 
     func home() async throws -> [Shelf] {
@@ -320,14 +320,20 @@ actor YouTube {
     }
 
     /// the songs (filtered search) plus the artists and albums (unfiltered search), side by side
-    func searchAll(_ query: String, exact: Bool = false) async throws -> (songs: [Song], finds: SearchFinds) {
+    func searchAll(_ query: String, exact: Bool = false, sure: Bool = true) async throws -> (songs: [Song], finds: SearchFinds) {
         async let filtered = search(query, exact: exact)
         var body: [String: Any] = ["query": query]
         if exact { body["params"] = YouTube.allAsTyped }
         let everything = try await post("search", client: .web, body: body)
-        let finds = ArtistParse.ranked(ArtistParse.finds(in: everything), typed: query)
         let songs = (try? await filtered) ?? SongTakes.originalsFirst(YouTube.unique(YouTube.songs(in: everything)), typed: query)
-        return (songs, finds)
+        return (songs, ArtistParse.ranked(ArtistParse.finds(in: everything), typed: query, songs: songs, sure: sure))
+    }
+
+    /// what an artist's Shuffle plays: YouTube Music's own shuffle of everything, or all their songs, not just the top five
+    func artistSongs(_ page: ArtistPage) async -> [Song] {
+        if let id = page.shuffleId, let songs = try? await mix(id), songs.count > page.topSongs.count { return songs }
+        if let all = page.allSongs, let songs = try? await self.songs(of: all), songs.count > page.topSongs.count { return songs }
+        return page.topSongs
     }
 
     /// an artist's page; kept for 30 minutes so going back and forth is instant

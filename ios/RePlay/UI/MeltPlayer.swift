@@ -460,7 +460,8 @@ struct TrueQualityPill: View {
 
     var body: some View {
         let format = Player.shared.quality
-        if MyFiles.isFile(song.id), Self.isLossless(format) {
+        // only your own files ever have one of these formats
+        if Self.isLossless(format) {
             pill("Your own file, played as it is: \(format)", title: format.contains("Hi-Res") ? "Hi-Res Lossless" : "Lossless") {
                 MeltWaves().stroke(Color.white.opacity(0.7), style: StrokeStyle(lineWidth: 0.9, lineCap: .round)).frame(width: 15, height: 8)
                 Shining(text: format.contains("Hi-Res") ? "Hi-Res Lossless" : "Lossless", still: smooth || reduceMotion)

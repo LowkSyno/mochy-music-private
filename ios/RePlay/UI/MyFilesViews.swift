@@ -4,6 +4,8 @@ import UniformTypeIdentifiers
 /// Library → My files: music files from the Files app, played at their own quality (FLAC and ALAC stay lossless)
 struct MyFilesView: View {
     @State private var picking = false
+    @State private var wholeFolder = false
+    @AppStorage(MyFiles.ownFirstKey) private var ownFirst = true
 
     private var files: MyFiles { MyFiles.shared }
     private var player: Player { Player.shared }
@@ -11,20 +13,16 @@ struct MyFilesView: View {
     var body: some View {
         List {
             VStack(alignment: .leading, spacing: 12) {
-                Text("Bring in songs you own from the Files app: FLAC, ALAC, WAV, MP3 or AAC. They're copied to this iPhone and play at their full quality, so lossless files really are lossless.")
+                Text("Bring in songs you own from the Files app: FLAC, ALAC, WAV, MP3 or AAC. They're copied to this iPhone and play at their full quality, so lossless files really are lossless. When a song you play anywhere in Re:Play is in here too, your file plays instead of the stream.")
                     .font(.inter(14, .medium))
                     .foregroundStyle(Theme.muted)
-                Button {
-                    picking = true
-                } label: {
-                    Label(files.importing ? "Adding…" : "Add files", systemImage: "plus")
-                        .font(.inter(15, .semibold))
-                        .padding(.horizontal, 18)
-                        .frame(height: 40)
-                        .background(Capsule().fill(Theme.ink.opacity(0.12)))
+                HStack(spacing: 10) {
+                    add(files.importing ? "Adding…" : "Add files", icon: "plus", folder: false)
+                    add("Add a folder", icon: "folder.badge.plus", folder: true)
                 }
-                .buttonStyle(.plain)
-                .disabled(files.importing)
+                Toggle("Play my own files first", isOn: $ownFirst)
+                    .font(.inter(15, .medium))
+                    .foregroundStyle(Theme.ink)
             }
             .padding(.vertical, 8)
             .listRowBackground(Color.clear)
@@ -56,9 +54,26 @@ struct MyFilesView: View {
         .barRoom(20)
         .background(Theme.background.ignoresSafeArea())
         .navigationTitle("My files")
-        .fileImporter(isPresented: $picking, allowedContentTypes: [.audio], allowsMultipleSelection: true) { result in
-            guard case .success(let urls) = result else { return }
-            Task { await files.bringIn(urls) }
+        .fileImporter(isPresented: $picking, allowedContentTypes: wholeFolder ? [.folder] : [.audio],
+                      allowsMultipleSelection: !wholeFolder) { result in
+            guard case .success(let urls) = result, let first = urls.first else { return }
+            Task { if first.hasDirectoryPath { await files.bringIn(folder: first) } else { await files.bringIn(urls) } }
         }
+    }
+
+    private func add(_ title: String, icon: String, folder: Bool) -> some View {
+        Button {
+            wholeFolder = folder
+            picking = true
+        } label: {
+            Label(title, systemImage: icon)
+                .font(.inter(15, .semibold))
+                .lineLimit(1)
+                .padding(.horizontal, 16)
+                .frame(height: 40)
+                .background(Capsule().fill(Theme.ink.opacity(0.12)))
+        }
+        .buttonStyle(.plain)
+        .disabled(files.importing)
     }
 }

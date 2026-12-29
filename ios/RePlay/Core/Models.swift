@@ -20,7 +20,7 @@ struct Song: Codable, Hashable, Identifiable {
     var artworkCandidates: [URL] {
         var out: [URL] = []
         if let raw = artwork, ["googleusercontent.com", "ggpht.com", "mzstatic.com", "dzcdn.net"].contains(where: { raw.contains($0) }) {
-            if let huge = Song.sized(raw, 1200) { out.append(huge) }
+            if let huge = Song.sized(raw, 1500) { out.append(huge) }
         }
         out.append(contentsOf: ["maxresdefault", "sddefault", "hqdefault"].compactMap { URL(string: "https://i.ytimg.com/vi/\(id)/\($0).jpg") })
         if let large = artworkLarge, !out.contains(large) { out.append(large) }
@@ -54,6 +54,25 @@ struct Song: Codable, Hashable, Identifiable {
             s = s.replacingOccurrences(of: #"/\d+x\d+-"#, with: "/\(side)x\(side)-", options: .regularExpression)
         }
         return URL(string: s)
+    }
+
+    /// Which size of a cover fills a square this many pixels wide: a few set sizes, so the same cover isn't fetched in ten
+    static func coverStep(_ px: Double) -> Int {
+        px <= 240 ? 226 : px <= 600 ? 544 : px <= 960 ? 900 : 1400
+    }
+
+    /// the links to try for a cover shown at this size, the sharpest first and the one that was given last
+    static func covers(for url: URL, step: Int) -> [URL] {
+        let raw = url.absoluteString
+        if raw.contains("i.ytimg.com/vi/") {
+            // a video's still: the big one is there for most videos, and has no black bars
+            let big = raw.replacingOccurrences(of: #"/[a-z0-9]*default\.jpg.*$"#, with: "/maxresdefault.jpg", options: .regularExpression)
+            guard step > 226, big != raw, let sharp = URL(string: big) else { return [url] }
+            return [sharp, url]
+        }
+        guard ["googleusercontent.com", "ggpht.com", "mzstatic.com", "dzcdn.net"].contains(where: { raw.contains($0) }),
+              let sharp = sized(raw, step), sharp != url else { return [url] }
+        return [sharp, url]
     }
 
     static func clock(_ seconds: Double) -> String {
