@@ -40,6 +40,8 @@ enum class OutputLook(@DrawableRes val icon: Int, @StringRes val label: Int) {
             "mitsubishi", "porsche", "mini", "cupra",
         )
         private val BudWords = listOf("buds", "pods", "earphone", "earpods", "in-ear", "wf-", "liberty", "earfun", "ear (", "linkbuds", "tour pro", "tws", "airdots")
+        // buds known to have a stem
+        private val StemWords = listOf("oneplus buds", "buds3", "buds 3", "freebuds", "oppo enco", "redmi buds", "nothing ear", "liberty 4")
         private val HeadphoneWords = listOf("wh-", "headphone", "over-ear", "quietcomfort", "studio pro", "solo", "momentum", "tune 7", "live 6", "live 7", "space one", "space q", "headset", "crusher")
         private val SpeakerWords = listOf("flip", "charge", "boombox", "soundlink", "soundcore motion", "sonos", "homepod", "echo", "marshall", "megaboom", "wonderboom", "srs-", "partybox", "xtreme", "clip")
         private val Splits = Regex("[^a-z0-9]+")
@@ -66,6 +68,7 @@ enum class OutputLook(@DrawableRes val icon: Int, @StringRes val label: Int) {
             }
             return when {
                 HeadphoneWords.any { it in low } -> HEADPHONES
+                StemWords.any { it in low } -> STEMS_PRO
                 BudWords.any { it in low } || isBuds(name) -> BUDS
                 SpeakerWords.any { it in low } || type == AudioDeviceInfo.TYPE_BLE_SPEAKER -> SPEAKER
                 low.split(Splits).any { it in CarWords } -> CAR

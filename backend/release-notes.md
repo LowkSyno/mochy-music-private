@@ -1,17 +1,11 @@
-Update 20.0: the basics, done right
+Update 20.1: Melt, rebuilt
 
-- The next song fits. Autoplay and shuffle stay in the same genre and mood, learn from what you skip and don't repeat themselves
-- Why is this playing? The player menu tells you, and "Not this vibe" steers away from it
-- Blocked songs find another way. When a song won't play where you are, Re:Play looks for another upload of the same song and remembers it, in playlists and imports too
-- New: use your own proxy only for the songs that are blocked, so everything else stays fast
-- New player: Melt. The cover melts into its own colours, with one lyric line, big buttons and nothing in the way. Its menu can save the cover or make it your wallpaper
-- Hold any player to switch to another one. Before, holding did nothing on some of them
-- See what you're listening on: headphones, earbuds, speaker, car or TV, with its name and battery. Pick a different icon for each one
-- The Lossless tag only shows when the sound really is lossless. Tap it for the details
-- Pick a separate sound quality for mobile data. The page is now called Sources & sound quality, where you also choose where songs come from first
-- Big imports keep going in the background with a notification, and carry on by themselves if the app gets closed
-- Search puts the original song above covers, live takes and sped up copies, unless you ask for one
-- Lyrics timed for a longer version of a song no longer beat the ones that fit
-- Something wrong? Settings has a "Report a problem" card now
+- The Melt player got redone from top to bottom: a slim bar in the cover's colours without a dot on it, the time left on the right, sharper buttons, new icons, and everything spaced out evenly down the page
+- The cover melts further down and the bottom is calmer. On a dark cover the small parts step back too
+- Black and white covers stay black and white. No more random blue bar
+- The blurry strip some covers showed across the top of the screen is gone
+- The top is clean now: swipe down or tap the very top to close. The sleep timer moved into the ••• menu, and a small moon shows while it's running
+- New earbuds icon, and more earbuds with stems get it by themselves
+- The lyric line and the volume bar are still there if you want them. They're in the ••• menu, and off to start with
 
-Re:Play got its wheels, engine and seats from Mochy Music; we just picked where to drive next. Thank you, realidkroo: github.com/realidkroo/mochy-music
+Melt only pours because Mochy Music built the glass. Big up realidkroo for the player under all of this: github.com/realidkroo/mochy-music

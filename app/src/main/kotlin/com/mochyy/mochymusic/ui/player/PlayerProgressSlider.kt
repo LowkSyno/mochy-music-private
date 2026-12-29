@@ -5,9 +5,9 @@ package com.mochyy.mochymusic.ui.player
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.StartOffset
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
@@ -15,9 +15,10 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -27,6 +28,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.BasicText
@@ -35,6 +37,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.Stable
@@ -53,9 +56,14 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorProducer
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -64,6 +72,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.C
 import androidx.media3.common.Player
@@ -71,15 +80,33 @@ import com.mochyy.mochymusic.LocalPlayerConnection
 import com.mochyy.mochymusic.R
 import com.mochyy.mochymusic.constants.PlayerHorizontalPadding
 import com.mochyy.mochymusic.ui.component.SeekBarExpandSpring
-import com.mochyy.mochymusic.utils.makeTimeString
 import com.mochyy.mochymusic.ui.utils.rubberBand
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
+import com.mochyy.mochymusic.utils.makeTimeString
 import kotlin.math.abs
 import kotlin.math.exp
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+
+/**
+ * a plain line without a thumb, its colours running from one end to the other: [played] over [rest], the times in their
+ * own colours close under it, the right one counting down
+ */
+@Immutable
+class SeekLine(val height: Dp, val played: List<Color>, val rest: List<Color>, val times: List<Color>, val timeStyle: TextStyle, val timesUp: Dp)
+
+/** the line itself; [open] is how far it has grown under the finger, 0 to 1 */
+internal fun DrawScope.drawSeekLine(line: SeekLine, fraction: Float, open: Float) {
+    val tall = line.height.toPx() * (1f + 0.5f * open)
+    val top = (size.height - tall) / 2f
+    val round = CornerRadius(tall / 2f)
+    drawRoundRect(Brush.horizontalGradient(line.rest), Offset(0f, top), Size(size.width, tall), round)
+    // never shorter than it's thick, so it starts as a dot
+    val lit = (size.width * fraction.coerceIn(0f, 1f)).coerceAtLeast(tall)
+    drawRoundRect(Brush.horizontalGradient(line.played, endX = size.width), Offset(0f, top), Size(lit, tall), round)
+}
 
 @Composable
 fun PlayerProgressSlider(
@@ -100,14 +127,17 @@ fun PlayerProgressSlider(
     tint: Color? = null,
     /** drawn between the two times */
     middle: (@Composable () -> Unit)? = null,
+    /** a plain thick line instead of the bar style picked in the player's editor */
+    line: SeekLine? = null,
 ) {
     val playerConnection = LocalPlayerConnection.current ?: return
     val haptics = com.mochyy.mochymusic.ui.component.LocalMochyHaptics.current
     val lastScrubBucket = remember { intArrayOf(Int.MIN_VALUE) }
-    val endTimestamp by com.mochyy.mochymusic.utils.rememberEnumPreference(
+    val pickedTimestamp by com.mochyy.mochymusic.utils.rememberEnumPreference(
         com.mochyy.mochymusic.constants.PlayerEndTimestampKey,
         com.mochyy.mochymusic.constants.PlayerEndTimestamp.END_TIME,
     )
+    val endTimestamp = if (line != null) com.mochyy.mochymusic.constants.PlayerEndTimestamp.TIME_LEFT else pickedTimestamp
     val progressFlow = playerConnection.uiState.progressState
     // only the bar and the time texts read the position, so a tick redraws them and not the whole slider
     val progress = remember { mutableStateOf(progressFlow.value) }
@@ -255,7 +285,8 @@ fun PlayerProgressSlider(
         animationSpec = SeekBarExpandSpring,
         label = "playerSeekExpand",
     )
-    val timeColor = remember(expand) { ColorProducer { Color.White.copy(alpha = TimeRestAlpha + (1f - TimeRestAlpha) * expand.value) } }
+    val timeColor = remember(expand, line) { ColorProducer { line?.times?.first() ?: Color.White.copy(alpha = TimeRestAlpha + (1f - TimeRestAlpha) * expand.value) } }
+    val endColor = remember(expand, line) { line?.let { ColorProducer { it.times.last() } } ?: timeColor }
 
     val bar = @Composable {
         Row(
@@ -268,7 +299,8 @@ fun PlayerProgressSlider(
                 interactionSource = trackInteractionSource,
                 thumb = { Spacer(modifier = Modifier.size(0.dp)) },
                 track = {
-                    com.mochyy.mochymusic.ui.component.SeekBarTrack(
+                    if (line != null) Canvas(Modifier.fillMaxWidth().height(20.dp)) { drawSeekLine(line, fill.fraction, expand.value) }
+                    else com.mochyy.mochymusic.ui.component.SeekBarTrack(
                         style = seekBarStyle,
                         fractionProvider = { fill.fraction },
                         activeColor = barActiveColor,
@@ -299,10 +331,10 @@ fun PlayerProgressSlider(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = horizontalPadding + 4.dp)
+                .padding(horizontal = horizontalPadding + if (line != null) 0.dp else 4.dp)
         ) {
-            val timeStyle = MaterialTheme.typography.labelMedium
-            val restColor = Color.White.copy(alpha = TimeRestAlpha)
+            val timeStyle = line?.timeStyle ?: MaterialTheme.typography.labelMedium
+            val restColor = line?.times?.first() ?: Color.White.copy(alpha = TimeRestAlpha)
             AnimatedContent(
                 targetState = if (failureLabel != null) FailureKey else if (showLoading) LoadingKey else null,
                 transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(160)) },
@@ -326,7 +358,7 @@ fun PlayerProgressSlider(
             TimeText(
                 text = endText,
                 style = timeStyle,
-                color = timeColor,
+                color = endColor,
                 modifier = (onEndTimePlaced?.let { Modifier.onGloballyPositioned(it) } ?: Modifier)
                     .then(endTimeModifier)
                     .timeLift(expand, pivotX = 1f) { maxOf(stretch.floatValue, 0f) },
@@ -334,7 +366,7 @@ fun PlayerProgressSlider(
         }
     }
     val times = @Composable {
-        if (middle == null) timesRow() else Box(contentAlignment = Alignment.Center) {
+        if (middle == null) timesRow() else Box(contentAlignment = Alignment.Center, modifier = Modifier.offset(y = -(line?.timesUp ?: 0.dp))) {
             timesRow()
             middle()
         }

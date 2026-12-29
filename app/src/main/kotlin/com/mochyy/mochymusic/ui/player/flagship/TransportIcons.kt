@@ -47,6 +47,11 @@ internal class TransportShapes(
     val pairWidth: Float,
     // where the play triangle's box sits right of its slot's centre: the design centres it by eye, not by box
     val playShift: Float,
+    // pause beside the play triangle, all as parts of its height; the rounding is a part of a bar's width
+    val pauseWidth: Float = 0.29f,
+    val pauseHeight: Float = 0.86f,
+    val pauseGap: Float = 0.145f,
+    val pauseRound: Float = 0.5f,
 )
 
 // the three button row's shapes (big, nothing round them), or the ten second row's smaller ones
@@ -116,7 +121,7 @@ internal fun DrawScope.drawPlayGlyph(
     val cy = size.height / 2f
     withTransform({ scale(s, s, Offset(cx, cy)) }) {
         if (glyph.showsPause) {
-            drawPause(cx, cy, shapes.playSize.height * unit, color)
+            drawPause(shapes, cx, cy, shapes.playSize.height * unit, color)
         } else {
             val w = shapes.playSize.width * unit
             val h = shapes.playSize.height * unit
@@ -131,11 +136,11 @@ internal fun DrawScope.drawPlayGlyph(
 }
 
 // the old player's pause at its size beside the play triangle: two thick bars with fully round ends, a narrow gap
-private fun DrawScope.drawPause(cx: Float, cy: Float, playHeight: Float, color: Color) {
-    val barW = playHeight * 0.29f
-    val barH = playHeight * 0.86f
-    val gap = playHeight * 0.145f
-    val radius = CornerRadius(barW / 2f)
+private fun DrawScope.drawPause(shapes: TransportShapes, cx: Float, cy: Float, playHeight: Float, color: Color) {
+    val barW = playHeight * shapes.pauseWidth
+    val barH = playHeight * shapes.pauseHeight
+    val gap = playHeight * shapes.pauseGap
+    val radius = CornerRadius(barW * shapes.pauseRound)
     drawRoundRect(color, Offset(cx - gap / 2f - barW, cy - barH / 2f), Size(barW, barH), radius)
     drawRoundRect(color, Offset(cx + gap / 2f, cy - barH / 2f), Size(barW, barH), radius)
 }
@@ -209,8 +214,7 @@ private fun DrawScope.skipTriangle(
 
 // the flagship's play and pause on its own, for any style's button: the triangle is height tall and squashes as it swaps
 @Composable
-internal fun AnimatedPlayGlyph(playing: Boolean, color: Color, height: Dp, modifier: Modifier = Modifier) {
-    val shapes = rememberTransportShapes()
+internal fun AnimatedPlayGlyph(playing: Boolean, color: Color, height: Dp, modifier: Modifier = Modifier, shapes: TransportShapes = rememberTransportShapes()) {
     val glyph = rememberPlayGlyph(playing)
     Spacer(
         modifier = modifier
@@ -221,8 +225,14 @@ internal fun AnimatedPlayGlyph(playing: Boolean, color: Color, height: Dp, modif
 
 // the flagship's two skip triangles on their own, width across, running a step each time cycle steps
 @Composable
-internal fun AnimatedSkipGlyph(cycle: SkipCycleState, backwards: Boolean, color: Color, width: Dp, modifier: Modifier = Modifier) {
-    val shapes = rememberTransportShapes()
+internal fun AnimatedSkipGlyph(
+    cycle: SkipCycleState,
+    backwards: Boolean,
+    color: Color,
+    width: Dp,
+    modifier: Modifier = Modifier,
+    shapes: TransportShapes = rememberTransportShapes(),
+) {
     Spacer(
         modifier = modifier
             .size(width, width * (shapes.skipSize.height / shapes.pairWidth))

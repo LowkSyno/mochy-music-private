@@ -2,6 +2,7 @@
 
 package com.mochyy.mochymusic.ui.player.styles
 
+import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -14,6 +15,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -30,16 +32,17 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.requiredHeight
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -55,7 +58,9 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
@@ -65,14 +70,19 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.media3.common.Player
 import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.request.allowHardware
+import coil3.request.transformations
 import com.mochyy.mochymusic.LocalArtworkColor
 import com.mochyy.mochymusic.LocalPlayerConnection
 import com.mochyy.mochymusic.R
@@ -83,16 +93,16 @@ import com.mochyy.mochymusic.constants.MeltVolumeKey
 import com.mochyy.mochymusic.modules.skin.SheetKind
 import com.mochyy.mochymusic.social.Friend
 import com.mochyy.mochymusic.social.Social
-import com.mochyy.mochymusic.ui.component.HapticCue
-import com.mochyy.mochymusic.ui.component.LocalMochyHaptics
 import com.mochyy.mochymusic.ui.component.RemoteFocus
 import com.mochyy.mochymusic.ui.player.CarouselCrossfade
 import com.mochyy.mochymusic.ui.player.CarouselPictures
 import com.mochyy.mochymusic.ui.player.PlayerProgressSlider
+import com.mochyy.mochymusic.ui.player.SeekLine
 import com.mochyy.mochymusic.ui.player.SongCarousel
 import com.mochyy.mochymusic.ui.player.VolumeRow
 import com.mochyy.mochymusic.ui.player.VolumeRowInset
 import com.mochyy.mochymusic.ui.player.buildFallbackBlurredRequest
+import com.mochyy.mochymusic.ui.player.drawSeekLine
 import com.mochyy.mochymusic.ui.player.flagship.AnimatedPlayGlyph
 import com.mochyy.mochymusic.ui.player.flagship.AnimatedSkipGlyph
 import com.mochyy.mochymusic.ui.player.flagship.SkipCycleState
@@ -103,7 +113,6 @@ import com.mochyy.mochymusic.ui.screens.friends.Avatar
 import com.mochyy.mochymusic.ui.theme.ArtworkPalette
 import com.mochyy.mochymusic.ui.theme.CircleShape
 import com.mochyy.mochymusic.utils.rememberPreference
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 // ---- Melt --------------------------------------------------------------------------------
@@ -112,10 +121,21 @@ import kotlinx.coroutines.launch
 // three big buttons and one quiet row: lyrics, what you're listening on, the queue. where the melt ends follows the title,
 // so a short phone, a big font or the extra lines only ever move it, they never lay words on a sharp picture
 
-private val Side = 26.dp
-private val EdgeButton = 46.dp
-// how far a small round button's icon sits inside it, so icons line up with the words' edges
-private val EdgeInset = 12.dp
+// where things sit, as parts of the page: the design this follows is laid out this way, so it looks the same on any phone
+private const val SidePart = 0.063f
+private const val HeadAt = 0.588f
+private const val LineAt = 0.698f
+private const val ButtonsAt = 0.812f
+private const val FootAt = 0.927f
+private const val NameAt = 0.97f
+private const val SkipPart = 0.195f
+private const val FootPart = 0.214f
+private val FootButton = 46.dp
+private val HeadButton = 38.dp
+// the bar's own row is this tall with the line in its middle
+private val LineRow = 28.dp
+// what the gesture line at the bottom needs; the old three buttons need more, and then the page ends over them
+private val GestureRoom = 24.dp
 
 /** the blurred cover is drawn from this few pixels: it's only colour, and stays cheap on any phone */
 private const val SoftPx = 72
@@ -124,16 +144,35 @@ private const val SoftRadius = 9
 // a tall moving cover fills the page, so the colours over it let a little of it through
 private const val OverVideo = 0.8f
 
-/** the cover's colours, light enough to read on them: words, and the lit parts */
-private class MeltInk(val ink: Color, val soft: Color, val lit: Color)
+/** white words, and the cover's colours for the quiet parts, running from [from] on the left to [to] on the right */
+private class MeltInk(val from: Color, val to: Color, val quiet: Color, glow: Float) {
+    val ink = Color.White
+    val soft = Color.White.copy(alpha = 0.52f)
+    val line = SeekLine(
+        height = 6.dp,
+        played = listOf(from.copy(alpha = 0.94f), to.copy(alpha = 0.94f)),
+        rest = listOf(from.copy(alpha = 0.4f * glow), to.copy(alpha = 0.5f * glow)),
+        times = listOf(from.copy(alpha = 0.76f * glow), to.copy(alpha = 0.82f * glow)),
+        timeStyle = TextStyle(fontSize = 10.5.sp, lineHeight = 14.sp, letterSpacing = (-0.01f).em, fontWeight = FontWeight.Medium),
+        timesUp = 6.dp,
+    )
+}
 
 @Composable
 private fun rememberMeltInk(): MeltInk {
     val seed = LocalArtworkColor.current
     val accent = remember(seed) { ArtworkPalette.from(seed).accent }
-    val ink by animateColorAsState(lerp(Color.White, accent, 0.1f), tween(700), label = "meltInk")
-    val lit by animateColorAsState(lerp(Color.White, accent, 0.42f), tween(700), label = "meltLit")
-    return MeltInk(ink, ink.copy(alpha = 0.72f), lit)
+    // a grey cover has no colour of its own, so nothing gets one it never had
+    val colour = remember(seed) {
+        val hsv = FloatArray(3)
+        android.graphics.Color.colorToHSV(seed.toArgb(), hsv)
+        ((hsv[1] - 0.08f) / 0.2f).coerceIn(0f, 1f)
+    }
+    val from by animateColorAsState(lerp(Color.White, accent, 0.42f * colour), tween(700), label = "meltFrom")
+    val to by animateColorAsState(lerp(Color.White, accent, 0.72f * colour), tween(700), label = "meltTo")
+    // on a dark cover the quiet parts step back, as far as they can still be read
+    val glow by animateFloatAsState((0.72f + seed.luminance() * 2f).coerceAtMost(1f), tween(700), label = "meltGlow")
+    return remember(from, to, glow) { MeltInk(from, to, lerp(from, to, 0.4f).copy(alpha = 0.74f * glow), glow) }
 }
 
 @Composable
@@ -141,12 +180,11 @@ internal fun MeltPlayerStyle(actions: StyleActions, modifier: Modifier, preview:
     val tones = rememberStyleTones()
     val ink = rememberMeltInk()
     val track = rememberStyleTrack()
-    val r = rememberResponsive()
     val carousel = rememberStyleCarousel(preview)
     val showing = rememberStyleShowing()
     val shown by remember(showing) { derivedStateOf { showing() } }
     val canvas = rememberSimpleCanvas(preview)
-    val (lyricLine, setLyricLine) = rememberPreference(MeltLyricLineKey, defaultValue = true)
+    val (lyricLine, setLyricLine) = rememberPreference(MeltLyricLineKey, defaultValue = false)
     val (volume, setVolume) = rememberPreference(MeltVolumeKey, defaultValue = false)
     val (friendsOn, setFriendsOn) = rememberPreference(MeltFriendKey, defaultValue = true)
 
@@ -162,21 +200,6 @@ internal fun MeltPlayerStyle(actions: StyleActions, modifier: Modifier, preview:
         val wordsAt = remember(landscape) { mutableFloatStateOf(0f) }
         MeltPicture(carousel, track, canvas, pageCanvas, landscape) { wordsAt.floatValue }
 
-        val controls = @Composable { controlsModifier: Modifier, side: Dp ->
-            Column(controlsModifier) {
-                Head(carousel, track, ink, r, preview, side, onMore = { setMenuOpen(true) }, onOpenArtist = actions.onOpenArtist)
-                if (lyricLine) LyricLine(preview, ink, side) { actions.onLyrics?.invoke() }
-                Spacer(Modifier.height(r.dp(0.03f, 8.dp, 16.dp)))
-                Seek(preview, shown, ink, side) { actions.onOpenSheet?.invoke(SheetKind.StreamInfo) }
-                Spacer(Modifier.height(r.dp(0.02f, 4.dp, 14.dp)))
-                BigTransport(preview, ink, r)
-                if (volume) Box(Modifier.padding(top = 8.dp).padding(horizontal = (side - VolumeRowInset).coerceAtLeast(0.dp))) {
-                    if (preview) StillBar(ink, 0.6f) else VolumeRow(listening = shown, tint = ink.lit)
-                }
-                Spacer(Modifier.height(r.dp(0.03f, 8.dp, 18.dp)))
-                Foot(preview, ink, friendsOn, side, actions)
-            }
-        }
         if (landscape) {
             Column(
                 verticalArrangement = Arrangement.Center,
@@ -186,17 +209,28 @@ internal fun MeltPlayerStyle(actions: StyleActions, modifier: Modifier, preview:
                     .fillMaxWidth(0.5f)
                     .onGloballyPositioned { wordsAt.floatValue = it.positionInParent().x }
                     .padding(end = insets.end + 12.dp, bottom = insets.bottom + 6.dp, top = insets.top + 6.dp),
-            ) { controls(Modifier, 18.dp) }
-        } else {
-            controls(
-                Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .onGloballyPositioned { wordsAt.floatValue = it.positionInParent().y }
-                    .padding(start = insets.start, end = insets.end, bottom = insets.bottom + 8.dp),
-                Side,
-            )
-        }
+            ) {
+                Head(carousel, track, ink, preview, onMore = { setMenuOpen(true) }, onOpenArtist = actions.onOpenArtist)
+                if (lyricLine) LyricLine(preview, ink) { actions.onLyrics?.invoke() }
+                Spacer(Modifier.height(10.dp))
+                Seek(preview, shown, ink) { actions.onOpenSheet?.invoke(SheetKind.StreamInfo) }
+                BigTransport(preview, ink)
+                if (volume) MeltVolume(preview, shown, ink)
+                Foot(preview, ink, friendsOn, actions)
+                DeviceName(preview, ink)
+            }
+        } else MeltPage(
+            bottom = insets.bottom,
+            onWords = { wordsAt.floatValue = it },
+            modifier = Modifier.fillMaxSize().padding(start = insets.start, end = insets.end),
+            head = { Head(carousel, track, ink, preview, onMore = { setMenuOpen(true) }, onOpenArtist = actions.onOpenArtist) },
+            lyric = { if (lyricLine) LyricLine(preview, ink) { actions.onLyrics?.invoke() } },
+            line = { Seek(preview, shown, ink) { actions.onOpenSheet?.invoke(SheetKind.StreamInfo) } },
+            buttons = { BigTransport(preview, ink) },
+            volume = { if (volume) MeltVolume(preview, shown, ink) },
+            foot = { Foot(preview, ink, friendsOn, actions) },
+            name = { DeviceName(preview, ink) },
+        )
 
         TopBar(preview, ink, insets, landscape, actions)
         StyleMenu(
@@ -206,6 +240,7 @@ internal fun MeltPlayerStyle(actions: StyleActions, modifier: Modifier, preview:
             showButton = false,
             queue = true,
             extras = listOf(
+                StyleMenuExtra(stringResource(R.string.melt_sleep), R.drawable.re_moon) { actions.onOpenSheet?.invoke(SheetKind.SleepTimer) },
                 StyleMenuExtra(stringResource(R.string.melt_lyric_line), R.drawable.lyrics, active = lyricLine, keepsOpen = true) { setLyricLine(!lyricLine) },
                 StyleMenuExtra(stringResource(R.string.melt_volume), R.drawable.volume_up, active = volume, keepsOpen = true) { setVolume(!volume) },
                 StyleMenuExtra(stringResource(R.string.melt_friend), R.drawable.person, active = friendsOn, keepsOpen = true) { setFriendsOn(!friendsOn) },
@@ -213,6 +248,49 @@ internal fun MeltPlayerStyle(actions: StyleActions, modifier: Modifier, preview:
                 actions.onCover?.let { open -> StyleMenuExtra(stringResource(R.string.melt_cover_options), R.drawable.save_cover) { open() } },
             ),
         )
+    }
+}
+
+/**
+ * Every part on its own spot down the page. From the bottom up, each only moves when the one under it needs the room (a
+ * short phone, a big font), and the title's top is where the melt ends.
+ */
+@Composable
+private fun MeltPage(
+    bottom: Dp,
+    onWords: (Float) -> Unit,
+    modifier: Modifier,
+    head: @Composable () -> Unit,
+    lyric: @Composable () -> Unit,
+    line: @Composable () -> Unit,
+    buttons: @Composable () -> Unit,
+    volume: @Composable () -> Unit,
+    foot: @Composable () -> Unit,
+    name: @Composable () -> Unit,
+) {
+    Layout(contents = listOf(head, lyric, line, buttons, volume, foot, name), modifier = modifier) { parts, limits ->
+        val loose = limits.copy(minWidth = 0, minHeight = 0)
+        val laid = parts.map { part -> part.map { it.measure(loose) } }
+        fun tall(i: Int) = laid[i].maxOfOrNull { it.height } ?: 0
+        val page = limits.maxHeight - (bottom - GestureRoom).coerceAtLeast(0.dp).roundToPx()
+        val top = IntArray(parts.size)
+        // over the gesture line, whatever the font does
+        var floor = page - 10.dp.roundToPx()
+        fun put(i: Int, wanted: Float) {
+            top[i] = minOf(wanted.toInt(), floor - tall(i))
+            if (tall(i) > 0) floor = top[i]
+        }
+        put(6, page * NameAt - tall(6) / 2f)
+        put(5, page * FootAt - tall(5) / 2f)
+        put(4, page * (ButtonsAt + FootAt) / 2f - tall(4) / 2f)
+        put(3, page * ButtonsAt - tall(3) / 2f)
+        put(2, page * LineAt - LineRow.toPx() / 2f)
+        put(1, page * (HeadAt + LineAt) / 2f - tall(1) / 2f)
+        put(0, page * HeadAt - tall(0) / 2f)
+        onWords(top[0].toFloat())
+        layout(limits.maxWidth, limits.maxHeight) {
+            laid.forEachIndexed { i, part -> part.forEach { it.place((limits.maxWidth - it.width) / 2, top[i]) } }
+        }
     }
 }
 
@@ -236,12 +314,14 @@ private fun BoxScope.MeltPicture(
         val end = { wordsAt().let { if (it > 1f) it else long * 0.55f } }
         // sharp picture up to a bit under the first words; as wide as the page unless that would hang far below them
         val reach by remember(long, across, landscape) {
-            derivedStateOf { maxOf(end() * 1.12f, minOf(across, end() * 1.4f)).coerceAtMost(long) }
+            derivedStateOf { maxOf(end() * 1.04f, minOf(across, end() * 1.4f)).coerceAtMost(long) }
         }
         val reachDp = with(density) { reach.toDp() }
         val pictureSize = if (landscape) Modifier.fillMaxHeight().width(reachDp) else Modifier.fillMaxWidth().height(reachDp)
         CarouselPictures(carousel = carousel, fallbackUrl = track.artwork, modifier = pictureSize) { url, m ->
-            AsyncImage(url, contentDescription = null, contentScale = ContentScale.Crop, modifier = m)
+            val context = LocalContext.current
+            val clean = remember(context, url) { ImageRequest.Builder(context).data(url).allowHardware(false).transformations(TrimBorder).build() }
+            AsyncImage(clean, contentDescription = null, contentScale = ContentScale.Crop, modifier = m)
         }
         if (canvas != null) CanvasVideo(
             canvas,
@@ -259,21 +339,21 @@ private fun BoxScope.MeltPicture(
                     val to = end()
                     val stops = MeltStops
                     drawRect(
-                        if (landscape) Brush.horizontalGradient(*stops, startX = to * 0.5f, endX = to * 1.02f)
-                        else Brush.verticalGradient(*stops, startY = to * 0.52f, endY = to * 1.02f),
+                        if (landscape) Brush.horizontalGradient(*stops, startX = to * 0.6f, endX = to)
+                        else Brush.verticalGradient(*stops, startY = to * 0.68f, endY = to),
                         blendMode = BlendMode.DstIn,
                     )
                 },
         ) {
-            CarouselCrossfade(carousel, track.artwork, Modifier.fillMaxSize()) { url -> Colours(url, reachDp, landscape) }
+            CarouselCrossfade(carousel, track.artwork, Modifier.fillMaxSize()) { url -> Colours(url, reachDp, if (landscape) this@BoxWithConstraints.maxHeight else this@BoxWithConstraints.maxWidth, landscape) }
             // enough shade for white words on a white cover, without greying a dark one
             Box(
                 Modifier.fillMaxSize().drawBehind {
                     val at = (end() / long).coerceIn(0.1f, 0.9f)
                     val shade = arrayOf(
                         at * 0.7f to Color.Black.copy(alpha = 0.1f),
-                        at to Color.Black.copy(alpha = 0.36f + glare),
-                        1f to Color.Black.copy(alpha = 0.52f + glare),
+                        at to Color.Black.copy(alpha = 0.46f + glare),
+                        1f to Color.Black.copy(alpha = 0.62f + glare),
                     )
                     drawRect(if (landscape) Brush.horizontalGradient(*shade) else Brush.verticalGradient(*shade))
                 },
@@ -300,43 +380,42 @@ private val MeltStops = arrayOf(
 
 // the blurred cover where the sharp one lies, then the same mirrored after it: the colours carry on from the picture's own edge
 @Composable
-private fun Colours(url: String?, reach: Dp, landscape: Boolean) {
+private fun Colours(url: String?, reach: Dp, across: Dp, landscape: Boolean) {
     if (url == null) return
     val context = LocalContext.current
     val request = remember(context, url) { buildFallbackBlurredRequest(context, url, SoftRadius, SoftPx) }
     val size = if (landscape) Modifier.fillMaxHeight().width(reach) else Modifier.fillMaxWidth().height(reach)
     Box(Modifier.fillMaxSize()) {
         AsyncImage(request, contentDescription = null, contentScale = ContentScale.Crop, modifier = size)
+        // drawn out to more than twice its size, so what follows is the cover's foot and not its bright top again
         AsyncImage(
-            request, contentDescription = null, contentScale = ContentScale.Crop,
+            request, contentDescription = null, contentScale = ContentScale.FillBounds,
             modifier = Modifier
+                .wrapContentSize(Alignment.TopStart, unbounded = true)
                 .then(if (landscape) Modifier.offset(x = reach) else Modifier.offset(y = reach))
-                .then(size)
+                .then(if (landscape) Modifier.requiredHeight(across).width(reach * 2.4f) else Modifier.requiredWidth(across).height(reach * 2.4f))
                 .graphicsLayer { if (landscape) scaleX = -1f else scaleY = -1f },
         )
     }
 }
 
-/** the way down in the middle, the sleep timer in the corner */
+/** nothing to see on the cover: a tap at the very top still closes the player, and a moon only shows while the sleep timer runs */
 @Composable
 private fun BoxScope.TopBar(preview: Boolean, ink: MeltInk, insets: StyleInsets, landscape: Boolean, actions: StyleActions) {
+    if (preview) return
     val closeLabel = stringResource(R.string.close)
     val top = insets.top + if (landscape) 4.dp else 10.dp
     Box(
-        contentAlignment = Alignment.TopCenter,
-        modifier = Modifier
+        Modifier
             .align(Alignment.TopCenter)
             .padding(top = (top - 8.dp).coerceAtLeast(0.dp))
-            .size(width = 96.dp, height = 28.dp)
-            .clickable(interactionSource = null, indication = null, enabled = !preview, role = Role.Button, onClick = actions.onClose)
+            .size(width = 120.dp, height = 32.dp)
+            .clickable(interactionSource = null, indication = null, role = Role.Button, onClick = actions.onClose)
             .semantics { contentDescription = closeLabel },
-    ) {
-        Box(Modifier.padding(top = 8.dp).size(width = 38.dp, height = 5.dp).background(Color.White.copy(alpha = 0.5f), CircleShape))
-    }
-    if (preview) return
-    val sleeping = LocalPlayerConnection.current?.service?.sleepTimer?.isActive == true
-    Box(Modifier.align(Alignment.TopEnd).padding(top = top - 4.dp, end = insets.end + Side - EdgeInset)) {
-        PlainButton(R.drawable.re_moon, stringResource(R.string.melt_sleep), EdgeButton, 21.dp, if (sleeping) ink.lit else ink.ink, enabled = true, dim = !sleeping, dot = sleeping) {
+    )
+    if (LocalPlayerConnection.current?.service?.sleepTimer?.isActive != true) return
+    Box(Modifier.align(Alignment.TopEnd).padding(top = top - 4.dp, end = insets.end + 14.dp)) {
+        PlainButton(R.drawable.re_moon, stringResource(R.string.melt_sleep), FootButton, 21.dp, ink.ink, enabled = true, dot = true) {
             actions.onOpenSheet?.invoke(SheetKind.SleepTimer)
         }
     }
@@ -347,26 +426,28 @@ private fun Head(
     carousel: SongCarousel?,
     track: StyleTrack,
     ink: MeltInk,
-    r: Responsive,
     preview: Boolean,
-    side: Dp,
     onMore: () -> Unit,
     onOpenArtist: (String) -> Unit,
-) {
+) = BoxWithConstraints {
     val connection = LocalPlayerConnection.current
     val liked = connection?.uiState?.trackInfo?.collectAsState()?.value?.liked == true
     val artistId = connection?.mediaMetadata?.collectAsState()?.value?.artists?.firstOrNull()?.id
-    Row(Modifier.fillMaxWidth().padding(start = side, end = (side - EdgeInset).coerceAtLeast(0.dp)), verticalAlignment = Alignment.CenterVertically) {
+    val size = (maxWidth.value * 0.039f).coerceIn(15f, 21f)
+    Row(
+        Modifier.fillMaxWidth().padding(start = maxWidth * SidePart, end = (maxWidth * 0.098f - HeadButton / 2).coerceAtLeast(0.dp)),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Box(Modifier.weight(1f)) {
             StyleSongs(carousel, track, StyleLyrics(null, emptyList())) { song, slotModifier ->
                 Column(slotModifier.fillMaxWidth()) {
                     Text(
-                        song.track.title, color = ink.ink, fontSize = r.sp(0.06f, 19f, 27f), fontWeight = FontWeight.Bold,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        song.track.title, color = ink.ink, fontSize = size.sp, lineHeight = (size * 1.27f).sp, letterSpacing = (-0.025f).em,
+                        fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        song.track.artist, color = ink.soft, fontSize = r.sp(0.046f, 15f, 20f), fontWeight = FontWeight.Medium,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        song.track.artist, color = ink.soft, fontSize = size.sp, lineHeight = (size * 1.27f).sp, letterSpacing = (-0.025f).em,
+                        fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.clickable(interactionSource = null, indication = null, enabled = !preview && artistId != null) { artistId?.let(onOpenArtist) },
                     )
                 }
@@ -374,16 +455,17 @@ private fun Head(
         }
         Spacer(Modifier.width(10.dp))
         PlainButton(
-            if (liked) R.drawable.ic_np_star_filled else R.drawable.ic_np_star, stringResource(R.string.melt_like),
-            EdgeButton, 24.dp, if (liked) ink.lit else ink.ink, enabled = !preview, on = liked,
+            if (liked) R.drawable.melt_star_filled else R.drawable.melt_star, stringResource(R.string.melt_like),
+            HeadButton, 20.dp, ink.ink, enabled = !preview, on = liked,
         ) { connection?.toggleLike() }
-        PlainButton(R.drawable.more_horiz, stringResource(R.string.melt_more), EdgeButton, 24.dp, ink.ink, enabled = !preview, onClick = onMore)
+        PlainButton(R.drawable.more_horiz, stringResource(R.string.melt_more), HeadButton, 21.dp, ink.ink, enabled = !preview, onClick = onMore)
     }
 }
 
 /** the line being sung, rolling up to the next; nothing at all for a song without timed words */
 @Composable
-private fun LyricLine(preview: Boolean, ink: MeltInk, side: Dp, onClick: () -> Unit) {
+private fun LyricLine(preview: Boolean, ink: MeltInk, onClick: () -> Unit) = BoxWithConstraints {
+    val side = maxWidth * SidePart
     val lyrics = rememberStyleLyrics(readings = !preview)
     val position = rememberLivePosition(animated = false, preview = preview).withLyricsOffset()
     val at by remember(lyrics, position) { derivedStateOf { position.positionMs().let { now -> lyrics.lines.indexOfLast { it.time <= now } } } }
@@ -394,7 +476,7 @@ private fun LyricLine(preview: Boolean, ink: MeltInk, side: Dp, onClick: () -> U
                 .fillMaxWidth()
                 .clickable(interactionSource = null, indication = RemoteFocus, enabled = !preview, role = Role.Button, onClick = onClick)
                 .padding(horizontal = side)
-                .padding(top = 12.dp),
+                .padding(vertical = 4.dp),
         ) {
             AnimatedContent(
                 targetState = at,
@@ -407,7 +489,7 @@ private fun LyricLine(preview: Boolean, ink: MeltInk, side: Dp, onClick: () -> U
                 // before the first word it waits there, a little quieter
                 Text(
                     lyrics.lines.getOrNull(index.coerceAtLeast(0))?.text.orEmpty(),
-                    color = if (index < 0) ink.soft else ink.lit, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                    color = if (index < 0) ink.soft else ink.from, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -417,16 +499,29 @@ private fun LyricLine(preview: Boolean, ink: MeltInk, side: Dp, onClick: () -> U
 }
 
 @Composable
-private fun Seek(preview: Boolean, shown: Boolean, ink: MeltInk, side: Dp, onQuality: () -> Unit) {
-    if (preview) Box(Modifier.padding(horizontal = side)) { StillBar(ink, 0.35f) }
-    else PlayerProgressSlider(active = shown, horizontalPadding = side, tint = ink.lit, middle = { TrueQuality(ink, onQuality) }, modifier = Modifier.fillMaxWidth())
+private fun Seek(preview: Boolean, shown: Boolean, ink: MeltInk, onQuality: () -> Unit) = BoxWithConstraints {
+    val side = maxWidth * SidePart
+    if (preview) StillLine(ink, side)
+    else PlayerProgressSlider(active = shown, horizontalPadding = side, middle = { TrueQuality(ink, onQuality) }, line = ink.line, modifier = Modifier.fillMaxWidth())
+}
+
+/** the line and its times standing still, for the pictures of the players */
+@Composable
+private fun StillLine(ink: MeltInk, side: Dp) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = side)) {
+        Canvas(Modifier.fillMaxWidth().height(LineRow)) { drawSeekLine(ink.line, 0.325f, 0f) }
+        Row(Modifier.fillMaxWidth().offset(y = -ink.line.timesUp), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("0:52", style = ink.line.timeStyle, color = ink.line.times.first())
+            Text("-1:49", style = ink.line.timeStyle, color = ink.line.times.last())
+        }
+    }
 }
 
 @Composable
-private fun StillBar(ink: MeltInk, fraction: Float) {
-    Box(Modifier.padding(vertical = 12.dp).fillMaxWidth().height(6.dp).background(ink.ink.copy(alpha = 0.26f), CircleShape)) {
-        Box(Modifier.fillMaxWidth(fraction).fillMaxHeight().background(ink.lit, CircleShape))
-    }
+private fun MeltVolume(preview: Boolean, shown: Boolean, ink: MeltInk) = BoxWithConstraints {
+    val side = maxWidth * SidePart
+    if (preview) Canvas(Modifier.fillMaxWidth().height(20.dp).padding(horizontal = side)) { drawSeekLine(ink.line, 0.6f, 0f) }
+    else Box(Modifier.padding(horizontal = (side - VolumeRowInset).coerceAtLeast(0.dp))) { VolumeRow(listening = shown, tint = ink.from) }
 }
 
 /** only there when the song really is lossless or atmos right now; a tap tells the format, the bits and the rate */
@@ -447,34 +542,35 @@ private fun TrueQuality(ink: MeltInk, onClick: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .clip(CircleShape)
-                .background(ink.ink.copy(alpha = 0.14f))
                 .clickable(interactionSource = null, indication = RemoteFocus, role = Role.Button, onClick = onClick)
-                .padding(horizontal = 9.dp, vertical = 3.dp),
+                .padding(horizontal = 9.dp),
         ) {
-            Icon(painterResource(R.drawable.true_lossless), null, tint = ink.lit, modifier = Modifier.size(12.dp))
-            Text(words ?: last[0], color = ink.ink, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.padding(start = 5.dp))
+            Icon(painterResource(R.drawable.melt_waves), null, tint = ink.quiet, modifier = Modifier.size(width = 16.dp, height = 10.dp))
+            Text(words ?: last[0], color = ink.quiet, style = ink.line.timeStyle, maxLines = 1, modifier = Modifier.padding(start = 4.dp))
         }
     }
 }
 
 @Composable
-private fun BigTransport(preview: Boolean, ink: MeltInk, r: Responsive) {
+private fun BigTransport(preview: Boolean, ink: MeltInk) = BoxWithConstraints {
     val connection = LocalPlayerConnection.current
     val transport = connection?.uiState?.transportState?.collectAsState()?.value
     val scope = rememberCoroutineScope()
     val previous = remember { SkipCycleState() }
     val next = remember { SkipCycleState() }
     val live = !preview && connection != null
-    val play = r.dp(0.23f, 68.dp, 96.dp)
+    val shapes = rememberMeltShapes()
+    val play = 72.dp
+    val skip = (maxWidth * 0.099f).coerceIn(36.dp, 54.dp)
     Row(
-        horizontalArrangement = Arrangement.SpaceEvenly,
+        horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = (maxWidth * SkipPart - play / 2).coerceAtLeast(0.dp)),
     ) {
         RoundPress(stringResource(R.string.previous), play, enabled = live && transport?.canSkipPrevious == true, onClick = {
             scope.launch { previous.step() }
             connection?.seekToPrevious()
-        }) { AnimatedSkipGlyph(cycle = previous, backwards = true, color = ink.ink, width = play * 0.5f) }
+        }) { AnimatedSkipGlyph(cycle = previous, backwards = true, color = ink.ink, width = skip, shapes = shapes) }
         RoundPress(
             stringResource(if (transport?.isPlaying == true) R.string.pause else R.string.play), play, enabled = live,
             onClick = {
@@ -483,60 +579,54 @@ private fun BigTransport(preview: Boolean, ink: MeltInk, r: Responsive) {
                     connection?.player?.playWhenReady = true
                 } else connection?.togglePlayPause()
             },
-        ) { AnimatedPlayGlyph(playing = transport?.isPlaying == true, color = ink.ink, height = play * 0.56f) }
+        ) { AnimatedPlayGlyph(playing = transport?.isPlaying == true, color = ink.ink, height = skip * 0.82f, shapes = shapes) }
         RoundPress(stringResource(R.string.next), play, enabled = live && transport?.canSkipNext == true, onClick = {
             scope.launch { next.step() }
             connection?.seekToNext()
-        }) { AnimatedSkipGlyph(cycle = next, backwards = false, color = ink.ink, width = play * 0.5f) }
+        }) { AnimatedSkipGlyph(cycle = next, backwards = false, color = ink.ink, width = skip, shapes = shapes) }
     }
 }
 
-/** lyrics, what it's playing on (with a friend's face when they're on the same song), the queue, and the device's name under them */
+/** lyrics, what it's playing on (with a friend's face when they're on the same song) and the queue */
 @Composable
-private fun Foot(preview: Boolean, ink: MeltInk, friendsOn: Boolean, side: Dp, actions: StyleActions) {
+private fun Foot(preview: Boolean, ink: MeltInk, friendsOn: Boolean, actions: StyleActions) = BoxWithConstraints {
     val now = if (preview) OutputNow.Phone else rememberOutputNow()
     val friends = if (preview || !friendsOn) emptyList() else rememberFriendsHere()
-    // a tap on a face says whose it is, in the device's place for a moment
-    var named by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(named) {
-        if (named == null) return@LaunchedEffect
-        delay(2_600)
-        named = null
-    }
-    Row(
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = side + 12.dp),
-    ) {
-        PlainButton(R.drawable.lyrics, stringResource(R.string.lyrics), EdgeButton, 24.dp, ink.soft, enabled = !preview) { actions.onLyrics?.invoke() }
+    val context = LocalContext.current
+    Box(Modifier.fillMaxWidth().padding(horizontal = (maxWidth * FootPart - FootButton / 2).coerceAtLeast(0.dp))) {
+        Box(Modifier.align(Alignment.CenterStart)) {
+            PlainButton(R.drawable.melt_lyrics, stringResource(R.string.lyrics), FootButton, 21.dp, ink.quiet, enabled = !preview) { actions.onLyrics?.invoke() }
+        }
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.clip(CircleShape).background(ink.ink.copy(alpha = if (friends.isEmpty()) 0f else 0.14f)),
+            modifier = Modifier.align(Alignment.Center).clip(CircleShape).background(ink.ink.copy(alpha = if (friends.isEmpty()) 0f else 0.14f)),
         ) {
             val label = stringResource(R.string.out_button, now.name.ifEmpty { stringResource(R.string.out_phone) })
-            RoundPress(label, EdgeButton, enabled = !preview, onClick = { actions.onOpenSheet?.invoke(SheetKind.Output) }) {
-                OutputIcon(now, tint = if (now.onPhone) ink.soft else ink.lit, size = 25.dp)
+            RoundPress(label, FootButton, enabled = !preview, onClick = { actions.onOpenSheet?.invoke(SheetKind.Output) }) {
+                OutputIcon(now, tint = ink.quiet, size = 24.dp)
             }
             friends.take(2).forEach { friend ->
                 val name = friend.profile.displayName.ifBlank { friend.profile.username }
                 val here = stringResource(R.string.melt_friend_listening, name)
-                Box(Modifier.padding(end = 8.dp).clickable(interactionSource = null, indication = RemoteFocus, onClickLabel = here) { named = here }) {
-                    Avatar(name, null, 28.dp, userId = friend.profile.id)
-                }
+                Box(
+                    Modifier.padding(end = 8.dp).clickable(interactionSource = null, indication = RemoteFocus, onClickLabel = here) {
+                        Toast.makeText(context, here, Toast.LENGTH_SHORT).show()
+                    },
+                ) { Avatar(name, null, 28.dp, userId = friend.profile.id) }
             }
         }
-        QueueButton(preview, ink) { actions.onQueue?.invoke() }
+        Box(Modifier.align(Alignment.CenterEnd)) { QueueButton(preview, ink) { actions.onQueue?.invoke() } }
     }
-    val under = named ?: when {
-        now.onPhone -> ""
-        now.battery != null -> stringResource(R.string.out_battery, now.name, now.battery)
-        else -> now.name
-    }
-    // its room is always there, so nothing jumps when something connects
-    AnimatedContent(under, transitionSpec = { fadeIn(tween(300)) togetherWith fadeOut(tween(200)) }, label = "meltDevice") { words ->
+}
+
+/** the connected device's name; its room is always there, so nothing jumps when something connects */
+@Composable
+private fun DeviceName(preview: Boolean, ink: MeltInk) {
+    val now = if (preview) OutputNow.Phone else rememberOutputNow()
+    AnimatedContent(now.name, transitionSpec = { fadeIn(tween(300)) togetherWith fadeOut(tween(200)) }, label = "meltDevice") { words ->
         Text(
-            words, color = ink.soft, fontSize = 12.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center,
-            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth().padding(horizontal = side),
+            words, color = ink.soft, fontSize = 10.5.sp, lineHeight = 14.sp, letterSpacing = (-0.01f).em, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth().padding(horizontal = 40.dp),
         )
     }
 }
@@ -546,11 +636,11 @@ private fun Foot(preview: Boolean, ink: MeltInk, friendsOn: Boolean, side: Dp, a
 private fun QueueButton(preview: Boolean, ink: MeltInk, onClick: () -> Unit) {
     val endless by rememberPreference(InfiniteQueueKey, defaultValue = true)
     Box {
-        PlainButton(R.drawable.queue_music, stringResource(R.string.queue), EdgeButton, 26.dp, ink.soft, enabled = !preview, onClick = onClick)
+        PlainButton(R.drawable.melt_queue, stringResource(R.string.queue), FootButton, 22.dp, ink.quiet, enabled = !preview, onClick = onClick)
         if (endless) Box(
             contentAlignment = Alignment.Center,
-            modifier = Modifier.align(Alignment.TopEnd).padding(top = 5.dp).size(width = 20.dp, height = 14.dp).background(ink.lit, CircleShape),
-        ) { Icon(painterResource(R.drawable.queue_endless), null, tint = Color.Black.copy(alpha = 0.8f), modifier = Modifier.size(14.dp)) }
+            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 5.dp, bottom = 6.dp).size(16.dp).background(Color(0xFF38343A), CircleShape),
+        ) { Icon(painterResource(R.drawable.queue_endless), null, tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(12.dp)) }
     }
 }
 

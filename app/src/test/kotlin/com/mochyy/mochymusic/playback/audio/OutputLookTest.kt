@@ -18,6 +18,7 @@ class OutputLookTest {
         assertEquals(OutputLook.STEMS_PRO, bt("AirPods Pro"))
         assertEquals(OutputLook.BIG_CUPS, bt("AirPods Max"))
         assertEquals(OutputLook.BUDS, bt("Galaxy Buds2 Pro"))
+        assertEquals(OutputLook.STEMS_PRO, bt("OnePlus Buds 4"))
         assertEquals(OutputLook.BUDS, bt("WF-1000XM5"))
         assertEquals(OutputLook.HEADPHONES, bt("WH-1000XM4"))
         assertEquals(OutputLook.SPEAKER, bt("JBL Flip 6"))
