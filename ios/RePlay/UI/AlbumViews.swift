@@ -125,12 +125,14 @@ struct AlbumView: View {
             }
             ToolbarItem(placement: .topBarTrailing) { moreMenu }
         }
+        .modifier(RePageTheme(look: look, songs: songs))
         // full screen, so dragging on the page's copy can't pull the editor down
         .fullScreenCover(isPresented: $customizing, onDismiss: {
             if let page { extras.remember(songs: page.songs, of: list.id) }
         }) {
             ReEditorSheet(albumId: list.id, title: page?.title ?? list.title, cover: cover, songs: songs, artist: fallbackArtist,
-                          autoPage: tint, autoButton: accent, motion: reduceMotion ? nil : motion)
+                          autoPage: tint, autoButton: accent, motion: reduceMotion ? nil : motion,
+                          info: RePageInfo(key: list.id, pageId: list.id, kind: .album, title: page?.title ?? list.title, by: fallbackArtist, cover: list.artwork))
         }
         .task {
             await loadCover(Song.sized(list.artwork, 1200))
@@ -148,7 +150,7 @@ struct AlbumView: View {
 
     private var header: some View {
         VStack(alignment: look.stackSide, spacing: 0) {
-            AlbumTitleView(title: page?.title ?? list.title, look: look)
+            AlbumTitleView(title: page?.title ?? list.title, look: look, band: band)
             creators.padding(.top, 8)
             if let about = page?.about {
                 Text(about)
@@ -177,6 +179,7 @@ struct AlbumView: View {
         .background(alignment: .top) {
             ZStack(alignment: .top) {
                 if !look.fullPage { backdrop }
+                if !look.drawing.isEmpty { ReDrawing(lines: look.drawing).frame(height: band) }
                 if !look.stickers.isEmpty { ReStickers(stickers: look.stickers).frame(height: band) }
             }
         }
@@ -194,7 +197,7 @@ struct AlbumView: View {
             let y = geo.frame(in: .named("albumPage")).minY
             let pull = max(y, 0)
             let lifted = max(-y, 0)
-            ZStack {
+            ReCover(look: look, band: band, soft: cover, live: !scrolledPast) {
                 artwork
                 // the moving cover fades in over the photo once its first frame is up
                 if let motion, !reduceMotion, look.motion, !look.hasOwnArt {
@@ -207,17 +210,10 @@ struct AlbumView: View {
                     }, onFail: {
                         withAnimation(.easeOut(duration: 0.3)) { motionReady = false }
                     })
-                    .frame(width: geo.size.width, height: band + pull)
                     .opacity(motionReady ? 1 : 0)
                 }
             }
-            .reDrift(look.drift)
             .frame(width: geo.size.width, height: band + pull)
-            .reGrade(look)
-            .rePlace(look)
-            .overlay { ReEffects(look: look) }
-            .overlay { ReAirView(look: look, live: !scrolledPast) }
-            .clipped()
             .overlay {
                 // a dark top for the status bar and back button, and the bottom melting into the page
                 LinearGradient(stops: [.init(color: .black.opacity(0.34), location: 0), .init(color: .clear, location: 0.24)],
@@ -246,19 +242,13 @@ struct AlbumView: View {
     /// "Full page": the artwork fills the screen behind everything, dimmed so the songs read over it
     private var fullPageArt: some View {
         GeometryReader { geo in
-            ZStack {
+            ReCover(look: look, band: band, soft: cover) {
                 artwork
                 if let motion, !reduceMotion, look.motion, !look.hasOwnArt {
                     LoopingVideo(url: motion, onReady: {}, onFail: {})
                 }
             }
-            .reDrift(look.drift)
             .frame(width: geo.size.width, height: geo.size.height)
-            .reGrade(look)
-            .rePlace(look)
-            .overlay { ReEffects(look: look) }
-            .overlay { ReAirView(look: look) }
-            .clipped()
             .overlay {
                 LinearGradient(stops: [.init(color: .black.opacity(0.3), location: 0),
                                        .init(color: pageTint.opacity(0.35), location: 0.45),
@@ -526,6 +516,8 @@ struct AlbumView: View {
 struct AlbumTitleView: View {
     let title: String
     let look: AlbumLook
+    /// how tall the artwork is, for a title moved by hand; 0 keeps it in its place
+    var band: CGFloat = 0
 
     var body: some View {
         Group {
@@ -541,6 +533,7 @@ struct AlbumTitleView: View {
             }
         }
         .rotationEffect(.degrees(look.titleTilt))
+        .modifier(ReTitlePlace(look: look, band: band))
     }
 
     @ViewBuilder private var logo: some View {
@@ -661,15 +654,16 @@ struct AlbumCircleButton: View {
     /// how round its corners are; 17 is a circle
     var corner: CGFloat = 17
     let action: () -> Void
+    @Environment(\.albumInk) private var ink
 
     var body: some View {
         Button(action: action) {
             Image(systemName: icon)
                 .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(ambient ? Color.white : Theme.pillInk)
+                .foregroundStyle(ambient ? ink.primary ?? .white : Theme.pillInk)
                 .rotationEffect(.degrees(turns * 360))
                 .frame(width: 33, height: 33)
-                .background(RoundedRectangle(cornerRadius: corner, style: .continuous).fill(ambient ? Color.white.opacity(0.13) : Theme.pillFill))
+                .background(RoundedRectangle(cornerRadius: corner, style: .continuous).fill(ambient ? (ink.primary ?? .white).opacity(0.13) : Theme.pillFill))
                 .contentShape(Rectangle())
         }
         .buttonStyle(Pressable(scale: 0.9))
@@ -682,6 +676,8 @@ struct AlbumTrackRow: View {
     var showStars = true
     /// its place on the album, for the ReEditor's "Numbers"
     var number: Int? = nil
+    /// takes it out of the playlist it's in
+    var remove: (() -> Void)? = nil
     let onTap: () -> Void
 
     @Environment(\.albumInk) private var ink
@@ -720,7 +716,7 @@ struct AlbumTrackRow: View {
             }
             .buttonStyle(Pressable(scale: 0.85))
             Menu {
-                SongMenuItems(song: song)
+                menuItems
             } label: {
                 Image(systemName: "ellipsis")
                     .font(.system(size: 15, weight: .semibold))
@@ -743,8 +739,16 @@ struct AlbumTrackRow: View {
         }
         .contentShape(Rectangle())
         .onTapGesture(perform: onTap)
-        .contextMenu { SongMenuItems(song: song) }
+        .contextMenu { menuItems }
         .songSwipe(song)
+    }
+
+    @ViewBuilder private var menuItems: some View {
+        SongMenuItems(song: song)
+        if let remove {
+            Divider()
+            Button("Remove from this playlist", systemImage: "minus.circle", role: .destructive, action: remove)
+        }
     }
 
     /// what the row starts with: the cover, its number, or nothing (the bars still show while it plays)
@@ -820,21 +824,23 @@ struct AlbumStars: View {
 struct AlbumEndOfLine: View {
     let count: Int
     let seconds: Int
+    @Environment(\.albumInk) private var look
+    private var ink: Color { look.primary ?? .white }
 
     var body: some View {
         HStack(spacing: 10) {
             Text(count == 1 ? "1 SONG" : "\(count) SONGS")
                 .font(.system(size: 8.5, weight: .medium, design: .monospaced))
-                .foregroundStyle(.white.opacity(0.6))
+                .foregroundStyle(ink.opacity(0.6))
             rule
             Text("END OF LINE")
                 .font(.system(size: 10, design: .monospaced))
                 .tracking(4.2)
-                .foregroundStyle(.white.opacity(0.78))
+                .foregroundStyle(ink.opacity(0.78))
             rule
             Text("\(max(Int((Double(seconds) / 60).rounded()), seconds > 0 ? 1 : 0)) MINUTES")
                 .font(.system(size: 8.5, weight: .medium, design: .monospaced))
-                .foregroundStyle(.white.opacity(0.6))
+                .foregroundStyle(ink.opacity(0.6))
         }
         .lineLimit(1)
         .fixedSize(horizontal: false, vertical: true)
@@ -844,7 +850,7 @@ struct AlbumEndOfLine: View {
     }
 
     private var rule: some View {
-        Rectangle().fill(Color.white.opacity(0.24)).frame(height: 1)
+        Rectangle().fill(ink.opacity(0.24)).frame(height: 1)
     }
 }
 
@@ -852,13 +858,14 @@ struct AlbumEndOfLine: View {
 struct AlbumSectionTitle: View {
     let title: String
     var chevron = true
+    @Environment(\.albumInk) private var ink
 
     var body: some View {
         HStack(spacing: 6) {
             Text(title)
-                .font(.inter(16, .bold))
-                .tracking(-0.96)
-                .foregroundStyle(.white)
+                .font(ReFonts.shared.font(ink.bodyFont, size: 16) ?? .inter(16, .bold))
+                .tracking(ink.bodyFont == nil ? -0.96 : 0)
+                .foregroundStyle(ink.primary ?? .white)
                 .lineLimit(1)
             if chevron {
                 Image(systemName: "chevron.right")
@@ -922,6 +929,7 @@ struct FeaturedArtistsRow: View {
 
 struct FeaturedArtistBubble: View {
     let artist: ArtistRef
+    @Environment(\.albumInk) private var ink
     @State private var looked: String?
 
     var body: some View {
@@ -939,7 +947,7 @@ struct FeaturedArtistBubble: View {
             .clipShape(Circle())
             Text(artist.name)
                 .font(.inter(13, .semibold))
-                .foregroundStyle(.white)
+                .foregroundStyle(ink.primary ?? .white)
                 .lineLimit(1)
         }
         .frame(width: 95)

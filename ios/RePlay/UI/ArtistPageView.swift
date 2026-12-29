@@ -31,9 +31,17 @@ struct ArtistView: View {
     @State private var collapsed = false
     @State private var aboutOpen = false
     @State private var starting = false
+    @State private var customizing = false
+    @State private var accent: Color?
 
     private var player: Player { Player.shared }
     private var name: String { page?.artist.name ?? artist.name }
+    /// what the ReEditor made of this page
+    private var key: String { RePageKind.artist.key(artist.id) }
+    private var look: AlbumLook { AlbumExtras.shared.look(key) }
+    private var dressed: Bool { AlbumExtras.shared.looks[key] != nil }
+    private var ink: Color { look.primaryColor ?? .white }
+    private var ground: Color { look.backgroundColor ?? tint }
     /// the banner: 60% of the screen, like Android
     private var band: CGFloat { screenHeight * 0.6 }
     private var photoURL: URL? { Song.sized(page?.banner ?? artist.thumbnail, 1200) }
@@ -44,7 +52,7 @@ struct ArtistView: View {
         ScrollViewReader { reader in
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    header
+                    if dressed { dressedHeader } else { header }
                     releasePager(reader).padding(.top, 20)
                     if let page {
                         shelves(page)
@@ -69,12 +77,26 @@ struct ArtistView: View {
             .coordinateSpace(name: "artistPage")
         }
         .barRoom(20)
-        .background(tint.ignoresSafeArea())
+        .environment(\.albumInk, dressed ? look.ink : AlbumInk())
+        .background {
+            if dressed {
+                DressedBack(look: look, cover: still ?? photo, motion: reduceMotion ? nil : appleArt?.motion, band: band, page: ground)
+            } else {
+                tint.ignoresSafeArea()
+            }
+        }
         .ignoresSafeArea(edges: .top)
         .overlay(alignment: .top) { topBar }
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { screenHeight = max($0, 500) }
         .toolbar(.hidden, for: .navigationBar)
         .background(SwipeBackEnabler())
+        .modifier(RePageTheme(look: look, songs: page?.topSongs ?? []))
+        .fullScreenCover(isPresented: $customizing, onDismiss: { AlbumExtras.shared.remember(songs: page?.topSongs ?? [], of: key) }) {
+            ReEditorSheet(albumId: key, title: name, cover: still ?? photo, songs: page?.topSongs ?? [], artist: stats, autoPage: tint, autoButton: accent,
+                          motion: reduceMotion ? nil : appleArt?.motion,
+                          info: RePageInfo(key: key, pageId: artist.id, kind: .artist, title: name, cover: artist.thumbnail ?? page?.artist.thumbnail),
+                          logo: logo)
+        }
         .task { if page == nil { await load() } }
         .task(id: name) { await loadAppleArt() }
         .task(id: photoURL) { await loadPhoto() }
@@ -89,7 +111,7 @@ struct ArtistView: View {
             } label: {
                 Image(systemName: onClose == nil ? "chevron.left" : "chevron.down")
                     .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(ink)
                     .frame(width: 36, height: 36)
                     .glassBubble(Circle(), fallback: Color.black.opacity(0.3), interactive: false)
                     // a finger-sized spot to hit, bigger than the circle you see
@@ -118,8 +140,8 @@ struct ArtistView: View {
         .background {
             // once the name has gone under it, the bar fills in with the page's colour, from behind the
             // clock down to just under the bar (sized by padding: ignoring the safe area left it too short)
-            LinearGradient(stops: [.init(color: tint, location: 0), .init(color: tint, location: 0.7),
-                                   .init(color: tint.opacity(0.9), location: 0.8), .init(color: tint.opacity(0), location: 1)],
+            LinearGradient(stops: [.init(color: ground, location: 0), .init(color: ground, location: 0.7),
+                                   .init(color: ground.opacity(0.9), location: 0.8), .init(color: ground.opacity(0), location: 1)],
                            startPoint: .top, endPoint: .bottom)
                 .padding(.top, -120)
                 .padding(.bottom, -36)
@@ -155,6 +177,32 @@ struct ArtistView: View {
         .onGeometryChange(for: Bool.self) { proxy in
             proxy.frame(in: .named("artistPage")).minY < -band * 0.62
         } action: { past in
+            withAnimation(.spring(response: 0.42, dampingFraction: past ? 0.7 : 0.9)) { collapsed = past }
+        }
+    }
+
+    /// the top of a page dressed up in the ReEditor: its own artwork, title, drawing and stickers, like an album's
+    private var dressedHeader: some View {
+        VStack(alignment: look.stackSide, spacing: 0) {
+            RePageTitle(title: name, look: look, band: band, logo: logo)
+            if !stats.isEmpty {
+                Text(stats)
+                    .font(ReFonts.shared.font(look.bodyFont, size: 12) ?? .inter(12, .semibold))
+                    .foregroundStyle(look.secondaryColor ?? .white.opacity(0.8))
+                    .lineLimit(1)
+                    .padding(.top, 8)
+            }
+            actions.padding(.top, 16)
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, pageInset)
+        .padding(.top, 110)
+        .padding(.bottom, 12)
+        .frame(maxWidth: .infinity, minHeight: band * 0.975, alignment: Alignment(horizontal: look.stackSide, vertical: .bottom))
+        .background(alignment: .top) {
+            DressedBackdrop(look: look, cover: still ?? photo, motion: appleArt?.motion, band: band, page: ground, space: "artistPage", live: !collapsed)
+        }
+        .onGeometryChange(for: Bool.self) { $0.frame(in: .named("artistPage")).maxY < 120 } action: { past in
             withAnimation(.spring(response: 0.42, dampingFraction: past ? 0.7 : 0.9)) { collapsed = past }
         }
     }
@@ -293,25 +341,20 @@ struct ArtistView: View {
         let following = FollowedArtists.shared.isFollowing(artist.id)
         return HStack(spacing: 0) {
             Button { Task { await start(shuffle: false) } } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "play.fill").font(.system(size: 15, weight: .semibold))
-                    Text("Play").font(.inter(16, .bold)).tracking(-0.96)
-                }
-                .foregroundStyle(Theme.pillInk)
-                .padding(.leading, 17)
-                .padding(.trailing, 21)
-                .frame(height: 33)
-                .background(Capsule().fill(Theme.pillFill))
+                RePlayLabel(look: look, auto: dressed ? accent : nil)
             }
             .buttonStyle(Pressable())
             .disabled((page?.topSongs.isEmpty ?? true) || starting)
             Spacer().frame(width: 9)
-            AlbumCircleButton(icon: following ? "heart.fill" : "heart") {
+            AlbumCircleButton(icon: following ? "heart.fill" : "heart", ambient: dressed, corner: look.buttonShape.corner) {
                 // keep the square photo from search when there is one; the page's own photo is a wide banner
                 FollowedArtists.shared.toggle(ArtistRef(id: artist.id, name: name, subtitle: page?.artist.subtitle ?? artist.subtitle,
                                                         thumbnail: artist.thumbnail ?? page?.artist.thumbnail))
             }
             .accessibilityLabel(following ? "Following" : "Follow")
+            AlbumCircleButton(icon: "slider.horizontal.3", ambient: dressed, corner: look.buttonShape.corner) { customizing = true }
+                .padding(.leading, 6)
+                .accessibilityLabel("Open the ReEditor")
             if starting { ProgressView().padding(.leading, 10) }
         }
     }
@@ -362,11 +405,11 @@ struct ArtistView: View {
                                 Text(bio)
                                     .font(.inter(12, .medium))
                                     .lineSpacing(3)
-                                    .foregroundStyle(.white.opacity(0.74))
+                                    .foregroundStyle(ink.opacity(0.74))
                                     .lineLimit(3)
                                     .multilineTextAlignment(.leading)
                             }
-                            .foregroundStyle(.white)
+                            .foregroundStyle(ink)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                             .artistCard()
                         }
@@ -392,19 +435,19 @@ struct ArtistView: View {
                         Text(release.label).font(.inter(13, .semibold)).tracking(-0.26).lineLimit(1)
                         Spacer()
                         if let year = release.year {
-                            Text(year).font(.inter(11, .semibold)).foregroundStyle(.white.opacity(0.7))
+                            Text(year).font(.inter(11, .semibold)).foregroundStyle(ink.opacity(0.7))
                         }
                     }
                     HStack(spacing: 11) {
                         Artwork(url: release.list.artworkURL, corner: 9).frame(width: 46, height: 46)
                         VStack(alignment: .leading, spacing: 1) {
                             Text(release.list.title).font(.inter(15, .bold)).tracking(-0.45).lineLimit(1)
-                            Text(release.kind).font(.inter(11.5, .medium)).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
+                            Text(release.kind).font(.inter(11.5, .medium)).foregroundStyle(ink.opacity(0.6)).lineLimit(1)
                         }
                         Spacer(minLength: 78)
                     }
                 }
-                .foregroundStyle(.white)
+                .foregroundStyle(ink)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .artistCard()
             }
@@ -466,7 +509,7 @@ struct ArtistView: View {
                 Text("Top songs")
                     .font(.inter(16, .bold))
                     .tracking(-0.96)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(ink)
                 Spacer()
                 Menu {
                     Button { Task { await start(shuffle: true) } } label: { Label("Shuffle", systemImage: "shuffle") }
@@ -481,7 +524,7 @@ struct ArtistView: View {
                 } label: {
                     Image(systemName: "ellipsis")
                         .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.78))
+                        .foregroundStyle(ink.opacity(0.78))
                         .frame(width: 30, height: 30)
                         .contentShape(Circle())
                 }
@@ -489,7 +532,7 @@ struct ArtistView: View {
                     NavigationLink(value: all) {
                         Image(systemName: "chevron.right")
                             .font(.system(size: 14, weight: .bold))
-                            .foregroundStyle(.white.opacity(0.6))
+                            .foregroundStyle(ink.opacity(0.6))
                             .frame(width: 30, height: 30)
                             .contentShape(Circle())
                     }
@@ -589,12 +632,12 @@ struct ArtistView: View {
                 .font(.inter(13, .medium))
                 .tracking(-0.13)
                 .lineSpacing(5)
-                .foregroundStyle(.white.opacity(0.82))
+                .foregroundStyle(ink.opacity(0.82))
                 .lineLimit(aboutOpen ? nil : 6)
                 .contentShape(Rectangle())
                 .onTapGesture { withAnimation(.spring(response: 0.4, dampingFraction: 0.9)) { aboutOpen.toggle() } }
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(ink)
         .padding(.horizontal, pageInset)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -618,7 +661,10 @@ struct ArtistView: View {
         guard let image = await Self.image(photoURL) else { return }
         withAnimation(.easeOut(duration: 0.3)) {
             photo = image
-            if still == nil { tint = Self.tint(of: image) }
+            if still == nil {
+                tint = Self.tint(of: image)
+                accent = PageLight(of: image).accent
+            }
         }
     }
 
@@ -645,6 +691,7 @@ struct ArtistView: View {
             withAnimation(.easeOut(duration: 0.45)) {
                 still = loaded
                 tint = Self.tint(of: loaded)
+                accent = PageLight(of: loaded).accent
             }
         }
     }
@@ -758,6 +805,7 @@ private extension View {
 struct ArtistTrackRow: View {
     let song: Song
     let onTap: () -> Void
+    @Environment(\.albumInk) private var ink
 
     private var player: Player { Player.shared }
     private var isCurrent: Bool { player.current?.id == song.id }
@@ -777,14 +825,14 @@ struct ArtistTrackRow: View {
                 }
             VStack(alignment: .leading, spacing: 2) {
                 Text(song.title)
-                    .font(.inter(15, .semibold))
+                    .font(ReFonts.shared.font(ink.bodyFont, size: 15) ?? .inter(15, .semibold))
                     .tracking(-0.45)
-                    .foregroundStyle(.white.opacity(isCurrent ? 1 : 0.92))
+                    .foregroundStyle((ink.primary ?? .white).opacity(isCurrent ? 1 : 0.92))
                     .lineLimit(1)
                 Text(song.album ?? song.artist)
                     .font(.inter(12, .medium))
                     .tracking(-0.24)
-                    .foregroundStyle(.white.opacity(0.6))
+                    .foregroundStyle(ink.secondary ?? (ink.primary ?? .white).opacity(0.6))
                     .lineLimit(1)
             }
             .padding(.horizontal, 13)
@@ -794,7 +842,7 @@ struct ArtistTrackRow: View {
             } label: {
                 Image(systemName: "ellipsis")
                     .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.7))
+                    .foregroundStyle((ink.primary ?? .white).opacity(0.7))
                     .frame(width: 28, height: 44)
                     .contentShape(Rectangle())
             }
@@ -811,6 +859,7 @@ struct ArtistTrackRow: View {
 struct ArtistVideoCard: View {
     let song: Song
     let artist: String
+    @Environment(\.albumInk) private var ink
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -838,7 +887,7 @@ struct ArtistVideoCard: View {
                 .foregroundStyle(Theme.muted)
                 .lineLimit(1)
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(ink.primary ?? .white)
     }
 
     /// "The Weeknd - Blinding Lights (Official Video)" → "Blinding Lights"

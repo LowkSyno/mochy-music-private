@@ -139,7 +139,7 @@ struct PlaylistView: View {
     @State private var renaming = false
     @State private var newName = ""
     @State private var confirmDelete = false
-    /// the Simple look's page for moving songs about and taking them out
+    /// the page for moving songs about and taking them out
     @State private var sorting = false
 
     private var library: Library { Library.shared }
@@ -149,10 +149,10 @@ struct PlaylistView: View {
         Group {
             if let playlist = library.playlist(id) {
                 Group {
-                    if !AppStyle.shared.isSimple(.pages) {
-                        list(playlist)
-                    } else if sorting {
+                    if sorting {
                         sorter(playlist)
+                    } else if !AppStyle.shared.isSimple(.pages) {
+                        bigPage(playlist)
                     } else {
                         simplePage(playlist)
                     }
@@ -179,64 +179,13 @@ struct PlaylistView: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
-    private func list(_ playlist: Playlist) -> some View {
-        List {
-            VStack(spacing: 14) {
-                PlaylistMosaic(playlist: playlist, corner: 22)
-                    .frame(width: 210, height: 210)
-                    .shadow(color: .black.opacity(0.5), radius: 24, y: 12)
-                VStack(spacing: 4) {
-                    Text(playlist.name).font(.inter(.title2, .bold)).multilineTextAlignment(.center)
-                    Text(playlist.detail).font(.inter(.subheadline)).foregroundStyle(Theme.muted)
-                }
-                HStack(spacing: 12) {
-                    Button { player.playAll(playlist.songs) } label: {
-                        Pill(title: "Play", icon: "play.fill", iconColor: .black, filled: true)
-                    }
-                    Button { player.playAll(playlist.songs, shuffle: true) } label: {
-                        Pill(title: "Shuffle", icon: "shuffle")
-                    }
-                }
-                .buttonStyle(Pressable())
-                .disabled(playlist.songs.isEmpty)
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 12)
-            .listRowBackground(Color.clear)
-            .listRowSeparator(.hidden)
-
-            if playlist.songs.isEmpty {
-                Text("Add songs from any song's ••• menu → Add to playlist.")
-                    .font(.inter(.subheadline))
-                    .foregroundStyle(Theme.muted)
-                    .frame(maxWidth: .infinity)
-                    .multilineTextAlignment(.center)
-                    .listRowBackground(Color.clear)
-                    .listRowSeparator(.hidden)
-            }
-            ForEach(playlist.songs) { song in
-                SongRow(song: song, swipe: false) { player.play(song, in: playlist.songs) }
-                    .listRowBackground(Color.clear)
-                    .listRowSeparator(.hidden)
-                    .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 8))
-            }
-            .onDelete { library.removeSongs(at: $0, from: id) }
-            .onMove { library.moveSongs(in: id, from: $0, to: $1) }
-        }
-        .listStyle(.plain)
-        .scrollContentBackground(.hidden)
-        .barRoom(20)
-        .background(Theme.background.ignoresSafeArea())
-        .toolbar {
-            ToolbarItemGroup(placement: .topBarTrailing) {
-                if !playlist.songs.isEmpty { EditButton() }
-                Menu {
-                    menuItems(playlist)
-                } label: {
-                    Image(systemName: "ellipsis.circle")
-                }
-            }
-        }
+    private func bigPage(_ playlist: Playlist) -> some View {
+        PlaylistPage(pageId: playlist.id, title: playlist.name, by: "", songs: playlist.songs, mosaic: playlist.covers,
+                     empty: "Add songs from any song's ••• menu → Add to playlist.",
+                     remove: { song in
+                         if let at = library.playlist(id)?.songs.firstIndex(where: { $0.id == song.id }) { library.removeSongs(at: IndexSet(integer: at), from: id) }
+                     },
+                     sort: { sorting = true }) { menuItems(playlist) }
     }
 
     @ViewBuilder

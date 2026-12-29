@@ -376,6 +376,62 @@ struct AlbumLook: Codable, Equatable {
     var hideChips = false
     var stickers: [ReSticker] = []
 
+    // ---- ReEditor 3.0 ----
+    /// the artwork cut to a shape, standing on a soft copy of itself, and how big the shape is (0.5 to 1.4)
+    var artShape: ArtShape = .full
+    var artSize: Double = 1
+    var artFlip = false
+    /// the title moved off its usual place, by parts of the artwork's width and height
+    var titleX: Double = 0
+    var titleY: Double = 0
+    /// how the title comes in when the page opens
+    var titleMove: TitleMove = .off
+    /// what was drawn on the artwork
+    var drawing: [ReStroke] = []
+    /// one of the page's songs, played when the page opens; over other music only when `themeOverMusic` says so
+    var themeSong: Song?
+    var themeOverMusic = false
+
+    enum ArtShape: String, Codable, CaseIterable {
+        case full, card, square, circle, arch, wide, heart
+        var label: String { self == .full ? "Full" : rawValue.capitalized }
+        var icon: String {
+            switch self {
+            case .full: "arrow.up.left.and.arrow.down.right"
+            case .card: "app"
+            case .square: "square"
+            case .circle: "circle"
+            case .arch: "door.left.hand.closed"
+            case .wide: "rectangle"
+            case .heart: "heart"
+            }
+        }
+        /// its sides next to a plain square's
+        var across: Double {
+            switch self {
+            case .circle: 1.06
+            case .arch: 0.86
+            case .wide: 1.38
+            case .heart: 1.16
+            default: 1
+            }
+        }
+        var high: Double {
+            switch self {
+            case .circle: 1.06
+            case .arch: 1.14
+            case .wide: 0.84
+            case .heart: 1.08
+            default: 1
+            }
+        }
+    }
+
+    enum TitleMove: String, Codable, CaseIterable {
+        case off, rise, focus, zoom, reveal
+        var label: String { rawValue.capitalized }
+    }
+
     init() {}
 
     init(from decoder: Decoder) throws {
@@ -449,6 +505,15 @@ struct AlbumLook: Codable, Equatable {
         hideStars = read(.hideStars, d.hideStars)
         hideChips = read(.hideChips, d.hideChips)
         stickers = read(.stickers, d.stickers)
+        artShape = read(.artShape, d.artShape)
+        artSize = read(.artSize, d.artSize)
+        artFlip = read(.artFlip, d.artFlip)
+        titleX = read(.titleX, d.titleX)
+        titleY = read(.titleY, d.titleY)
+        titleMove = read(.titleMove, d.titleMove)
+        drawing = read(.drawing, d.drawing)
+        themeSong = try? c.decodeIfPresent(Song.self, forKey: .themeSong)
+        themeOverMusic = read(.themeOverMusic, d.themeOverMusic)
     }
 
     /// any effect on the artwork at all
@@ -488,6 +553,10 @@ struct AlbumLook: Codable, Equatable {
         n.artX = artX
         n.artY = artY
         n.stickers = stickers
+        n.artFlip = artFlip
+        n.drawing = drawing
+        n.themeSong = themeSong
+        n.themeOverMusic = themeOverMusic
         if mode == .image {
             n.mode = .image
             n.font = font
@@ -516,6 +585,76 @@ struct ReSticker: Codable, Equatable, Identifiable {
     var scale: Double = 1
     var angle: Double = 0
     var glow = false
+    /// how it moves by itself; nil is still (and what stickers from before this have)
+    var move: Move?
+
+    enum Move: String, Codable, CaseIterable {
+        case still, float, pulse, spin, wiggle
+        var label: String { rawValue.capitalized }
+    }
+}
+
+/// one line drawn on the artwork. `points` go x, y, x, y..., as parts of the artwork's width and height, so it sits in
+/// the same place on every iPhone; `size` is its width in points. The same shape as Android's.
+struct ReStroke: Codable, Equatable {
+    enum Brush: String, Codable, CaseIterable {
+        case pen = "PEN", marker = "MARKER", neon = "NEON", spray = "SPRAY"
+        var label: String { rawValue.capitalized }
+        var icon: String {
+            switch self {
+            case .pen: "pencil.tip"
+            case .marker: "highlighter"
+            case .neon: "lightbulb.max.fill"
+            case .spray: "aqi.medium"
+            }
+        }
+    }
+    var points: [Double]
+    var color: UInt32 = 0xFFFF_FFFF
+    var size: Double = 6
+    var brush: Brush = .pen
+
+    /// enough for a real drawing, and light enough to draw
+    static let most = 160
+    static let mostPoints = 700
+
+    /// the line nearest a spot, for the rubber: it takes whole lines. `tall` is the artwork's height next to its width.
+    static func nearest(_ lines: [ReStroke], x: Double, y: Double, tall: Double = 1.3) -> Int? {
+        var best: Int?
+        var least = 0.045
+        for (i, line) in lines.enumerated() {
+            for k in 0..<(line.points.count / 2) {
+                let dx = line.points[k * 2] - x, dy = (line.points[k * 2 + 1] - y) * tall
+                let d = (dx * dx + dy * dy).squareRoot()
+                if d <= least {
+                    least = d
+                    best = i
+                }
+            }
+        }
+        return best
+    }
+}
+
+/// what a page can be, and the key its look is kept under
+enum RePageKind: String, Codable, CaseIterable {
+    case album, artist, playlist
+    var label: String { rawValue.capitalized }
+    var many: String { label + "s" }
+    /// albums keep the plain id they always had
+    func key(_ id: String) -> String { self == .album ? id : "\(rawValue):\(id)" }
+}
+
+/// what a dressed-up page is called, and where it opens
+struct RePageInfo: Codable, Equatable, Identifiable {
+    var key: String
+    var pageId: String
+    var kind: RePageKind
+    var title: String
+    var by = ""
+    var cover: String?
+    var at = Date()
+    var id: String { key }
 }
 
 extension Color {
@@ -550,12 +689,15 @@ final class AlbumExtras {
     private(set) var saved: [String: String] = [:]
     /// the songs of dressed-up albums: song id → album id, so their lyrics take the album's font and colour
     private(set) var songAlbums: [String: String] = [:]
+    /// what every dressed-up page is called and where it opens, for My pages
+    private(set) var pages: [String: RePageInfo] = [:]
 
     private struct Stored: Codable {
         var looks: [String: AlbumLook] = [:]
         var stars: [String: Int] = [:]
         var saved: [String: String] = [:]
         var songAlbums: [String: String]? = nil
+        var pages: [String: RePageInfo]? = nil
     }
 
     private static var folder: URL {
@@ -570,6 +712,7 @@ final class AlbumExtras {
             stars = stored.stars
             saved = stored.saved
             songAlbums = stored.songAlbums ?? [:]
+            pages = stored.pages ?? [:]
         }
     }
 
@@ -590,6 +733,32 @@ final class AlbumExtras {
     }
 
     func look(_ albumId: String) -> AlbumLook { looks[albumId] ?? AlbumLook() }
+
+    /// remembers what a page is called once it has a look, and forgets it when the look is gone
+    func keep(_ info: RePageInfo) {
+        pages[info.key] = looks[info.key] == nil ? nil : info
+        save()
+    }
+
+    /// takes a page's look off, with its pictures
+    func undress(_ key: String) {
+        setLook(nil, for: key, sweep: false)
+        pages[key] = nil
+        sweepMedia(for: key)
+        save()
+    }
+
+    /// every dressed-up page, the newest first. Pages from before My pages have no name kept, so a song of theirs in the
+    /// library lends one.
+    func dressedPages() -> [RePageInfo] {
+        looks.keys.map { key in
+            if let known = pages[key] { return known }
+            let song = LibraryContent.songs.first { songAlbums[$0.id] == key }
+            return RePageInfo(key: key, pageId: key, kind: .album, title: song?.album ?? "Album", by: song?.artist ?? "",
+                              cover: song?.artworkLarge?.absoluteString, at: .distantPast)
+        }
+        .sorted { $0.at == $1.at ? $0.key < $1.key : $0.at > $1.at }
+    }
 
     /// nil puts the title back to normal and deletes its picture
     /// `sweep` off keeps replaced pictures on disk, so the ReEditor's undo can bring them back; it cleans up with
@@ -712,7 +881,7 @@ final class AlbumExtras {
     }
 
     private func save() {
-        let stored = Stored(looks: looks, stars: stars, saved: saved, songAlbums: songAlbums)
+        let stored = Stored(looks: looks, stars: stars, saved: saved, songAlbums: songAlbums, pages: pages)
         guard let data = try? JSONEncoder().encode(stored) else { return }
         try? FileManager.default.createDirectory(at: Self.folder, withIntermediateDirectories: true)
         try? data.write(to: Self.file, options: .atomic)

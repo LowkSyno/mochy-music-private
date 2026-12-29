@@ -31,11 +31,7 @@ struct HomeView: View {
                 Task { await ForYou.shared.refresh() }
                 Task { await WhatsHot.shared.refresh() }
             }
-            .navigationDestination(for: ArtistRef.self) { ArtistView(artist: $0).darkPage() }
-            .navigationDestination(for: MusicList.self) { list in
-                MusicListView(list: list)
-                    .darkPage()
-            }
+            .musicDestinations()
             // the mood chips under the greeting open the same mood pages Search does
             .navigationDestination(for: BrowseTarget.self) { BrowseShelvesView(target: $0).darkPage() }
             .toolbar(.hidden, for: .navigationBar)
@@ -361,6 +357,8 @@ struct SongCard: View {
 
 struct ListCard: View {
     let list: MusicList
+    /// a dressed-up page's own colours
+    @Environment(\.albumInk) private var ink
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -368,10 +366,10 @@ struct ListCard: View {
                 .frame(width: HomeCard.size, height: HomeCard.size)
                 .padding(.bottom, 9)
             Text(list.title).font(.inter(14, .semibold)).tracking(-0.42).lineLimit(1)
-            Text(list.subtitle).font(.inter(12, .medium)).tracking(-0.24).foregroundStyle(Theme.muted).lineLimit(1)
+            Text(list.subtitle).font(.inter(12, .medium)).tracking(-0.24).foregroundStyle(ink.primary.map { ink.secondary ?? $0.opacity(0.6) } ?? Theme.muted).lineLimit(1)
         }
         .frame(width: HomeCard.size, alignment: .leading)
-        .foregroundStyle(Theme.ink)
+        .foregroundStyle(ink.primary ?? Theme.ink)
     }
 }
 

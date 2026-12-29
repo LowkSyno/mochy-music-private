@@ -1,34 +1,37 @@
+import Photos
 import PhotosUI
 import SwiftUI
 import UIKit
 
-// The ReEditor on iPhone, 2.0: a live copy of the album's page you work on with your fingers, a dock of tools along the
-// bottom and one panel at a time over it. Pinch and drag the artwork, the title and stickers right on the page. Undo and
-// redo, hold to see it without your changes, styles made from the cover, your own saved styles, and a look as a code
-// for a friend. Kept on this phone only.
+// The ReEditor on iPhone, 3.0: the page itself fills the screen at its real size and you work on it with your fingers, for
+// albums, artists and playlists. The tools float under it, one low panel at a time that pulls up for more. Drag and pinch
+// the artwork, the title and stickers, or draw on it. Undo and redo, hold to see it without your changes, a makeover in one
+// tap, styles made from the cover, your own saved styles, and a look as a code for a friend. Kept on this phone only.
 
 private enum ReTool: String, CaseIterable, Identifiable {
     case styles = "Styles"
     case artwork = "Artwork"
-    case adjust = "Adjust"
     case title = "Title"
-    case stickers = "Stickers"
     case colors = "Colours"
-    case air = "Air"
-    case songs = "Songs"
     case fonts = "Fonts"
+    case adjust = "Effects"
+    case songs = "Page"
+    case draw = "Draw"
+    case stickers = "Stickers"
+    case sound = "Sound"
 
     var id: String { rawValue }
     var icon: String {
         switch self {
         case .styles: return "wand.and.stars"
         case .artwork: return "photo"
-        case .adjust: return "dial.medium"
+        case .adjust: return "camera.filters"
         case .title: return "textformat"
         case .stickers: return "face.smiling"
         case .colors: return "paintpalette"
-        case .air: return "snowflake"
         case .songs: return "music.note.list"
+        case .draw: return "scribble.variable"
+        case .sound: return "music.note"
         case .fonts: return "character.cursor.ibeam"
         }
     }
@@ -36,7 +39,8 @@ private enum ReTool: String, CaseIterable, Identifiable {
     var hint: String? {
         switch self {
         case .artwork: return "Drag and pinch the artwork"
-        case .title: return "Pinch to size the title"
+        case .title: return "Drag the title anywhere, pinch to size it"
+        case .draw: return "Draw on the artwork"
         case .stickers: return "Drag, pinch and turn a sticker"
         default: return nil
         }
@@ -109,6 +113,9 @@ struct ReStyle: Identifiable {
         n.buttonShape = usual.buttonShape
         n.buttonFill = usual.buttonFill
         n.rowStyle = usual.rowStyle
+        n.artShape = usual.artShape
+        n.artSize = usual.artSize
+        n.titleMove = usual.titleMove
         let logoSize = l.size
         n.size = 1
         extra?(&n)
@@ -273,6 +280,10 @@ struct ReEditorSheet: View {
     var autoPage: Color = Color(white: 0.12)
     var autoButton: Color? = nil
     var motion: URL? = nil
+    /// what the page is called and where it opens, for My pages
+    var info: RePageInfo? = nil
+    /// a logo the page already has, like Apple Music's drawing of an artist's name
+    var logo: UIImage? = nil
 
     @Environment(\.dismiss) private var dismiss
     /// the look being worked on; saved a moment after every change and when you leave
@@ -308,6 +319,19 @@ struct ReEditorSheet: View {
     @GestureState private var comparing = false
     @State private var before: AlbumLook?
     @State private var snapped = false
+
+    // the panel: low, so the whole artwork stays in view, or pulled up
+    @State private var tall = false
+    @State private var leaving = false
+    @State private var makeovers = 0
+
+    // drawing
+    @State private var ink = ReInk()
+    @State private var brush: ReStroke.Brush = .pen
+    @State private var penColor: UInt32?
+    @State private var penSize = 6.0
+    @State private var rubber = false
+    @State private var rubbed = false
 
     private enum Question: Identifiable {
         case styleName, words, change(String)
@@ -363,8 +387,17 @@ struct ReEditorSheet: View {
         }
     }
 
+    private var kind: RePageKind { info?.kind ?? .album }
+
+    /// back to how the page was when the editor opened
+    private func throwAway() {
+        look = opened ?? AlbumLook()
+        done()
+    }
+
     private func done() {
         extras.setLook(look, for: albumId, sweep: false)
+        if let info { extras.keep(info) }
         // pictures swapped out while editing stay until now, so undo could bring them back
         extras.sweepMedia(for: albumId)
         dismiss()
@@ -392,25 +425,42 @@ struct ReEditorSheet: View {
     }
 
     private var editor: some View {
-        VStack(spacing: 0) {
-            topBar
+        ZStack {
             stage
-            if let tool {
-                panel(tool)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            VStack(spacing: 0) {
+                topBar
+                Spacer(minLength: 0)
+                HStack(alignment: .bottom) {
+                    hint
+                    Spacer(minLength: 8)
+                    compareButton
+                }
+                .padding(.horizontal, 14)
+                .padding(.bottom, 8)
+                VStack(spacing: 0) {
+                    if let tool {
+                        panel(tool)
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
+                    dock
+                }
+                .background {
+                    UnevenRoundedRectangle(topLeadingRadius: 30, topTrailingRadius: 30, style: .continuous)
+                        .fill(Color(white: 0.07).opacity(0.94))
+                        .overlay {
+                            UnevenRoundedRectangle(topLeadingRadius: 30, topTrailingRadius: 30, style: .continuous).strokeBorder(Color.white.opacity(0.1))
+                        }
+                        .ignoresSafeArea(edges: .bottom)
+                }
             }
-            dock
         }
         .foregroundStyle(.white)
-        .background {
-            ZStack {
-                Color.black
-                LinearGradient(colors: [pageColor.opacity(0.6), pageColor.opacity(0.12)], startPoint: .top, endPoint: .bottom)
-            }
-            .ignoresSafeArea()
-            .animation(.easeInOut(duration: 0.4), value: look.background)
-        }
+        .background(Color.black.ignoresSafeArea())
         .ignoresSafeArea(.keyboard)
+        .confirmationDialog("Throw your changes away?", isPresented: $leaving, titleVisibility: .visible) {
+            Button("Throw them away", role: .destructive, action: throwAway)
+            Button("Keep editing", role: .cancel) {}
+        }
         .modifier(RePicked(item: $pickedLogo) { item in
             keep(item, tag: "logo") { l, file, moving in
                 l.mode = .image
@@ -529,8 +579,8 @@ struct ReEditorSheet: View {
     private var chosen: ReSticker? { look.stickers.first { $0.id == sticker } }
 
     private func stick(_ new: ReSticker) {
-        guard look.stickers.count < 16 else {
-            Toaster.shared.show("That's a lot of stickers", detail: "A page can hold 16", icon: "face.smiling")
+        guard look.stickers.count < 24 else {
+            Toaster.shared.show("That's a lot of stickers", detail: "A page can hold 24", icon: "face.smiling")
             return
         }
         apply { $0.stickers.append(new) }
@@ -591,29 +641,26 @@ struct ReEditorSheet: View {
 
     private var topBar: some View {
         HStack(spacing: 8) {
+            roundButton("xmark", enabled: true, label: "Close without keeping your changes") {
+                if look == opened { throwAway() } else { leaving = true }
+            }
             roundButton("arrow.uturn.backward", enabled: !undoStack.isEmpty, label: "Undo", action: undo)
             roundButton("arrow.uturn.forward", enabled: !redoStack.isEmpty, label: "Redo", action: redo)
             Spacer(minLength: 4)
-            VStack(spacing: 1) {
-                Text("ReEditor").font(.inter(16, .black)).tracking(-0.4)
-                Text(title).font(.inter(11, .medium)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
-            }
-            Spacer(minLength: 4)
-            if busy { ProgressView().tint(.white).frame(width: 40) } else { menu }
+            if busy { ProgressView().tint(.white).frame(width: 40, height: 40) } else { menu }
             Button(action: done) {
-                Image(systemName: "checkmark")
-                    .font(.system(size: 16, weight: .heavy))
+                Text("Done")
+                    .font(.inter(15, .bold))
                     .foregroundStyle(.black)
-                    .frame(width: 40, height: 40)
-                    .background(Circle().fill(Color.white))
+                    .padding(.horizontal, 18)
+                    .frame(height: 40)
+                    .background(Capsule().fill(Color.white))
             }
-            .buttonStyle(Pressable(scale: 0.9))
+            .buttonStyle(Pressable(scale: 0.93))
             .disabled(busy)
-            .accessibilityLabel("Done")
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, 14)
         .padding(.top, 6)
-        .padding(.bottom, 10)
     }
 
     private var menu: some View {
@@ -624,6 +671,7 @@ struct ReEditorSheet: View {
             } label: { Label("Save as my style", systemImage: "bookmark") }
             Button(action: copyCode) { Label("Copy a code for a friend", systemImage: "paperplane") }
             Button(action: pasteCode) { Label("Paste a friend's look", systemImage: "envelope.open") }
+            Button(action: savePicture) { Label("Save it as a wallpaper", systemImage: "square.and.arrow.down") }
             Divider()
             Button {
                 ReClipboard.look = look
@@ -645,7 +693,7 @@ struct ReEditorSheet: View {
             Image(systemName: "ellipsis")
                 .font(.system(size: 15, weight: .bold))
                 .frame(width: 40, height: 40)
-                .background(Circle().fill(Color.white.opacity(0.12)))
+                .background(.ultraThinMaterial, in: Circle())
         }
         .accessibilityLabel("More")
     }
@@ -672,7 +720,7 @@ struct ReEditorSheet: View {
             Image(systemName: icon)
                 .font(.system(size: 15, weight: .bold))
                 .frame(width: 40, height: 40)
-                .background(Circle().fill(Color.white.opacity(0.12)))
+                .background(.ultraThinMaterial, in: Circle())
                 .opacity(enabled ? 1 : 0.35)
         }
         .buttonStyle(Pressable(scale: 0.9))
@@ -682,37 +730,120 @@ struct ReEditorSheet: View {
 
     // MARK: the page
 
+    /// the page at its real size. The panel under it is only as tall as leaves the whole artwork in view.
     private var stage: some View {
-        GeometryReader { space in
-            let screen = UIScreen.main.bounds.size
-            let wide = min(screen.width, 500)
-            let band = screen.height * 0.6
-            let scale = max(min(space.size.height / (band + (tool == nil ? 170 : 14)), space.size.width * 0.92 / wide), 0.2)
-            ReStage(look: comparing ? AlbumLook() : look, title: title, artist: artist, cover: cover, songs: songs,
-                    autoPage: autoPage, autoButton: autoButton, motion: motion, band: band,
-                    selected: comparing || tool != .stickers ? nil : sticker,
-                    tapTitle: { open(.title) }, tapArt: tapArt, tapSticker: { id in
-                        sticker = id
-                        open(.stickers)
-                    })
-                .frame(width: wide, height: space.size.height / scale, alignment: .top)
-                .clipShape(RoundedRectangle(cornerRadius: 46, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 46, style: .continuous).strokeBorder(Color.white.opacity(0.16), lineWidth: 1.5)
+        let screen = UIScreen.main.bounds.size
+        let wide = min(screen.width, 500)
+        let band = screen.height * 0.6
+        return copy(band: band, looking: comparing ? AlbumLook() : look)
+            .frame(width: wide, height: screen.height, alignment: .top)
+            .overlay(alignment: .top) { ReInkLine(ink: ink).frame(height: band) }
+            .overlay(alignment: .top) { if snapped { guide(band) } }
+            .clipped()
+            .contentShape(Rectangle())
+            .gesture(fingers(scale: 1, frame: CGSize(width: wide, height: band)))
+            .overlay(alignment: .top) {
+                if tool == .draw {
+                    Color.clear
+                        .frame(height: band)
+                        .contentShape(Rectangle())
+                        .gesture(pen(CGSize(width: wide, height: band)))
                 }
-                .overlay(alignment: .top) { if snapped { guide(band) } }
-                .shadow(color: .black.opacity(0.5), radius: 30, y: 14)
-                .scaleEffect(scale)
-                .frame(width: space.size.width, height: space.size.height)
-                .contentShape(Rectangle())
-                .gesture(fingers(scale: scale, frame: CGSize(width: wide, height: band)))
-                .overlay(alignment: .bottomTrailing) { compareButton }
-                .overlay(alignment: .top) { hint }
-        }
-        .onChange(of: touching) { _, now in
-            guard !now else { return }
-            before = nil
-            snapped = false
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .ignoresSafeArea()
+            .onChange(of: touching) { _, now in
+                guard !now else { return }
+                before = nil
+                snapped = false
+            }
+    }
+
+    private func copy(band: CGFloat, looking: AlbumLook, bare: Bool = false) -> ReStage {
+        ReStage(look: looking, title: title, artist: artist, cover: cover, songs: songs, autoPage: autoPage, autoButton: autoButton,
+                motion: bare ? nil : motion, band: band, kind: kind, logo: logo, bare: bare,
+                selected: comparing || tool != .stickers ? nil : sticker,
+                tapTitle: { open(.title) }, tapArt: tapArt, tapSticker: { id in
+                    sticker = id
+                    open(.stickers)
+                })
+    }
+
+    /// drawing, or rubbing whole lines out
+    private func pen(_ frame: CGSize) -> some Gesture {
+        DragGesture(minimumDistance: 0)
+            .onChanged { value in
+                let x = Double(value.location.x / frame.width), y = Double(value.location.y / frame.height)
+                if rubber {
+                    guard let hit = ReStroke.nearest(look.drawing, x: x, y: y, tall: Double(frame.height / frame.width)) else { return }
+                    // one sweep of the rubber is one step to undo
+                    if !rubbed { pushUndo() }
+                    rubbed = true
+                    Haptics.tick()
+                    live { $0.drawing.remove(at: hit) }
+                    return
+                }
+                guard (0...1).contains(x), (0...1).contains(y) else { return }
+                guard var line = ink.line else {
+                    if look.drawing.count < ReStroke.most { ink.line = ReStroke(points: [x, y], color: penColor ?? autoInk, size: penSize, brush: brush) }
+                    return
+                }
+                let n = line.points.count
+                // points right on top of each other add nothing
+                guard abs(x - line.points[n - 2]) + abs(y - line.points[n - 1]) >= 0.004, n < ReStroke.mostPoints * 2 else { return }
+                line.points += [x, y]
+                ink.line = line
+            }
+            .onEnded { _ in
+                rubbed = false
+                if rubber {
+                    if look.drawing.isEmpty { rubber = false }
+                    return
+                }
+                guard let line = ink.line else {
+                    guard look.drawing.count >= ReStroke.most else { return }
+                    Toaster.shared.show("That's as much as one page can hold", detail: "Rub something out first", icon: "scribble.variable")
+                    return
+                }
+                pushUndo()
+                live { $0.drawing.append(line) }
+                ink.line = nil
+            }
+    }
+
+    /// white, or black over a light cover, so a line always shows
+    private var autoInk: UInt32 {
+        guard !palette.isEmpty else { return 0xFFFF_FFFF }
+        return palette.map(\.brightness).reduce(0, +) / Double(palette.count) > 0.6 ? 0xFF10_1010 : 0xFFFF_FFFF
+    }
+
+    /// the page without its buttons and songs, as a picture in Photos
+    private func savePicture() {
+        busy = true
+        Task {
+            defer { busy = false }
+            let screen = UIScreen.main.bounds.size
+            let renderer = ImageRenderer(content: copy(band: screen.height * 0.6, looking: look, bare: true)
+                .frame(width: screen.width, height: screen.height, alignment: .top).clipped().environment(\.colorScheme, .dark))
+            renderer.scale = 3
+            guard let data = renderer.uiImage?.jpegData(compressionQuality: 0.95) else {
+                Toaster.shared.show("The picture didn't save", icon: "exclamationmark.triangle")
+                return
+            }
+            let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
+            guard status == .authorized || status == .limited else {
+                Toaster.shared.show("Re:Play can't save to Photos", detail: "Allow it in Settings → Re:Play → Photos", icon: "photo")
+                return
+            }
+            do {
+                try await PHPhotoLibrary.shared().performChanges {
+                    PHAssetCreationRequest.forAsset().addResource(with: .photo, data: data, options: nil)
+                }
+                Haptics.success()
+                Toaster.shared.show("Saved to Photos", detail: "Ready to be a wallpaper", icon: "checkmark")
+            } catch {
+                Toaster.shared.show("Couldn't save to Photos", icon: "exclamationmark.triangle")
+            }
         }
     }
 
@@ -728,7 +859,6 @@ struct ReEditorSheet: View {
                 .padding(.horizontal, 12)
                 .frame(height: 30)
                 .background(.ultraThinMaterial, in: Capsule())
-                .padding(.top, 10)
                 .allowsHitTesting(false)
                 .transition(.opacity)
         }
@@ -742,8 +872,6 @@ struct ReEditorSheet: View {
             .background(.ultraThinMaterial, in: Circle())
             .contentShape(Circle())
             .gesture(DragGesture(minimumDistance: 0).updating($comparing) { _, state, _ in state = true })
-            .padding(.trailing, 14)
-            .padding(.bottom, 10)
             .accessibilityLabel("Hold to see the page without your changes")
     }
 
@@ -804,7 +932,22 @@ struct ReEditorSheet: View {
                 $0.artZoom = min(max(start.artZoom * zoom, 1), 4)
             }
         } else if tool == .title {
-            live { $0.size = min(max(start.size * zoom, 0.6), 1.8) }
+            var x = min(max(start.titleX + dx, -0.6), 0.6)
+            var y = min(max(start.titleY + dy, -0.75), 0.15)
+            // it catches on its own spot, so it's easy to put back
+            let home = abs(x) < 0.02 && abs(y) < 0.015 && (start.titleX != 0 || start.titleY != 0)
+            if home || (abs(x) < 0.012 && abs(y) < 0.012) { (x, y) = (0, 0) }
+            else if abs(x) < 0.018 { x = 0 }
+            let middle = x == 0 && y != 0 && start.titleSide == .middle
+            if middle != snapped {
+                snapped = middle
+                if middle { Haptics.tick() }
+            }
+            live {
+                $0.size = min(max(start.size * zoom, 0.6), 1.8)
+                $0.titleX = x
+                $0.titleY = y
+            }
         }
     }
 
@@ -847,31 +990,120 @@ struct ReEditorSheet: View {
         .padding(.bottom, 6)
     }
 
+    /// low enough that the whole artwork stays in view over it, or pulled up
+    private var panelHeight: CGFloat {
+        let screen = UIScreen.main.bounds.height
+        return tall ? screen * 0.5 : min(max(screen * 0.4 - 142, 170), 250)
+    }
+
     private func panel(_ tool: ReTool) -> some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                switch tool {
-                case .styles: stylesPanel
-                case .artwork: artworkPanel
-                case .adjust: adjustPanel
-                case .title: titlePanel
-                case .stickers: stickersPanel
-                case .colors: colorsPanel
-                case .air: airPanel
-                case .songs: songsPanel
-                case .fonts: fontsPanel
+        VStack(spacing: 0) {
+            Capsule()
+                .fill(Color.white.opacity(0.3))
+                .frame(width: 38, height: 5)
+                .frame(maxWidth: .infinity)
+                .frame(height: 24)
+                .contentShape(Rectangle())
+                .onTapGesture { size(tall: !tall) }
+                .gesture(DragGesture(minimumDistance: 8).onEnded { value in
+                    if value.translation.height < -20 { size(tall: true) }
+                    else if value.translation.height > 20, tall { size(tall: false) }
+                    else if value.translation.height > 20 { withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) { self.tool = nil } }
+                })
+                .accessibilityLabel(tall ? "Make the panel smaller" : "Make the panel bigger")
+                .accessibilityAddTraits(.isButton)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    switch tool {
+                    case .styles: stylesPanel
+                    case .artwork: artworkPanel
+                    case .adjust: adjustPanel
+                    case .title: titlePanel
+                    case .stickers: stickersPanel
+                    case .colors: colorsPanel
+                    case .songs: songsPanel
+                    case .fonts: fontsPanel
+                    case .draw: drawPanel
+                    case .sound: soundPanel
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 16)
+            }
+            .id(tool)
+            .scrollIndicators(.hidden)
+        }
+        .frame(height: panelHeight)
+        .clipped()
+    }
+
+    private func size(tall now: Bool) {
+        Haptics.tick()
+        withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) { tall = now }
+    }
+
+    // MARK: draw
+
+    @ViewBuilder private var drawPanel: some View {
+        ReScroller {
+            ForEach(ReStroke.Brush.allCases, id: \.self) { b in
+                Button {
+                    Haptics.tick()
+                    rubber = false
+                    brush = b
+                } label: { ReBig(icon: b.icon, text: b.label, on: !rubber && brush == b, wide: 74) }
+            }
+            Button {
+                Haptics.tick()
+                rubber = true
+            } label: { ReBig(icon: "eraser.fill", text: "Rubber", on: rubber, wide: 74) }
+                .disabled(look.drawing.isEmpty)
+                .opacity(look.drawing.isEmpty ? 0.4 : 1)
+        }
+        .buttonStyle(Pressable(scale: 0.94))
+        swatches(penColor, key: "pen", none: "Auto", undo: false) { penColor = $0 }
+        ReSlider(name: "Thickness", value: penSize, range: 2...26, usual: 6, began: {}) { penSize = $0 }
+        if !look.drawing.isEmpty {
+            Button {
+                rubber = false
+                apply { $0.drawing = [] }
+            } label: { ReRow(icon: "trash", text: "Clear the drawing", danger: true) }
+                .buttonStyle(Pressable(scale: 0.98))
+        }
+    }
+
+    // MARK: sound
+
+    @ViewBuilder private var soundPanel: some View {
+        ReGroup(title: "Theme song", hint: "Plays by itself when you open this page") {
+            if songs.isEmpty {
+                Text("The songs aren't in yet. Come back in a moment.").font(.inter(13, .medium)).foregroundStyle(.white.opacity(0.6))
+            } else {
+                ReToggle(icon: "play.square.stack", text: "Over other music", detail: "Off, it only plays when nothing else does", isOn: flag(\.themeOverMusic))
+                if look.themeSong != nil {
+                    Button { apply { $0.themeSong = nil } } label: { ReRow(icon: "speaker.slash.fill", text: "No theme song") }
+                        .buttonStyle(Pressable(scale: 0.98))
+                }
+                ForEach(songs.prefix(60)) { song in
+                    let on = look.themeSong?.id == song.id
+                    Button {
+                        Haptics.tap()
+                        apply { $0.themeSong = song }
+                    } label: {
+                        HStack(spacing: 12) {
+                            Artwork(url: song.artworkSmall, corner: 9).frame(width: 40, height: 40)
+                            Text(song.title).font(.inter(14, .semibold)).lineLimit(1)
+                            Spacer(minLength: 0)
+                            if on { Image(systemName: "checkmark").font(.system(size: 14, weight: .heavy)) }
+                        }
+                        .padding(8)
+                        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white.opacity(on ? 0.18 : 0.05)))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(Pressable(scale: 0.98))
                 }
             }
-            .padding(16)
         }
-        .id(tool)
-        .scrollIndicators(.hidden)
-        .frame(height: min(UIScreen.main.bounds.height * 0.36, 320))
-        .background(Color(white: 0.08).opacity(0.92))
-        .clipShape(RoundedRectangle(cornerRadius: 32, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 32, style: .continuous).strokeBorder(Color.white.opacity(0.1)))
-        .padding(.horizontal, 10)
-        .padding(.top, 10)
     }
 
     // MARK: styles
@@ -881,10 +1113,22 @@ struct ReEditorSheet: View {
             Text("Styles").font(.inter(20, .black)).tracking(-0.6)
             Spacer()
             Button {
-                Haptics.thud()
+                Haptics.tap()
                 apply { $0 = ReStyle.surprise(from: palette, onto: $0) }
             } label: {
-                Label("Surprise me", systemImage: "dice.fill")
+                Image(systemName: "dice.fill")
+                    .font(.system(size: 15, weight: .bold))
+                    .frame(width: 34, height: 34)
+                    .background(Circle().fill(Color.white.opacity(0.12)))
+            }
+            .buttonStyle(Pressable(scale: 0.9))
+            .accessibilityLabel("Surprise me")
+            Button {
+                Haptics.thud()
+                apply { $0 = ReStyle.makeover(from: palette, onto: $0, turn: makeovers, artist: kind == .artist) }
+                makeovers += 1
+            } label: {
+                Label("Makeover", systemImage: "wand.and.stars")
                     .font(.inter(13, .bold))
                     .foregroundStyle(.black)
                     .padding(.horizontal, 14)
@@ -972,6 +1216,20 @@ struct ReEditorSheet: View {
             } label: { ReBig(icon: "opticaldisc", text: "Album cover", on: !look.hasOwnArt) }
         }
         .buttonStyle(Pressable(scale: 0.94))
+        ReGroup(title: "Shape", hint: look.artShape == .full ? nil : "It stands on a soft copy of itself") {
+            ReScroller {
+                ForEach(AlbumLook.ArtShape.allCases, id: \.self) { shape in
+                    Button {
+                        Haptics.tap()
+                        apply { $0.artShape = shape }
+                    } label: { ReBig(icon: shape.icon, text: shape.label, on: look.artShape == shape, wide: 70) }
+                }
+            }
+            .buttonStyle(Pressable(scale: 0.94))
+            if look.artShape != .full {
+                ReSlider(name: "How big", value: look.artSize, range: 0.5...1.4, usual: 1, began: pushUndo) { v in live { $0.artSize = v } }
+            }
+        }
         ReGroup(title: "Zoom and place") {
             ReSlider(name: "Zoom", value: look.artZoom, range: 1...4, usual: 1, began: pushUndo) { v in live { $0.artZoom = v } }
             if look.artZoom != 1 || look.artX != 0 || look.artY != 0 {
@@ -992,6 +1250,7 @@ struct ReEditorSheet: View {
             } else {
                 ReToggle(icon: "play.rectangle", text: "Moving cover", detail: "When this album has one", isOn: flag(\.motion))
             }
+            ReToggle(icon: "arrow.left.and.right.righttriangle.left.righttriangle.right", text: "Mirror", isOn: flag(\.artFlip))
             ReToggle(icon: "move.3d", text: "Drift", detail: "A slow zoom and pan", isOn: flag(\.drift))
         }
     }
@@ -1031,6 +1290,7 @@ struct ReEditorSheet: View {
                 .foregroundStyle(.white.opacity(0.5))
         }
         tintGroup
+        airGroup
     }
 
     private func filterCard(_ filter: ReFilter) -> some View {
@@ -1097,11 +1357,11 @@ struct ReEditorSheet: View {
     }
 
     /// no colour, the cover's colours, a few that always work, and the full picker (with its own eyedropper)
-    private func swatches(_ value: UInt32?, key: String, none: String, set: @escaping (UInt32?) -> Void) -> some View {
+    private func swatches(_ value: UInt32?, key: String, none: String, undo keeps: Bool = true, set: @escaping (UInt32?) -> Void) -> some View {
         let always: [UInt32] = [0xFFFF_FFFF, 0xFF0B_0B0D, 0xFFFF_3B5C, 0xFFFF_8A3D, 0xFFFF_D23F, 0xFF3D_DC84, 0xFF2E_C5FF, 0xFF6C_6CFF, 0xFFC0_6CFF, 0xFFFF_7AD9]
         return ReScroller {
             Button {
-                pushUndo()
+                if keeps { pushUndo() }
                 colorBurst = nil
                 set(nil)
             } label: {
@@ -1115,7 +1375,7 @@ struct ReEditorSheet: View {
                 get: { value.map { Color(argb: $0) } ?? .white },
                 set: { c in
                     if colorBurst != key {
-                        pushUndo()
+                        if keeps { pushUndo() }
                         colorBurst = key
                     }
                     set(c.argb | 0xFF00_0000)
@@ -1126,7 +1386,7 @@ struct ReEditorSheet: View {
             ForEach(Array((palette + always).enumerated()), id: \.offset) { index, color in
                 Button {
                     Haptics.tick()
-                    pushUndo()
+                    if keeps { pushUndo() }
                     colorBurst = nil
                     set(color)
                 } label: {
@@ -1148,26 +1408,27 @@ struct ReEditorSheet: View {
 
     // MARK: air
 
-    @ViewBuilder private var airPanel: some View {
-        Text("In the air").font(.inter(20, .black)).tracking(-0.6)
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
-            ForEach(AlbumLook.Air.allCases, id: \.self) { air in
-                Button {
-                    Haptics.tap()
-                    apply { $0.air = air }
-                } label: { ReBig(icon: air.icon, text: air.label, on: look.air == air, wide: nil) }
-                    .buttonStyle(Pressable(scale: 0.94))
+    private var airGroup: some View {
+        ReGroup(title: "In the air", hint: "Falls or floats over the artwork") {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
+                ForEach(AlbumLook.Air.allCases, id: \.self) { air in
+                    Button {
+                        Haptics.tap()
+                        apply { $0.air = air }
+                    } label: { ReBig(icon: air.icon, text: air.label, on: look.air == air, wide: nil) }
+                        .buttonStyle(Pressable(scale: 0.94))
+                }
             }
-        }
-        if look.air != .none {
-            ReSlider(name: "How much", value: look.airAmount, range: 0...1, usual: 0.5, began: pushUndo) { v in live { $0.airAmount = v } }
+            if look.air != .none {
+                ReSlider(name: "How much", value: look.airAmount, range: 0...1, usual: 0.5, began: pushUndo) { v in live { $0.airAmount = v } }
+            }
         }
     }
 
     // MARK: songs and buttons
 
     @ViewBuilder private var songsPanel: some View {
-        ReGroup(title: "Songs", hint: "Close this panel to see more of the list") {
+        ReGroup(title: "Songs", hint: "Pull this panel down to see more of the list") {
             ReChoice(options: AlbumLook.RowStyle.allCases, label: \.label, value: look.rowStyle) { v in apply { $0.rowStyle = v } }
             ReToggle(icon: "star.slash", text: "Hide the stars", isOn: flag(\.hideStars))
             ReToggle(icon: "tag.slash", text: "Hide the year and length", isOn: flag(\.hideChips))
@@ -1211,6 +1472,18 @@ struct ReEditorSheet: View {
             ReSlider(name: "Size", value: look.size, range: 0.6...1.8, usual: 1, began: pushUndo) { v in live { $0.size = v } }
             ReSlider(name: "Tilt", value: look.titleTilt, range: -15...15, began: pushUndo) { v in live { $0.titleTilt = abs(v) < 0.6 ? 0 : v } }
             ReChoice(options: AlbumLook.Side.allCases, label: \.name, value: look.titleSide) { v in apply { $0.titleSide = v } }
+            if look.titleX != 0 || look.titleY != 0 {
+                Button {
+                    apply {
+                        $0.titleX = 0
+                        $0.titleY = 0
+                    }
+                } label: { ReRow(icon: "arrow.counterclockwise", text: "Put it back in its place") }
+                    .buttonStyle(Pressable(scale: 0.98))
+            }
+        }
+        ReGroup(title: "How it comes in", hint: "When the page opens") {
+            ReChoice(options: AlbumLook.TitleMove.allCases, label: \.label, value: look.titleMove) { v in apply { $0.titleMove = v } }
         }
         if look.mode == .image, look.hasLogo {
             ReGroup(title: "Blend in", hint: "Make a logo's black or white see-through") {
@@ -1350,6 +1623,7 @@ struct ReEditorSheet: View {
             if s.kind == .words {
                 FontChips(selected: s.font, includeApp: true) { key in edit(s.id) { $0.font = key } }
             }
+            ReChoice(options: ReSticker.Move.allCases, label: \.label, value: s.move ?? .still) { v in edit(s.id) { $0.move = v == .still ? nil : v } }
             ReSlider(name: "Size", value: s.scale, range: 0.25...5, usual: 1, began: pushUndo) { v in editLive(s.id) { $0.scale = v } }
             ReSlider(name: "Turn", value: s.angle, range: -360...360, usual: 0, began: pushUndo) { v in editLive(s.id) { $0.angle = v } }
         }
@@ -1425,12 +1699,14 @@ struct ReStage: View {
     let autoButton: Color?
     let motion: URL?
     let band: CGFloat
+    var kind: RePageKind = .album
+    var logo: UIImage? = nil
+    /// only the page's look: no buttons and no songs, for a picture of it
+    var bare = false
     var selected: String? = nil
     let tapTitle: () -> Void
     let tapArt: () -> Void
     let tapSticker: (String) -> Void
-
-    @State private var moving = false
 
     var body: some View {
         let page = look.backgroundColor ?? autoPage
@@ -1452,6 +1728,7 @@ struct ReStage: View {
                     .frame(height: band)
             }
             Color.clear.contentShape(Rectangle()).onTapGesture(perform: tapArt)
+            if !look.drawing.isEmpty { ReDrawing(lines: look.drawing).frame(height: band) }
             ReStickers(stickers: look.stickers, selected: selected, tap: tapSticker).frame(height: band)
             words
         }
@@ -1459,64 +1736,44 @@ struct ReStage: View {
     }
 
     private var art: some View {
-        // the clear view gives it its size; the picture spills over and is cut off
-        Color.clear
-            .overlay {
-                ZStack {
-                    if look.hasOwnArt {
-                        ReArtwork(look: look)
-                    } else if let cover {
-                        Image(uiImage: cover).resizable().scaledToFill()
-                    } else {
-                        Color.white.opacity(0.05)
-                    }
-                    if let motion, look.motion, !look.hasOwnArt {
-                        LoopingVideo(url: motion, onReady: { moving = true }, onFail: { moving = false }).opacity(moving ? 1 : 0)
-                    }
-                }
-                .reDrift(look.drift)
-            }
-            .reGrade(look)
-            .rePlace(look)
-            .overlay { ReEffects(look: look) }
-            .overlay { ReAirView(look: look) }
-            .clipped()
-            .allowsHitTesting(false)
+        DressedArt(look: look, cover: cover, motion: motion, band: band)
     }
 
     private var words: some View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: look.stackSide, spacing: 0) {
-                AlbumTitleView(title: title, look: look)
+                RePageTitle(title: title, look: look, band: band, logo: logo)
                     .contentShape(Rectangle())
                     .onTapGesture(perform: tapTitle)
-                Text(artist.isEmpty ? "Artist" : artist)
-                    .font(ReFonts.shared.font(look.bodyFont, size: 15) ?? .inter(15, .bold))
-                    .foregroundStyle(look.secondaryColor ?? .white.opacity(0.88))
-                    .lineLimit(1)
-                    .padding(.top, 8)
-                if !look.hideChips {
+                if !artist.isEmpty || kind == .album {
+                    Text(artist.isEmpty ? "Artist" : artist)
+                        .font(ReFonts.shared.font(look.bodyFont, size: kind == .artist ? 12 : 15) ?? .inter(kind == .artist ? 12 : 15, .bold))
+                        .foregroundStyle(look.secondaryColor ?? .white.opacity(0.88))
+                        .lineLimit(1)
+                        .padding(.top, 8)
+                }
+                if !look.hideChips, !bare, kind != .artist {
+                    AlbumChip(text: songs.count == 1 ? "1 song" : "\(max(songs.count, 1)) songs", icon: "music.note")
+                        .padding(.top, 12)
+                }
+                if !bare {
                     HStack(spacing: 6) {
-                        AlbumChip(text: songs.count == 1 ? "1 song" : "\(max(songs.count, 1)) songs", icon: "music.note")
+                        RePlayLabel(look: look, auto: autoButton)
+                        ForEach(kind == .artist ? ["heart"] : ["shuffle", "magnifyingglass", "bookmark"], id: \.self) { icon in
+                            AlbumCircleButton(icon: icon, ambient: look.tertiary != nil || autoButton != nil, corner: look.buttonShape.corner) {}
+                        }
+                        Spacer(minLength: 0)
                     }
-                    .padding(.top, 12)
+                    .padding(.top, 16)
+                    .allowsHitTesting(false)
                 }
-                HStack(spacing: 6) {
-                    RePlayLabel(look: look, auto: autoButton)
-                    ForEach(["shuffle", "magnifyingglass", "bookmark"], id: \.self) { icon in
-                        AlbumCircleButton(icon: icon, ambient: look.tertiary != nil || autoButton != nil, corner: look.buttonShape.corner) {}
-                    }
-                    Spacer(minLength: 0)
-                }
-                .padding(.top, 16)
-                .allowsHitTesting(false)
             }
             .foregroundStyle(.white)
             .padding(.horizontal, 36)
             .padding(.bottom, 12)
             .frame(maxWidth: .infinity, minHeight: band * 0.975, maxHeight: band * 0.975, alignment: Alignment(horizontal: look.stackSide, vertical: .bottom))
-            ForEach(Array(songs.prefix(8).enumerated()), id: \.element.id) { index, song in
-                AlbumTrackRow(song: song, number: index + 1) {}
+            ForEach(Array(songs.prefix(bare ? 0 : 8).enumerated()), id: \.element.id) { index, song in
+                AlbumTrackRow(song: song, showStars: kind == .album, number: index + 1) {}
             }
             .allowsHitTesting(false)
         }

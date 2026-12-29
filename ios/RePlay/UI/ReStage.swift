@@ -227,6 +227,8 @@ struct ReStickers: View {
         GeometryReader { geo in
             ForEach(stickers) { sticker in
                 ReStickerView(sticker: sticker)
+                    .modifier(ReStickerMove(move: sticker.move ?? .still))
+                    .id(sticker.move ?? .still)
                     .padding(8)
                     .overlay {
                         if sticker.id == selected {

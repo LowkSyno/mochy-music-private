@@ -132,6 +132,62 @@ extension ReStyle {
         return [deep, aurora, duo, pastel, poster, dream]
     }
 
+    /// The whole page done in one tap: a style in the cover's own colours with the shape, letters and buttons that go with it.
+    /// Every tap is the next one. A logo stays, and an artist's own drawn name stays the first time.
+    static func makeover(from colors: [UInt32], onto look: AlbumLook, turn: Int, artist: Bool) -> AlbumLook {
+        let own = made(from: colors)
+        let styles = own.isEmpty ? all : own
+        var n = styles[turn % styles.count].apply(to: look)
+        let logo = look.mode == .image
+        n.titleMove = .rise
+        n.titleX = 0
+        n.titleY = 0
+        n.titleSide = .left
+        func lettered(_ font: TitleFont, _ size: Double) {
+            guard !logo else { return }
+            n.mode = .font
+            n.titleFontKey = font.rawValue
+            n.size = size
+            n.titleFill = .plain
+        }
+        switch turn % 6 {
+        case 0:
+            // the first one keeps it clean: the title as it is, a little bigger
+            if !logo {
+                n.mode = .normal
+                n.size = artist ? 1 : 1.15
+            }
+        case 1:
+            lettered(.serif, 1.2)
+            n.titleSide = .middle
+            n.artShape = .card
+            n.titleMove = .focus
+        case 2:
+            lettered(.heavy, 1.2)
+            n.fullPage = true
+            n.buttonFill = .glass
+            n.rowStyle = .cards
+            n.titleMove = .zoom
+        case 3:
+            lettered(.serif, 1.1)
+            n.titleSide = .middle
+            n.artShape = .arch
+            n.buttonShape = .soft
+        case 4:
+            lettered(.script, 1.3)
+            n.titleSide = .middle
+            n.artShape = .circle
+            n.titleMove = .reveal
+        default:
+            lettered(.display, 1.2)
+            n.aura = true
+            n.rowStyle = .numbers
+            n.titleMove = .reveal
+        }
+        if turn % 6 != 2 { n.fullPage = false }
+        return n
+    }
+
     /// everything mixed up, but never unreadable: one of the cover's styles with a few lucky extras
     static func surprise(from colors: [UInt32], onto look: AlbumLook) -> AlbumLook {
         let options = made(from: colors) + all
@@ -233,6 +289,9 @@ enum ReCode {
         l.titleSpacing = fit(l.titleSpacing, -1, 1)
         l.titleGlow = fit(l.titleGlow, 0, 1)
         l.titleTilt = fit(l.titleTilt, -15, 15)
+        l.artSize = fit(l.artSize, 0.5, 1.4)
+        l.titleX = fit(l.titleX, -0.6, 0.6)
+        l.titleY = fit(l.titleY, -0.75, 0.15)
         return l
     }
 }

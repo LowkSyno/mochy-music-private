@@ -120,10 +120,17 @@ struct MusicListView: View {
 
     var body: some View {
         Group {
-            if AppStyle.shared.isSimple(.pages) { simplePage } else { plainPage }
+            if AppStyle.shared.isSimple(.pages) {
+                simplePage
+            } else if list.id.hasPrefix("MPRE") {
+                AlbumView(list: list)
+            } else {
+                bigPage
+            }
         }
         .task {
-            guard songs.isEmpty else { return }
+            // the big album page loads its own
+            guard songs.isEmpty, AppStyle.shared.isSimple(.pages) || !list.id.hasPrefix("MPRE") else { return }
             do {
                 songs = try await YouTube.shared.songs(of: list)
             } catch {
@@ -155,67 +162,10 @@ struct MusicListView: View {
         }
     }
 
-    private var plainPage: some View {
-        List {
-            VStack(spacing: 14) {
-                Artwork(url: list.artworkURL, corner: 20)
-                    .frame(width: 220, height: 220)
-                    .shadow(color: .black.opacity(0.5), radius: 24, y: 12)
-                VStack(spacing: 4) {
-                    Text(list.title).font(.inter(.title2, .bold)).multilineTextAlignment(.center)
-                    Text(list.subtitle).font(.inter(.subheadline)).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
-                        // an album's artist: tap to open their page
-                        .onTapGesture {
-                            guard list.id.hasPrefix("MPRE"), let artist = albumArtist else { return }
-                            ArtistPresenter.show(named: artist)
-                        }
-                }
-                HStack(spacing: 12) {
-                    Button { player.playAll(songs) } label: {
-                        Pill(title: "Play", icon: "play.fill", iconColor: .black, filled: true)
-                    }
-                    Button { player.playAll(songs, shuffle: true) } label: {
-                        Pill(title: "Shuffle", icon: "shuffle")
-                    }
-                }
-                .buttonStyle(Pressable())
-                .disabled(songs.isEmpty)
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 12)
-            .listRowBackground(Color.clear)
-            .listRowSeparator(.hidden)
-
-            if loading {
-                HStack { Spacer(); ProgressView(); Spacer() }
-                    .listRowBackground(Color.clear)
-                    .listRowSeparator(.hidden)
-            }
-            if let problem {
-                Text(problem).foregroundStyle(Theme.muted).listRowBackground(Color.clear)
-            }
-            ForEach(songs) { song in
-                SongRow(song: song) { player.play(song, in: songs) }
-                    .listRowBackground(Color.clear)
-                    .listRowSeparator(.hidden)
-                    .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 8))
-            }
-        }
-        .listStyle(.plain)
-        .scrollContentBackground(.hidden)
-        .barRoom(20)
-        .background(Theme.background.ignoresSafeArea())
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    menuItems
-                } label: {
-                    Image(systemName: "ellipsis.circle")
-                }
-                .disabled(songs.isEmpty)
-            }
-        }
+    /// a playlist from YouTube Music, on the same page your own ones have
+    private var bigPage: some View {
+        PlaylistPage(pageId: list.id, title: list.title, by: list.subtitle, songs: songs, art: Song.sized(list.artwork, 1200),
+                     loading: loading, problem: problem) { menuItems }
     }
 }
 

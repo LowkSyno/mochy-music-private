@@ -225,6 +225,14 @@ struct LibraryView: View {
                     }
                 }
                 podcastsCard
+                if !AlbumExtras.shared.looks.isEmpty {
+                    NavigationLink {
+                        MyPagesView().darkPage()
+                    } label: {
+                        LibraryWideCard(title: "My pages", count: AlbumExtras.shared.looks.count,
+                                        covers: AlbumExtras.shared.dressedPages().prefix(4).compactMap { Song.sized($0.cover, 200) })
+                    }
+                }
                 NavigationLink {
                     MyFilesView().darkPage()
                 } label: {
