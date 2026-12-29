@@ -191,7 +191,50 @@ final class Social {
 
     // MARK: - connecting
 
+    #if DEBUG && targetEnvironment(simulator)
+    /// made-up friends for the build's screenshots; never on a phone, and nothing goes to the server
+    private func demo() async {
+        let songs = (try? await YouTube.shared.search("the weeknd")) ?? []
+        let more = (try? await YouTube.shared.search("sza")) ?? []
+        guard songs.count > 5, more.count > 3 else { return }
+        func person(_ id: String, _ name: String) -> Profile { Profile(id: id, username: name.lowercased(), displayName: name, friendCode: "RP-\(id.uppercased())1234") }
+        func up(_ id: String, _ song: Song?) -> Presence? {
+            var json: [String: Any] = ["user_id": id, "status": "online", "updated_at": ISO8601DateFormatter().string(from: Date())]
+            if let song { json["song_id"] = song.id; json["song_title"] = song.title; json["song_artist"] = song.artist; json["song_artwork"] = song.artworkSmall?.absoluteString }
+            guard let data = try? JSONSerialization.data(withJSONObject: json) else { return nil }
+            return Presence(J(data: data))
+        }
+        var one = Showcase()
+        one.favorites = (songs.prefix(3) + more.prefix(2)).map(ShowcaseSong.init)
+        one.nameStyle = "AURORA"
+        one.badges = ["first_hour", "day_one", "explorer", "heart_eyes", "squad"]
+        one.pinned = ["day_one"]
+        one.bio = "Late nights and loud headphones"
+        one.banner = "xmas:NorthernLights"
+        me = person("me", "Demo")
+        friends = [Friend(profile: person("aa", "Nova"), presence: up("aa", songs[0]), since: Date().addingTimeInterval(-47 * 86_400)),
+                   Friend(profile: person("bb", "Kai"), presence: up("bb", more[0]), since: Date().addingTimeInterval(-9 * 86_400)),
+                   Friend(profile: person("cc", "Remy"), presence: up("cc", nil), since: Date())]
+        showcases = ["aa": one]
+        board = [BoardEntry(userId: "aa", name: "Nova", minutes: 412, rank: 1, lastRank: 1, isMe: false, owner: false),
+                 BoardEntry(userId: "me", name: "Demo", minutes: 377, rank: 2, lastRank: 3, isMe: true, owner: false),
+                 BoardEntry(userId: "bb", name: "Kai", minutes: 120, rank: 3, lastRank: 2, isMe: false, owner: false)]
+        func taste(_ list: [Song]) -> [TasteSong] { list.map { TasteSong(id: $0.id, title: $0.title, artist: $0.artist, art: $0.artworkSmall?.absoluteString) } }
+        demoTastes = ["aa": taste(songs + more), "bb": taste(Array(more + songs.prefix(2)))]
+        for song in songs.prefix(6) where !Library.shared.isLiked(song) { Library.shared.toggleLike(song) }
+        state = .ready
+    }
+
+    @ObservationIgnored private var demoTastes: [String: [TasteSong]] = [:]
+    #endif
+
     func start() async {
+        #if DEBUG && targetEnvironment(simulator)
+        if ShotPlan.demoFriends {
+            await demo()
+            return
+        }
+        #endif
         guard let config = SupabaseConfig.current else {
             state = .off
             return
@@ -719,6 +762,9 @@ final class Social {
 
     /// friends' tastes by their id; someone without one yet is just missing; nil when it couldn't be read
     func tastes(of ids: [String]) async -> [String: [TasteSong]]? {
+        #if DEBUG && targetEnvironment(simulator)
+        if ShotPlan.demoFriends { return demoTastes.filter { ids.contains($0.key) } }
+        #endif
         guard let api else { return nil }
         guard !ids.isEmpty else { return [:] }
         do {

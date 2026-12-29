@@ -135,7 +135,8 @@ enum FirstOpen {
 enum ShotPlan {
     static let on = false
 
-    /// the player pages: Melt with a song on, the players side by side, saving a cover, Melt's lyrics
+    /// Melt with a song on, the players side by side, Melt's lyrics, and with made-up friends: a profile, the Friends
+    /// tab and Settings
     static let players = true
 
     private static var asked: String? { players ? UserDefaults.standard.string(forKey: "rpTab") : nil }
@@ -143,12 +144,22 @@ enum ShotPlan {
     /// which player this picture is of, when it's of one
     static var look: PlayerLook? {
         guard players else { return nil }
-        if ["search", "friends", "library"].contains(asked ?? "") || UserDefaults.standard.bool(forKey: "rpLyrics") { return .melt }
+        if ["search", "library"].contains(asked ?? "") || UserDefaults.standard.bool(forKey: "rpLyrics") { return .melt }
         return nil
     }
 
-    static var switching: Bool { asked == "friends" }
-    static var savesCover: Bool { asked == "library" }
+    static var switching: Bool { asked == "library" }
+    static var savesCover: Bool { false }
+    static var demoFriends: Bool { players }
+
+    enum Page { case profile, settings }
+    /// what lies over Home: a friend's profile the first time the app opens, Settings the second time
+    static let page: Page? = {
+        guard asked == "home", UserDefaults.standard.string(forKey: "rpPlaySearch") == nil else { return nil }
+        let seen = UserDefaults.standard.bool(forKey: "rp.shot.profile")
+        UserDefaults.standard.set(true, forKey: "rp.shot.profile")
+        return seen ? .settings : .profile
+    }()
 
     @MainActor static func openPlayer() {
         guard players, look != nil, UserDefaults.standard.string(forKey: "rpPlaySearch") == nil else { return }

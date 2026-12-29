@@ -80,6 +80,9 @@ struct RootView: View {
         .overlay(alignment: .top) {
             ToastView()
         }
+        #if DEBUG && targetEnvironment(simulator)
+        .overlay { ShotOverlay() }
+        #endif
         // the opening: the launch screen's mark flying into Home's logo
         .overlay {
             if intro {
@@ -999,6 +1002,17 @@ struct ToastView: View {
 
 #if DEBUG && targetEnvironment(simulator)
 /// for the build's screenshots: the first playlist on YouTube's home page, opened
+/// for the build's screenshots only: a friend's profile, then Settings
+private struct ShotOverlay: View {
+    var body: some View {
+        switch ShotPlan.page {
+        case .profile: FriendSheet(friendId: "aa").environment(\.colorScheme, .dark)
+        case .settings: NavigationStack { SettingsView() }
+        case nil: EmptyView()
+        }
+    }
+}
+
 private struct ShotListPage: View {
     @State private var list: MusicList?
 

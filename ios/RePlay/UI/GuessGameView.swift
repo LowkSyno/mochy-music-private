@@ -6,13 +6,16 @@ import SwiftUI
 /// each category's two colours and icon, the same ones Android gives it
 struct GuessLook: Equatable {
     var icon: String
+    /// its 3D picture, in the app's assets
+    var art = "game_hero"
     var a: Color
     var b: Color
     var colors: [Color] { [a, b] }
     var gradient: LinearGradient { LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing) }
 
-    init(_ icon: String, _ a: UInt32, _ b: UInt32) {
+    init(_ icon: String, _ a: UInt32, _ b: UInt32, art: String = "game_hero") {
         self.icon = icon
+        self.art = art
         self.a = Self.color(a)
         self.b = Self.color(b)
     }
@@ -22,25 +25,25 @@ struct GuessLook: Equatable {
     }
 
     static let game = GuessLook("music.note", 0x7B5CFF, 0xFF4D8D)
-    static let artist = GuessLook("music.mic", 0x6A5CFF, 0xFF4D8D)
+    static let artist = GuessLook("music.mic", 0x6A5CFF, 0xFF4D8D, art: "game_artist")
 
     static func of(_ category: GuessCategory) -> GuessLook {
         switch category {
-        case .likes: return GuessLook("heart.fill", 0xFF4D8D, 0xB57BFF)
-        case .mostPlayed: return GuessLook("repeat", 0x7B5CFF, 0x00B8FF)
-        case .hits: return GuessLook("flame.fill", 0xFF5A36, 0xFFB03C)
-        case .pop: return GuessLook("sparkle", 0xFF5CC8, 0xFF9A3C)
-        case .hipHop: return GuessLook("headphones", 0xFFC94D, 0xFF6A3D)
-        case .rnb: return GuessLook("moon.stars.fill", 0x9D4DFF, 0xFF4D8D)
-        case .throwbacks: return GuessLook("clock.arrow.circlepath", 0x00C2A8, 0x7B5CFF)
-        case .twoThousands: return GuessLook("opticaldisc.fill", 0x00B8FF, 0xB57BFF)
-        case .twentyTens: return GuessLook("iphone", 0x3AA0FF, 0x00D39A)
-        case .nineties: return GuessLook("radio.fill", 0xFF9A3C, 0xFF4D8D)
-        case .rock: return GuessLook("bolt.fill", 0xFF3B3B, 0x8E2DE2)
-        case .latin: return GuessLook("party.popper.fill", 0xFF6A3D, 0xFFC94D)
-        case .kpop: return GuessLook("sparkles", 0xFF7AD9, 0x6AD8FF)
-        case .viral: return GuessLook("chart.line.uptrend.xyaxis", 0x00E08A, 0x00B8FF)
-        case .anime: return GuessLook("camera.macro", 0xFF8FB1, 0x8A7CFF)
+        case .likes: return GuessLook("heart.fill", 0xFF4D8D, 0xB57BFF, art: "game_likes")
+        case .mostPlayed: return GuessLook("repeat", 0x7B5CFF, 0x00B8FF, art: "game_most_played")
+        case .hits: return GuessLook("flame.fill", 0xFF5A36, 0xFFB03C, art: "game_hits")
+        case .pop: return GuessLook("sparkle", 0xFF5CC8, 0xFF9A3C, art: "game_pop")
+        case .hipHop: return GuessLook("headphones", 0xFFC94D, 0xFF6A3D, art: "game_hiphop")
+        case .rnb: return GuessLook("moon.stars.fill", 0x9D4DFF, 0xFF4D8D, art: "game_rnb")
+        case .throwbacks: return GuessLook("clock.arrow.circlepath", 0x00C2A8, 0x7B5CFF, art: "game_throwbacks")
+        case .twoThousands: return GuessLook("opticaldisc.fill", 0x00B8FF, 0xB57BFF, art: "game_y2000s")
+        case .twentyTens: return GuessLook("iphone", 0x3AA0FF, 0x00D39A, art: "game_y2010s")
+        case .nineties: return GuessLook("radio.fill", 0xFF9A3C, 0xFF4D8D, art: "game_y90s")
+        case .rock: return GuessLook("bolt.fill", 0xFF3B3B, 0x8E2DE2, art: "game_rock")
+        case .latin: return GuessLook("party.popper.fill", 0xFF6A3D, 0xFFC94D, art: "game_latin")
+        case .kpop: return GuessLook("sparkles", 0xFF7AD9, 0x6AD8FF, art: "game_kpop")
+        case .viral: return GuessLook("chart.line.uptrend.xyaxis", 0x00E08A, 0x00B8FF, art: "game_viral")
+        case .anime: return GuessLook("camera.macro", 0xFF8FB1, 0x8A7CFF, art: "game_anime")
         }
     }
 
@@ -258,6 +261,38 @@ private struct GuessEmojiRain: View {
 
 // MARK: - shared pieces
 
+/// one of the game's 3D pictures, the same ones Android has, all modelled and rendered for Re:Play
+struct GameArt: View {
+    let name: String
+
+    init(_ name: String) { self.name = name }
+
+    var body: some View {
+        Image(name).resizable().scaledToFit().accessibilityHidden(true)
+    }
+}
+
+/// the game's own picture: it pops in and floats, or just sits there in smooth mode
+struct GuessHero: View {
+    @State private var shown = false
+    @State private var floating = false
+
+    var body: some View {
+        GameArt("game_hero")
+            .scaleEffect(shown ? 1 : 0.7)
+            .offset(y: floating ? -6 : 4)
+            .rotationEffect(.degrees(floating ? 2 : -2))
+            .onAppear {
+                guard !SmoothMode.on else {
+                    shown = true
+                    return
+                }
+                withAnimation(.spring(response: 0.6, dampingFraction: 0.5)) { shown = true }
+                withAnimation(.easeInOut(duration: 2.2).repeatForever(autoreverses: true)) { floating = true }
+            }
+    }
+}
+
 /// a vinyl with the category's colours on its label; it spins while the clip plays
 private struct GuessRecordArt: View {
     let look: GuessLook
@@ -340,10 +375,9 @@ private struct GuessDoor: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 14) {
-                GuessRecordArt(look: .game)
-                    .frame(width: 190)
-                    .shadow(color: GuessLook.game.a.opacity(0.6), radius: 40)
-                    .padding(.top, 6)
+                GuessHero()
+                    .frame(width: 250, height: 250)
+                    .padding(.top, -6)
                 Text("Guess the Song").font(.inter(38, .black)).tracking(-1.6)
                 Text("A few seconds of music. Name it before the clock does.")
                     .font(.inter(15, .medium))
@@ -352,10 +386,10 @@ private struct GuessDoor: View {
                     .padding(.horizontal, 30)
                     .padding(.bottom, 8)
                 if game.record.games > 0 { stats }
-                door(icon: "person.fill", title: "Play solo", detail: "Beat your own best score", look: GuessLook("", 0x7B5CFF, 0x3AA0FF)) {
+                door(art: "game_solo", title: "Play solo", detail: "Beat your own best score", look: GuessLook("", 0x7B5CFF, 0x3AA0FF)) {
                     Task { await game.host(withFriends: false) }
                 }
-                door(icon: "person.3.fill", title: "Play with friends", detail: "iPhone and Android, all in one room", look: GuessLook("", 0xFF4D8D, 0xFF7A59)) {
+                door(art: "game_friends", title: "Play with friends", detail: "iPhone and Android, all in one room", look: GuessLook("", 0xFF4D8D, 0xFF7A59)) {
                     guard game.canPlayWithFriends else {
                         Toaster.shared.show("Sign in on the Friends tab first", icon: "person.2.slash")
                         return
@@ -399,16 +433,13 @@ private struct GuessDoor: View {
         .accessibilityElement(children: .combine)
     }
 
-    private func door(icon: String, title: String, detail: String, look: GuessLook, action: @escaping () -> Void) -> some View {
+    private func door(art: String, title: String, detail: String, look: GuessLook, action: @escaping () -> Void) -> some View {
         Button {
             Haptics.tap()
             action()
         } label: {
             HStack(spacing: 14) {
-                Image(systemName: icon)
-                    .font(.system(size: 20, weight: .bold))
-                    .frame(width: 52, height: 52)
-                    .background(look.gradient, in: RoundedRectangle(cornerRadius: 17, style: .continuous))
+                GameArt(art).frame(width: 76, height: 76)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).font(.inter(18, .heavy)).tracking(-0.4)
                     Text(detail).font(.inter(13, .medium)).foregroundStyle(GuessInk.soft)
@@ -416,8 +447,10 @@ private struct GuessDoor: View {
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.right").font(.system(size: 14, weight: .bold)).foregroundStyle(.white.opacity(0.4))
             }
-            .padding(14)
-            .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+            .padding(.vertical, 12)
+            .padding(.horizontal, 16)
+            .background(LinearGradient(colors: [look.a.opacity(0.42), look.b.opacity(0.16)], startPoint: .leading, endPoint: .trailing),
+                        in: RoundedRectangle(cornerRadius: 30, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(.white.opacity(0.1)))
         }
         .buttonStyle(Pressable(scale: 0.97))
@@ -565,8 +598,8 @@ private struct GuessLobby: View {
             Haptics.tick()
             withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { action() }
         } label: {
-            VStack(alignment: .leading, spacing: 10) {
-                Image(systemName: look.icon).font(.system(size: 18, weight: .bold))
+            VStack(alignment: .leading, spacing: 6) {
+                GameArt(look.art).frame(width: 46, height: 46)
                 Text(title).font(.inter(13, .bold)).lineLimit(1).minimumScaleFactor(0.75)
             }
             .padding(12)
@@ -699,8 +732,9 @@ private struct GuessCountdown: View {
                             .trim(from: 0, to: CGFloat(number > 0 ? part : 0))
                             .stroke(look.gradient, style: StrokeStyle(lineWidth: 10, lineCap: .round))
                             .rotationEffect(.degrees(-90))
-                        Text(number > 0 ? "\(number)" : "♪")
-                            .font(.inter(110, .black))
+                        GameArt(number >= 3 ? "game_three" : number == 2 ? "game_two" : number == 1 ? "game_one" : "game_bars")
+                            .frame(width: 170, height: 170)
+                            .accessibilityLabel(number > 0 ? "\(number)" : "Now")
                             .scaleEffect(CGFloat(number > 0 ? 0.8 + 0.3 * part : 1))
                     }
                     .onChange(of: number) { _, now in
@@ -790,7 +824,7 @@ private struct GuessRoundPage: View {
             VStack(spacing: 6) {
                 ForEach(snap.hints, id: \.self) { hint in
                     HStack(spacing: 7) {
-                        Image(systemName: "lightbulb.fill").foregroundStyle(GuessInk.gold)
+                        GameArt("game_bulb").frame(width: 22, height: 22)
                         Text(hint).lineLimit(1).minimumScaleFactor(0.5)
                     }
                     .font(.inter(14, .bold))
@@ -1243,6 +1277,7 @@ private struct GuessPodium: View {
         let rounds = max(session.snap.history.count, 1)
         let best = (me?.score ?? 0) > 0 && (me?.score ?? 0) >= GuessGame.shared.record.bestScore
         return VStack(spacing: 6) {
+            GameArt(best ? "game_trophy" : "game_solo").frame(width: 120, height: 120).scaleEffect(up ? 1 : 0.6)
             Text(best ? "New best score" : "Final score").font(.inter(16, .bold)).foregroundStyle(best ? GuessInk.gold : GuessInk.soft)
             Text("\(up ? me?.score ?? 0 : 0)")
                 .font(.inter(76, .black).monospacedDigit())
@@ -1266,7 +1301,7 @@ private struct GuessPodium: View {
             HStack(alignment: .bottom, spacing: 8) {
                 ForEach(order, id: \.1.id) { place, player in
                     VStack(spacing: 7) {
-                        if place == 0 { Image(systemName: "crown.fill").font(.system(size: 24)).foregroundStyle(GuessInk.gold) }
+                        if place == 0 { GameArt("game_crown").frame(width: 46, height: 46) }
                         Avatar(name: player.name, data: Social.shared.avatars[player.id], size: place == 0 ? 74 : 56)
                         Text(player.id == session.myId ? "You" : player.name).font(.inter(14, .bold)).lineLimit(1)
                         Text("\(player.score)").font(.inter(13, .heavy).monospacedDigit()).foregroundStyle(GuessInk.soft)

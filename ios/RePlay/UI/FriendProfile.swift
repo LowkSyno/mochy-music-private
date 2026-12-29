@@ -853,7 +853,7 @@ private struct FriendFavorites: View {
     private func winner(_ song: TasteSong) -> some View {
         Color(hexString: "26262C")
             .aspectRatio(1.06, contentMode: .fit)
-            .overlay { Artwork(url: song.song.artworkLarge, corner: 0).scaledToFill() }
+            .overlay { Artwork(url: song.song.artworkLarge, corner: 0) }
             .overlay {
                 LinearGradient(stops: [.init(color: .black.opacity(0.2), location: 0), .init(color: .clear, location: 0.45), .init(color: .black.opacity(0.88), location: 1)],
                                startPoint: .top, endPoint: .bottom)

@@ -11,6 +11,18 @@ enum FriendsActions {
     }
 }
 
+private enum FriendsTab: String, CaseIterable, Identifiable {
+    case people, together, you
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .people: return "People"
+        case .together: return "Together"
+        case .you: return "You"
+        }
+    }
+}
+
 private struct OpenFriend: Identifiable {
     let id: String
 }
@@ -22,6 +34,8 @@ struct FriendsView: View {
     @State private var showShowcase = false
     @State private var showBlendPicker = false
     @State private var cardFlipped = false
+    @State private var page = FriendsTab.people
+    @Namespace private var tabs
 
     private var social: Social { Social.shared }
 
@@ -133,60 +147,13 @@ struct FriendsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 pageTitle
-                if !social.friends.isEmpty {
-                    FriendRings(friends: sortedFriends, add: { showAdd = true }, open: { opened = OpenFriend(id: $0.id) })
-                        .padding(.bottom, 24)
+                tabPicker
+                    .padding(.bottom, 20)
+                switch page {
+                case .people: people
+                case .together: together
+                case .you: you
                 }
-                if !social.requests.isEmpty {
-                    requests
-                        .padding(.top, -20)
-                        .padding(.bottom, 24)
-                }
-                if !social.listeningNow.isEmpty {
-                    FriendsLiveCarousel(friends: social.listeningNow) { opened = OpenFriend(id: $0.id) }
-                        .padding(.bottom, 26)
-                }
-                FriendsTogether(canBlend: !social.friends.isEmpty) { showBlendPicker = true }
-                    .padding(.bottom, 10)
-                ListenTogetherCard()
-                    .padding(.bottom, 28)
-                if let me = social.me {
-                    IDCard(me: me, avatar: social.avatars[me.id], flipped: $cardFlipped)
-                        .frame(maxWidth: .infinity)
-                        .padding(.horizontal, 20)
-                    Text(cardFlipped ? "Tap to flip back" : "Tap your card for your QR code")
-                        .font(.system(size: 12, design: .monospaced))
-                        .foregroundStyle(FriendsLook.faint)
-                        .frame(maxWidth: .infinity)
-                        .padding(.top, 10)
-                        .padding(.bottom, 18)
-                    actions(me)
-                        .padding(.bottom, 18)
-                    MyShowcaseStrip { showShowcase = true }
-                        .padding(.horizontal, 12)
-                }
-                FriendsSectionLabel(text: "Friends", trailing: summary)
-                if social.friends.isEmpty {
-                    FriendsNotice(title: "No friends yet 👀", text: "Tap your card for your QR code, or send an invite.")
-                } else {
-                    VStack(spacing: 8) {
-                        ForEach(sortedFriends) { friend in
-                            FriendRowView(friend: friend, avatar: social.avatars[friend.id]) {
-                                opened = OpenFriend(id: friend.id)
-                            }
-                            .background {
-                                ZStack {
-                                    FriendsLook.surface
-                                    if let song = friend.listening { RowGlow(cover: song.artworkSmall) }
-                                }
-                                .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-                            }
-                        }
-                    }
-                    .animation(.spring(response: 0.5, dampingFraction: 0.85), value: sortedFriends.map(\.id))
-                    .padding(.horizontal, 12)
-                }
-                WeekBoardView(entries: social.board, avatars: social.avatars)
             }
             .padding(.bottom, 10)
             .background(alignment: .top) {
@@ -198,9 +165,119 @@ struct FriendsView: View {
         .refreshable {
             await social.refreshFriends()
             await social.refreshBoard()
+            await FriendsHot.shared.load(social.friends.map(\.id), force: true)
         }
         .task {
             await social.refreshBoard()
+        }
+        .task(id: social.friends.map(\.id).sorted()) {
+            await FriendsHot.shared.load(social.friends.map(\.id))
+        }
+    }
+
+    /// People, Together and You, like on Android
+    private var tabPicker: some View {
+        HStack(spacing: 4) {
+            ForEach(FriendsTab.allCases) { tab in
+                let on = page == tab
+                Button {
+                    Haptics.tick()
+                    withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) { page = tab }
+                } label: {
+                    HStack(spacing: 6) {
+                        Text(tab.title).font(.inter(15, .bold))
+                        if tab == .people, !social.pendingIncoming.isEmpty {
+                            Text("\(social.pendingIncoming.count)")
+                                .font(.inter(11, .heavy))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 6)
+                                .frame(minWidth: 18, minHeight: 18)
+                                .background(Color(hexString: "FF4D5E"), in: Capsule())
+                        }
+                    }
+                    .foregroundStyle(on ? Color.black : .white)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 42)
+                    .background {
+                        if on { Capsule().fill(.white).matchedGeometryEffect(id: "tab", in: tabs) }
+                    }
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+        .padding(4)
+        .background(.white.opacity(0.09), in: Capsule())
+        .padding(.horizontal, 20)
+    }
+
+    @ViewBuilder private var people: some View {
+        if !social.requests.isEmpty {
+            requests
+                .padding(.top, -20)
+                .padding(.bottom, 24)
+        }
+        if !social.listeningNow.isEmpty {
+            FriendsStage(friends: social.listeningNow) { opened = OpenFriend(id: $0.id) }
+                .padding(.bottom, 26)
+        }
+        if social.friends.isEmpty {
+            FriendsNotice(title: "No friends yet", text: "Add someone by their name or code, or send them an invite.") {
+                Button { showAdd = true } label: { FriendsPill(title: "Add a friend", primary: true) }
+                    .buttonStyle(Pressable())
+            }
+        } else {
+            FriendRings(friends: sortedFriends, add: { showAdd = true }, open: { opened = OpenFriend(id: $0.id) })
+                .padding(.bottom, 24)
+        }
+        FriendsSentShelf()
+        FriendsHotShelf()
+        if !social.friends.isEmpty {
+            FriendsSectionLabel(text: "Friends", trailing: summary)
+            VStack(spacing: 8) {
+                ForEach(sortedFriends) { friend in
+                    FriendRowView(friend: friend, avatar: social.avatars[friend.id]) {
+                        opened = OpenFriend(id: friend.id)
+                    }
+                    .background {
+                        ZStack {
+                            FriendsLook.surface
+                            if let song = friend.listening { RowGlow(cover: song.artworkSmall) }
+                        }
+                        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                    }
+                }
+            }
+            .animation(.spring(response: 0.5, dampingFraction: 0.85), value: sortedFriends.map(\.id))
+            .padding(.horizontal, 12)
+            WeekBoardView(entries: social.board, avatars: social.avatars)
+        }
+    }
+
+    @ViewBuilder private var together: some View {
+        FriendsOpenRooms(friends: social.online)
+        ListenTogetherCard()
+            .padding(.bottom, 12)
+        FriendsTogether(canBlend: !social.friends.isEmpty) { showBlendPicker = true }
+            .padding(.bottom, 10)
+    }
+
+    @ViewBuilder private var you: some View {
+        if let me = social.me {
+            IDCard(me: me, avatar: social.avatars[me.id], flipped: $cardFlipped)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 20)
+            Text(cardFlipped ? "Tap to flip back" : "Tap your card for your QR code")
+                .font(.inter(13, .medium))
+                .foregroundStyle(FriendsLook.faint)
+                .frame(maxWidth: .infinity)
+                .padding(.top, 10)
+                .padding(.bottom, 18)
+            actions(me)
+                .padding(.bottom, 18)
+            MyShowcaseStrip { showShowcase = true }
+                .padding(.horizontal, 12)
         }
     }
 

@@ -13,7 +13,7 @@ struct SettingsView: View {
     @State private var pinned = false
     @AppStorage(LiveLyrics.settingKey) private var liveLyrics = false
     @AppStorage(Downloads.autoLikesKey) private var downloadLikes = false
-    @AppStorage("rp.settingsGridView") private var gridView = true
+    @AppStorage("rp.settingsTiles") private var gridView = false
     @Environment(\.dismiss) private var dismiss
     /// how to leave when it was opened from Home's profile popup (dismiss alone can't always pop that one)
     var onBack: (() -> Void)? = nil
@@ -50,35 +50,21 @@ struct SettingsView: View {
         .init(title: "Version", group: .about), .init(title: "Credits", group: .about), .init(title: "Mochy Music", group: .about),
     ]
 
-    /// the tiles, in the sections Android groups them into
+    /// every page, in groups that say what they're about
     private static let sections: [SettingsSection] = [
-        .init(label: "You & friends", tiles: [.init(spot: .group(.profile), art: .crowd, wide: true)]),
-        .init(label: "Look & feel", tiles: [.init(spot: .group(.customisation), art: .palette, wide: true)]),
-        .init(label: "Audio stuff", tiles: [.init(spot: .group(.playback), art: .play, wide: true),
-                                            .init(spot: .group(.dj), art: .bars), .init(spot: .group(.lockScreen), art: .roundedSquare)]),
-        .init(label: "Extras", tiles: [.init(spot: .group(.alarms), art: .sunrise), .init(spot: .group(.integrations), art: .links)]),
-        .init(label: "App usage", tiles: [.init(spot: .group(.downloads), art: .slabs), .init(spot: .stats, art: .target)]),
-        .init(label: "Help & about", tiles: [.init(spot: .group(.help), art: .hexagon), .init(spot: .group(.about), art: .triangle)]),
+        .init(label: "How it looks", tiles: [.init(spot: .group(.customisation), art: .palette, wide: true), .init(spot: .group(.lockScreen), art: .roundedSquare, wide: true)]),
+        .init(label: "How it sounds", tiles: [.init(spot: .group(.playback), art: .play), .init(spot: .group(.dj), art: .bars)]),
+        .init(label: "Your music", tiles: [.init(spot: .group(.integrations), art: .links), .init(spot: .group(.downloads), art: .slabs),
+                                           .init(spot: .group(.alarms), art: .sunrise), .init(spot: .stats, art: .target)]),
+        .init(label: "You and the app", tiles: [.init(spot: .group(.profile), art: .crowd, wide: true),
+                                                .init(spot: .group(.help), art: .hexagon), .init(spot: .group(.about), art: .triangle)]),
     ]
 
     private var searchText: String { query.trimmingCharacters(in: .whitespaces) }
 
     private var matches: [SettingEntry] {
         let words = searchText.lowercased()
-        return Self.catalog.filter { $0.title.lowercased().contains(words) || $0.group.title.lowercased().contains(words) }
-    }
-
-    /// the two settings worth a look right now
-    private var picks: [SettingsPick] {
-        var list: [SettingsPick] = []
-        if !liveLyrics { list.append(.init(title: "Turn on live lyrics", group: .lockScreen, icon: "music.note.list", row: "Live lyrics on the Lock Screen")) }
-        if !downloadLikes { list.append(.init(title: "Download songs you like", group: .downloads, icon: "arrow.down.circle", row: "Download songs I like")) }
-        if social.me != nil, !social.shareListening {
-            list.append(.init(title: "Show friends what you play", group: .profile, icon: "person.2", row: "Show friends what I'm playing"))
-        }
-        list.append(.init(title: "Pick how the DJ talks", group: .dj, icon: "waveform", row: "The DJ talks"))
-        list.append(.init(title: "Shake to report a bug", group: .help, icon: "iphone.radiowaves.left.and.right", row: "Shake to report a bug"))
-        return Array(list.prefix(2))
+        return Self.catalog.filter { $0.title.lowercased().contains(words) || $0.group.title.lowercased().contains(words) || $0.group.note.lowercased().contains(words) }
     }
 
     var body: some View {
@@ -165,7 +151,7 @@ struct SettingsView: View {
             ProfileBubble(size: 44)
         }
         .buttonStyle(Pressable())
-        .accessibilityLabel("Profile & friends")
+        .accessibilityLabel("Profile and friends")
     }
 
     /// the search pill; once it reaches the top it sticks there with back on its left and your picture on its right
@@ -236,61 +222,26 @@ struct SettingsView: View {
             .padding(.top, 4)
         SettingsSectionLabel(text: "Quick controls")
         SettingsQuickControls()
-        SettingsSectionLabel(text: "Recommendations")
-        recommendations
+        SettingsFixCards()
+            .padding(.top, 26)
         ForEach(Self.sections) { section in
-            SettingsSectionLabel(text: section.label)
+            SettingsGroupTitle(text: section.label)
             if gridView {
                 tileGrid(section.tiles)
             } else {
-                VStack(spacing: 10) {
+                VStack(spacing: 0) {
                     ForEach(section.tiles) { tile in
-                        link(tile.spot) { CategoryBubble(title: tile.spot.title, icon: tile.spot.filledIcon) }
-                            .buttonStyle(Pressable(scale: 0.97))
+                        link(tile.spot) { SettingsPageRow(spot: tile.spot, line: tile.id != section.tiles.first?.id) }
+                            .buttonStyle(SettingsRowPress())
                     }
                 }
+                .padding(.vertical, 4)
+                .background(SettingsLook.tile)
+                .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
             }
         }
         viewSwitch
             .padding(.top, 28)
-    }
-
-    private var recommendations: some View {
-        let list = picks
-        return VStack(spacing: 0) {
-            ForEach(Array(list.enumerated()), id: \.offset) { index, pick in
-                NavigationLink { SettingsGroupPage(group: pick.group, highlight: pick.row) } label: {
-                    HStack(spacing: 14) {
-                        Image(systemName: pick.icon)
-                            .font(.system(size: 19, weight: .regular))
-                            .foregroundStyle(Theme.ink)
-                            .frame(width: 28)
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(pick.title)
-                                .font(.inter(16, .semibold))
-                                .tracking(-0.4)
-                                .foregroundStyle(Theme.ink)
-                            Text(pick.group.path)
-                                .font(.inter(12, .medium))
-                                .foregroundStyle(SettingsLook.path)
-                        }
-                        Spacer(minLength: 0)
-                    }
-                    .padding(.horizontal, 18)
-                    .padding(.vertical, 15)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(Pressable(scale: 0.98))
-                if index < list.count - 1 {
-                    Rectangle()
-                        .fill(Theme.ink.opacity(0.08))
-                        .frame(height: 1)
-                        .padding(.leading, 60)
-                        .padding(.trailing, 18)
-                }
-            }
-        }
-        .background(RoundedRectangle(cornerRadius: 26, style: .continuous).fill(SettingsLook.tile))
     }
 
     /// wide tiles take a whole row, the rest go two to a row
@@ -368,7 +319,7 @@ struct SettingsView: View {
             VStack(spacing: 10) {
                 ForEach(matches, id: \.self) { match in
                     NavigationLink { SettingsGroupPage(group: match.group, highlight: match.title) } label: {
-                        SettingsResultRow(title: match.title, path: match.group.path, icon: match.group.icon)
+                        SettingsResultRow(title: match.title, group: match.group)
                     }
                     .buttonStyle(Pressable(scale: 0.97))
                 }
@@ -390,15 +341,6 @@ struct SettingsSectionLabel: View {
             .padding(.top, 24)
             .padding(.bottom, 10)
     }
-}
-
-/// one recommended setting
-struct SettingsPick {
-    let title: String
-    let group: SettingsGroup
-    let icon: String
-    /// the row on that page to light up when it opens
-    var row: String? = nil
 }
 
 /// where a tile goes: one of the settings groups, or your listening stats
@@ -637,32 +579,48 @@ enum SettingsGroup: String, CaseIterable, Identifiable, Hashable {
 
     var title: String {
         switch self {
-        case .profile: return "Profile & friends"
-        case .customisation: return "Customisation"
-        case .playback: return "Playback & gestures"
-        case .lockScreen: return "Lock Screen & lyrics"
+        case .profile: return "Profile and friends"
+        case .customisation: return "Themes and style"
+        case .playback: return "Playback"
+        case .lockScreen: return "Lock Screen and lyrics"
         case .dj: return "DJ"
         case .alarms: return "Wake-up songs"
-        case .integrations: return "Integrations"
+        case .integrations: return "Import and accounts"
         case .downloads: return "Downloads"
-        case .help: return "Help & feedback"
+        case .help: return "Help"
         case .about: return "About"
         }
     }
 
-    /// where it lives, written like a path: "settings/lock-screen"
-    var path: String {
+    /// what's inside, in one plain sentence
+    var note: String {
         switch self {
-        case .profile: return "settings/profile"
-        case .customisation: return "settings/customisation"
-        case .playback: return "settings/playback"
-        case .lockScreen: return "settings/lock-screen"
-        case .dj: return "settings/dj"
-        case .alarms: return "settings/wake-up"
-        case .integrations: return "settings/integrations"
-        case .downloads: return "settings/downloads"
-        case .help: return "settings/help"
-        case .about: return "settings/about"
+        case .profile: return "Your name, picture and banner, and what friends can see"
+        case .customisation: return "Simple or fancy, which player you get, light and dark, app icon"
+        case .playback: return "Sound quality, crossfade, what plays next, proxy and swipes"
+        case .lockScreen: return "Moving covers, music videos and live lyrics"
+        case .dj: return "Whether the DJ talks, and how it sounds"
+        case .alarms: return "Wake up to a song"
+        case .integrations: return "Bring playlists over and sign in to other apps"
+        case .downloads: return "Songs saved on this iPhone"
+        case .help: return "Tell us when something's broken"
+        case .about: return "Your version, and who made what"
+        }
+    }
+
+    /// the two colours of its icon tile
+    var tint: [Color] {
+        switch self {
+        case .profile: return [Color(hexString: "B48CFF"), Color(hexString: "7A4BE0")]
+        case .customisation: return [Color(hexString: "FF7EB6"), Color(hexString: "E0407F")]
+        case .playback: return [Color(hexString: "FF6B6B"), Color(hexString: "D93A4A")]
+        case .lockScreen: return [Color(hexString: "FF9A5C"), Color(hexString: "F0603A")]
+        case .dj: return [Color(hexString: "45C8F5"), Color(hexString: "1B86E0")]
+        case .alarms: return [Color(hexString: "F2B84B"), Color(hexString: "D08419")]
+        case .integrations: return [Color(hexString: "4FD1C5"), Color(hexString: "179487")]
+        case .downloads: return [Color(hexString: "8FA3BF"), Color(hexString: "566A88")]
+        case .help: return [Color(hexString: "5ED88A"), Color(hexString: "1FA35B")]
+        case .about: return [Color(hexString: "9A9AA6"), Color(hexString: "62626E")]
         }
     }
 
@@ -736,49 +694,6 @@ struct SettingsIcon: View {
                 .foregroundStyle(Theme.ink)
         }
         .frame(width: size, height: size)
-    }
-}
-
-/// one settings group: a 64pt rounded bubble with its icon in a circle
-struct CategoryBubble: View {
-    let title: String
-    let icon: String
-
-    var body: some View {
-        HStack(spacing: 12) {
-            SettingsIcon(name: icon, size: 40)
-            Text(title)
-                .font(.inter(17, .semibold))
-                .tracking(-0.5)
-                .foregroundStyle(Theme.ink)
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 16)
-        .frame(height: 64)
-        .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(SettingsLook.bubble))
-        .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-    }
-}
-
-/// a search hit: the setting and where it lives
-struct SettingsResultRow: View {
-    let title: String
-    let path: String
-    let icon: String
-
-    var body: some View {
-        HStack(spacing: 11) {
-            SettingsIcon(name: icon, size: 38)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.inter(16, .semibold)).tracking(-0.4).foregroundStyle(Theme.ink)
-                Text(path).font(.inter(12, .medium)).foregroundStyle(Theme.ink.opacity(0.55))
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 14)
-        .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(SettingsLook.bubble))
-        .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
     }
 }
 

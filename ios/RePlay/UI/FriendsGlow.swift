@@ -136,15 +136,10 @@ struct FriendsTogether: View {
                 ZStack(alignment: .leading) {
                     LinearGradient(colors: [Color(red: 0.42, green: 0.3, blue: 1), Color(red: 1, green: 0.3, blue: 0.55), Color(red: 1, green: 0.55, blue: 0.3)],
                                    startPoint: .topLeading, endPoint: .bottomTrailing)
-                    HStack(spacing: -34) {
-                        ForEach(0..<3, id: \.self) { index in
-                            Circle()
-                                .strokeBorder(.white.opacity(0.22 - Double(index) * 0.05), lineWidth: 16)
-                                .frame(width: 110, height: 110)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-                    .offset(x: 34, y: 10)
+                    GuessHero()
+                        .frame(width: 190, height: 190)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                        .offset(x: 26, y: 6)
                     VStack(alignment: .leading, spacing: 3) {
                         Text("Guess the Song").font(.inter(23, .black)).tracking(-0.9)
                         Text(GuessGame.shared.record.games > 0 ? "Your best: \(GuessGame.shared.record.bestScore)" : "Play your friends, iPhone or Android")
@@ -161,7 +156,7 @@ struct FriendsTogether: View {
                     }
                     .padding(18)
                 }
-                .frame(height: 146)
+                .frame(height: 168)
                 .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
             }
             .buttonStyle(Pressable(scale: 0.97))

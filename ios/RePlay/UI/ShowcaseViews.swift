@@ -187,7 +187,7 @@ final class ProfileClip {
             Player.shared.pause()
         }
         task = Task { [weak self] in
-            guard let stream = try? await StandIns.stream(for: song), !Task.isCancelled, let self else { return }
+            guard let stream = try? await StandIns.stream(for: song.song), !Task.isCancelled, let self else { return }
             let item = AVPlayerItem(asset: AppProxy.asset(for: stream))
             let fresh = AVPlayer(playerItem: item)
             fresh.volume = 0
