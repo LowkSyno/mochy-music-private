@@ -77,6 +77,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
@@ -136,7 +137,6 @@ import com.mochyy.mochymusic.ui.player.output.OutputNow
 import com.mochyy.mochymusic.ui.player.output.rememberOutputNow
 import com.mochyy.mochymusic.ui.player.rememberSongVideoLookup
 import com.mochyy.mochymusic.ui.screens.friends.Avatar
-import com.mochyy.mochymusic.ui.screens.settings.MovingCoversRoute
 import com.mochyy.mochymusic.ui.theme.ArtworkPalette
 import com.mochyy.mochymusic.ui.theme.CircleShape
 import com.mochyy.mochymusic.ui.theme.InterFontFamily
@@ -239,10 +239,10 @@ internal fun MeltPlayerStyle(actions: StyleActions, modifier: Modifier, preview:
         val pageCanvas = canvas?.takeIf { it.tall && !landscape }
         // where the words start, in pixels from the top (from the left on its side); the melt ends there
         val wordsAt = remember(landscape) { mutableFloatStateOf(0f) }
-        val rest = rememberMeltRest(whole = pageCanvas?.takeIf { it.pageSized && it.ready }?.url, on = stepAside, held = menuOpen || !shown)
+        // whatever moves up there can fill the page on a tap; on its side the words stand next to it, so there it stays put
+        val moving = if (landscape) null else canvas?.takeIf { it.ready }?.url ?: clip.found?.mediaId
+        val rest = rememberMeltRest(moving = moving, whole = pageCanvas?.takeIf { it.pageSized && it.ready }?.url, on = stepAside, held = menuOpen || !shown)
         MeltPicture(carousel, track, canvas, pageCanvas, clip.found, landscape, rest) { wordsAt.floatValue }
-        // under the buttons, so only a tap on the picture itself sends them away
-        if (rest.whole) RestTaps(rest)
 
         if (landscape) {
             Column(
@@ -266,8 +266,9 @@ internal fun MeltPlayerStyle(actions: StyleActions, modifier: Modifier, preview:
         } else MeltPage(
             bottom = insets.bottom,
             rest = { rest.away.value },
+            gone = { rest.gone },
             onWords = { wordsAt.floatValue = it },
-            modifier = Modifier.fillMaxSize().padding(start = insets.start, end = insets.end).then(rest.watch),
+            modifier = Modifier.fillMaxSize().padding(start = insets.start, end = insets.end).then(rest.watch).then(if (rest.can && !preview) Modifier.restTaps(rest) { wordsAt.floatValue } else Modifier),
             head = { Head(carousel, track, ink, preview, onMore = { setMenuOpen(true) }, onOpenArtist = actions.onOpenArtist) },
             lyric = { if (lyricLine) LyricLine(preview, ink) { actions.onLyrics?.invoke() } },
             line = { Seek(preview, shown, ink) { actions.onOpenSheet?.invoke(SheetKind.StreamInfo) } },
@@ -277,25 +278,15 @@ internal fun MeltPlayerStyle(actions: StyleActions, modifier: Modifier, preview:
             name = { DeviceName(preview, ink) },
         )
 
-        // over the buttons while they're away, so a tap brings them back and never presses one that can't be seen
-        if (rest.whole && !rest.up) RestTaps(rest)
         TopBar(preview, ink, insets, landscape, actions)
-        StyleMenu(
-            open = menuOpen, onOpenChange = setMenuOpen,
-            tones = tones, actions = actions,
-            atBottom = true, end = insets.end + 20.dp, edge = insets.bottom + 8.dp,
-            showButton = false,
-            queue = true,
-            extras = listOf(
-                StyleMenuExtra(stringResource(R.string.melt_sleep), R.drawable.re_moon) { actions.onOpenSheet?.invoke(SheetKind.SleepTimer) },
+        MeltMenu(
+            open = menuOpen, onOpenChange = setMenuOpen, actions = actions, insets = insets, artwork = track.artwork,
+            options = listOfNotNull(
                 StyleMenuExtra(stringResource(R.string.melt_lyric_line), R.drawable.lyrics, active = lyricLine, keepsOpen = true) { setLyricLine(!lyricLine) },
                 StyleMenuExtra(stringResource(R.string.melt_volume), R.drawable.volume_up, active = volume, keepsOpen = true) { setVolume(!volume) },
                 StyleMenuExtra(stringResource(R.string.melt_friend), R.drawable.person, active = friendsOn, keepsOpen = true) { setFriendsOn(!friendsOn) },
-                StyleMenuExtra(stringResource(R.string.melt_video), R.drawable.slow_motion_video, active = videoInstead, keepsOpen = true) { setVideoInstead(!videoInstead) },
                 StyleMenuExtra(stringResource(R.string.melt_rest), R.drawable.fullscreen, active = stepAside, keepsOpen = true) { setStepAside(!stepAside) },
-                StyleMenuExtra(stringResource(R.string.moving_covers), R.drawable.sparks) { actions.onOpenRoute(MovingCoversRoute) },
-            ) + listOfNotNull(
-                actions.onCover?.let { open -> StyleMenuExtra(stringResource(R.string.melt_cover_options), R.drawable.save_cover) { open() } },
+                StyleMenuExtra(stringResource(R.string.melt_video), R.drawable.slow_motion_video, active = videoInstead, keepsOpen = true) { setVideoInstead(!videoInstead) },
             ),
         )
     }
@@ -310,6 +301,8 @@ private fun MeltPage(
     bottom: Dp,
     /** 1 with the buttons away: the title waits at the foot of the page and the rest is out of sight under it */
     rest: () -> Float,
+    /** the buttons are fully away: they aren't on the page at all then, so nothing unseen can be pressed */
+    gone: () -> Boolean,
     onWords: (Float) -> Unit,
     modifier: Modifier,
     head: @Composable () -> Unit,
@@ -342,14 +335,16 @@ private fun MeltPage(
         onWords(top[0].toFloat())
         layout(limits.maxWidth, limits.maxHeight) {
             val foot = page - 14.dp.roundToPx() - tall(0)
+            val away = gone()
             laid.forEachIndexed { i, part ->
+                if (away && i != 0) return@forEachIndexed
                 part.forEach {
                     it.placeWithLayer((limits.maxWidth - it.width) / 2, top[i]) {
-                        val away = rest()
-                        if (i == 0) translationY = (foot - top[0]) * away
+                        val part = rest()
+                        if (i == 0) translationY = (foot - top[0]) * part
                         else {
-                            alpha = 1f - away
-                            translationY = (limits.maxHeight - top[1]) * 0.5f * away
+                            alpha = 1f - part
+                            translationY = (limits.maxHeight - top[1]) * 0.5f * part
                         }
                     }
                 }
@@ -387,10 +382,14 @@ private fun BoxScope.MeltPicture(
         CarouselPictures(carousel = carousel, fallbackUrl = track.artwork, modifier = pictureSize) { url, m ->
             SharpCover(url, m)
         }
-        if (video != null) MeltVideo(video, carousel, pictureSize)
+        // on a tap it grows from the cover's spot to the whole page
+        val movingSize = if (landscape) pictureSize else Modifier.fillMaxWidth().grows(reachDp) { rest.away.value }
+        // how much of the moving picture is really there while a finger drags its song away
+        val seen = { if (video != null) video.shown(carousel) else canvas?.shown(carousel) ?: 0f }
+        if (video != null) MeltVideo(video, carousel, movingSize)
         else if (canvas != null) CanvasVideo(
             canvas,
-            (if (pageCanvas != null) Modifier.fillMaxSize() else pictureSize).graphicsLayer { alpha = canvas.shown(carousel) },
+            (if (pageCanvas != null) Modifier.fillMaxSize() else movingSize).graphicsLayer { alpha = canvas.shown(carousel) },
         )
         Box(
             Modifier
@@ -398,7 +397,7 @@ private fun BoxScope.MeltPicture(
                 .graphicsLayer {
                     compositingStrategy = CompositingStrategy.Offscreen
                     // a canvas made for the whole phone is seen whole, the others melt into their colours
-                    alpha = 1f - (if (rest.whole) 1f else 1f - OverVideo) * (pageCanvas?.shown(carousel) ?: 0f)
+                    alpha = (1f - (if (rest.whole) 1f else 1f - OverVideo) * (pageCanvas?.shown(carousel) ?: 0f)) * (1f - rest.away.value * seen())
                 }
                 .drawWithContent {
                     drawContent()
@@ -425,12 +424,13 @@ private fun BoxScope.MeltPicture(
                 },
             )
         }
-        if (rest.whole && pageCanvas != null) Box(
+        if (rest.can) Box(
             Modifier.fillMaxSize().drawBehind {
-                val seen = pageCanvas.shown(carousel)
-                drawRect(Color.Black.copy(alpha = 0.5f * (1f - rest.away.value) * seen))
+                val whole = rest.whole && pageCanvas != null
+                val there = seen()
+                if (whole) drawRect(Color.Black.copy(alpha = 0.5f * (1f - rest.away.value) * there))
                 // the title keeps a little shade of its own once that has gone
-                drawRect(Brush.verticalGradient(0.78f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.55f * seen)))
+                drawRect(Brush.verticalGradient(0.78f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.55f * there * if (whole) 1f else rest.away.value)))
             },
         )
         // the clock and the grip stay readable on a bright cover
@@ -440,6 +440,14 @@ private fun BoxScope.MeltPicture(
             },
         )
     }
+}
+
+/** as tall as [from], and all the way down the page once [by] is 1; only measured again, so it can follow every frame */
+private fun Modifier.grows(from: Dp, by: () -> Float) = layout { measurable, limits ->
+    val start = from.roundToPx().coerceAtMost(limits.maxHeight)
+    val tall = start + ((limits.maxHeight - start) * by()).toInt()
+    val placed = measurable.measure(limits.copy(minHeight = tall, maxHeight = tall))
+    layout(placed.width, tall) { placed.place(0, 0) }
 }
 
 /** the cover as sharp as it gets: the biggest one there is, drawn up to the screen's size when that's still too small */
@@ -469,7 +477,10 @@ private fun SharpCover(url: String?, modifier: Modifier) {
 private const val SharpCoverPx = 1600
 
 /** the song's music video, and the song it's for */
-private class MeltClip(val video: SongVideo, val mediaId: String)
+private class MeltClip(val video: SongVideo, val mediaId: String) {
+    fun shown(carousel: SongCarousel?): Float =
+        if (carousel == null) 1f else (1f - abs(carousel.offsetOfSong(mediaId) ?: carousel.playingOffset)).coerceIn(0f, 1f)
+}
 
 private class MeltClipLookup(val found: MeltClip?, val searching: Boolean)
 
@@ -509,8 +520,7 @@ private fun MeltVideo(clip: MeltClip, carousel: SongCarousel?, modifier: Modifie
         glassState = null,
         onShowingChange = { up = it },
         modifier = modifier.graphicsLayer {
-            val away = if (carousel == null) 0f else carousel.offsetOfSong(clip.mediaId) ?: carousel.playingOffset
-            alpha = fade * (1f - abs(away)).coerceIn(0f, 1f)
+            alpha = fade * clip.shown(carousel)
         },
     )
 }
@@ -518,16 +528,26 @@ private fun MeltVideo(clip: MeltClip, carousel: SongCarousel?, modifier: Modifie
 // ---- a canvas that fills the phone ----
 
 /**
- * The buttons over a canvas made for the whole page: after a moment they step aside and leave the title at the foot, and
- * a tap brings them back. Ported from BitChord by TeamBitChord (GPL v3): https://github.com/TeamBitChord/BitChord
+ * A tap on a moving picture fills the page with it and leaves only the title at the foot, another brings the buttons back.
+ * Over a canvas made for the whole page they also step aside on their own after a moment. Ported from BitChord by TeamBitChord (GPL v3): https://github.com/TeamBitChord/BitChord
  */
 @Stable
 internal class MeltRest(val away: Animatable<Float, AnimationVector1D>) {
-    /** whether there's such a canvas on the page */
+    /** whether something moves up there that can fill the page */
+    var can by mutableStateOf(false)
+    /** whether it's a canvas made for the whole page */
     var whole by mutableStateOf(false)
+    /** sent away by a tap: then they stay away, paused or with the menu open too */
+    var asked by mutableStateOf(false)
+    val gone by derivedStateOf { away.value >= 1f }
     var up by mutableStateOf(true)
     /** a finger on the bar or a button; the wait starts over once it lifts */
     var touched by mutableStateOf(false)
+
+    fun tap() {
+        asked = up
+        up = !up
+    }
 
     val watch: Modifier = Modifier.pointerInput(this) {
         awaitEachGesture {
@@ -543,7 +563,7 @@ internal class MeltRest(val away: Animatable<Float, AnimationVector1D>) {
 }
 
 @Composable
-private fun rememberMeltRest(whole: String?, on: Boolean, held: Boolean): MeltRest {
+private fun rememberMeltRest(moving: String?, whole: String?, on: Boolean, held: Boolean): MeltRest {
     val rest = remember { MeltRest(Animatable(0f)) }
     val connection = LocalPlayerConnection.current
     val playing = connection?.isPlaying?.collectAsState()?.value == true
@@ -554,44 +574,43 @@ private fun rememberMeltRest(whole: String?, on: Boolean, held: Boolean): MeltRe
         onTv || context.getSystemService(android.view.accessibility.AccessibilityManager::class.java)?.isTouchExplorationEnabled == true
     }
     // a new canvas starts with everything there, so the song is always introduced
-    LaunchedEffect(whole) {
-        rest.whole = whole != null
+    LaunchedEffect(moving) {
+        rest.can = moving != null
+        rest.asked = false
         rest.up = true
     }
+    LaunchedEffect(whole) { rest.whole = whole != null }
     val waits = whole != null && on && !stays && playing && !held
     LaunchedEffect(whole, waits, rest.up, rest.touched) {
         if (!waits || !rest.up || rest.touched) return@LaunchedEffect
         delay(MeltRestAfterMs)
         rest.up = false
     }
-    val away = whole != null && !rest.up && !held && playing
+    val away = moving != null && !rest.up && (rest.asked || whole != null && !held && playing)
     LaunchedEffect(away) { rest.away.animateTo(if (away) 1f else 0f, tween(MeltRestMs, easing = FastOutSlowInEasing)) }
     // paused, or with the menu open, they're back for good and not only drawn again
-    LaunchedEffect(held, playing) { if (held || !playing) rest.up = true }
+    LaunchedEffect(held, playing) { if ((held || !playing) && !rest.asked) rest.up = true }
     return rest
 }
 
 private const val MeltRestAfterMs = 5_000L
 private const val MeltRestMs = 420
 
-/** the picture's own touches while a canvas fills the page; a swipe to another song still goes to the page under it */
+/** the page's own touches: a tap on the picture, or anywhere but the title once the buttons are away. A button takes its own first */
 @Composable
-private fun RestTaps(rest: MeltRest) {
+private fun Modifier.restTaps(rest: MeltRest, wordsAt: () -> Float): Modifier {
     val connection = LocalPlayerConnection.current
     val hold = LocalStyleHold.current
-    val label = stringResource(R.string.melt_rest_show)
-    Box(
-        Modifier
-            .fillMaxSize()
-            .pointerInput(rest, connection, hold) {
-                detectTapGestures(
-                    onTap = { rest.up = !rest.up },
-                    onDoubleTap = { connection?.togglePlayPause() },
-                    onLongPress = hold?.let { open -> { open() } },
-                )
-            }
-            .semantics { if (!rest.up) onClick(label) { rest.up = true; true } },
-    )
+    val label = stringResource(if (rest.up) R.string.melt_full else R.string.melt_rest_show)
+    return this
+        .pointerInput(rest, connection, hold) {
+            detectTapGestures(
+                onTap = { at -> if (!rest.up || at.y < wordsAt()) rest.tap() },
+                onDoubleTap = { connection?.togglePlayPause() },
+                onLongPress = hold?.let { open -> { open() } },
+            )
+        }
+        .semantics { onClick(label) { rest.tap(); true } }
 }
 
 // eased, so there's no line where the melt starts or stops

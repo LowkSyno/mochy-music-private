@@ -121,4 +121,12 @@
     <string name="melt_atmos" translatable="false">Dolby Atmos</string>
     <string name="melt_hires">Hi-Res Lossless</string>
     <string name="melt_high">High Quality</string>
+    <string name="melt_full">Show the whole picture</string>
+    <string name="melt_dislike">Dislike</string>
+    <string name="melt_repeat_one">Repeat one</string>
+    <string name="melt_open_album">Open album</string>
+    <string name="melt_open_artist">Open artist</string>
+    <string name="melt_options">Player options</string>
+    <string name="melt_options_note">Lyric line, volume, covers</string>
+    <string name="melt_everything">More song tools</string>
 </resources>

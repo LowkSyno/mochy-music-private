@@ -1,8 +1,8 @@
-Update 20.5: the next song makes sense
+Update 20.6: a shorter menu, and the whole screen for the picture
 
-- Tap a song on Home, in the car or from a friend, and what follows now gets checked to fit it, like it already was in search
-- Left shuffle on? A song's radio now keeps its own order, closest songs first, instead of jumping to the far end of it. Press shuffle while it plays to mix it up anyway
-- Tapping one song in What's hot or in your library's search matches plays that song and more like it, not the whole mixed row. The play button on What's hot still plays the full row
-- Start radio and the mood chips keep their order with shuffle on too
+- The Melt player's long column of round buttons is now one frosted card: like, dislike, share, shuffle, repeat and best part on top, then the song's own rows
+- Every switch for the player itself (lyric line, volume bar, hiding the buttons and more) moved to Player options inside the card, so nothing is lost
+- Tap a moving cover and it fills the whole screen with just the title, the star and the menu left. Tap again to bring the buttons back. Works with square covers and music videos too
+- Play next, Add to queue, Download, Open album and Open artist are now one tap from the player
 
-The right next song, on top of the right foundation: Re:Play is built from Mochy Music by realidkroo: github.com/realidkroo/mochy-music
+The card's look comes from BitChord by TeamBitChord. The player it opens on, like the rest of Re:Play, starts with Mochy Music. Thanks, realidkroo: github.com/realidkroo/mochy-music
