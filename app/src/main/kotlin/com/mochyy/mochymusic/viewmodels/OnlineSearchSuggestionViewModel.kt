@@ -7,11 +7,13 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mochyy.mochymusic.backend.CatalogBackend
 import com.mochyy.mochymusic.module.catalog.ArtistItem
+import com.mochyy.mochymusic.module.catalog.CatalogArtistRef
 import com.mochyy.mochymusic.module.catalog.CatalogItem
 import com.mochyy.mochymusic.module.catalog.SearchFilter
 import com.mochyy.mochymusic.module.catalog.SongItem
 import com.mochyy.mochymusic.module.catalog.WatchEndpoint
 import com.mochyy.mochymusic.module.catalog.filterExplicit
+import com.mochyy.mochymusic.module.catalog.isAiGeneratedText
 import com.mochyy.mochymusic.module.catalog.filterVideoSongs
 import com.mochyy.mochymusic.module.catalog.MediaUrlParser
 import com.mochyy.mochymusic.constants.HideExplicitKey
@@ -22,7 +24,12 @@ import com.mochyy.mochymusic.importer.ImportMatches
 import com.mochyy.mochymusic.importer.ImportSource
 import com.mochyy.mochymusic.importer.TrackMatcher
 import com.mochyy.mochymusic.module.ServiceIds
+import com.mochyy.mochymusic.ui.screens.search.artistFor
+import com.mochyy.mochymusic.ui.screens.search.rankedSongs
+import com.mochyy.mochymusic.ui.screens.search.searchWords
+import com.mochyy.mochymusic.utils.AiMusicFilter
 import com.mochyy.mochymusic.utils.dataStore
+import com.mochyy.mochymusic.utils.withoutAi
 import com.mochyy.mochymusic.utils.get
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -34,6 +41,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.combine
@@ -41,6 +50,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -156,44 +166,55 @@ constructor(
                     val parsedUrl = MediaUrlParser.parse(query)
                     val parsedItem = if (parsedUrl != null) fetchParsedUrlItem(parsedUrl) else null
 
-                    val result = if (parsedUrl != null) null else CatalogBackend.searchSuggestions(query).getOrNull()
+                    // a double or trailing space changes what youtube suggests, so it never sees one
+                    val asked = query.trim().replace(Spaces, " ")
                     val hideExplicit = context.dataStore.get(HideExplicitKey, false)
                     val hideVideoSongs = context.dataStore.get(HideVideoSongsKey, false)
-
+                    // the suggestions come in an order of their own and often miss the song that was named, so a real song search runs beside them
+                    val (result, songMatches) = coroutineScope {
+                        val suggested = async { if (parsedUrl != null) null else CatalogBackend.searchSuggestions(asked).getOrNull() }
+                        val searched = async {
+                            if (parsedUrl != null || asked.length < 2) emptyList()
+                            else withTimeoutOrNull(SongSearchWaitMs) {
+                                CatalogBackend.search(asked, SearchFilter.FILTER_SONG).getOrNull()?.items?.filterIsInstance<SongItem>()?.take(20)
+                            }.orEmpty()
+                        }
+                        suggested.await() to searched.await()
+                    }
+                    val hideAi = AiMusicFilter.isOn && !isAiGeneratedText(asked)
                     val rawItems = (listOfNotNull(parsedItem) +
                         result
                             ?.recommendedItems
                             ?.distinctBy { it.id }
                             ?.filter { it.id != parsedItem?.id }
-                            .orEmpty())
+                            .orEmpty().withoutAi(hideAi))
                         .filterExplicit(hideExplicit)
                         .filterVideoSongs(hideVideoSongs)
 
-                    val suggestedSongs = rawItems.filterIsInstance<SongItem>()
-                    // the live suggestions often carry fewer songs than the top matches show, so a real song search fills the rest
-                    val extraSongMatches = if (parsedUrl == null && suggestedSongs.size < TopMatchCount) {
-                        withContext(Dispatchers.IO) {
-                            CatalogBackend.search(query, SearchFilter.FILTER_SONG).getOrNull()?.items
-                                ?.filterIsInstance<SongItem>()
-                                ?.filterExplicit(hideExplicit)
-                                ?.filterVideoSongs(hideVideoSongs)
-                                ?.take(6)
-                                .orEmpty()
-                        }
-                    } else {
-                        emptyList()
-                    }
+                    val yours = if (parsedUrl == null) librarySongs(database, asked) else emptyList()
+                    val extraSongMatches = (songMatches.withoutAi(hideAi) + yours)
+                        .filterExplicit(hideExplicit)
+                        .filterVideoSongs(hideVideoSongs)
+                    val known = database.knownArtists(rawItems.filterIsInstance<SongItem>() + extraSongMatches)
 
                     val preview = catalogPreview(
                         rawItems, extraSongMatches, UserRecommendationsCache.songs.value,
-                        hideExplicit, hideVideoSongs, parsedUrl != null,
+                        hideExplicit, hideVideoSongs, parsedUrl != null, asked, known,
                     )
+                    val bare = preview.items.firstOrNull { it is ArtistItem && it.thumbnail.isNullOrBlank() } as? ArtistItem
+                    // the results show right away, and the artist's picture joins them when it's found
+                    val pictured = flow {
+                        emit(preview)
+                        if (bare != null && parsedUrl == null) artistPicture(database, bare.id)?.let { picture ->
+                            emit(preview.copy(items = preview.items.map { if (it === bare) bare.copy(thumbnail = picture) else it }))
+                        }
+                    }
 
                     database
                         .searchHistory(query)
                         .map { it.take(3) }
-                        .map { history ->
-                            preview.copy(
+                        .combine(pictured) { history, shown ->
+                            shown.copy(
                                 history = history,
                                 suggestions = result
                                     ?.queries
@@ -211,6 +232,19 @@ constructor(
         }
         .flowOn(Dispatchers.IO)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), SearchSuggestionViewState())
+
+    private val artistPictures = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    private suspend fun artistPicture(database: MusicDatabase, id: String): String? {
+        artistPictures[id]?.let { return it }
+        val saved = database.getArtistById(id)?.thumbnailUrl?.takeIf { it.isNotBlank() }
+        val picture = saved ?: run {
+            // only once typing has paused, so a fast typer doesn't ask for a page per letter
+            delay(350)
+            CatalogBackend.artist(id).getOrNull()?.artist?.thumbnail?.takeIf { it.isNotBlank() }
+        }
+        return picture?.also { artistPictures[id] = it }
+    }
 
     private suspend fun fetchParsedUrlItem(parsedUrl: MediaUrlParser.ParsedUrl): CatalogItem? {
         return try {
@@ -248,21 +282,25 @@ internal fun catalogPreview(
     hideExplicit: Boolean,
     hideVideoSongs: Boolean,
     fromLink: Boolean,
+    query: String = "",
+    known: Set<String> = emptySet(),
 ): SearchSuggestionViewState {
-    val songs = (items.filterIsInstance<SongItem>() + extraSongs).distinctBy { it.id }
+    val suggested = items.filterIsInstance<SongItem>()
+    val songs = if (fromLink || query.isBlank()) (suggested + extraSongs).distinctBy { it.id }
+    // the song search goes first: on a tie it has the best known song on top, the suggestions don't
+    else rankedSongs(extraSongs + suggested, query, known)
     val top = songs.take(TopMatchCount)
-    val recommendations = (songs.drop(TopMatchCount) + homeSongs)
+    val recommendations = (songs.drop(TopMatchCount) + if (query.isBlank() || songs.isEmpty()) homeSongs else emptyList())
         .distinctBy { it.id }
         .filter { it.id != top.firstOrNull()?.id }
         .filterExplicit(hideExplicit)
         .filterVideoSongs(hideVideoSongs)
         .take(TypingRecommendations)
     val others = items.filterNot { it is SongItem }.toMutableList()
-    // A linked credit avoids an extra artist search on every keystroke.
-    if (!fromLink && others.none { it is ArtistItem }) {
-        top.firstOrNull()?.artists?.firstOrNull { !it.id.isNullOrBlank() }?.let {
-            others.add(ArtistItem(id = requireNotNull(it.id), title = it.name))
-        }
+    // a pasted link shows what it points to and nothing invented beside it
+    if (!fromLink) artistFor(query, others.filterIsInstance<ArtistItem>(), top.firstOrNull())?.let { artist ->
+        others.removeAll { it.id == artist.id }
+        others.add(0, artist)
     }
     return SearchSuggestionViewState(
         topMatches = top, recommendedSongs = recommendations, items = others,
@@ -270,6 +308,35 @@ internal fun catalogPreview(
     )
 }
 
+/** the artists of [songs] you already play, by lowercase name */
+internal suspend fun MusicDatabase.knownArtists(songs: List<SongItem>): Set<String> {
+    val names = songs.flatMap { song -> song.artists.map { it.name.trim() } }.filter { it.isNotEmpty() }.distinct().take(200)
+    if (names.isEmpty()) return emptySet()
+    return withContext(Dispatchers.IO) { runCatching { artistsYouPlay(names) }.getOrDefault(emptyList()) }
+        .mapTo(HashSet()) { it.trim().lowercase() }
+}
+
+/** songs you keep with every typed word in their name or credits */
+private suspend fun librarySongs(database: MusicDatabase, query: String): List<SongItem> {
+    val words = searchWords(query)
+    val longest = words.maxByOrNull { it.length }?.takeIf { it.length >= 3 } ?: return emptyList()
+    return database.searchSongs(longest, 60).first()
+        .filterNot { it.song.isLocal }
+        .filter { song -> searchWords(song.title + " " + song.artists.joinToString(" ") { it.name }).let { named -> words.all { word -> named.any { it.startsWith(word) } } } }
+        .map { song ->
+            SongItem(
+                id = song.id,
+                title = song.title,
+                artists = song.artists.map { CatalogArtistRef(it.name, it.id.takeIf { id -> id.startsWith("UC") }) },
+                duration = song.song.duration.takeIf { it > 0 },
+                thumbnail = song.thumbnailUrl?.takeIf { it.isNotBlank() } ?: "https://i.ytimg.com/vi/${song.id}/hqdefault.jpg",
+                explicit = song.song.explicit,
+            )
+        }
+}
+
+private val Spaces = Regex("\\s+")
+private const val SongSearchWaitMs = 2_500L
 private const val TopMatchCount = 1
 private const val TypingRecommendations = 3
 private const val EmptyRecommendations = 5

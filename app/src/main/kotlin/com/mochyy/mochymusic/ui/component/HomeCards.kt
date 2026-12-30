@@ -56,6 +56,7 @@ import com.mochyy.mochymusic.ui.theme.globalTextStyle
 import com.mochyy.mochymusic.ui.theme.headingTextStyle
 import com.mochyy.mochymusic.ui.theme.squarable
 import com.mochyy.mochymusic.ui.theme.subheadingTextStyle
+import com.mochyy.mochymusic.ui.utils.resize
 import coil3.compose.AsyncImage
 
 // spacing and type straight from the Figma home frames (13:11 / 14:212)
@@ -562,6 +563,8 @@ fun HomeHopInCard(
     cover: (@Composable (Dp, Shape) -> Unit)? = null,
     /** the simple home's: small corners and one line */
     plain: Boolean = false,
+    /** other pictures of the same thing, tried in turn when the first is missing or won't load */
+    spareCovers: List<String> = emptyList(),
 ) {
     val haptics = LocalMochyHaptics.current
     // the plain tile's picture runs right up to its edges, round at every corner
@@ -597,10 +600,13 @@ fun HomeHopInCard(
             if (cover != null) {
                 cover(height, pictureShape)
             } else {
-                ItemThumbnail(
-                    thumbnailUrl = thumbnailUrl,
+                HopInPicture(listOfNotNull(thumbnailUrl) + spareCovers, height)
+                // the playing bars alone, the picture is drawn above
+                PlayingIndicatorBox(
                     isActive = isActive,
-                    isPlaying = isPlaying,
+                    playWhenReady = isPlaying,
+                    color = Color.White,
+                    dimColor = Color.Black,
                     shape = pictureShape,
                     modifier = Modifier.fillMaxSize(),
                 )
@@ -615,7 +621,8 @@ fun HomeHopInCard(
                 text = title,
                 style = if (plain) HomeCardTitleStyle.copy(fontSize = 12.5.sp, lineHeight = 15.sp, letterSpacing = 0.1.sp) else HomeCardTitleStyle.copy(fontSize = 13.5.sp, lineHeight = 16.sp),
                 color = Ink.copy(alpha = 0.94f),
-                maxLines = if (plain) 2 else 1,
+                // a long name gets a second line while the letters are small enough for three rows
+                maxLines = if (plain || LocalDensity.current.fontScale <= 1.1f) 2 else 1,
                 overflow = TextOverflow.Ellipsis,
             )
             if (!plain && !subtitle.isNullOrEmpty()) {
@@ -629,6 +636,35 @@ fun HomeHopInCard(
                 )
             }
         }
+    }
+}
+
+// a note sits under the picture, so a tile whose cover is missing, slow or gone never looks empty
+@Composable
+private fun HopInPicture(covers: List<String>, size: Dp) {
+    val usable = remember(covers) { covers.filter { it.isNotBlank() }.distinct() }
+    var at by remember(usable) { mutableStateOf(0) }
+    var shown by remember(usable) { mutableStateOf(false) }
+    if (!shown) {
+        Box(Modifier.fillMaxSize().background(Ink.copy(alpha = 0.08f)), contentAlignment = Alignment.Center) {
+            Icon(
+                painter = painterResource(R.drawable.music_note),
+                contentDescription = null,
+                tint = Ink.copy(alpha = 0.45f),
+                modifier = Modifier.size(size * 0.38f),
+            )
+        }
+    }
+    usable.getOrNull(at)?.let { url ->
+        val px = with(LocalDensity.current) { size.roundToPx() }.coerceAtLeast(160)
+        AsyncImage(
+            model = remember(url, px) { url.resize(px, px) },
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            onSuccess = { shown = true },
+            onError = { if (at <= usable.lastIndex) at++ },
+            modifier = Modifier.lookCover().fillMaxSize(),
+        )
     }
 }
 

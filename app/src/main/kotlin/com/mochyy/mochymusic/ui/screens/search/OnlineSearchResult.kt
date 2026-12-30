@@ -354,7 +354,7 @@ fun OnlineSearchResult(
     val statusTop = WindowInsets.stableStatusBars.asPaddingValues().calculateTopPadding()
 
     val top = remember(summary, viewModel.query) {
-        summary?.let { pickTopResult(it.summaries.flatMap { section -> section.items }, viewModel.query) }
+        summary?.let { pickTopResult(it.summaries.flatMap { section -> section.items }, viewModel.query, viewModel.knownArtists) }
     }
 
     // the top artist's biggest songs load while you look, so they're in the card and play straight away
@@ -696,7 +696,7 @@ fun OnlineSearchResult(
                             }
                         }
                     } else {
-                        val found = rankedSections(page.summaries, viewModel.query, top?.id).flatMap { it.items }.distinctBy { it.id }.filter { it.id != top?.id }
+                        val found = rankedSections(page.summaries, viewModel.query, top?.id, viewModel.knownArtists).flatMap { it.items }.distinctBy { it.id }.filter { it.id != top?.id }
                         val songs = found.filterIsInstance<SongItem>().filterNot { it.isVideoSong }
                         val videos = found.filterIsInstance<SongItem>().filter { it.isVideoSong }
                         val artists = found.filterIsInstance<ArtistItem>()
@@ -1114,120 +1114,6 @@ fun OnlineSearchResult(
         }
     }
 }
-
-// youtube's own first pick, unless another result matches the typed words clearly better; taking the first song anywhere showed songs nobody searched for
-private fun pickTopResult(items: List<CatalogItem>, query: String): CatalogItem? {
-    if (items.isEmpty()) return null
-    val words = searchWords(query)
-    if (words.isEmpty()) return items.first()
-    val typed = words.joinToString(" ")
-
-    items.filterIsInstance<ArtistItem>()
-        .firstOrNull { searchWords(it.title).joinToString(" ") == typed }
-        ?.let { return it }
-
-    // the highest score wins, and on a tie the one youtube put first
-    var best: CatalogItem? = null
-    var bestScore = 0
-    items.forEach { item ->
-        val score = matchScore(item, words, typed)
-        if (score > bestScore) {
-            best = item
-            bestScore = score
-        }
-    }
-    return best ?: items.first()
-}
-
-// marks the section re:play builds itself from the rows that really match what was typed
-private const val ExactMatchesMarker = "\u0000exact"
-
-/**
- * "exact matches" used to be youtube's first shelf as it came, which is often songs that don't match at all.
- * now it's the songs, videos and albums from every shelf that cover what was typed, best match first; the rest of
- * the shelves follow with those rows taken out. with nothing matching well, youtube's own shelves show as they are
- */
-private fun rankedSections(sections: List<SearchSummary>, query: String, topId: String?): List<SearchSummary> {
-    val words = searchWords(query)
-    if (words.isEmpty() || sections.isEmpty()) return sections
-    val typed = words.joinToString(" ")
-    val pool = sections.flatMap { it.items }
-        .filter { it is SongItem || it is AlbumItem }
-        .distinctBy { it.id }
-        .filter { it.id != topId }
-    val scored = pool.map { it to matchScore(it, words, typed) }
-    // every typed word found (100+) first; if nothing covers them all, the ones covering most of them
-    val strong = scored.filter { it.second >= 100 }.ifEmpty { scored.filter { it.second >= 60 } }
-    val exact = strong.sortedByDescending { it.second }.map { it.first }.take(6)
-    if (exact.isEmpty()) return sections
-    val taken = exact.mapTo(HashSet()) { it.id }
-    return listOf(SearchSummary(ExactMatchesMarker, exact)) +
-        sections.map { it.copy(items = it.items.filter { item -> item.id !in taken }) }
-}
-
-// how well an item's title and credits cover the typed words: all of them beats some, the exact title beats both, and a music video gives way to the song
-private fun matchScore(item: CatalogItem, words: List<String>, typed: String): Int {
-    val title = searchWords(item.title)
-    val credits = when (item) {
-        is SongItem -> item.artists.flatMap { searchWords(it.name) }
-        is AlbumItem -> item.artists.orEmpty().flatMap { searchWords(it.name) }
-        is PlaylistItem -> item.author?.name?.let(::searchWords).orEmpty()
-        else -> emptyList()
-    }
-    val known = (title + credits).toHashSet()
-    // "skimask" still finds "Ski Mask", and one wrong letter in a longer word still counts
-    val glued = title.joinToString("") + " " + credits.joinToString("")
-    val found = words.count { word -> word in known || (word.length >= 4 && glued.contains(word)) || known.any { closeEnough(word, it) } }
-    if (found == 0) return 0
-    var score = found * 100 / words.size
-    if (title.joinToString(" ") == typed) score += 100 else if (found == words.size) score += 40
-    if (item is SongItem && item.isVideoSong) score -= 5
-    // a cover, live take or sped up copy nobody asked for goes under the song itself
-    if (isOtherTakeOf(item.title, (item as? SongItem)?.album?.name, typed)) score -= 45
-    return score.coerceAtLeast(1)
-}
-
-/** whether a title is another take of a song (live, cover, sped up…) while what was typed didn't ask for one */
-internal fun isOtherTakeOf(title: String, album: String?, typed: String): Boolean {
-    val takes = OtherTakes.findAll("$title ${album.orEmpty()}".lowercase()).map { it.value.replace(" ", "") }.toSet()
-    if (takes.isEmpty()) return false
-    val asked = typed.lowercase().replace(" ", "")
-    // the words have to stand apart from the song's own name: "Live Forever" isn't a live take
-    val marked = OtherTakeMark.containsMatchIn(title.lowercase()) || album?.lowercase()?.let(OtherTakeMark::containsMatchIn) == true
-    return marked && takes.none { it in asked }
-}
-
-private const val TakeWords = "live|acoustic|karaoke|instrumental|cover|remix|sped ?up|slowed|nightcore|piano version|demo|8d(?: audio)?|tribute"
-private val OtherTakes = Regex("\\b(?:$TakeWords)\\b")
-private val OtherTakeMark = Regex("[(\\[\\-–|].*\\b(?:$TakeWords)\\b|\\b(?:sped ?up|nightcore|karaoke|8d audio)\\b|\\b(?:$TakeWords) (?:version|by)\\b")
-
-// one letter off (swapped, missing, extra or wrong) in a word of five letters or more
-private fun closeEnough(a: String, b: String): Boolean {
-    if (a.length < 5 || b.length < 5 || kotlin.math.abs(a.length - b.length) > 1) return false
-    var i = 0
-    var j = 0
-    var edits = 0
-    while (i < a.length && j < b.length) {
-        if (a[i] == b[j]) { i++; j++; continue }
-        if (++edits > 1) return false
-        when {
-            a.length > b.length -> i++
-            a.length < b.length -> j++
-            i + 1 < a.length && j + 1 < b.length && a[i] == b[j + 1] && a[i + 1] == b[j] -> { i += 2; j += 2 }
-            else -> { i++; j++ }
-        }
-    }
-    return edits + (a.length - i) + (b.length - j) <= 1
-}
-
-// lowercase words without accents, so "Beyoncé" and "beyonce" match
-internal fun searchWords(text: String): List<String> =
-    AccentMarks.replace(java.text.Normalizer.normalize(text.lowercase(), java.text.Normalizer.Form.NFD), "")
-        .split(WordBreaks)
-        .filter { it.isNotEmpty() }
-
-private val AccentMarks = Regex("\\p{M}+")
-private val WordBreaks = Regex("[^\\p{L}\\p{N}]+")
 
 /** what the big card says about whatever came out on top */
 @Composable

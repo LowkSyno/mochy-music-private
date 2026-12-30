@@ -1,8 +1,11 @@
-Update 20.6: a shorter menu, and the whole screen for the picture
+Update 20.7: search finds the song you meant
 
-- The Melt player's long column of round buttons is now one frosted card: like, dislike, share, shuffle, repeat and best part on top, then the song's own rows
-- Every switch for the player itself (lyric line, volume bar, hiding the buttons and more) moved to Player options inside the card, so nothing is lost
-- Tap a moving cover and it fills the whole screen with just the title, the star and the menu left. Tap again to bring the buttons back. Works with square covers and music videos too
-- Play next, Add to queue, Download, Open album and Open artist are now one tap from the player
+- Results while you type are now ranked: the song with the right name by the right artist comes first, even with a typo, extra spaces or the words swapped
+- Originals come before slowed, sped up, hardtekk, remix, live and cover versions, unless you type that you want one
+- Songs labelled as AI made stay out of the results as you type while the AI filter is on, and sink to the bottom everywhere else
+- When lots of songs share a name, the one by an artist you already play goes on top
+- The artist under the top match fits what you typed and has their picture
+- Quick picks on Home: a cover that is missing or won't load is replaced by another picture of the song, and a tile is never just empty
+- Longer song names fit in Quick picks
 
-The card's look comes from BitChord by TeamBitChord. The player it opens on, like the rest of Re:Play, starts with Mochy Music. Thanks, realidkroo: github.com/realidkroo/mochy-music
+Search got sharper, the ground under it didn't move: this app is still Mochy Music at heart, made by realidkroo: github.com/realidkroo/mochy-music

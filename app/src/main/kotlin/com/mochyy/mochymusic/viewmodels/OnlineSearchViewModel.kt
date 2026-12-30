@@ -70,6 +70,10 @@ constructor(
     val filter = MutableStateFlow<com.mochyy.mochymusic.module.catalog.SearchFilter?>(null)
     var summaryPage by mutableStateOf<SearchSummaryPage?>(null)
     var summaryFailed by mutableStateOf(false)
+
+    /** lowercase names of the artists in the results you already play, so their songs win a tie */
+    var knownArtists by mutableStateOf<Set<String>>(emptySet())
+        private set
     val viewStateMap = mutableStateMapOf<String, ItemsPage?>()
     val failedFilters = mutableStateMapOf<String, Boolean>()
 
@@ -211,6 +215,9 @@ constructor(
                     val hideVideoSongs = context.dataStore.get(HideVideoSongsKey, false)
                     val hideYoutubeShorts = context.dataStore.get(HideYoutubeShortsKey, true)
                     summaryFailed = false
+                    knownArtists = database.knownArtists(
+                        it.summaries.flatMap { section -> section.items.filterIsInstance<com.mochyy.mochymusic.module.catalog.SongItem>() },
+                    )
                     summaryPage =
                         it.filterExplicit(
                             hideExplicit,

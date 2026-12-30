@@ -1655,6 +1655,14 @@ interface DatabaseDao {
     @Query("SELECT * FROM artist WHERE name = :name")
     fun artistByName(name: String): ArtistEntity?
 
+    /** which of these artists you keep songs of, or have really listened to */
+    @Query(
+        "SELECT DISTINCT artist.name FROM artist JOIN song_artist_map ON song_artist_map.artistId = artist.id " +
+            "JOIN song ON song.id = song_artist_map.songId " +
+            "WHERE artist.name COLLATE NOCASE IN (:names) AND (song.inLibrary IS NOT NULL OR song.liked = 1 OR song.totalPlayTime > 60000)",
+    )
+    suspend fun artistsYouPlay(names: List<String>): List<String>
+
     @Query("SELECT * FROM artist WHERE id = :id LIMIT 1")
     fun getArtistById(id: String): ArtistEntity?
 
@@ -1804,7 +1812,8 @@ interface DatabaseDao {
             song.song.copy(
                 title = mediaMetadata.title,
                 duration = mediaMetadata.duration,
-                thumbnailUrl = mediaMetadata.thumbnailUrl,
+                // an answer without a cover keeps the one already saved
+                thumbnailUrl = mediaMetadata.thumbnailUrl?.takeIf { it.isNotBlank() } ?: song.song.thumbnailUrl,
                 albumId = when {
                     editedAlbum != null -> null
                     else -> mediaMetadata.album?.id

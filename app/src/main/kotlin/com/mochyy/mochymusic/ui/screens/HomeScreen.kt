@@ -1527,6 +1527,10 @@ fun HomeScreen(
                         is Artist -> null
                     },
                     thumbnailUrl = playlist?.thumbnails?.firstOrNull() ?: localItem.thumbnailUrl,
+                    // the album's cover, then youtube's own picture of the song
+                    spareCovers = (localItem as? Song)?.takeIf { !it.song.isLocal }?.let { song ->
+                        listOfNotNull(song.album?.thumbnailUrl, "https://i.ytimg.com/vi/${song.id}/hqdefault.jpg")
+                    }.orEmpty(),
                     isActive = when (localItem) {
                         is Song -> localItem.id == mediaMetadataState.value?.id
                         is Album -> localItem.id == mediaMetadataState.value?.album?.id
