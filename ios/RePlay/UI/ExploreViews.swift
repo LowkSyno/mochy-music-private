@@ -164,7 +164,7 @@ struct BrowseShelvesView: View {
                     ForEach(shelf.items) { item in
                         switch item {
                         case .song(let song):
-                            SongCard(song: song) { player.play(song, in: shelf.songs) }
+                            SongCard(song: song) { player.playOne(song, from: shelf.songs) }
                         case .list(let list):
                             NavigationLink(value: list) { ListCard(list: list) }
                                 .buttonStyle(Pressable())

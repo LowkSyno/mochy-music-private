@@ -112,7 +112,7 @@ struct JumpBackInCard: View {
         let playing = isCurrent && player.isPlaying
         Button {
             Haptics.tap()
-            if isCurrent { player.toggle() } else { player.play(song, in: Library.shared.recent) }
+            if isCurrent { player.toggle() } else { player.playOne(song, from: Library.shared.recent) }
         } label: {
             ZStack {
                 Color(red: 0x16 / 255, green: 0x15 / 255, blue: 0x1A / 255)
@@ -202,7 +202,7 @@ struct QuickPicksGrid: View {
                 ForEach(songs) { song in
                     Button {
                         Haptics.tap()
-                        player.play(song, in: songs)
+                        player.playOne(song, from: songs)
                     } label: {
                         HStack(spacing: 10) {
                             AsyncImage(url: song.artworkSmall) { image in

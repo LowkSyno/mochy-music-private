@@ -42,7 +42,7 @@ struct LibraryShelves: View {
                     let recent = Array(library.recent.prefix(12))
                     ForEach(recent) { song in
                         Button {
-                            player.play(song, in: recent)
+                            player.playOne(song, from: recent)
                         } label: {
                             tile(title: song.title, detail: song.artist, covers: song.artworkLarge.map { [$0] } ?? [])
                         }

@@ -475,7 +475,7 @@ private struct SimpleSongs: View {
 
     var body: some View {
         ForEach(songs) { song in
-            Button { Player.shared.play(song, in: songs) } label: {
+            Button { Player.shared.playOne(song, from: songs) } label: {
                 SimpleCard(title: song.title, detail: song.artist, cover: song.artworkLarge)
             }
             .buttonStyle(Pressable())
@@ -534,7 +534,7 @@ private struct SimpleHomeTiles: View {
             ForEach(recent) { song in
                 Button {
                     Haptics.tap()
-                    player.play(song, in: library.recent)
+                    player.playOne(song, from: library.recent)
                 } label: {
                     tile(song.title, on: player.current?.id == song.id) { Artwork(url: song.artworkSmall, corner: 0) }
                 }

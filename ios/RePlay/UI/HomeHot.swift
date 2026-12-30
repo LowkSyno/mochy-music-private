@@ -137,7 +137,7 @@ struct WhatsHotSection: View {
                     LazyHStack(spacing: 14) {
                         ForEach(Array(hot.picks.enumerated()), id: \.element.id) { index, pick in
                             HotCard(rank: index + 1, pick: pick) {
-                                player.play(pick.song, in: hot.picks.map(\.song))
+                                player.playOne(pick.song, from: hot.picks.map(\.song))
                             }
                             .leansAway()
                         }

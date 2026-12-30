@@ -279,7 +279,7 @@ struct SearchView: View {
         if !mine.isEmpty {
             SearchHeading(title: "In your library")
             VStack(spacing: 2) {
-                ForEach(mine.prefix(3)) { song in songRow(song, in: mine) }
+                ForEach(mine.prefix(3)) { song in songRow(song, in: nil, from: mine) }
             }
         }
         if suggestions.isEmpty, mine.isEmpty {
@@ -461,7 +461,7 @@ struct SearchView: View {
         if !mine.isEmpty {
             SearchHeading(title: "In your library", more: { show(.yours) })
             VStack(spacing: 2) {
-                ForEach(mine.prefix(3)) { song in songRow(song, in: mine) }
+                ForEach(mine.prefix(3)) { song in songRow(song, in: nil, from: mine) }
             }
         }
     }
@@ -493,7 +493,7 @@ struct SearchView: View {
         return ScrollView(.horizontal, showsIndicators: false) {
             LazyHGrid(rows: rows, spacing: 18) {
                 ForEach(songs) { song in
-                    SongRow(song: song, swipe: false) { play(song, in: songs) }
+                    SongRow(song: song, swipe: false) { play(song, in: nil) }
                         .containerRelativeFrame(.horizontal) { width, _ in min(width, 440) * 0.84 }
                 }
             }
@@ -643,17 +643,17 @@ struct SearchView: View {
 
     // MARK: - rows and cards
 
-    private func songRow(_ song: Song, in list: [Song]?) -> some View {
-        SongRow(song: song, swipe: false) { play(song, in: list) }
+    private func songRow(_ song: Song, in list: [Song]?, from row: [Song] = []) -> some View {
+        SongRow(song: song, swipe: false) { play(song, in: list, from: row) }
             .padding(.leading, 24)
             .padding(.trailing, 14)
             .padding(.vertical, 3)
     }
 
-    private func play(_ song: Song, in list: [Song]?) {
+    private func play(_ song: Song, in list: [Song]?, from row: [Song] = []) {
         // a pasted link isn't worth keeping as a search
         if linkSong == nil { Library.shared.remember(search: settled ? searched : query) }
-        if let list { player.play(song, in: list) } else { player.play(song) }
+        if let list { player.play(song, in: list) } else { player.playOne(song, from: row) }
     }
 
     private func playButtons(_ songs: [Song]) -> some View {
@@ -840,7 +840,7 @@ struct SearchView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 12) {
                     ForEach(picks) { pick in
-                        SearchSpotlight(pick: pick) { player.play(pick.song, in: picks.map(\.song)) }
+                        SearchSpotlight(pick: pick) { player.playOne(pick.song, from: picks.map(\.song)) }
                             .containerRelativeFrame(.horizontal) { width, _ in min(width, 440) * 0.84 }
                             .leansAway()
                     }

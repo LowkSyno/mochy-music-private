@@ -97,7 +97,7 @@ struct HomeView: View {
                 }
                 HomeArtistsRow()
                 if !library.recent.isEmpty {
-                    songShelf(title: "Recently Played", songs: Array(library.recent.prefix(15)), playsAsList: true)
+                    songShelf(title: "Recently Played", songs: Array(library.recent.prefix(15)))
                 }
                 ForEach(forYou.rows(of: .mix)) { row in
                     ForYouShelf(row: row)
@@ -252,15 +252,13 @@ struct HomeView: View {
         }
     }
 
-    private func songShelf(title: String, songs: [Song], playsAsList: Bool) -> some View {
+    private func songShelf(title: String, songs: [Song]) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             HomeSectionHeader(title: title)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(alignment: .top, spacing: HomeCard.spacing) {
                     ForEach(songs) { song in
-                        SongCard(song: song) {
-                            if playsAsList { player.play(song, in: songs) } else { player.play(song) }
-                        }
+                        SongCard(song: song) { player.playOne(song, from: songs) }
                     }
                 }
                 .padding(.horizontal, Theme.inset)
@@ -292,7 +290,7 @@ struct HomeView: View {
 }
 
 /// One made-for-you row. "Because you played" ones say so over the title, with the song's tiny cover,
-/// like Android's hero label; tapping a song plays the row from there.
+/// like Android's hero label; tapping a song in one of those plays the row from there.
 struct ForYouShelf: View {
     let row: ForYou.Row
 
@@ -325,7 +323,10 @@ struct ForYouShelf: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(alignment: .top, spacing: HomeCard.spacing) {
                     ForEach(row.songs) { song in
-                        SongCard(song: song) { player.play(song, in: row.songs) }
+                        SongCard(song: song) {
+                            // a row made around one song goes together, the others are a bit of everything
+                            if row.seed == nil { player.playOne(song, from: row.songs) } else { player.play(song, in: row.songs) }
+                        }
                     }
                 }
                 .padding(.horizontal, Theme.inset)

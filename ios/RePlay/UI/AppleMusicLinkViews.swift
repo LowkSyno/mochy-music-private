@@ -9,6 +9,7 @@ struct AppleMusicLinkCard: View {
     @State private var confirmSignOut = false
 
     private var link: AppleMusicLink { AppleMusicLink.shared }
+    private var trial: AppleMusicTry { AppleMusicTry.shared }
 
     var body: some View {
         SettingsGroupCard(label: "Apple Music", note: link.signedIn
@@ -28,6 +29,10 @@ struct AppleMusicLinkCard: View {
                     SettingsChevron()
                 }
             }
+            SettingsButtonRow(icon: "waveform", title: trial.running ? "Trying…" : "Test Apple Music playback",
+                              detail: trial.answer ?? "Needs your own subscription. Plays a few seconds of one song, to see if lossless can come to Re:Play",
+                              action: { Task { await trial.run() } })
+                .disabled(trial.running)
         }
         .sheet(isPresented: $signingIn) { AppleMusicSignInSheet().darkSheet() }
         .sheet(isPresented: $importing) { PlaylistImportSheet(start: .appleMusic).darkSheet() }

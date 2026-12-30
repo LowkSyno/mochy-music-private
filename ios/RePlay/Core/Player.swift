@@ -168,6 +168,13 @@ final class Player {
         tuneShuffle()
     }
 
+    /// one song out of a row that's mixed on purpose (search results, What's hot, played lately): that song and more like
+    /// it, not whatever happens to sit beside it. Your own files and a phone with no internet have no radio, so there
+    /// the row carries on
+    func playOne(_ song: Song, from row: [Song]) {
+        if NetworkNow.offline || MyFiles.isFile(song.id) { play(song, in: row) } else { play(song) }
+    }
+
     func playAll(_ list: [Song], shuffle: Bool = false) {
         guard !list.isEmpty else { return }
         stopRadio()

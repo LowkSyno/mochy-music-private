@@ -9,8 +9,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "20.5.0"
-    CURRENT_PROJECT_VERSION: "43"
+    MARKETING_VERSION: "20.5.1"
+    CURRENT_PROJECT_VERSION: "44"
 targets:
   RePlay:
     type: application
@@ -59,7 +59,7 @@ targets:
         NSSupportsLiveActivities: true
         NSPhotoLibraryAddUsageDescription: "Re:Play saves the pictures you make, like lyrics cards and wallpapers, to your photos."
         NSAlarmKitUsageDescription: "Re:Play rings your alarms with the songs you pick, even on silent."
-        NSAppleMusicUsageDescription: "Re:Play reads your Apple Music playlists so you can bring them over."
+        NSAppleMusicUsageDescription: "Re:Play reads your Apple Music playlists so you can bring them over, and can test playing a song with your subscription."
         # Tap to share: phones nearby find each other, an Android's NFC tap is read, QR codes are scanned
         NSLocalNetworkUsageDescription: "Re:Play finds friends' phones nearby when you use Tap to share."
         NSBonjourServices: [_replay-share._tcp, _replay-share._udp]
