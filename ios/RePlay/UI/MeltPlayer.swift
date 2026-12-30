@@ -133,6 +133,8 @@ struct MeltPicture: View {
     var showsVideo = false
     /// lyrics or the queue are open: only the colours
     var covered = false
+    /// the buttons are away and the moving picture has the whole page
+    var filled = false
     let onMoving: (Bool) -> Void
 
     /// the cover in very few pixels: it's only colour, and stays cheap on any phone
@@ -146,7 +148,8 @@ struct MeltPicture: View {
 
     var body: some View {
         let end = covered ? 1 : (words > 1 ? words : size.height * 0.55)
-        let reach = MeltLook.reach(words: covered ? size.width : end, width: size.width, height: size.height)
+        let whole = filled && !covered
+        let reach = whole ? size.height : MeltLook.reach(words: covered ? size.width : end, width: size.width, height: size.height)
         ZStack(alignment: .top) {
             Color.black
             if !covered { picture(reach: reach).transition(.opacity) }
@@ -161,7 +164,11 @@ struct MeltPicture: View {
             }
             colours(reach: reach, end: end)
                 // a tall moving cover fills the page, so the colours let a little of it through
-                .opacity(pageCanvas != nil && pageMoving && !covered ? 0.8 : 1)
+                .opacity(whole ? 0 : pageCanvas != nil && pageMoving && !covered ? 0.8 : 1)
+            // then the title at the foot keeps a little shade of its own
+            LinearGradient(stops: [.init(color: .clear, location: 0.78), .init(color: .black.opacity(0.55), location: 1)],
+                           startPoint: .top, endPoint: .bottom)
+                .opacity(whole ? 1 : 0)
             // the clock stays readable on a bright cover
             LinearGradient(colors: [.black.opacity(0.24), .clear], startPoint: .top, endPoint: .bottom)
                 .frame(height: 100)

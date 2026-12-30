@@ -148,7 +148,8 @@ enum ShotPlan {
         return nil
     }
 
-    static var switching: Bool { asked == "library" }
+    static var switching: Bool { false }
+    static var meltCard: Bool { asked == "library" }
     static var savesCover: Bool { false }
     static var demoFriends: Bool { players }
 

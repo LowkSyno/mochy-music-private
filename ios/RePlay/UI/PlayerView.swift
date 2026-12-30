@@ -64,6 +64,10 @@ struct PlayerView: View {
     @AppStorage(MeltPrefs.restKey) private var meltRest = true
     /// Melt's buttons are out of the way, so a canvas has the page to itself
     @State private var rested = false
+    /// sent away by a tap on the picture: then they stay away until the next tap, paused or not
+    @State private var restAsked = false
+    /// Melt's own menu, the card by the ⋯
+    @State private var cardOpen = false
     /// counts your taps, so the wait starts over with each
     @State private var meltTouches = 0
     /// where this song's canvas goes in the Simple look, once its shape is known
@@ -149,10 +153,11 @@ struct PlayerView: View {
                 .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
                 .simultaneousGesture(TapGesture().onEnded { meltTouches += 1 })
                 .overlay { if rested { meltWaker } }
+                .overlay { meltCard(song, width: geo.size.width) }
                 .coordinateSpace(name: "melt")
                 .background(alignment: .top) {
                     MeltPicture(song: song, words: meltWords + top + drop, size: CGSize(width: geo.size.width, height: full),
-                                pageCanvas: pageCanvas, coverCanvas: coverCanvas, showsVideo: showsMusicVideo, covered: page != .main) { moving in
+                                pageCanvas: pageCanvas, coverCanvas: coverCanvas, showsVideo: showsMusicVideo, covered: page != .main, filled: rested) { moving in
                         canvasMoving = moving ? pageCanvas : nil
                     }
                     .offset(y: -top)
@@ -162,11 +167,63 @@ struct PlayerView: View {
         .animation(.easeInOut(duration: 0.3), value: page)
         .task(id: player.movingCover) { await placeCanvas() }
         .task(id: "\(meltMayRest) \(meltTouches)") {
-            guard meltMayRest else { return wakeMelt() }
+            guard meltMayRest else {
+                if !restAsked { wakeMelt() }
+                return
+            }
             try? await Task.sleep(for: .seconds(5))
             guard !Task.isCancelled else { return }
             withAnimation(.easeInOut(duration: 0.6)) { rested = true }
         }
+        // the next song is always introduced with its buttons, and nothing stays away over a picture that stopped moving
+        .onChange(of: player.current?.id) { wakeMelt() }
+        .onChange(of: meltCanFill) { _, can in if !can { wakeMelt() } }
+    }
+
+    /// something moves up there: a canvas, a moving cover or the music video
+    private var meltCanFill: Bool {
+        page == .main && (coverCanvas != nil || showsMusicVideo || (pageCanvas != nil && canvasMoving == pageCanvas))
+    }
+
+    /// a tap on the moving picture gives it the whole page
+    private func fillMelt() {
+        guard meltCanFill, !rested, !switching, !cardOpen else { return }
+        Haptics.tap()
+        restAsked = true
+        withAnimation(.easeInOut(duration: 0.45)) { rested = true }
+    }
+
+    @ViewBuilder
+    private func meltCard(_ song: Song, width: CGFloat) -> some View {
+        ZStack(alignment: .bottomTrailing) {
+            if cardOpen {
+                Color.black.opacity(0.34)
+                    .ignoresSafeArea()
+                    .contentShape(Rectangle())
+                    .onTapGesture { closeCard() }
+                    .accessibilityLabel("Close the menu")
+                    .accessibilityAddTraits(.isButton)
+                    .transition(.opacity)
+                MeltMenuCard(song: song, run: { action in
+                    closeCard()
+                    menuAfter = action
+                    runMenuAction()
+                }, tools: {
+                    closeCard()
+                    menuOpen = true
+                }, close: { closeCard() })
+                .frame(width: min(max(width * 0.62, 256), 300))
+                .padding(.trailing, 12)
+                .padding(.bottom, 4)
+                .padding(.top, 8)
+                .transition(.scale(scale: 0.4, anchor: .bottomTrailing).combined(with: .opacity))
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+    }
+
+    private func closeCard() {
+        withAnimation(.easeOut(duration: 0.17)) { cardOpen = false }
     }
 
     private func meltControls(_ song: Song, ink: MeltInk, place: MeltPlace, width: CGFloat) -> some View {
@@ -190,6 +247,8 @@ struct PlayerView: View {
             .contentShape(Rectangle())
             .onTapGesture { wakeMelt() }
             .gesture(coverSwipe)
+            // the title, the star and the menu at the foot still work
+            .padding(.bottom, 60)
             .accessibilityElement()
             .accessibilityLabel("Show the buttons")
             .accessibilityAddTraits(.isButton)
@@ -199,11 +258,12 @@ struct PlayerView: View {
     /// only over a canvas that fills the page and really moves, with nothing open, and never with VoiceOver on
     private var meltMayRest: Bool {
         guard meltRest, page == .main, player.isPlaying, let canvasMoving, canvasMoving == pageCanvas else { return false }
-        return !menuOpen && !switching && coverOptions == nil && !UIAccessibility.isVoiceOverRunning
+        return !menuOpen && !cardOpen && !switching && coverOptions == nil && !UIAccessibility.isVoiceOverRunning
     }
 
     private func wakeMelt() {
         guard rested else { return }
+        restAsked = false
         withAnimation(.easeInOut(duration: 0.4)) { rested = false }
         meltTouches += 1
     }
@@ -235,6 +295,7 @@ struct PlayerView: View {
             Color.clear
                 .frame(maxHeight: .infinity)
                 .contentShape(Rectangle())
+                .onTapGesture { fillMelt() }
                 .gesture(coverSwipe)
                 .simultaneousGesture(holdToSwitch)
                 .accessibilityElement()
@@ -267,7 +328,7 @@ struct PlayerView: View {
         } else {
             MeltButton(icon: "ellipsis", label: "More", size: 18, tint: ink.ink, room: MeltLook.headButton) {
                 Haptics.tap()
-                menuOpen = true
+                withAnimation(.spring(response: 0.3, dampingFraction: 0.9)) { cardOpen = true }
             }
         }
     }
@@ -485,6 +546,7 @@ struct PlayerView: View {
             Task {
                 try? await Task.sleep(for: .seconds(3))
                 if ShotPlan.switching { switching = true }
+                if ShotPlan.meltCard { cardOpen = true }
                 if ShotPlan.savesCover { coverOptions = player.current }
             }
             #endif
