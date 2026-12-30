@@ -280,7 +280,7 @@ internal fun SearchPast(past: List<PastSearch>, onOpen: (String) -> Unit, onForg
 
 /** the first of what's hot as wide cards in their cover's colour, the cover melting into it */
 @Composable
-internal fun SearchSpotlights(shelf: HotShelf, currentId: String?, isPlaying: Boolean, onPlay: (List<SongItem>, Int) -> Unit, onMenu: (SongItem) -> Unit) {
+internal fun SearchSpotlights(shelf: HotShelf, currentId: String?, isPlaying: Boolean, onPlay: (SongItem) -> Unit, onMenu: (SongItem) -> Unit) {
     val picks = remember(shelf) { shelf.picks.take(6) }
     val state = rememberLazyListState()
     val smooth = rememberSmooth()
@@ -300,7 +300,7 @@ internal fun SearchSpotlights(shelf: HotShelf, currentId: String?, isPlaying: Bo
                 itemsIndexed(picks, key = { _, pick -> pick.song.id }) { index, pick ->
                     Spotlight(
                         pick, currentId == pick.song.id && isPlaying,
-                        onClick = { onPlay(picks.map { it.song }, index) },
+                        onClick = { onPlay(pick.song) },
                         onLongClick = { onMenu(pick.song) },
                         modifier = (if (smooth) Modifier else Modifier.leansAway(state, index)).width(card),
                     )

@@ -516,6 +516,8 @@ class MusicService :
     private var pendingInfiniteQueue: Boolean? = null
     // the queue is a radio someone asked for with Start radio, so it never runs dry with autoplay off
     private var radioByChoice = false
+    // what's queued is a station, and it keeps its own order until someone presses shuffle on it
+    private var stationInOrder = false
 
     // after autoplay finds nothing, wait a while before trying again instead of retrying on every song change
     private var autoplayPreviewRetryAt = 0L
@@ -2661,6 +2663,7 @@ class MusicService :
     ) {
         if (queue !== pausedRestore || playWhenReady) pausedRestore = null
         currentQueue = queue
+        stationInOrder = queue.isStation
         radioByChoice = false
         val listQueue = queue as? ListQueue
         if (listQueue?.playlistId != null) {
@@ -2698,9 +2701,25 @@ class MusicService :
         }
     }
 
+    // the song a radio was started from; one started by its id alone is known once its list is there
+    private fun radioStart(queue: Queue, songs: List<MediaItem>): com.mochyy.mochymusic.models.MediaMetadata? {
+        if (!queue.isSongRadio) return null
+        return queue.preloadItem ?: songs.firstOrNull { it.mediaId == queue.radioSeedId }?.metadata
+    }
+
+    // with shuffle left on a station still plays in its own order: mixed up, the odd ones from its far end came right after the song you picked
+    private fun orderQueue() {
+        if (!player.shuffleModeEnabled || player.mediaItemCount == 0) return
+        if (stationInOrder) {
+            player.setShuffleOrder(DefaultShuffleOrder(IntArray(player.mediaItemCount) { it }, System.currentTimeMillis()))
+        } else {
+            applyShuffleOrder(player.currentMediaItemIndex, player.mediaItemCount, dataStore.get(ShufflePlaylistFirstKey, false))
+        }
+    }
+
     // youtube's list for a song is lined up right away so there's always a next one; a moment later it's put in order by what really goes with the song
     private fun settleRadio(queue: Queue, station: List<MediaItem>, generation: Int) {
-        val start = queue.preloadItem?.takeIf { queue.isSongRadio } ?: return
+        val start = radioStart(queue, station) ?: return
         if (roomGuestMode.value || station.size < 2) return
         scope.launch(SilentHandler) {
             val hideExplicit = dataStore.get(HideExplicitKey, false)
@@ -2721,7 +2740,7 @@ class MusicService :
             }
             if (old.isEmpty()) return@launch
             // in shuffle the order is the shuffle's own, so what doesn't fit only leaves
-            if (player.shuffleModeEnabled) {
+            if (player.shuffleModeEnabled && !stationInOrder) {
                 val fits = picked.mapTo(HashSet()) { it.mediaId }
                 old.asReversed().filter { player.getMediaItemAt(it).mediaId !in fits }.forEach(player::removeMediaItem)
                 return@launch
@@ -2732,6 +2751,7 @@ class MusicService :
             // the new ones go in before the old ones leave, so the queue never looks empty in between
             player.addMediaItems(old.first(), fresh)
             old.asReversed().forEach { player.removeMediaItem(it + fresh.size) }
+            orderQueue()
         }
     }
 
@@ -2801,11 +2821,7 @@ class MusicService :
         }
 
         settleRadio(queue, initialStatus.items, generation)
-
-        if (player.shuffleModeEnabled) {
-            val shufflePlaylistFirst = dataStore.get(ShufflePlaylistFirstKey, false)
-            applyShuffleOrder(player.currentMediaItemIndex, player.mediaItemCount, shufflePlaylistFirst)
-        }
+        orderQueue()
     }
 
     private fun resetQueueRunway() {
@@ -3009,7 +3025,7 @@ class MusicService :
                 runwayRetries = 0
                 if (player.shuffleModeEnabled) {
                     // A new page of the queue is shuffled in itself; Autoplay keeps the radio's order.
-                    placeAddedInShuffleOrder(insertAt until insertAt + newItems.size, shuffleThem = !fromInfinite)
+                    placeAddedInShuffleOrder(insertAt until insertAt + newItems.size, shuffleThem = !fromInfinite && !stationInOrder)
                 }
                 if (endedWithNothingNext && player.playWhenReady) {
                     val nextIndex = player.nextMediaItemIndex
@@ -3046,7 +3062,7 @@ class MusicService :
                 .filterExplicit(hideExplicit)
             val page = rawPage.filterVideoSongs(hideVideos).ifEmpty { rawPage }
             // a radio wanders off the further it goes, so every page of it is checked too
-            val start = queue.preloadItem?.takeIf { queue.isSongRadio }
+            val start = radioStart(queue, (0 until player.mediaItemCount).map { player.getMediaItemAt(it) })
             val kept = if (start != null && page.isNotEmpty()) TasteGuard.line(this, listOf(page), listOf(start), queued = queuedKeys()).ifEmpty { if (keepsFindingMore()) emptyList() else page } else page
             if (kept.isNotEmpty()) return kept to false
         }
@@ -3255,6 +3271,7 @@ class MusicService :
     fun controllerQueueStarted(items: List<MediaItem>) {
         pausedRestore = null
         currentQueue = ListQueue(items = items)
+        stationInOrder = false
         radioByChoice = false
         observeActivePlaylistMixIt(null)
         queueTitle = null
@@ -3363,10 +3380,8 @@ class MusicService :
         // what came with the queue makes way for the station while history and hand queued songs stay where they are
         removeUpcomingExceptManual()
         player.addMediaItems(player.mediaItemCount, radioItems)
-        if (player.shuffleModeEnabled) {
-            val shufflePlaylistFirst = dataStore.get(ShufflePlaylistFirstKey, false)
-            applyShuffleOrder(player.currentMediaItemIndex, player.mediaItemCount, shufflePlaylistFirst)
-        }
+        stationInOrder = true
+        orderQueue()
         currentQueue = moreFrom
         radioByChoice = true
         queueTitle = getString(R.string.radio_queue_title, title)
@@ -3443,10 +3458,8 @@ class MusicService :
                 if (filtered.isNotEmpty()) {
                     removeUpcomingExceptManual()
                     player.addMediaItems(player.mediaItemCount, filtered)
-                    if (player.shuffleModeEnabled) {
-                        val shufflePlaylistFirst = dataStore.get(ShufflePlaylistFirstKey, false)
-                        applyShuffleOrder(player.currentMediaItemIndex, player.mediaItemCount, shufflePlaylistFirst)
-                    }
+                    stationInOrder = true
+                    orderQueue()
                     currentQueue = YouTubeQueue(result.endpoint)
                     radioByChoice = true
                     if (dataStore.get(PersistentQueueKey, true)) saveQueueToDisk()
@@ -4103,6 +4116,8 @@ class MusicService :
     override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
         updateNotification()
         if (shuffleModeEnabled) {
+            // pressed by hand, so a station gets mixed up too
+            stationInOrder = false
 
             if (player.mediaItemCount == 0) return
 

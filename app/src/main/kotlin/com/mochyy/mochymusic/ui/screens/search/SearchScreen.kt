@@ -557,9 +557,9 @@ private fun SearchBrowseContent(
                 Column(Modifier.animateItem().padding(bottom = 32.dp)) {
                     SearchSpotlights(
                         shelf, current?.id, playing,
-                        onPlay = { songs, at ->
-                            if (songs[at].id == current?.id) playerConnection?.togglePlayPause()
-                            else playerConnection?.playQueue(ListQueue(title = hotTitle, items = songs.map { it.toMediaItem() }, startIndex = at))
+                        onPlay = { song ->
+                            if (song.id == current?.id) playerConnection?.togglePlayPause()
+                            else playerConnection?.playQueue(YouTubeQueue.radio(song.toMediaMetadata()))
                         },
                         onMenu = { song ->
                             menuState.show { com.mochyy.mochymusic.ui.menu.YouTubeSongMenu(song, navController, menuState::dismiss) }

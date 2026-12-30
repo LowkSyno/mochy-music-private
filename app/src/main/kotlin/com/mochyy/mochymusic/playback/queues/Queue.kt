@@ -18,6 +18,9 @@ interface Queue {
     // a song's own radio, picked on its own: it keeps finding more like it whatever the autoplay switch, which is for what follows a playlist or an album
     val isSongRadio: Boolean get() = false
 
+    // youtube put its songs in this order, closest to the start first, so shuffle being left on doesn't mix it up again
+    val isStation: Boolean get() = isSongRadio
+
     // the song a radio was started from, so what follows stays close to it however far the radio has got
     val radioSeedId: String? get() = null
 

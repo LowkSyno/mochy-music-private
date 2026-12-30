@@ -1779,7 +1779,7 @@ fun HomeScreen(
                                         thumbnailUrl = pick.song.thumbnail,
                                         width = tallCardWidth,
                                         onClick = {
-                                            playerConnection.playQueue(ListQueue(title = whatsHotTitle, items = picks.map { it.song.toMediaItem() }, startIndex = picks.indexOf(pick)))
+                                            playerConnection.playQueue(YouTubeQueue.radio(pick.song.toMediaMetadata()))
                                         },
                                         onLongClick = { showYtItemMenu(pick.song) },
                                     )
@@ -1790,8 +1790,10 @@ fun HomeScreen(
                                 shelf = hot,
                                 currentId = { mediaMetadataState.value?.id },
                                 isPlaying = isPlayingNow,
-                                onPlay = { songs, at ->
-                                    playerConnection.playQueue(ListQueue(title = whatsHotTitle, items = songs.map { it.toMediaItem() }, startIndex = at))
+                                // one card plays that song and more like it; the row's play button plays the whole row
+                                onPlay = { song -> playerConnection.playQueue(YouTubeQueue.radio(song.toMediaMetadata())) },
+                                onPlayAll = { songs ->
+                                    playerConnection.playQueue(ListQueue(title = whatsHotTitle, items = songs.map { it.toMediaItem() }))
                                 },
                                 onToggle = { playerConnection.togglePlayPause() },
                                 onMenu = showYtItemMenu,

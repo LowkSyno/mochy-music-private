@@ -818,8 +818,13 @@ fun OnlineSearchResult(
                             mine.take(3).forEachIndexed { index, song ->
                                 KeptRow(song, mediaMetadata?.id, onClick = {
                                     if (song.id == mediaMetadata?.id) playerConnection.player.togglePlayPause()
+                                    // songs that only share a word with the search don't belong together, so it's this one's radio; a file or no connection has none
                                     else playerConnection.playQueue(
-                                        com.mochyy.mochymusic.playback.queues.ListQueue(title = viewModel.query, items = mine.map { it.toMediaItem() }, startIndex = index),
+                                        if (song.id.startsWith("LOCAL_") || com.mochyy.mochymusic.utils.OfflineMode.isOn) {
+                                            com.mochyy.mochymusic.playback.queues.ListQueue(title = viewModel.query, items = mine.map { it.toMediaItem() }, startIndex = index)
+                                        } else {
+                                            YouTubeQueue.radio(song.toMediaMetadata())
+                                        },
                                     )
                                 }, navController)
                             }

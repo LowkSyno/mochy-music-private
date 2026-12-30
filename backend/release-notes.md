@@ -1,12 +1,8 @@
-Update 20.4: your canvas, on Discord
+Update 20.5: the next song makes sense
 
-- Connect Discord and show your friends what you're playing. It's in Settings, Integrations, Discord
-- New "Moving cover on Discord" switch: the song's canvas loops on your status instead of the still cover
-- It uses Spotify's canvas when you're signed in to Spotify in Re:Play, or Apple Music's moving cover. Songs without one keep the still cover
-- The moving cover goes straight to Discord, which deletes it after a day. If Discord won't take it, a GIF goes on a public file host instead
-- Live lyrics: the line being sung can show on your status too
-- The Lossless badge now goes by the file that's really playing. A source that says lossless but sends something else doesn't get it
+- Tap a song on Home, in the car or from a friend, and what follows now gets checked to fit it, like it already was in search
+- Left shuffle on? A song's radio now keeps its own order, closest songs first, instead of jumping to the far end of it. Press shuffle while it plays to mix it up anyway
+- Tapping one song in What's hot or in your library's search matches plays that song and more like it, not the whole mixed row. The play button on What's hot still plays the full row
+- Start radio and the mood chips keep their order with shuffle on too
 
-The moving Discord cover is based on Morphe Patches: github.com/MorpheApp/morphe-patches
-
-Status: listening, thanks to Mochy Music by realidkroo, the app Re:Play is made from: github.com/realidkroo/mochy-music
+The right next song, on top of the right foundation: Re:Play is built from Mochy Music by realidkroo: github.com/realidkroo/mochy-music

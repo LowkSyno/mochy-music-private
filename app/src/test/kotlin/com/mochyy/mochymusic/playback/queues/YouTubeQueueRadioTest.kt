@@ -51,4 +51,29 @@ class YouTubeQueueRadioTest {
         assertEquals("OLAK5uy_example", resolved.playlistId)
         assertFalse(YouTubeQueue.isSongRadioEndpoint(resolved))
     }
+
+    @Test
+    fun `a bare song counts as its radio, so what follows is checked`() {
+        val song = songMeta("abc12345678")
+        val queue = YouTubeQueue(WatchEndpoint(videoId = song.id), song)
+        assertTrue(queue.isSongRadio)
+        assertTrue(queue.isStation)
+        assertEquals(song.id, queue.radioSeedId)
+        assertEquals(song.id, YouTubeQueue.radio(song.id).radioSeedId)
+    }
+
+    @Test
+    fun `files, other catalogs and playlists are no radio`() {
+        for (id in listOf("LOCAL_123", "svc:spotify:1", "provider:x:YWJj")) {
+            assertFalse(YouTubeQueue(WatchEndpoint(videoId = id), songMeta(id)).isSongRadio)
+        }
+        val playlist = YouTubeQueue(WatchEndpoint(videoId = "abc12345678", playlistId = "PLsomething"))
+        assertFalse(playlist.isSongRadio)
+        assertFalse(playlist.isStation)
+        // an artist's mix isn't one song's radio, but it has an order of its own too
+        val mix = YouTubeQueue(WatchEndpoint(playlistId = "RDEMsomething"))
+        assertFalse(mix.isSongRadio)
+        assertTrue(mix.isStation)
+        assertFalse(YouTubeQueue(WatchEndpoint(playlistId = "RDCLAK5uy_x")).isStation)
+    }
 }

@@ -16,9 +16,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 class YouTubeQueue(
-    private var endpoint: WatchEndpoint,
+    start: WatchEndpoint,
     override val preloadItem: MediaMetadata? = null,
 ) : Queue {
+    private var endpoint: WatchEndpoint = songRadioOr(start)
     private var continuation: String? = null
     private var failedPageLoads = 0
 
@@ -26,7 +27,10 @@ class YouTubeQueue(
     var lastQueueChips: List<com.mochyy.mochymusic.module.catalog.QueueChip> = emptyList()
         private set
 
-    override val isSongRadio: Boolean get() = isSongRadioEndpoint(endpoint)
+    // kept from the start like the seed below: what comes back can name another list, and its songs went unchecked then
+    override val isSongRadio: Boolean = isSongRadioEndpoint(endpoint)
+
+    override val isStation: Boolean = isMix()
 
     // kept from the start, the endpoint moves along with every page
     override val radioSeedId: String? =
@@ -221,6 +225,15 @@ class YouTubeQueue(
 
         internal fun isSongRadioEndpoint(endpoint: WatchEndpoint): Boolean =
             endpoint.playlistId?.startsWith("RDAMVM") == true
+
+        // a song on its own is its radio: asked for as a bare video, youtube's list came back without counting as one, so nothing checked that its songs fit
+        internal fun songRadioOr(endpoint: WatchEndpoint): WatchEndpoint {
+            val videoId = endpoint.videoId?.takeIf { endpoint.playlistId == null && YouTubeId.matches(it) } ?: return endpoint
+            return radioWatchEndpoint(videoId)
+        }
+
+        // files and songs from other catalogs have ids of their own, and no radio
+        private val YouTubeId = Regex("[A-Za-z0-9_-]{11}")
 
         // makes a standalone song click, not from an album or playlist, start the song's youtube music radio mix insted of a bare single video endpoint
         fun forSong(endpoint: WatchEndpoint?, song: MediaMetadata): YouTubeQueue {

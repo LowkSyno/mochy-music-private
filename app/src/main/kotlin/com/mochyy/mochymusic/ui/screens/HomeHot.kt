@@ -176,7 +176,8 @@ internal fun WhatsHotSection(
     shelf: HotShelf?,
     currentId: () -> String?,
     isPlaying: () -> Boolean,
-    onPlay: (List<SongItem>, Int) -> Unit,
+    onPlay: (SongItem) -> Unit,
+    onPlayAll: (List<SongItem>) -> Unit,
     onToggle: () -> Unit,
     onMenu: (SongItem) -> Unit,
 ) {
@@ -236,7 +237,7 @@ internal fun WhatsHotSection(
                         .background(Ink)
                         .clickable(interactionSource = press, indication = null) {
                             haptics.play(HapticCue.PLAY)
-                            onPlay(picks.map { it.song }, 0)
+                            onPlayAll(picks.map { it.song })
                         },
                 ) {
                     Icon(painterResource(R.drawable.play_applemusic), contentDescription = "Play everything that's hot", tint = Paper, modifier = Modifier.size(26.dp))
@@ -271,7 +272,7 @@ internal fun WhatsHotSection(
                     isPlaying = isPlaying,
                     onClick = {
                         haptics.play(HapticCue.TAP)
-                        if (current) onToggle() else onPlay(picks.map { it.song }, index)
+                        if (current) onToggle() else onPlay(pick.song)
                     },
                     onLongClick = { onMenu(pick.song) },
                     modifier = if (smooth) Modifier else Modifier.leansAway(state, index),
