@@ -206,7 +206,8 @@ enum Achievements {
     ]
 
     static func byId(_ id: String) -> Achievement? { all.first { $0.id == id } }
-    static func earned(_ s: ProfileStats) -> [String] { all.filter { $0.earned(s) }.map(\.id) }
+    /// the owner of Re:Play has every one; only the server hands that badge out
+    static func earned(_ s: ProfileStats) -> [String] { all.filter { s.owner || $0.earned(s) }.map(\.id) }
 }
 
 // MARK: - animated name colors, each unlocked by an achievement

@@ -137,7 +137,8 @@ object Achievements {
     )
 
     fun byId(id: String) = all.firstOrNull { it.id == id }
-    fun earned(s: ProfileStats) = all.filter { it.earned(s) }.map { it.id }
+    /** the owner of Re:Play has every one; only the server hands that badge out */
+    fun earned(s: ProfileStats) = all.filter { s.owner || it.earned(s) }.map { it.id }
 }
 
 /** animated name colors, each unlocked by an achievement (Classic is free) */

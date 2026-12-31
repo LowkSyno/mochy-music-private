@@ -1,12 +1,6 @@
-Update 21.3: faster songs, sharper search, autoplay that keeps going
+Update 21.3.1: a full trophy case for the owner
 
-- Skipping to a song that's already loading joins in instead of starting over
-- A song that gets stuck loading tries another way after 8 seconds, it used to take 15
-- Going from Wi-Fi to mobile data gets fresh links, so the next song doesn't trip over an old one
-- Results show up sooner when you stop typing, and going back to a search you just did is instant
-- Search finds songs the way you type them: im yours, gods plan, asap rocky, so what pink
-- Autoplay puts songs that surely fit first and sorts the rest faster
-- Music no longer stops after one song when autoplay's list is late or your internet drops for a moment
-- With no internet it goes to the next song saved on your iPhone, or waits, instead of skipping through your queue
+- The owner of Re:Play has every achievement and name style. Everyone else still earns theirs, nothing changes for you
+- Still new from 21.3: faster songs, sharper search and autoplay that keeps going
 
-A tune-up with nothing new to learn. The engine being tuned is realidkroo's Mochy Music: github.com/realidkroo/mochy-music
+If trophies went to the people behind the scenes, realidkroo would have the first one for Mochy Music: github.com/realidkroo/mochy-music
