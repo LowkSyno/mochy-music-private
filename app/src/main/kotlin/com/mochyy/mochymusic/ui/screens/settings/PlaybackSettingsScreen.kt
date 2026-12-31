@@ -131,6 +131,8 @@ private fun listeningItems(): List<SettingsItem> {
     val (persistentQueue, onPersistentQueueChange) = rememberPreference(PersistentQueueKey, defaultValue = true)
     val (persistentShuffle, onPersistentShuffleChange) = rememberPreference(PersistentShuffleAcrossQueuesKey, defaultValue = true)
     val (skipSilence, onSkipSilenceChange) = rememberPreference(SkipSilenceKey, defaultValue = false)
+    val (wholeSong, onWholeSongChange) = rememberPreference(com.mochyy.mochymusic.constants.WholeSongBufferKey, defaultValue = false)
+    val (wholeSongWifi, onWholeSongWifiChange) = rememberPreference(com.mochyy.mochymusic.constants.WholeSongWifiOnlyKey, defaultValue = true)
     val (bestPart, onBestPartChange) = rememberPreference(com.mochyy.mochymusic.constants.BestPartModeKey, defaultValue = false)
     val context = LocalContext.current
     val batteryScope = rememberCoroutineScope()
@@ -191,6 +193,23 @@ private fun listeningItems(): List<SettingsItem> {
             icon = painterResource(R.drawable.shuffle),
             checked = persistentShuffle,
             onCheckedChange = onPersistentShuffleChange,
+        ),
+        switchItem(
+            key = "Load the whole song",
+            title = stringResource(R.string.playback_whole_song),
+            icon = painterResource(R.drawable.download),
+            checked = wholeSong,
+            onCheckedChange = onWholeSongChange,
+            description = stringResource(R.string.playback_whole_song_note),
+        ),
+        switchItem(
+            key = "Load the whole song only on Wi-Fi",
+            title = stringResource(R.string.playback_whole_song_wifi),
+            icon = painterResource(R.drawable.wifi_proxy),
+            checked = wholeSongWifi,
+            onCheckedChange = onWholeSongWifiChange,
+            subOptionOf = wholeSong,
+            description = stringResource(R.string.playback_whole_song_wifi_note),
         ),
         switchItem(
             key = "Start at best part",

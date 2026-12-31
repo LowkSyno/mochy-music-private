@@ -1,5 +1,10 @@
 package com.mochyy.mochymusic.ui.player.lockscreen
 
+import com.mochyy.mochymusic.utils.rememberPreference
+import com.mochyy.mochymusic.ui.player.styles.rememberCanvasLookup
+import com.mochyy.mochymusic.ui.player.styles.CanvasVideo
+import com.mochyy.mochymusic.constants.LockScreenLargeClockKey
+import com.mochyy.mochymusic.constants.LockScreenCanvasKey
 import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -90,6 +95,15 @@ import kotlin.math.roundToInt
 // how long transport buttons stay visible before smoothly collapsing so the seekbar & lyrics glide down
 private const val ControlsAutoHideMs = 4_000L
 
+// white words stay readable on any video
+private val FullCanvasShade = Brush.verticalGradient(
+    0f to Color.Black.copy(alpha = 0.22f),
+    0.25f to Color.Transparent,
+    0.5f to Color.Black.copy(alpha = 0.06f),
+    0.8f to Color.Black.copy(alpha = 0.36f),
+    1f to Color.Black.copy(alpha = 0.5f),
+)
+
 // edgeless full-bleed cover with optimized progressive blur melting top and bottom seams into the clock and controls, flowing lyrics, like button, and auto-hiding transport row
 @Composable
 fun FlagshipLockScreen(
@@ -110,6 +124,10 @@ fun FlagshipLockScreen(
     val duration = rememberDurationMs()
     val lyrics = rememberStyleLyrics(readings = live)
     val time = rememberLockScreenTime(live)
+    val largeClock by rememberPreference(LockScreenLargeClockKey, defaultValue = true)
+    val movingCovers by rememberPreference(LockScreenCanvasKey, defaultValue = true)
+    // the tall cut of the song's moving cover fills the page, a square one plays where the cover is
+    val canvas = if (live && movingCovers) rememberCanvasLookup(preview = false, portrait = true).canvas else null
 
     // transport controls start visible and auto-hide after inactivity; tapping reveals/toggles them
     var controlsVisible by remember { mutableStateOf(true) }
@@ -161,7 +179,7 @@ fun FlagshipLockScreen(
         val h = maxHeight
         // full-width square artwork in the upper-middle so both top & bottom edges melt edgelessly into the blurred extensions
         val coverSize = minOf(w, h * 0.48f)
-        val coverTop = (h * 0.145f).coerceAtLeast(statusTop + 52.dp)
+        val coverTop = if (largeClock) (statusTop + LargeClockRoom).coerceAtMost(h * 0.24f) else (h * 0.145f).coerceAtLeast(statusTop + 52.dp)
         val coverBottom = coverTop + coverSize
         val overlap = coverSize * 0.24f
         val artworkUrl = track.thumbnailUrl
@@ -259,6 +277,21 @@ fun FlagshipLockScreen(
             )
         }
 
+        if (canvas != null) {
+            val fills = canvas.tall
+            Box(
+                Modifier
+                    .then(
+                        if (fills) Modifier.fillMaxSize()
+                        else Modifier.fillMaxWidth().height(coverSize).align(Alignment.TopCenter).offset(y = coverTop).bothVerticalEdgesFade(),
+                    )
+                    .graphicsLayer { alpha = canvas.fade.value },
+            ) {
+                CanvasVideo(canvas, Modifier.fillMaxSize())
+                if (fills) Spacer(Modifier.fillMaxSize().drawBehind { drawRect(FullCanvasShade) })
+            }
+        }
+
         // subtle contrast scrims so the clock, lyrics, title and progress bar stay legible on bright album art
         Spacer(
             modifier = Modifier
@@ -290,7 +323,14 @@ fun FlagshipLockScreen(
         )
 
         // centered clock & date over the top blurred band
-        LockScreenClockHeader(
+        if (largeClock) {
+            LockScreenLargeClock(
+                time = time,
+                // the glass only knows the still cover, so over a full-screen video the figures are plain frost
+                glass = glassState.takeIf { blurAvailable && canvas?.takeIf { it.tall && it.ready } == null },
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = statusTop + 22.dp),
+            )
+        } else LockScreenClockHeader(
             time = time,
             alpha = 0.92f,
             modifier = Modifier

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lock_settings_title">Lock screen</string>
+    <string name="lock_settings_on">Song on the lock screen</string>
+    <string name="lock_settings_on_note">While music plays, the song fills your lock screen. Swipe up from the bottom to unlock, your PIN or fingerprint still works</string>
+    <string name="lock_settings_allow_note">Your phone needs a yes from you before the song can show there</string>
+    <string name="lock_settings_look">Look</string>
+    <string name="lock_settings_full">Full cover</string>
+    <string name="lock_settings_full_note">The cover melts into the whole screen, with lyrics and controls</string>
+    <string name="lock_settings_turntable">Turntable</string>
+    <string name="lock_settings_turntable_note">The song as a spinning record</string>
+    <string name="lock_settings_shows">What it shows</string>
+    <string name="lock_settings_clock">Large glass clock</string>
+    <string name="lock_settings_clock_note">Off shows a small time and date on one line</string>
+    <string name="lock_settings_moving">Moving covers</string>
+    <string name="lock_settings_moving_note">Songs with a moving cover play it here, and a tall one fills the screen. Uses more battery</string>
+    <string name="settings_note_lock">The song, a big clock and lyrics on your lock screen</string>
+    <string name="playback_whole_song">Load the whole song</string>
+    <string name="playback_whole_song_note">Loads the song to its end as it plays, so skipping ahead and short signal drops don\'t stop it. Uses more data and storage. Very big lossless songs load as far as your phone has room</string>
+    <string name="playback_whole_song_wifi">Only on Wi-Fi</string>
+    <string name="playback_whole_song_wifi_note">Mobile data keeps loading about a minute ahead</string>
+</resources>

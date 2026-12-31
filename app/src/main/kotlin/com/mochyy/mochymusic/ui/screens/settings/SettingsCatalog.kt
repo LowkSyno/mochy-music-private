@@ -139,6 +139,7 @@ internal val LocalizedSettingsPages = mapOf(
     "App behaviour" to R.string.settings_app_behaviour,
     "Playback" to R.string.settings_playback_category,
     "Now playing" to R.string.settings_now_playing,
+    "Lock screen" to R.string.lock_settings_title,
     "Customisation" to R.string.settings_customisation_category,
     "Storage" to R.string.storage,
     "Security & privacy" to R.string.security_settings,
@@ -215,6 +216,8 @@ internal val SettingsIndex = listOf(
     SettingsEntry("Save Player's last state", "Playback", PlaybackSettingsRoute, "persistent queue restore track state"),
     SettingsEntry("Keep shuffle on", "Playback", PlaybackSettingsRoute, "shuffle persistent random keep new playlist"),
     SettingsEntry("Up next from", "Playback", PlaybackSettingsRoute, "up next autoplay radio queue recommendations station apple music youtube library", R.string.settings_up_next_from),
+    SettingsEntry("Load the whole song", "Playback", PlaybackSettingsRoute, "buffer buffering smart track whole song preload seek signal drop network stop loading", R.string.playback_whole_song),
+    SettingsEntry("Load the whole song only on Wi-Fi", "Playback", PlaybackSettingsRoute, "buffer whole song wifi mobile data", R.string.playback_whole_song_wifi),
     SettingsEntry("Skip Silence", "Playback", PlaybackSettingsRoute, "silence trim gap interval"),
     SettingsEntry("Don't skip on failure", "Playback", PlaybackSettingsRoute, "fail stream error stay skip"),
     SettingsEntry("Skip timeout failure", "Playback", PlaybackSettingsRoute, "skip timeout seconds failed stream"),
@@ -245,6 +248,13 @@ internal val SettingsIndex = listOf(
     SettingsEntry("Canvas on Wi-Fi only", "Now playing", NowPlayingSettingsRoute, "canvas wifi mobile data", R.string.appearance_canvas_wifi),
     SettingsEntry("Sharpest animated covers", "Now playing", NowPlayingSettingsRoute, "canvas animated cover motion apple music quality hd 4k sharp resolution", R.string.canvas_best_quality),
     SettingsEntry("Keep animated covers", "Now playing", NowPlayingSettingsRoute, "canvas animated cover keep cache save storage data spotify apple music offline", R.string.canvas_keep),
+
+    // Lock screen
+    SettingsEntry("Lock screen", "Lock screen", LockScreenSettingsRoute, "lockscreen lock screen player song cover keyguard full screen", R.string.lock_settings_title),
+    SettingsEntry("Song on the lock screen", "Lock screen", LockScreenSettingsRoute, "lockscreen player show song cover lyrics over other apps permission", R.string.lock_settings_on),
+    SettingsEntry("Large clock", "Lock screen", LockScreenSettingsRoute, "lockscreen clock time date big glass compact small", R.string.lock_settings_clock),
+    SettingsEntry("Moving covers on the lock screen", "Lock screen", LockScreenSettingsRoute, "lockscreen canvas moving animated cover video spotify full screen", R.string.lock_settings_moving),
+    SettingsEntry("Keep the lock screen on", "Lock screen", LockScreenSettingsRoute, "lockscreen always on awake screen display", R.string.ps_lock_always_on),
 
     // Audio Quality
     SettingsEntry("Audio Quality", "Audio Quality", "audio_quality", "bitrate stream high low medium auto lossless hi-res flac opus monochrome download order quality"),

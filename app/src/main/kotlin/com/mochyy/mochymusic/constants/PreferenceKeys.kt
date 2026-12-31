@@ -860,7 +860,7 @@ val PlayerStyleKey = stringPreferencesKey("playerStyle")
 // lock screen players picked from the lock screen side of the selector pill; OFF keeps the phone's own lock screen
 enum class LockScreenStyle(val displayName: String, val selectorName: String) {
     OFF("Off", "Off"),
-    FLAGSHIP("Flagship", "Flagship"),
+    FLAGSHIP("Full cover", "Full cover"),
     TURNTABLE("Turntable", "Turntable"),
     MODULE("Module", "Module");
 
@@ -879,6 +879,14 @@ val LockScreenStyleKey = stringPreferencesKey("lockScreenStyle")
 val LockScreenFlagshipControlsKey = booleanPreferencesKey("lockScreenFlagshipControls")
 // whether the lock screen player keeps the display awake (always on) while showing
 val LockScreenAlwaysOnKey = booleanPreferencesKey("lockScreenAlwaysOn")
+// the full cover lock screen's big glass clock; off keeps the small time and date on one line
+val LockScreenLargeClockKey = booleanPreferencesKey("lockScreenLargeClock")
+// moving covers and full-screen canvases on the full cover lock screen
+val LockScreenCanvasKey = booleanPreferencesKey("lockScreenCanvas")
+// load the playing song to its end instead of a minute ahead
+val WholeSongBufferKey = booleanPreferencesKey("wholeSongBuffer")
+// and only do that where data is free
+val WholeSongWifiOnlyKey = booleanPreferencesKey("wholeSongWifiOnly")
 
 // the tv's "flagship square": the flagship with its whole cover as a rounded square
 val TvFlagshipSquareKey = booleanPreferencesKey("tvFlagshipSquare")

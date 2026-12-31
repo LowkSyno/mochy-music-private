@@ -772,6 +772,13 @@ fun MorphingCover(
             isDismissedProvider = isDismissedProvider,
         )
 
+        MixRipple(
+            shown = { if (isDismissedProvider()) 0f else 1f - (progressProvider() / 0.12f).coerceIn(0f, 1f) },
+            band = 30.dp,
+            strength = 0.42f,
+            modifier = Modifier.miniPillPlace(endpointsPx, pillFrame).clip(androidx.compose.foundation.shape.CircleShape),
+        )
+
         // a look's own mini player draws in the pill in place of mochy's words and buttons; the cover stays mochy's, so it still grows into the player
         val moduleMini = com.mochyy.mochymusic.modules.skin.ActiveSkin.mini?.takeIf { !pillFrame.merged }
         if (moduleMini != null) {
@@ -2092,6 +2099,14 @@ private fun Modifier.sheetShapeLayout(
         Constraints.fixed((right - left).coerceAtLeast(1), height.coerceAtLeast(1))
     )
     layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(left, 0) }
+}
+
+// exactly over the closed pill, following it as the bar folds
+private fun Modifier.miniPillPlace(endpointsPx: MorphEndpointsPx, frame: com.mochyy.mochymusic.ui.component.MiniPillFrame) = this.layout { measurable, constraints ->
+    val left = frame.startNow().toPx()
+    val width = (endpointsPx.fullWidthPx - frame.end.toPx() - left).toInt().coerceAtLeast(1)
+    val placeable = measurable.measure(Constraints.fixed(width, endpointsPx.miniHeightPx.toInt().coerceAtLeast(1)))
+    layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(left.toInt(), 0) }
 }
 
 // inside the frost box made for [extent], takes the size and place the pill really has at the sheet's current progress

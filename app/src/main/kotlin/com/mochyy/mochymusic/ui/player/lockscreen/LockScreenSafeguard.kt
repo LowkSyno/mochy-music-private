@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -66,6 +67,8 @@ internal fun LockScreenSafeguardHost(
     onDismiss: () -> Unit,
     onUnlock: () -> Unit,
     modifier: Modifier = Modifier,
+    /** goes up each time an unlock was called off */
+    settle: Int = 0,
     content: @Composable () -> Unit,
 ) {
     // hardware/gesture Back always escapes the lock screen immediately
@@ -75,6 +78,7 @@ internal fun LockScreenSafeguardHost(
     val density = LocalDensity.current
     val touchSlop = LocalViewConfiguration.current.touchSlop
     val dragOffsetY = remember { Animatable(0f) }
+    LaunchedEffect(settle) { if (settle > 0) dragOffsetY.animateTo(0f, spring(dampingRatio = 0.85f, stiffness = 420f)) }
     val statusTop = WindowInsets.stableStatusBars.asPaddingValues().calculateTopPadding()
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val edgeZonePx = with(density) { (navBottom + 64.dp).toPx() }

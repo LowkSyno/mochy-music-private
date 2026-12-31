@@ -265,6 +265,7 @@ import com.mochyy.mochymusic.constants.ForcePlaybackKey
 import com.mochyy.mochymusic.constants.transitionModeOf
 import com.mochyy.mochymusic.constants.CrossmixAlwaysMixKey
 import com.mochyy.mochymusic.utils.dataStore
+import com.mochyy.mochymusic.utils.onCostlyNetwork
 import com.mochyy.mochymusic.utils.get
 import com.mochyy.mochymusic.utils.reportException
 import com.mochyy.mochymusic.widget.MochyWidgetManager
@@ -1600,6 +1601,15 @@ class MusicService :
             }
 
         dataStore.data
+            .map { (it[com.mochyy.mochymusic.constants.WholeSongBufferKey] ?: false) to (it[com.mochyy.mochymusic.constants.WholeSongWifiOnlyKey] ?: true) }
+            .distinctUntilChanged()
+            .collect(scope) { (on, wifiOnly) ->
+                wholeSongOn = on
+                wholeSongWifiOnly = wifiOnly
+                networkCostAt = 0L
+            }
+
+        dataStore.data
             .map { it[MixWithOtherAppsKey] ?: false }
             .distinctUntilChanged()
             .collect(scope) { mix ->
@@ -1912,12 +1922,8 @@ class MusicService :
         val instantSkip = dataStore.get(SkipSilenceInstantKey, false)
         silenceProcessor.instantModeEnabled = skipSilence && instantSkip
 
-        // 15 s always, so a 24/192 dac stream keeps it even past the 6 mb cap, then up to 60 s while it fits under the cap so a weak signal doesn't stall the song
-        val loadControl = androidx.media3.exoplayer.DefaultLoadControl.Builder()
-            .setBufferDurationsMs(15_000, 60_000, 1_500, 3_000)
-            .setTargetBufferBytes(6 * 1024 * 1024)
-            .setPrioritizeTimeOverSizeThresholds(true)
-            .build()
+        // about a minute ahead, or the whole song when that's switched on
+        val loadControl = WholeSongLoadControl(allowed = ::mayLoadWholeSong)
 
         val chainProcessor = com.mochyy.mochymusic.playback.audio.AudioFxChainProcessor(
             eq = eqProcessor,
@@ -4682,6 +4688,22 @@ class MusicService :
                 }
             })
             .build()
+    }
+
+    @Volatile private var wholeSongOn = false
+    @Volatile private var wholeSongWifiOnly = true
+    @Volatile private var networkCostly = true
+    @Volatile private var networkCostAt = 0L
+
+    // the player asks this many times a second, so the network is only looked at every few seconds
+    private fun mayLoadWholeSong(): Boolean {
+        if (!wholeSongOn) return false
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (networkCostAt == 0L || now - networkCostAt > 3_000L) {
+            networkCostly = onCostlyNetwork()
+            networkCostAt = now
+        }
+        return !(networkCostly && wholeSongWifiOnly) && !com.mochyy.mochymusic.utils.DataSaver.isActive(this)
     }
 
     private fun createCacheDataSource(): CacheDataSource.Factory {

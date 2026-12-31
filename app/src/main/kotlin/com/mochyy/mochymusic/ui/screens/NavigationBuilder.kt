@@ -687,6 +687,10 @@ fun NavGraphBuilder.navigationBuilder(
         com.mochyy.mochymusic.ui.screens.settings.MovingCoversScreen(navController = navController)
     }
 
+    settingsGridComposable(com.mochyy.mochymusic.ui.screens.settings.LockScreenSettingsRoute) {
+        com.mochyy.mochymusic.ui.screens.settings.LockScreenSettingsScreen(navController = navController)
+    }
+
     settingsGridComposable(com.mochyy.mochymusic.ui.screens.settings.NowPlayingSettingsRoute) {
         com.mochyy.mochymusic.ui.screens.settings.NowPlayingSettingsScreen(navController = navController)
     }

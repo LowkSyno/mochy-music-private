@@ -1,11 +1,12 @@
-Update 20.7: search finds the song you meant
+Update 20.8: your song on the lock screen
 
-- Results while you type are now ranked: the song with the right name by the right artist comes first, even with a typo, extra spaces or the words swapped
-- Originals come before slowed, sped up, hardtekk, remix, live and cover versions, unless you type that you want one
-- Songs labelled as AI made stay out of the results as you type while the AI filter is on, and sink to the bottom everywhere else
-- When lots of songs share a name, the one by an artist you already play goes on top
-- The artist under the top match fits what you typed and has their picture
-- Quick picks on Home: a cover that is missing or won't load is replaced by another picture of the song, and a tile is never just empty
-- Longer song names fit in Quick picks
+- The lock screen player has moving covers now. A tall one fills the whole screen, a square one plays where the cover is
+- A large glass clock with the date, or the small one-line clock if you like it calmer
+- Backing out of your PIN brings you back to the song instead of closing it
+- Lock screen has its own page in Settings: turn it on, pick the look, the clock and moving covers, and see it before you lock your phone
+- New in Settings, Playback: Load the whole song. It loads to the end as it plays, so skipping ahead and short signal drops don't stop it. Off until you turn it on, and Wi-Fi only unless you say otherwise
+- While two songs mix, soft rings ripple out from the cover and from the mini player, in time with each other
 
-Search got sharper, the ground under it didn't move: this app is still Mochy Music at heart, made by realidkroo: github.com/realidkroo/mochy-music
+The lock screen clock, whole-song loading and the mixing rings follow ideas from BitChord by TeamBitChord: github.com/TeamBitChord/BitChord
+
+New face for your lock screen, same heartbeat behind it: Mochy Music by realidkroo, github.com/realidkroo/mochy-music

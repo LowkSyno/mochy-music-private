@@ -20,6 +20,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
@@ -73,6 +74,9 @@ class LockScreenActivity : ComponentActivity() {
     private var playerConnection by mutableStateOf<PlayerConnection?>(null)
     private var artworkColor by mutableStateOf(DefaultThemeColor)
     private var unlockReceiverRegistered = false
+
+    // counts unlocks that were called off, so the lifted page settles back down
+    private var unlockCancels by mutableIntStateOf(0)
 
     private val unlockReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -183,14 +187,12 @@ class LockScreenActivity : ComponentActivity() {
                         LockScreenController.dismissedWhileLocked = true
                         finishQuietly()
                     }
-                    val onUnlock: () -> Unit = {
-                        LockScreenController.dismissedWhileLocked = true
-                        requestUnlockOrDismiss()
-                    }
+                    val onUnlock: () -> Unit = { requestUnlockOrDismiss() }
                     LockScreenSafeguardHost(
                         isCustomModule = style == LockScreenStyle.MODULE,
                         onDismiss = onDismiss,
                         onUnlock = onUnlock,
+                        settle = unlockCancels,
                     ) {
                         when (style) {
                             LockScreenStyle.FLAGSHIP -> FlagshipLockScreen(preview = false)
@@ -237,7 +239,7 @@ class LockScreenActivity : ComponentActivity() {
         super.onDestroy()
     }
 
-    // swipe-up unlock asks keyguard to dismiss (pops PIN/biometric on secure lock or unlocks directly on swipe lock); on error/cancel or pre-27 it falls back to closing cleanly
+    // swipe-up unlock asks keyguard to dismiss (pops PIN/biometric on secure lock or unlocks directly on swipe lock); on error or pre-27 it falls back to closing cleanly
     private fun requestUnlockOrDismiss() {
         val keyguard = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1 && keyguard != null && keyguard.isKeyguardLocked) {
@@ -249,16 +251,19 @@ class LockScreenActivity : ComponentActivity() {
                         finishQuietly()
                     }
 
+                    // backing out of the pin comes back to the song instead of dropping to the phone's own lock screen
                     override fun onDismissCancelled() {
-                        finishQuietly()
+                        unlockCancels++
                     }
 
                     override fun onDismissError() {
+                        LockScreenController.dismissedWhileLocked = true
                         finishQuietly()
                     }
                 },
             )
         } else {
+            LockScreenController.dismissedWhileLocked = true
             finishQuietly()
         }
     }

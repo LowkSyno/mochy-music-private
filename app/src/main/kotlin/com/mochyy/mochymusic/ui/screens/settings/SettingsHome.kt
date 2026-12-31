@@ -74,6 +74,7 @@ internal class SettingsPageInfo(
 private val StylePage = SettingsPageInfo("App style", AppLookRoute, R.string.look_title, R.drawable.smartphone, Color(0xFF8E7CFF), Color(0xFF5B45E0))
 private val ThemesPage = SettingsPageInfo("Customisation", "customisation_settings", R.string.settings_customisation_category, R.drawable.palette, Color(0xFFFF7EB6), Color(0xFFE0407F))
 private val PlayerPage = SettingsPageInfo("Now playing", NowPlayingSettingsRoute, R.string.settings_now_playing, R.drawable.lyrics, Color(0xFFFF9A5C), Color(0xFFF0603A))
+private val LockPage = SettingsPageInfo("Lock screen", LockScreenSettingsRoute, R.string.lock_settings_title, R.drawable.lock, Color(0xFF7D8CFF), Color(0xFF3F4CC9))
 private val QualityPage = SettingsPageInfo("Audio Quality", "audio_quality", R.string.aq_page_title, R.drawable.graphic_eq, Color(0xFF45C8F5), Color(0xFF1B86E0))
 private val EffectsPage = SettingsPageInfo("Audio Lab", "audio_lab", R.string.settings_audio_lab_category, R.drawable.equalizer, Color(0xFF5ED88A), Color(0xFF1FA35B))
 private val PlaybackPage = SettingsPageInfo("Playback", PlaybackSettingsRoute, R.string.settings_playback_category, R.drawable.play, Color(0xFFFF6B6B), Color(0xFFD93A4A))
@@ -90,7 +91,7 @@ private val StorePage = SettingsPageInfo("Module store", ModuleBrowserRoute, R.s
 private val ExperimentalPage = SettingsPageInfo("Experimental", ExperimentalSettingsRoute, R.string.experimental_settings_title, R.drawable.sparks, Color(0xFFD9A066), Color(0xFF9C6530))
 
 private val AllPages = listOf(
-    StylePage, ThemesPage, PlayerPage, QualityPage, EffectsPage, PlaybackPage, ImportPage, StoragePage, AccountsPage, DevicesPage,
+    StylePage, ThemesPage, PlayerPage, LockPage, QualityPage, EffectsPage, PlaybackPage, ImportPage, StoragePage, AccountsPage, DevicesPage,
     GeneralPage, ProxyPage, SecurityPage, SourcesPage, ModulesPage, StorePage, ExperimentalPage,
 )
 
@@ -101,7 +102,7 @@ internal fun settingsPageOf(entry: SettingsEntry): SettingsPageInfo =
 internal class SettingsPageGroup(val id: String, @StringRes val title: Int, val pages: List<SettingsPageInfo>, @StringRes val note: Int? = null)
 
 internal val SettingsPageGroups: List<SettingsPageGroup> = listOf(
-    SettingsPageGroup("looks", R.string.settings_group_looks, listOf(StylePage, ThemesPage, PlayerPage)),
+    SettingsPageGroup("looks", R.string.settings_group_looks, listOf(StylePage, ThemesPage, PlayerPage, LockPage)),
     SettingsPageGroup("sound", R.string.settings_group_sound, listOf(QualityPage, EffectsPage, PlaybackPage)),
     SettingsPageGroup("music", R.string.settings_group_music, listOf(ImportPage, StoragePage, AccountsPage, DevicesPage)),
     SettingsPageGroup("app", R.string.settings_group_app, listOf(GeneralPage, ProxyPage, SecurityPage)),
@@ -109,7 +110,7 @@ internal val SettingsPageGroups: List<SettingsPageGroup> = listOf(
 )
 
 /** pages the grid never had a card for */
-internal val SettingsGridExtraPages: List<SettingsPageInfo> = listOf(ImportPage, ProxyPage, ExperimentalPage)
+internal val SettingsGridExtraPages: List<SettingsPageInfo> = listOf(LockPage, ImportPage, ProxyPage, ExperimentalPage)
 
 /** something that bothers people, and the page and row that sort it out */
 private class SettingsFix(

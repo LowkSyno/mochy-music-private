@@ -201,6 +201,9 @@ private fun Modifier.bottomAnchoredSlot(
     }
 }
 
+// the middle of the cover on an upright phone, where the mix's rings start
+private const val MixRippleCenter = 0.34f
+
 @Composable
 fun BottomSheetPlayer(
     state: BottomSheetState,
@@ -1078,6 +1081,12 @@ private fun PlayerSheet(
                         )
                     }
                 }
+                // under the lyrics and queue pages; the bedside is for sleeping and the full video has its own picture
+                if (!playerStyle.isBedside && playerStyle != PlayerStyle.VIDEO) MixRipple(
+                    shown = { if (styleCovered || styleQueueCovered) 0f else ((progressProvider() - 0.85f) / 0.15f).coerceIn(0f, 1f) },
+                    centerY = MixRippleCenter,
+                    modifier = Modifier.fillMaxSize(),
+                )
                 // closed with the player, so it isn't still up the next time it opens
                 LaunchedEffect(styleOpen) {
                     if (!styleOpen) {
@@ -1320,6 +1329,14 @@ private fun PlayerSheet(
                     endRoom = { queuePageProgressState.value },
                 )
             }
+            MixRipple(
+                shown = {
+                    ((progressProvider() - 0.85f) / 0.15f).coerceIn(0f, 1f) *
+                        (1f - maxOf(lyricsProgressState.value, queuePageProgressState.value)).coerceIn(0f, 1f)
+                },
+                centerY = MixRippleCenter,
+                modifier = Modifier.fillMaxSize(),
+            )
             com.mochyy.mochymusic.ui.utils.OwnScope {
             val upgrade = playerConnection.qualityUpgrade.collectAsState().value
             LikedLabel(

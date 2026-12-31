@@ -13,6 +13,8 @@ internal val SettingsNotes: Map<String, Int> = mapOf(
     "App style" to R.string.settings_note_app_style,
     "Customisation" to R.string.settings_note_themes,
     "Now playing" to R.string.settings_note_player,
+    "Lock screen" to R.string.settings_note_lock,
+    "Load the whole song" to R.string.playback_whole_song_note,
     "Audio Quality" to R.string.settings_note_quality,
     "Audio Lab" to R.string.settings_note_effects,
     "Playback" to R.string.settings_note_playback,
