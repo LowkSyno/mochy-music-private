@@ -49,6 +49,7 @@ import com.mochyy.mochymusic.ui.player.lockscreen.TurntableLockScreen
 import com.mochyy.mochymusic.ui.theme.Ink
 import com.mochyy.mochymusic.ui.theme.RoundedCornerShape
 import com.mochyy.mochymusic.utils.rememberEnumPreference
+import com.mochyy.mochymusic.modules.skin.ActiveSkin
 import com.mochyy.mochymusic.utils.rememberPreference
 
 const val LockScreenSettingsRoute = "lock_screen_settings"
@@ -64,7 +65,9 @@ fun LockScreenSettingsScreen(navController: NavController) {
     // looked at again on the way back from android's own page
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { blocked = LockScreenController.needsLockScreenPermission(context) }
     val on = style != LockScreenStyle.OFF
-    val fullCover = style == LockScreenStyle.FLAGSHIP
+    // the lock screens the looks that are on bring, like pearmochy's; with none on, that pick shows the full cover
+    val moduleLocks = ActiveSkin.lockStyles
+    val fullCover = style == LockScreenStyle.FLAGSHIP || (style == LockScreenStyle.MODULE && moduleLocks.isEmpty())
 
     SubSettingsScaffold(
         title = stringResource(R.string.lock_settings_title),
@@ -103,7 +106,15 @@ fun LockScreenSettingsScreen(navController: NavController) {
                 lookItem("Turntable", R.string.lock_settings_turntable, R.string.lock_settings_turntable_note, R.drawable.cached, style == LockScreenStyle.TURNTABLE) {
                     onStyle(LockScreenStyle.TURNTABLE)
                 },
-            ),
+            ) + moduleLocks.map { lock ->
+                lookItem(
+                    key = "lock ${lock.key}", name = lock.title, note = stringResource(R.string.lock_settings_module_note, lock.skin.moduleName),
+                    icon = R.drawable.library_add, picked = style == LockScreenStyle.MODULE && ActiveSkin.lockStyle?.key == lock.key,
+                ) {
+                    ActiveSkin.pickLock(lock.key)
+                    onStyle(LockScreenStyle.MODULE)
+                }
+            },
         )
         if (on) SettingsSection(
             stringResource(R.string.lock_settings_shows),
@@ -141,13 +152,16 @@ fun LockScreenSettingsScreen(navController: NavController) {
 }
 
 @Composable
-private fun lookItem(key: String, title: Int, note: Int, icon: Int, picked: Boolean, onPick: () -> Unit): SettingsItem {
-    val name = stringResource(title)
+private fun lookItem(key: String, title: Int, note: Int, icon: Int, picked: Boolean, onPick: () -> Unit): SettingsItem =
+    lookItem(key, stringResource(title), stringResource(note), icon, picked, onPick)
+
+@Composable
+private fun lookItem(key: String, name: String, note: String, icon: Int, picked: Boolean, onPick: () -> Unit): SettingsItem {
     return SettingsItem(
         title = { Text(name) },
         highlightKey = key,
         searchText = name,
-        note = stringResource(note),
+        note = note,
         icon = painterResource(icon),
         iconShape = CircleShape,
         onClick = onPick,

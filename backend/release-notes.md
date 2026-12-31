@@ -2,6 +2,7 @@ Update 21.1: Pearmochy, a whole new look if you want it
 
 - New in Settings, App style: Pearmochy, an Apple Music style look for the whole app with liquid glass tabs. Tap Get it to turn it on, and Re:Play or Simple to go back
 - It's optional. Your home, player, nav bar and Simple mode stay the way they are until you pick it
+- It has its own lock screen too. With Pearmochy on, pick it in Settings, Lock screen
 - Friends stays one tap away in it, next to your picture at the top
 - Modules can do a lot more: their own pages, tab bar, player, lock screen, menus and settings
 - Pages, tabs and covers redraw a lot less, so scrolling should feel smoother
