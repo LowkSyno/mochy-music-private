@@ -7,6 +7,7 @@
     <string name="module_adds_audio">Audio effects</string>
     <string name="module_adds_metadata">Song info</string>
     <string name="module_adds_integration">Integration</string>
+    <string name="module_adds_crossmix">Crossmix engine</string>
     <string name="modules_beta">BETA</string>
     <string name="module_status_signed_out">Not signed in</string>
     <string name="module_status_expired">Sign in again · %1$s</string>
@@ -53,6 +54,7 @@
     <string name="module_servers">Servers</string>
     <string name="module_pages">Pages</string>
     <string name="module_pages_off">Turn the module on to open its pages.</string>
+    <string name="module_bar_handle">Open the tabs</string>
     <string name="module_page_missing">This page isn\'t here anymore. Turn its module back on, or add the module again.</string>
     <string name="module_servers_body">dont report to us when not working, report to the server owner. PLEASE FTSOG</string>
     <string name="module_server_built_in">Built in</string>
@@ -68,6 +70,7 @@
     <string name="module_use_songs">Songs play from %1$s when it has them, in the order set under Sources &amp; sound quality.</string>
     <string name="module_use_lyrics">Its lyrics join your lyrics sources.</string>
     <string name="module_use_look">Its look replaces your look settings while it\'s on, and yours come back when you turn it off.</string>
+    <string name="module_use_crossmix">Crossmix and the transition editor can listen to your songs with it. Pick it under Engine in Crossmix.</string>
     <string name="module_use_audio">Its effects show up in the mixer\'s Add effect list while it\'s on. Turning it off takes them out of your mix.</string>
     <string name="module_use_metadata">What it knows about a song shows first in About song.</string>
     <string name="module_use_integration">Connects your %1$s account for playlists, saved albums, history and links under Settings → Connected accounts.</string>
@@ -207,7 +210,7 @@
     <string name="module_store_categories">Categories</string>
     <string name="module_store_search_by">Search by</string>
     <string name="module_store_must_have">Must have</string>
-    <string name="module_store_popular">Popular</string>
+    <string name="module_store_popular">Most downloaded</string>
     <string name="module_store_hi_res">Hi-res source</string>
     <string name="module_store_minigame">Minigame</string>
     <string name="module_store_close_search">Close search</string>
@@ -274,6 +277,13 @@
     <string name="module_page_empty_albums">No albums yet</string>
     <string name="module_page_empty_artists">No artists yet</string>
     <string name="module_page_empty_speed_dial">Nothing pinned yet</string>
+    <string name="module_page_empty_folders">No folders yet</string>
+    <string name="module_page_empty_genres">No genres yet</string>
+    <string name="module_page_empty_imported">Nothing imported yet</string>
+    <string name="module_page_sort_own">Default order</string>
+    <string name="module_library_add_music">Add music from phone</string>
+    <string name="module_library_import">Import playlists</string>
+    <string name="module_library_folders">Folders</string>
     <string name="module_page_search_songs">Filter songs</string>
     <string name="module_page_search_hint">Search songs, artists, albums</string>
     <string name="module_page_bio_more">Read more</string>
@@ -519,6 +529,18 @@
     </plurals>
     <string name="graph_quality">Quality</string>
     <string name="graph_quality_default">Unplugged · its own default</string>
+    <string name="graph_split_all">Split every card</string>
+    <string name="graph_fold_all">Fold every card</string>
+    <plurals name="graph_effects_on">
+        <item quantity="one">%1$d effect on</item>
+        <item quantity="other">%1$d effects on</item>
+    </plurals>
+    <string name="graph_port_fx">FX</string>
+    <string name="graph_port_quality">Q</string>
+    <string name="graph_output_picked">Picked by you</string>
+    <string name="graph_player">Player</string>
+    <string name="graph_speed_down">Slower</string>
+    <string name="graph_speed_up">Faster</string>
     <string name="graph_preview">Preview</string>
     <string name="graph_frame_all">Fit everything</string>
     <string name="graph_undo">Undo</string>
@@ -611,8 +633,9 @@
     <string name="page_label_moods">Moods and genres</string>
     <string name="page_label_load_more">Load more</string>
     <string name="page_label_loading">Loading…</string>
-    <string name="page_label_refresh">Refresh feed</string>
-    <string name="page_label_refreshing">Refreshing…</string>
+    <string name="page_label_try_again">Try again</string>
+    <string name="page_label_top_songs">Top songs</string>
+    <string name="page_label_charts">Charts</string>
     <string name="page_label_new_releases">New releases</string>
     <string name="page_label_new_release">New release</string>
     <string name="page_label_new_release_year">New release · %1$s</string>
@@ -632,6 +655,10 @@
     <string name="page_search_song_by">Song · %1$s</string>
     <string name="page_search_album_by">Album · %1$s</string>
     <string name="page_search_playlist_by">Playlist · %1$s</string>
+    <string name="page_search_close">Close search</string>
+    <string name="page_search_voice">Search by voice</string>
+    <string name="page_search_no_voice">This phone has no voice typing to search with</string>
+    <string name="page_kind_song">Song</string>
     <string name="page_kind_artist">Artist</string>
     <string name="page_kind_album">Album</string>
     <string name="page_kind_playlist">Playlist</string>
@@ -650,4 +677,42 @@
     <string name="monochrome_support_open">Support Monochrome</string>
     <string name="graph_audio_route">Use Equalizer &amp; effects settings</string>
     <string name="graph_open_lab">Edit global effects ›</string>
+    <!-- the token from the page after discord's sign-in, for the store and socials -->
+    <string name="paste_token_title">Paste a token</string>
+    <string name="paste_token_hint">ABCD-EFGH</string>
+    <string name="paste_token_sign_in">Sign in</string>
+    <string name="paste_token_checking">Signing in…</string>
+    <string name="paste_token_wrong">That token didn\'t work. Each one works once, for 10 minutes. Sign in again to get a new one.</string>
+    <string name="paste_token_too_many">Too many tries. Wait a minute and try again.</string>
+    <string name="paste_token_offline">Couldn\'t reach the store. Check your connection and try again.</string>
+    <string name="paste_token_start_first">Tap Login and connect with discord first, then paste the code from the page it opens.</string>
+    <!-- the store's rankings, rows and module page -->
+    <string name="module_store_title">Store</string>
+    <string name="module_store_trending">Trending</string>
+    <string name="module_store_favourited">Most favourited</string>
+    <string name="module_store_newest">New this week</string>
+    <string name="module_store_chart_in">%1$s in %2$s</string>
+    <string name="module_store_best_in">Best in %1$s</string>
+    <string name="module_store_kind_look">Themes</string>
+    <string name="module_store_kind_player">Player themes</string>
+    <string name="module_store_kind_source">Provider Source</string>
+    <string name="module_store_kind_other">Everything else</string>
+    <string name="module_chart_trending_blurb">Ranked by this week\'s downloads. See what the community loves.</string>
+    <string name="module_chart_favourited_blurb">What people save the most with the heart.</string>
+    <string name="module_chart_newest_blurb">Published or updated in the last week.</string>
+    <string name="module_store_trending_nothing">Nothing\'s trending yet this week.</string>
+    <string name="module_store_view_rank">View rank</string>
+    <string name="module_store_all">All modules</string>
+    <string name="module_store_favourites">Favourites</string>
+    <string name="module_store_favourite">Save to favourites</string>
+    <string name="module_store_unfavourite">Remove from favourites</string>
+    <string name="module_store_favourite_failed">Couldn\'t save that. Check your connection and try again.</string>
+    <string name="module_store_share">Share</string>
+    <string name="module_store_note">Note</string>
+    <string name="module_store_ai_contains">Contains AI generated assets</string>
+    <string name="module_store_ai_full">Fully AI generated</string>
+    <string name="module_store_open_discord">Open on Discord</string>
+    <string name="module_store_trend_up">Up this week</string>
+    <string name="module_store_trend_down">Down this week</string>
+    <string name="look_sidebar_fold">Hide sidebar</string>
 </resources>

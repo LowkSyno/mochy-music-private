@@ -5,6 +5,7 @@ package com.mochyy.mochymusic.ui.screens.audiolab
 import androidx.compose.animation.AnimatedVisibility
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween as loopTween
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
@@ -20,8 +21,6 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -48,6 +47,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -69,8 +69,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onPlaced
@@ -80,19 +84,29 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mochyy.mochymusic.LocalAppContentObscured
 import com.mochyy.mochymusic.eq.audio.AudioTap
 import com.mochyy.mochymusic.ui.component.AppSwitch
 import com.mochyy.mochymusic.ui.component.DefaultPlayerSeekBarSlider
+import com.mochyy.mochymusic.ui.component.LocalMenuPopups
 import com.mochyy.mochymusic.ui.component.LocalNavAnimatedContentScope
+import com.mochyy.mochymusic.ui.component.LookChip
+import com.mochyy.mochymusic.ui.component.LookSegments
+import com.mochyy.mochymusic.ui.component.LookSelect
+import com.mochyy.mochymusic.ui.component.PopupOpening
 import com.mochyy.mochymusic.ui.component.damageBoundary
 import com.mochyy.mochymusic.ui.component.reveal
+import com.mochyy.mochymusic.ui.motion.spring
+import com.mochyy.mochymusic.ui.motion.tween
 import com.mochyy.mochymusic.ui.theme.CircleShape
+import com.mochyy.mochymusic.ui.theme.ExactCornerShape
 import com.mochyy.mochymusic.ui.theme.InterFontFamily
 import kotlinx.coroutines.flow.first
 import com.mochyy.mochymusic.ui.component.RemoteFocus
+import com.mochyy.mochymusic.ui.theme.LookControls
 import com.mochyy.mochymusic.ui.theme.LookTheme
 import com.mochyy.mochymusic.ui.theme.LightUi
 import com.mochyy.mochymusic.ui.theme.isLightUi
@@ -101,7 +115,7 @@ import com.mochyy.mochymusic.ui.theme.RoundedCornerShape
 import com.mochyy.mochymusic.ui.theme.squarable
 
 object LabColors {
-    val Card: Color get() = LookTheme.cardFill(Color(0xFF1C1C1E))
+    val Card: Color get() = LookControls.card ?: LookTheme.cardFill(Color(0xFF1C1C1E))
     val Stage: Color get() = LookTheme.background ?: Color(0xFF0E0E10)
     val StageLine: Color get() = LookTheme.line ?: Color(0xFF2E2E32)
     val Row: Color get() = LookTheme.cardFill(Color(0xFF26262A))
@@ -139,7 +153,7 @@ fun LabCard(
     padding: Dp = 14.dp,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val shape = RoundedCornerShape(26.dp)
+    val shape = LookControls.settings?.let { ExactCornerShape(it.corner) } ?: RoundedCornerShape(26.dp)
     val border = LookTheme.border
     Column(
         modifier = modifier
@@ -331,12 +345,12 @@ fun LabCollapsible(visible: Boolean, content: @Composable ColumnScope.() -> Unit
 fun LabSectionLabel(text: String, modifier: Modifier = Modifier, actions: @Composable RowScope.() -> Unit = {}) {
     Row(modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(
-            text = text.uppercase(),
+            text = if (LookControls.settings?.headerUpper == false) text else text.uppercase(),
             fontFamily = InterFontFamily,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 12.sp,
-            letterSpacing = 1.4.sp,
-            color = LabColors.Secondary,
+            fontWeight = LookControls.settings?.headerWeight ?: FontWeight.SemiBold,
+            fontSize = (LookControls.settings?.headerSize ?: 12f).sp,
+            letterSpacing = if (LookControls.settings == null) 1.4.sp else 0.sp,
+            color = LookControls.settings?.let { LookControls.color(it.headerInk) } ?: LabColors.Secondary,
             modifier = Modifier.weight(1f),
         )
         actions()
@@ -356,7 +370,7 @@ fun LabTextAction(text: String, iconRes: Int? = null, enabled: Boolean = true, b
         if (iconRes != null) {
             // the turn is read in the layer, so spinning never recomposes the row
             val turn = if (busy) rememberInfiniteTransition(label = "busy")
-                .animateFloat(0f, 360f, infiniteRepeatable(tween(800, easing = LinearEasing)), label = "turn") else null
+                .animateFloat(0f, 360f, infiniteRepeatable(loopTween(800, easing = LinearEasing)), label = "turn") else null
             Icon(
                 painterResource(iconRes), null, tint = if (enabled) Color.White else LabColors.Faint,
                 modifier = Modifier.size(16.dp).graphicsLayer { rotationZ = turn?.value ?: 0f },
@@ -397,6 +411,10 @@ fun LabChips(
 
 @Composable
 private fun LabChipPill(chip: LabChip, selected: Boolean, onSelect: (String) -> Unit, onLongPress: ((String) -> Unit)?) {
+    LookControls.chips?.let { look ->
+        LookChip(look, chip.label, selected, { onSelect(chip.key) }, onLongPress?.let { { it(chip.key) } }, chip.dot)
+        return
+    }
     val bg by animateColorAsState(if (selected) Color.White else LabColors.Chip, tween(180), label = "chipBg")
     val fg by animateColorAsState(if (selected) Color.Black else Color.White, tween(180), label = "chipFg")
     val interaction = remember { MutableInteractionSource() }
@@ -440,6 +458,10 @@ fun LabSegmented(
     height: Dp = 48.dp,
     bordered: Boolean = true,
 ) {
+    LookControls.segments?.let { look ->
+        LookSegments(look, options, selectedIndex, onSelect, modifier)
+        return
+    }
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
@@ -599,7 +621,15 @@ fun LabSelect(
     maxListHeight: Dp = 264.dp,
     // a rounder, outline-free field for headers, fully round while closed
     pill: Boolean = false,
+    // a small picture in front of an option, by its place in the list
+    leading: (@Composable (Int) -> Unit)? = null,
 ) {
+    val look = LookControls.select?.takeIf { it.popup && PopupOpening.forChoices() != null }
+    val popups = LocalMenuPopups.current
+    if (look != null && popups != null) {
+        LookSelect(look, popups, options, selectedIndex, onSelect, contentDescription, modifier, leading)
+        return
+    }
     var open by rememberSaveable { mutableStateOf(false) }
     val pillCorner = animateDpAsState(if (open) 16.dp else 20.dp, tween(LabSelectUnrollMs), label = "selectCorner")
     val chevron by animateFloatAsState(if (open) 180f else 0f, spring(dampingRatio = 0.8f, stiffness = 420f), label = "chevron")
@@ -607,6 +637,7 @@ fun LabSelect(
     val listScroll = rememberScrollState()
     val rowHeight = with(LocalDensity.current) { LabSelectRowHeight.roundToPx() }
     val bringIntoView = remember { BringIntoViewRequester() }
+    val keepScroll = remember(listScroll) { KeepScrollInList(listScroll) }
 
     // back closes the list before it leaves the page
     BackHandler(enabled = open) { open = false }
@@ -646,6 +677,10 @@ fun LabSelect(
                 .padding(start = if (pill) 14.dp else 16.dp, end = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            if (leading != null) {
+                leading(selectedIndex)
+                Spacer(Modifier.width(10.dp))
+            }
             Text(
                 text = options.getOrNull(selectedIndex).orEmpty(),
                 fontFamily = InterFontFamily,
@@ -673,6 +708,7 @@ fun LabSelect(
                 Column(
                     Modifier
                         .heightIn(max = maxListHeight)
+                        .nestedScroll(keepScroll)
                         .verticalScroll(listScroll)
                         .padding(6.dp),
                 ) {
@@ -684,6 +720,7 @@ fun LabSelect(
                                 onSelect(index)
                                 open = false
                             },
+                            leading = leading?.let { picture -> @Composable { picture(index) } },
                         )
                     }
                 }
@@ -692,9 +729,20 @@ fun LabSelect(
     }
 }
 
+// a long list keeps its drag to itself, reaching its end used to pull the whole page along; a list that fits lets the page scroll
+private class KeepScrollInList(private val list: ScrollState) : NestedScrollConnection {
+    private val scrolls get() = list.maxValue in 1 until Int.MAX_VALUE
+
+    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset =
+        if (scrolls) Offset(0f, available.y) else Offset.Zero
+
+    override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity =
+        if (scrolls) Velocity(0f, available.y) else Velocity.Zero
+}
+
 // one option in the open list: the picked one sits on a lighter row with a filled check at its end
 @Composable
-private fun LabSelectRow(label: String, picked: Boolean, onClick: () -> Unit) {
+private fun LabSelectRow(label: String, picked: Boolean, onClick: () -> Unit, leading: (@Composable () -> Unit)? = null) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -705,6 +753,10 @@ private fun LabSelectRow(label: String, picked: Boolean, onClick: () -> Unit) {
             .padding(start = 10.dp, end = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (leading != null) {
+            leading()
+            Spacer(Modifier.width(10.dp))
+        }
         Text(
             text = label,
             fontFamily = InterFontFamily,

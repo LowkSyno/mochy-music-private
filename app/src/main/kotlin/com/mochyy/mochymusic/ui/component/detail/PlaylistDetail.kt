@@ -13,8 +13,6 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -53,6 +51,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberOverscrollEffect
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -75,6 +74,9 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
+import com.mochyy.mochymusic.ui.motion.spring
+import com.mochyy.mochymusic.ui.motion.tween
+import com.mochyy.mochymusic.ui.theme.ExactCornerShape
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.ui.Alignment
@@ -149,6 +151,7 @@ import com.mochyy.mochymusic.ui.component.glassRoot
 import com.mochyy.mochymusic.ui.component.lookCover
 import com.mochyy.mochymusic.ui.component.pressBounce
 import com.mochyy.mochymusic.ui.component.rememberElementBlurAvailable
+import com.mochyy.mochymusic.ui.component.pullSoftness
 import com.mochyy.mochymusic.ui.component.smoothstep
 import com.mochyy.mochymusic.ui.player.BackdropBlurTransformation
 import com.mochyy.mochymusic.ui.theme.CircleShape
@@ -161,6 +164,7 @@ import com.mochyy.mochymusic.ui.theme.lookFill
 import com.mochyy.mochymusic.ui.theme.rememberCoverThemeColor
 import com.mochyy.mochymusic.ui.theme.squarable
 import com.mochyy.mochymusic.ui.utils.SoftBlurTransformation
+import com.mochyy.mochymusic.ui.utils.pulledDown
 import com.mochyy.mochymusic.ui.utils.resize
 import com.mochyy.mochymusic.utils.rememberEnumPreference
 import com.mochyy.mochymusic.utils.rememberPreference
@@ -346,6 +350,8 @@ fun PlaylistDetailScaffold(
     motionWhole: Boolean = false,
     /** a second page colour, slow light and stickers from the ReEditor */
     dressing: DetailDressing? = null,
+    /** px a pull to refresh has the page pulled down by, it eats the pull before the list's own bounce sees it */
+    refreshPull: (() -> Float)? = null,
     content: LazyListScope.() -> Unit,
 ) {
     // a bar that replaces the top bar sits over the list and there's no cover band to push the first rows down, so the list starts below the bar's measured height and from the top when it opens
@@ -469,6 +475,9 @@ fun PlaylistDetailScaffold(
         return
     }
 
+    val edge = rememberOverscrollEffect()
+    val pulledDown = remember(edge, refreshPull) { { edge.pulledDown() + (refreshPull?.invoke() ?: 0f) } }
+
     // the title rides in the bar only while the normal bar shows; searching or picking songs, it stays in the header
     val titleDock = remember { TitleDock() }
     val docking = titleDockArt != null && topBarOverride == null && modeBar == null
@@ -549,6 +558,7 @@ fun PlaylistDetailScaffold(
                     coverFx = coverFx,
                     coverHeight = coverHeight,
                     scrollProgress = { maxOf(scrollProgress.value, searchSoftness.value) },
+                    pulled = pulledDown,
                     background = background,
                     motionUrl = motionUrl,
                     onMotionReady = onMotionReady,
@@ -561,6 +571,7 @@ fun PlaylistDetailScaffold(
                     cover = cover,
                     height = classicHeaderHeight,
                     scrollProgress = { maxOf(scrollProgress.value, searchSoftness.value) },
+                    pulled = pulledDown,
                     background = background,
                 )
             }
@@ -581,7 +592,9 @@ fun PlaylistDetailScaffold(
                 LazyColumn(
                     state = lazyListState,
                     contentPadding = listPadding,
-                    modifier = Modifier.fillMaxSize(),
+                    overscrollEffect = edge,
+                    // a pull to refresh takes the pull before the list can bounce, so the list is moved by it here
+                    modifier = if (refreshPull == null) Modifier.fillMaxSize() else Modifier.fillMaxSize().graphicsLayer { translationY = refreshPull() },
                     content = content,
                 )
             }
@@ -633,12 +646,16 @@ internal fun Modifier.ridesWithCover(progress: () -> Float): Modifier = graphics
 private const val SearchCoverSoftness = 0.42f
 private const val CoverSoftBy = 0.55f
 
+// before android 12 a pulled cover shows this much of its soft copy at most
+private const val PulledSoftShare = 0.6f
+
 @Composable
 internal fun PlaylistCoverBackdrop(
     coverUrl: String?,
     cover: (@Composable (Modifier) -> Unit)?,
     coverHeight: Dp,
     scrollProgress: () -> Float,
+    pulled: () -> Float,
     background: State<Color>,
     motionUrl: String? = null,
     onMotionReady: ((Boolean) -> Unit)? = null,
@@ -679,6 +696,7 @@ internal fun PlaylistCoverBackdrop(
         progress = scrollProgress,
         follow = -CoverFollow,
         fadeColor = { background.value },
+        pulled = pulled,
         modifier = Modifier
             .fillMaxWidth()
             .height(coverHeight),
@@ -696,7 +714,7 @@ internal fun PlaylistCoverBackdrop(
                     modifier = Modifier.lookCover()
                         .fillMaxSize()
                         // skipped entirely until the scroll starts revealing it
-                        .graphicsLayer { alpha = if (scrollProgress() > 0f) 1f else 0f },
+                        .graphicsLayer { alpha = if (scrollProgress() > 0f || pulled() > 0f) 1f else 0f },
                 )
             }
             AsyncImage(
@@ -708,7 +726,7 @@ internal fun PlaylistCoverBackdrop(
                     .then(
                         if (softRequest != null) {
                             Modifier.graphicsLayer {
-                                alpha = 1f - smoothstep(0f, CoverSoftBy, scrollProgress())
+                                alpha = 1f - maxOf(smoothstep(0f, CoverSoftBy, scrollProgress()), PulledSoftShare * pullSoftness(pulled()))
                                 compositingStrategy = CompositingStrategy.ModulateAlpha
                             }
                         } else {
@@ -878,6 +896,7 @@ private fun PlaylistClassicBackdrop(
     cover: (@Composable (Modifier) -> Unit)?,
     height: Dp,
     scrollProgress: () -> Float,
+    pulled: () -> Float,
     background: State<Color>,
 ) {
     val context = LocalContext.current
@@ -898,8 +917,10 @@ private fun PlaylistClassicBackdrop(
             .height(height)
             .graphicsLayer {
                 val p = scrollProgress()
-                translationY = -p * size.height * CoverFollow
-                val zoom = settle.value + p * ClassicBackdropScrollZoom
+                val down = pulled()
+                // pulled down it grows from its top edge into the gap
+                translationY = -p * size.height * CoverFollow + down * 0.35f
+                val zoom = settle.value + p * ClassicBackdropScrollZoom + if (size.height > 0f) down / size.height else 0f
                 scaleX = zoom
                 scaleY = zoom
                 transformOrigin = TransformOrigin(0.5f, 0.35f)
@@ -985,7 +1006,8 @@ internal fun PlaylistTopBar(
             // the theme colour underneath keeps the sharp rows from showing through the frost
             ProgressiveGlassBackground(
                 state = glassState,
-                maxBlurRadius = { 34f },
+                // grows with the bar, a whole blur faded in over the rows made their text glow
+                maxBlurRadius = { 34f * morph().coerceIn(0f, 1f) },
                 tint = background.value.copy(alpha = 0.4f),
                 foundationColor = background.value,
                 direction = BlurDirection.BottomToTop,
@@ -1396,7 +1418,7 @@ fun PlaylistHeader(
                             .fillMaxWidth()
                             .padding(bottom = 22.dp),
                     ) {
-                        val shape = RoundedCornerShape(HomeCardCornerRadius)
+                        val shape = ExactCornerShape(HomeCardCornerRadius)
                         Box(
                             modifier = Modifier
                                 .size(playlistClassicCoverSize())
@@ -1894,8 +1916,13 @@ private fun CreatorRow(creators: List<CreatorUi>, onClick: ((CreatorUi) -> Unit)
         Text(
             text = when (creators.size) {
                 1 -> creators[0].name
-                2 -> "${creators[0].name} & ${creators[1].name}"
-                else -> "${creators[0].name}, ${creators[1].name} & ${creators.size - 2} more"
+                2 -> stringResource(R.string.sweep_ui1_creators_two, creators[0].name, creators[1].name)
+                else -> stringResource(
+                    R.string.sweep_ui1_creators_more,
+                    creators[0].name,
+                    creators[1].name,
+                    creators.size - 2,
+                )
             },
             style = PlaylistCreatorStyle.detailFont(),
             color = LocalDetailInk.current?.copy(alpha = 0.9f) ?: Color.White.copy(alpha = 0.88f),

@@ -9,6 +9,7 @@ import android.app.NotificationManager
 import android.content.Context
 import android.content.res.Configuration
 import android.os.Build
+import androidx.annotation.StringRes
 import androidx.datastore.preferences.core.edit
 import coil3.ImageLoader
 import coil3.PlatformContext
@@ -82,6 +83,7 @@ class App : Application(), SingletonImageLoader.Factory {
     }
 
     override fun onCreate() {
+        appContextRef = this
         // the pack sandbox is a locked process with no files, so none of mochy's start-up can run in it
         if (com.mochyy.mochymusic.modules.pack.sandbox.PackSandbox.isSandboxProcess()) return
         // followed podcasts and where you are in each episode, a small file read once
@@ -421,6 +423,15 @@ class App : Application(), SingletonImageLoader.Factory {
     }
 
     companion object {
+        @Volatile
+        private var appContextRef: Context? = null
+
+        /** Application context for code without one of its own; available once the app is created. */
+        fun appContext(): Context = checkNotNull(appContextRef) { "Mochy app context is not ready" }
+
+        /** Localized string for code without a context. */
+        fun string(@StringRes id: Int, vararg args: Any): String = appContext().getString(id, *args)
+
         // what the sync remembers about one youtube account, dropped on sign out and on an account switch so the next one starts clean and never gets the last one's likes
         suspend fun forgetYouTubeSyncState(context: Context) {
             context.dataStore.edit { settings ->

@@ -6,7 +6,6 @@ import com.mochyy.mochymusic.ui.theme.Ink
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -71,6 +70,7 @@ import com.mochyy.mochymusic.modules.browser.ModuleFeed
 import com.mochyy.mochymusic.ui.component.SettingsHighlight
 import com.mochyy.mochymusic.ui.component.containerTransformSource
 import com.mochyy.mochymusic.ui.component.rememberResourcePainter
+import com.mochyy.mochymusic.ui.motion.spring
 import com.mochyy.mochymusic.ui.screens.devices.DeviceIntegrationRoute
 import com.mochyy.mochymusic.ui.screens.settings.appmanager.AppManagerRoute
 import com.mochyy.mochymusic.ui.screens.settings.integrations.IntegrationsRoute
@@ -79,6 +79,7 @@ import com.mochyy.mochymusic.ui.screens.settings.modules.ModuleSettingsGridPages
 import com.mochyy.mochymusic.ui.screens.settings.modules.ModulesRoute
 import com.mochyy.mochymusic.ui.screens.settings.storage.StorageRoute
 import com.mochyy.mochymusic.ui.theme.InterFontFamily
+import com.mochyy.mochymusic.ui.theme.LookShapes
 import com.mochyy.mochymusic.ui.theme.RoundedCornerShape
 import com.mochyy.mochymusic.ui.theme.squarable
 import kotlin.math.PI
@@ -772,8 +773,8 @@ internal fun SettingsViewSwitcher(
     val pillHeight = 42.dp
     val innerPad = 4.dp
     val segmentWidth = (pillWidth - innerPad * 2) / 2
-    val pillShape = remember { RoundedCornerShape(21.dp) }
-    val thumbShape = remember { RoundedCornerShape(17.dp) }
+    val pillShape = remember(LookShapes.roundness) { RoundedCornerShape(21.dp) }
+    val thumbShape = remember(LookShapes.roundness) { RoundedCornerShape(17.dp) }
 
     // keep the state object so sliding only invalidates the draw layer
     val slideFraction = animateFloatAsState(

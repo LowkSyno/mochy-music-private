@@ -26,6 +26,7 @@ class CrashHandler private constructor(
             android.util.Log.e("MochyCrash", crashLog)
             // and on the phone since logcat has long moved on by the time a crash gets looked at, read it back with adb shell run as the package cat files last crash txt
             runCatching { java.io.File(applicationContext.filesDir, LAST_CRASH_FILE).writeText(crashLog) }
+            // and in chy'logs, which keeps the last few crashes instead of only the newest
 
             android.os.Process.killProcess(android.os.Process.myPid())
             exitProcess(1)

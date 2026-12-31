@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- names of Re:Play's own looks -->
+<resources>
+    <string name="replay_style_replay" translatable="false">Re:Play</string>
+    <string name="replay_style_simple">Simple</string>
+    <string name="replay_style_immersive">Immersive</string>
+    <string name="replay_style_melt">Melt</string>
+    <string name="replay_style_full_cover">Full cover</string>
+</resources>

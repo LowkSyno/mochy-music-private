@@ -325,7 +325,7 @@ private fun Cover(carousel: SongCarousel?, track: StyleTrack, canvas: SimpleCanv
             modifier = Modifier.fillMaxSize(),
             parallax = 0f,
             cardShape = { CoverShape },
-            cardGap = CoverSide,
+            cardGap = with(androidx.compose.ui.platform.LocalDensity.current) { CoverSide.toPx() }.let { gap -> { _: Float -> gap } },
         ) { url, pictureModifier -> Still(url, pictureModifier) }
         // the animated cover lies over its own song's still one and slides along with it
         if (canvas != null) CanvasVideo(

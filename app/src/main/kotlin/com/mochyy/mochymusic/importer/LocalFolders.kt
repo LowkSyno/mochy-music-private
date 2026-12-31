@@ -59,10 +59,11 @@ object LocalFolders {
         // by id, since the same song is stored under the generic external volume or a named one depending on how it came in
         val knownMedia = known.mapNotNullTo(HashSet()) { mediaId(it.toUri()) }
         val checkMediaStore = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && knownMedia.isNotEmpty()
+        val paths = MediaStorePaths(context)
         return files.filter { file ->
             if (file.uri.toString() in known || documentKey(file.uri) in knownDocuments) return@filter false
             if (checkMediaStore) {
-                val id = mediaStoreUri(context, file.uri)?.let { mediaId(it) }
+                val id = mediaStoreUri(context, file.uri, paths)?.let { mediaId(it) }
                 if (id != null && id in knownMedia) return@filter false
             }
             true
@@ -85,35 +86,51 @@ object LocalFolders {
     fun treeKey(uri: Uri): String? =
         runCatching { "${uri.authority}/${DocumentsContract.getTreeDocumentId(uri)}" }.getOrNull()
 
-    /** the MediaStore uri of a file picked through a folder, or null if MediaStore doesn't have it */
-    fun mediaStoreUri(context: Context, document: Uri): Uri? {
+    /** the MediaStore uri of a file picked through a folder, or null if MediaStore doesn't have it; a loop over many files hands every call the same [paths] */
+    fun mediaStoreUri(context: Context, document: Uri, paths: MediaStorePaths = MediaStorePaths(context)): Uri? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
-        return runCatching { MediaStore.getMediaUri(context, document) }.getOrNull()
-            ?: mediaStoreUriByPath(context, document)
+        return runCatching { MediaStore.getMediaUri(context, document) }.getOrNull() ?: paths.find(document)
     }
 
-    // getMediaUri only answers for media documents, and a folder's files come from the external storage provider, so find those by where they sit
-    private fun mediaStoreUriByPath(context: Context, document: Uri): Uri? {
-        if (document.authority != ExternalStorageAuthority) return null
-        val id = runCatching { DocumentsContract.getDocumentId(document) }.getOrNull() ?: return null
-        val volume = id.substringBefore(':', "")
-        val path = id.substringAfter(':', "")
-        val slash = path.lastIndexOf('/')
-        val folder = if (slash >= 0) path.substring(0, slash + 1) else ""
-        val name = path.substring(slash + 1)
-        if (name.isEmpty()) return null
-        val collection = MediaStore.Audio.Media.getContentUri(
-            if (volume.equals("primary", ignoreCase = true)) MediaStore.VOLUME_EXTERNAL_PRIMARY else volume
-        )
-        return runCatching {
-            context.contentResolver.query(
-                collection,
-                arrayOf(MediaStore.Audio.Media._ID),
-                "${MediaStore.Audio.Media.RELATIVE_PATH} = ? AND ${MediaStore.Audio.Media.DISPLAY_NAME} = ?",
-                arrayOf(folder, name),
-                null,
-            )?.use { cursor -> if (cursor.moveToFirst()) ContentUris.withAppendedId(collection, cursor.getLong(0)) else null }
-        }.getOrNull()
+    /** getMediaUri only answers for media documents and a folder's files come from the external storage provider, so those are found by where they sit */
+    class MediaStorePaths(private val context: Context) {
+        // each folder's songs by file name, so a folder of 500 songs is one query and not 500
+        private val folders = HashMap<String, Map<String, Uri>>()
+
+        fun find(document: Uri): Uri? {
+            if (document.authority != ExternalStorageAuthority) return null
+            val id = runCatching { DocumentsContract.getDocumentId(document) }.getOrNull() ?: return null
+            val volume = id.substringBefore(':', "")
+            val path = id.substringAfter(':', "")
+            val slash = path.lastIndexOf('/')
+            val name = path.substring(slash + 1)
+            if (name.isEmpty()) return null
+            val folder = if (slash >= 0) path.substring(0, slash + 1) else ""
+            return folders.getOrPut("$volume:$folder") { songsIn(volume, folder) }[name]
+        }
+
+        private fun songsIn(volume: String, folder: String): Map<String, Uri> {
+            // an sd card's document id names its volume in capitals but media store only knows it in lowercase, so its songs never matched
+            val collection = MediaStore.Audio.Media.getContentUri(
+                if (volume.equals("primary", ignoreCase = true)) MediaStore.VOLUME_EXTERNAL_PRIMARY else volume.lowercase()
+            )
+            return runCatching {
+                context.contentResolver.query(
+                    collection,
+                    arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.DISPLAY_NAME),
+                    "${MediaStore.Audio.Media.RELATIVE_PATH} = ?",
+                    arrayOf(folder),
+                    null,
+                )?.use { cursor ->
+                    buildMap {
+                        while (cursor.moveToNext()) {
+                            val name = cursor.getString(1) ?: continue
+                            put(name, ContentUris.withAppendedId(collection, cursor.getLong(0)))
+                        }
+                    }
+                }
+            }.getOrNull().orEmpty()
+        }
     }
 
     /** every song in every saved folder, with the lyrics and covers beside it */

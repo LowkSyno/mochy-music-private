@@ -8,7 +8,6 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -71,6 +70,7 @@ import com.mochyy.mochymusic.ui.component.PopupSheetState
 import com.mochyy.mochymusic.ui.component.SheetPillButton
 import com.mochyy.mochymusic.ui.component.TopToaster
 import com.mochyy.mochymusic.ui.component.rememberResourcePainter
+import com.mochyy.mochymusic.ui.motion.tween
 import com.mochyy.mochymusic.ui.screens.audiolab.LabColors
 import com.mochyy.mochymusic.ui.screens.search.SearchColors
 import com.mochyy.mochymusic.ui.screens.settings.devspace.openDevUrl
@@ -385,7 +385,7 @@ private fun FindModulesContent(
                             if (firstId != null) {
                                 if (added.skipped.isNotEmpty()) {
                                     val lines = added.skipped.joinToString("\n") {
-                                        context.getString(R.string.modules_pack_skipped, it.name, it.reason.replaceFirstChar(Char::lowercase))
+                                        context.getString(R.string.modules_pack_skipped, it.name, plainBundledProblem(context, it.reason))
                                     }
                                     Toast.makeText(context, lines, Toast.LENGTH_LONG).show()
                                 }

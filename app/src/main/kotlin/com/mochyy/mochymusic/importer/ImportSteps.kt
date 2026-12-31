@@ -3,6 +3,7 @@
 package com.mochyy.mochymusic.importer
 
 import android.content.Context
+import com.mochyy.mochymusic.R
 import com.mochyy.mochymusic.constants.YtExcludeImportsKey
 import com.mochyy.mochymusic.db.MusicDatabase
 import com.mochyy.mochymusic.db.entities.ImportSessionSong
@@ -102,7 +103,7 @@ internal class ImportSteps(
         // remembered either way: a like that fails now (or before signing in) goes up on the next sync
         PendingYouTubeLikes.add(context, newlyLiked)
         if (mirror && newlyLiked.isNotEmpty()) {
-            progress.update { it.copy(currentLabel = "Liking songs on YouTube") }
+            progress.update { it.copy(currentLabel = context.getString(R.string.msg_liking_songs_on_youtube)) }
             val pushed = mutableListOf<String>()
             newlyLiked.forEach { id ->
                 coroutineContext.ensureActive()
@@ -111,7 +112,14 @@ internal class ImportSteps(
             }
             PendingYouTubeLikes.remove(context, pushed)
             if (pushed.size < newlyLiked.size) {
-                progress.update { it.copy(youtubeFailures = it.youtubeFailures + "Liked songs (${newlyLiked.size - pushed.size} will retry on next sync)") }
+                progress.update {
+                    it.copy(
+                        youtubeFailures = it.youtubeFailures + context.getString(
+                            R.string.msg_liked_songs_youtube_retry,
+                            newlyLiked.size - pushed.size,
+                        ),
+                    )
+                }
             }
         }
         return dates[matched.last().item.id]
@@ -238,7 +246,7 @@ internal class ImportSteps(
         // already linked to youtube: keep both sides in step and record setVideoIds for later deletes/reorders
         val browseId = playlist.browseId
         if (browseId != null && signedIn && added.isNotEmpty()) {
-            progress.update { it.copy(currentLabel = "Adding to \"${playlist.name}\" on YouTube") }
+            progress.update { it.copy(currentLabel = context.getString(R.string.msg_adding_to_playlist_youtube, playlist.name)) }
             PlaylistAddedHere.add(context, playlist.id, added)
             CatalogBackend.addVideosToPlaylistWithSetVideoIds(browseId, added).onSuccess { pairs ->
                 PlaylistAddedHere.confirmAdded(context, playlist.id, pairs.map { it.first })
@@ -280,7 +288,7 @@ internal class ImportSteps(
     }
 
     private suspend fun mirrorPlaylist(playlistId: String, name: String) {
-        progress.update { it.copy(currentLabel = "Creating \"$name\" on YouTube") }
+        progress.update { it.copy(currentLabel = context.getString(R.string.msg_creating_playlist_youtube, name)) }
         if (!YouTubePlaylistMirror.mirror(context, database, playlistId, name)) {
             progress.update { it.copy(youtubeFailures = it.youtubeFailures + name) }
         }

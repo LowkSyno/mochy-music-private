@@ -260,8 +260,9 @@ internal fun Modifier.queuePick(item: com.mochyy.mochymusic.ui.player.models.Que
     }
 
 @Composable
-internal fun Modifier.playlistDrop(playlist: Playlist?): Modifier {
-    if (playlist == null || !playlist.playlist.isEditable) return this
+internal fun Modifier.playlistDrop(playlist: Playlist?, wholePage: Boolean = false): Modifier {
+    // an open playlist only takes drops on its header, or letting go anywhere on its own page would add the song again
+    if (wholePage || playlist == null || !playlist.playlist.isEditable) return this
     val selection = LocalSongSelection.current ?: return this
     val sheet = LocalPlayerBottomSheetState.current
     val obscured by remember(sheet) { derivedStateOf { (sheet?.progress ?: 0f) > 0.01f } }

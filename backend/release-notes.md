@@ -1,13 +1,11 @@
-Update 20.9: smoother, better lyrics, new widgets
+Update 21.0: the new module system
 
-- Pages, tabs and covers redraw a lot less, so scrolling and switching tabs should feel smoother
-- Lyrics are found for more songs, Korean, Japanese and Hindi titles too. Songs that had no lyrics before get looked up again
-- Block an artist from a song's or artist's menu, and tell the app not to recommend a song. Both stay out of Home, radio and autoplay
-- New home screen widgets with styles to pick from, the turntable is one of them now. The old Music and Turntable widgets go away, so add the new ones from your home screen
-- Swiping the player down no longer gets stuck halfway, and the mini player comes back after a restart
-- The bar under the player no longer catches your taps
-- The player notification waits for a song and stays away once you swipe it off
-- Listen Together: rooms with a password and rooms on the same Wi-Fi work again
-- Songs from your phone no longer get imported twice, and two crashes are fixed
+- Modules can do a lot more now: their own pages, tab bar, player, lock screen, menus and settings, on phones and tablets
+- Pearmochy works in Re:Play. Get its zip from github.com/realidkroo/pearmochy, then add it in Settings, Modules, Add from a file
+- Nothing changes until you add a module. Your home, player, nav bar and Simple mode stay the way they are
+- The map of music sources got a new look, with sound effects as part of it
+- Swiping a song to the right has a second button, Play next. A full swipe still does what it did before
+- New Preload settings pick how much of the next song gets ready early
+- You can shape how the app's animations move, in Animation curves
 
-These fixes come straight from Mochy Music 10.4 to 10.6.7. Thank you to realidkroo and everyone who builds it, github.com/realidkroo/mochy-music
+The new module system and Pearmochy are both the work of realidkroo, and Re:Play is a fork of their app: github.com/realidkroo/mochy-music

@@ -5,6 +5,12 @@ package com.mochyy.mochymusic.ui.screens.settings
 import com.mochyy.mochymusic.ui.theme.Paper
 import com.mochyy.mochymusic.ui.theme.Ink
 import com.mochyy.mochymusic.modules.browser.ModuleFeed
+import com.mochyy.mochymusic.modules.skin.SettingsFront
+import com.mochyy.mochymusic.ui.component.LookSettingsArrow
+import com.mochyy.mochymusic.ui.component.LookSettingsCard
+import com.mochyy.mochymusic.ui.component.LookSettingsRow
+import com.mochyy.mochymusic.ui.component.SettingsItem
+import com.mochyy.mochymusic.ui.motion.tween
 import com.mochyy.mochymusic.ui.screens.settings.modules.ModuleBrowserRoute
 import com.mochyy.mochymusic.ui.component.navigateToTab
 import androidx.activity.compose.BackHandler
@@ -12,7 +18,6 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -73,7 +78,9 @@ import com.mochyy.mochymusic.ui.screens.search.rememberCollapseProgress
 import com.mochyy.mochymusic.ui.screens.search.searchTopBarHeight
 import com.mochyy.mochymusic.ui.theme.CircleShape
 import com.mochyy.mochymusic.ui.theme.InterFontFamily
+import com.mochyy.mochymusic.ui.theme.LookControls
 import com.mochyy.mochymusic.ui.theme.RoundedCornerShape
+import com.mochyy.mochymusic.ui.theme.squarable
 import com.mochyy.mochymusic.utils.rememberPreference
 
 // wait for an actual search before loading the catalog, then resolve the labels off the keyboard frame
@@ -93,9 +100,10 @@ private val SelectedBubbleColor = Color(0xFF3A3A3E)
 // the header holds the mochy mark with the big "Settings" under it, taller than search's title-only header
 private val SettingsTitleBlockHeight = 88.dp
 private val SettingsMarkSize = 32.dp
+private val LookTitleBlockHeight = 48.dp
 internal val IconBgColor = Color(0xFF333338)
-private val SearchResultShape = RoundedCornerShape(20.dp)
-private val CategoryBubbleShape = RoundedCornerShape(22.dp)
+private val SearchResultShape by squarable { RoundedCornerShape(20.dp) }
+private val CategoryBubbleShape by squarable { RoundedCornerShape(22.dp) }
 
 // the same three for a page drawn for both themes: white bubbles with soft grey icon wells while it's light
 internal val bubbleColor: Color @Composable @androidx.compose.runtime.ReadOnlyComposable get() = com.mochyy.mochymusic.ui.theme.themed(BubbleColor, Color.White)
@@ -148,7 +156,10 @@ private fun MochySettingsPage(navController: NavController, pane: SettingsPane?)
     val obscured = com.mochyy.mochymusic.LocalAppContentObscured.current
 
     val (profilePicUri) = rememberPreference(ProfilePicUriKey, "")
-    val (isGridView, setGridView) = rememberPreference(SettingsGridViewKey, false)
+    val (gridPicked, setGridView) = rememberPreference(SettingsGridViewKey, false)
+    // a look can settle on one of the two, and the switch at the foot of the page goes away
+    val front = LookControls.settings?.front ?: SettingsFront.Keep
+    val isGridView = if (front == SettingsFront.Keep) gridPicked else front == SettingsFront.Grid
 
     var query by remember { mutableStateOf(TextFieldValue()) }
     var isSearchFocused by remember { mutableStateOf(false) }
@@ -201,7 +212,10 @@ private fun MochySettingsPage(navController: NavController, pane: SettingsPane?)
         bg.background.screens.isEmpty() || "mochy_settings" in bg.background.screens || "settings" in bg.background.screens
     } == true
 
-    val topSpacerHeight = searchTopBarHeight(titleBlockHeight = SettingsTitleBlockHeight)
+    // a look's settings drop the mochy mark, so the header is only as tall as the title
+    val look = LookControls.settings
+    val titleBlockHeight = if (look == null) SettingsTitleBlockHeight else LookTitleBlockHeight
+    val topSpacerHeight = searchTopBarHeight(titleBlockHeight = titleBlockHeight)
     val bottomInset = com.mochyy.mochymusic.LocalPlayerAwareWindowInsets.current.asPaddingValues()
     val bottomPadding = bottomInset.calculateBottomPadding()
     val bottomSpacerHeight = if (isSearching) {
@@ -366,6 +380,8 @@ private fun MochySettingsPage(navController: NavController, pane: SettingsPane?)
                             openFromGridCard = openFromGridCard,
                             itemModifier = contentItemModifier,
                         )
+                    } else if (look != null) {
+                        item(key = "look_front") { LookSettingsFront(look, open, contentItemModifier) }
                     } else {
                         settingsListItems(selected = selected, open = open, itemModifier = contentItemModifier)
                         if (recommendations.isNotEmpty()) {
@@ -375,7 +391,7 @@ private fun MochySettingsPage(navController: NavController, pane: SettingsPane?)
                         }
                     }
 
-                    if (steered == null) {
+                    if (steered == null && front == SettingsFront.Keep) {
                         item(key = "view_switcher") {
                             SettingsViewSwitcher(
                                 isGridView = isGridView,
@@ -398,12 +414,12 @@ private fun MochySettingsPage(navController: NavController, pane: SettingsPane?)
             progressProvider = { collapseProgress.value },
             pureBlack = true,
             title = stringResource(R.string.settings),
-            titleBlockHeight = SettingsTitleBlockHeight,
+            titleBlockHeight = titleBlockHeight,
             titleContent = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Icon(
+                    if (look == null) Icon(
                         painter = painterResource(R.drawable.ic_mochy_mark),
-                        contentDescription = "Mochy",
+                        contentDescription = stringResource(R.string.app_name),
                         tint = Ink,
                         modifier = Modifier.size(SettingsMarkSize),
                     )
@@ -422,7 +438,7 @@ private fun MochySettingsPage(navController: NavController, pane: SettingsPane?)
                 // at rest it sits beside the mark like the design, and drops to the search field's middle as the header folds
                 SearchAvatar(
                     modifier = Modifier.graphicsLayer {
-                        val lift = (SettingsTitleBlockHeight / 2 - SettingsMarkSize / 2).toPx()
+                        val lift = if (look == null) (SettingsTitleBlockHeight / 2 - SettingsMarkSize / 2).toPx() else 0f
                         translationY = -(1f - collapseProgress.value) * lift
                     },
                     imageUrl = profilePicUri.ifBlank { null },
@@ -468,6 +484,13 @@ internal fun CategoryBubble(
     // lit while its page is open beside the list on a wide screen
     selected: Boolean = false,
 ) {
+    LookControls.settings?.let { look ->
+        LookSettingsCard(look) {
+            val item = SettingsItem(icon = painterResource(iconRes), title = { Text(title) }, onClick = onClick, trailingContent = { LookSettingsArrow(look) })
+            LookSettingsRow(look, item, line = false, place = iconRes)
+        }
+        return
+    }
     Box(
         modifier = Modifier
             .fillMaxWidth()

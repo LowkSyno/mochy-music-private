@@ -6,7 +6,6 @@ import com.mochyy.mochymusic.ui.theme.Ink
 import com.mochyy.mochymusic.ui.theme.themed
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -68,9 +67,11 @@ import com.mochyy.mochymusic.constants.PlayerStyle
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import com.mochyy.mochymusic.ui.component.pressBounce
+import com.mochyy.mochymusic.ui.motion.tween
 import com.mochyy.mochymusic.ui.screens.audiolab.LabColors
 import com.mochyy.mochymusic.ui.theme.CircleShape
 import com.mochyy.mochymusic.ui.theme.InterFontFamily
+import com.mochyy.mochymusic.ui.theme.rounded
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 import com.mochyy.mochymusic.ui.component.RemoteFocus
@@ -124,7 +125,7 @@ private val CaptionStyleCache = com.mochyy.mochymusic.ui.theme.globalTextStyle(
 )
 internal val CaptionStyle: TextStyle get() = CaptionStyleCache.current()
 
-// the card and slider that set how round covers are across the app
+// the card and slider that set how round covers, bars, sheets and cards are across the app
 @Composable
 fun CoverRoundingSection(
     radiusPx: Float,
@@ -144,7 +145,7 @@ fun CoverRoundingSection(
         ) {
             RoundingSwatch(radiusPx = radiusPx, modifier = Modifier.matchParentSize())
             CardTitle(
-                title = stringResource(R.string.customise_cover_rounding),
+                title = stringResource(R.string.customise_rounding),
                 canReset = kotlin.math.abs(radiusPx - DefaultCoverRadius) >= 0.5f,
                 onReset = { onRadiusChange(DefaultCoverRadius) },
             )
@@ -215,6 +216,7 @@ internal fun CustomiseSliderCard(
     modifier: Modifier = Modifier,
     valueText: String? = null,
     enabled: Boolean = true,
+    onDone: () -> Unit = {},
 ) {
     Column(
         modifier = modifier
@@ -229,7 +231,7 @@ internal fun CustomiseSliderCard(
             if (valueText != null) Text(text = valueText, style = SliderTitleStyle, color = Ink.copy(alpha = 0.7f))
         }
         Spacer(Modifier.height(4.dp))
-        BareSlider(fraction = fraction, onFractionChange = onFractionChange, enabled = enabled)
+        BareSlider(fraction = fraction, onFractionChange = onFractionChange, enabled = enabled, onDone = onDone)
         Row(
             horizontalArrangement = Arrangement.SpaceBetween,
             modifier = Modifier.fillMaxWidth(),
@@ -284,13 +286,14 @@ private fun RoundingSwatch(radiusPx: Float, modifier: Modifier) {
     }
 }
 
-// a bare line like the mock: the bright part is how far along it is, tap or drag anywhere on it
+// a bare line like the mock: the bright part is how far along it is, tap or drag anywhere on it, and onDone says the finger has settled
 @Composable
-private fun BareSlider(fraction: Float, onFractionChange: (Float) -> Unit, enabled: Boolean) {
+private fun BareSlider(fraction: Float, onFractionChange: (Float) -> Unit, enabled: Boolean, onDone: () -> Unit) {
     var widthPx by remember { mutableFloatStateOf(1f) }
     val shown = fraction.coerceIn(0f, 1f)
     val currentShown by androidx.compose.runtime.rememberUpdatedState(shown)
     val currentOnChange by androidx.compose.runtime.rememberUpdatedState(onFractionChange)
+    val currentOnDone by androidx.compose.runtime.rememberUpdatedState(onDone)
 
     fun updateFromX(x: Float) {
         currentOnChange((x / widthPx).coerceIn(0f, 1f))
@@ -309,12 +312,19 @@ private fun BareSlider(fraction: Float, onFractionChange: (Float) -> Unit, enabl
             .fillMaxWidth()
             .height(20.dp)
             .onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) }
-            .pointerInput(enabled) { if (enabled) detectTapGestures { offset -> updateFromX(offset.x) } }
+            .pointerInput(enabled) {
+                if (!enabled) return@pointerInput
+                detectTapGestures { offset ->
+                    updateFromX(offset.x)
+                    currentOnDone()
+                }
+            }
             .draggable(
                 state = dragState,
                 orientation = Orientation.Horizontal,
                 enabled = enabled,
                 onDragStarted = { dragX = currentShown * widthPx },
+                onDragStopped = { currentOnDone() },
             ),
     ) {
         val y = size.height / 2f
@@ -377,7 +387,7 @@ fun PlayerStyleCard(
     Column(modifier = modifier.fillMaxWidth()) {
         StyleCard(
             category = stringResource(R.string.customise_player_styles),
-            title = selected.displayName,
+            title = stringResource(selected.displayNameRes),
             highlighted = false,
             onClick = onOpenEditor,
         ) { PlayerStylePreview(style = selected) }
@@ -444,7 +454,7 @@ private fun StyleCard(
                     if (c.alpha > 0.001f) {
                         val sw = 2.dp.toPx()
                         val half = sw / 2f
-                        val r = 22.dp.toPx() - half
+                        val r = 22.dp.rounded().toPx() - half
                         drawRoundRect(
                             color = c,
                             topLeft = Offset(half, half),

@@ -65,6 +65,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import com.mochyy.mochymusic.constants.LastPlayedLikedSongsTimeKey
 import com.mochyy.mochymusic.R
+import com.mochyy.mochymusic.ui.screens.recap.RecapStrings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -303,8 +304,8 @@ class HomeViewModel @Inject constructor(
                             is com.mochyy.mochymusic.db.entities.Playlist -> com.mochyy.mochymusic.module.catalog.PlaylistItem(
                                 id = item.id,
                                 title = item.title,
-                                author = Artist(name = "Local Playlist", id = null),
-                                songCountText = item.songCount.toString() + " songs",
+                                author = Artist(name = context.getString(R.string.ui_local_playlist), id = null),
+                                songCountText = context.resources.getQuantityString(R.plurals.n_song, item.songCount, item.songCount),
                                 thumbnail = item.thumbnails.firstOrNull() ?: "",
                                 playEndpoint = null,
                                 shuffleEndpoint = null,
@@ -335,8 +336,8 @@ class HomeViewModel @Inject constructor(
                             is com.mochyy.mochymusic.db.entities.Playlist -> com.mochyy.mochymusic.module.catalog.PlaylistItem(
                                 id = item.id,
                                 title = item.title,
-                                author = Artist(name = "Local Playlist", id = null),
-                                songCountText = item.songCount.toString() + " songs",
+                                author = Artist(name = context.getString(R.string.ui_local_playlist), id = null),
+                                songCountText = context.resources.getQuantityString(R.plurals.n_song, item.songCount, item.songCount),
                                 thumbnail = item.thumbnails.firstOrNull() ?: "",
                                 playEndpoint = null,
                                 shuffleEndpoint = null,
@@ -352,7 +353,7 @@ class HomeViewModel @Inject constructor(
             filled
         }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), emptyList())
 
-    val accountName = MutableStateFlow("Guest")
+    val accountName = MutableStateFlow(context.getString(R.string.ui_account_guest))
     val accountImageUrl = MutableStateFlow<String?>(null)
 
     fun togglePin(item: CatalogItem) {
@@ -1190,6 +1191,8 @@ class HomeViewModel @Inject constructor(
 
         selectedChip.value = null
         previousHomePage.value = null
+        moodsAdded.clear()
+        moreFailedAt = 0L
 
         loadLocalDataPhase()
         isLoading.value = false
@@ -1311,6 +1314,7 @@ class HomeViewModel @Inject constructor(
             val hideYoutubeShorts = context.dataStore.get(HideYoutubeShortsKey, true)
             val hideAi = hidesAi()
             val nextSections = CatalogBackend.home(continuation).getOrNull() ?: run {
+                moreFailedAt = SystemClock.elapsedRealtime()
                 _isLoadingMore.value = false
                 return@launch
             }
@@ -1327,6 +1331,48 @@ class HomeViewModel @Inject constructor(
                 sections = homePage.value?.sections.orEmpty() + if (selectedChip.value == null) nearYou(filteredNext) else filteredNext,
             )
             _isLoadingMore.value = false
+        }
+    }
+
+    // the moods along the top of the feed whose rows were already added under it, and when asking for more last went wrong
+    private val moodsAdded = HashSet<String>()
+    private var moreFailedAt = 0L
+
+    // home keeps going as it's scrolled: youtube's next page while there is one, then its moods one after another
+    fun loadMoreHome() {
+        if (_isLoadingMore.value || activeHomeServiceName.value != null || loadMutex.isLocked) return
+        if (moreFailedAt != 0L && SystemClock.elapsedRealtime() - moreFailedAt < 10_000L) return
+        val shown = homePage.value ?: return
+        if (shown.continuation != null) return loadMoreYouTubeItems(shown.continuation)
+        if (selectedChip.value != null) return
+        val mood = shown.chips.orEmpty().firstOrNull { chip -> chip.endpoint?.params?.let { it !in moodsAdded } == true } ?: return
+        val params = mood.endpoint?.params ?: return
+        _isLoadingMore.value = true
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val hideExplicit = context.dataStore.get(HideExplicitKey, false)
+                val hideVideoSongs = context.dataStore.get(HideVideoSongsKey, false)
+                val hideYoutubeShorts = context.dataStore.get(HideYoutubeShortsKey, true)
+                val hideAi = hidesAi()
+                val next = CatalogBackend.home(params = params).getOrNull()
+                if (next == null) {
+                    moreFailedAt = SystemClock.elapsedRealtime()
+                    return@launch
+                }
+                moodsAdded += params
+                val titles = homePage.value?.sections.orEmpty().mapTo(HashSet()) { it.title.lowercase() }
+                val rows = songVersionsOf(next.sections).mapNotNull { section ->
+                    if (isCommunityOrTrendingSection(section.title) || !titles.add(section.title.lowercase())) return@mapNotNull null
+                    val items = section.items.filterExplicit(hideExplicit).filterVideoSongs(hideVideoSongs).filterYoutubeShorts(hideYoutubeShorts)
+                        .withoutAi(hideAi).distinctBy { it.id }
+                    section.copy(items = items).takeIf { items.isNotEmpty() }
+                }
+                // the page may have been reloaded or narrowed to one mood while this was on its way
+                if (selectedChip.value != null) return@launch
+                homePage.value = homePage.value?.let { now -> now.copy(sections = now.sections + rows, continuation = now.continuation ?: next.continuation) }
+            } finally {
+                _isLoadingMore.value = false
+            }
         }
     }
 
@@ -1554,6 +1600,7 @@ class HomeViewModel @Inject constructor(
     }
 
     init {
+        RecapStrings.bind(context)
         dropUnwantedFromRows()
 
         // every finished import brings new songs, playlists and likes: rebuild Home around them
@@ -1631,7 +1678,7 @@ class HomeViewModel @Inject constructor(
                         // the first load() fetches these itself, a later sign-in has to do it here
                         if (switchedAccount) refresh() else if (signedInLater) loadAccountPlaylists()
                     } else {
-                        accountName.value = "Guest"
+                        accountName.value = context.getString(R.string.ui_account_guest)
                         accountImageUrl.value = null
                         accountPlaylists.value = null
                     }

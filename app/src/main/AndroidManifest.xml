@@ -1310,6 +1310,15 @@
 
                 <data android:scheme="${discordRedirectScheme}" />
             </intent-filter>
+            <!-- mochy's own page after discord's sign-in opens the app with this, and shows a code to paste when the phone won't -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+
+                <data android:scheme="mochy-socials" android:host="signed-in" />
+            </intent-filter>
         </activity>
 
         <!-- dropbox's and onedrive's sign-in pages send the browser back here for cloud backups -->
@@ -1471,7 +1480,6 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/np_2x2_widget_info" />
         </receiver>
-
 
         <receiver
             android:name=".widget.NowPlaying4x1WidgetReceiver"

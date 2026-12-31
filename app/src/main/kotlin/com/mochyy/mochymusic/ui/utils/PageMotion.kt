@@ -12,6 +12,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import com.mochyy.mochymusic.ui.motion.MotionGroup
+import com.mochyy.mochymusic.ui.motion.curved
 
 // about four frames, what a weak phone needs to turn both pages into the pictures that slide
 private const val HoldNanos = 34_000_000L
@@ -19,8 +21,8 @@ private const val HoldNanos = 34_000_000L
 // while held it already sits this far along: too little to see, but a page at exactly 0 or 1 isn't turned into a picture yet
 private const val LeadNanos = 6_000_000L
 
-private val HeldSlide = HeldSpec(MochyMotion.NavSlide)
-private val HeldFade = HeldSpec(MochyMotion.NavFade)
+private val HeldSlide by curved(MotionGroup.PAGES) { HeldSpec(MochyMotion.NavSlide) }
+private val HeldFade by curved(MotionGroup.PAGES) { HeldSpec(MochyMotion.NavFade) }
 
 private fun slide(swiped: Boolean) = if (swiped) MochyMotion.NavSlide else HeldSlide
 private fun fade(swiped: Boolean) = if (swiped) MochyMotion.NavFade else HeldFade

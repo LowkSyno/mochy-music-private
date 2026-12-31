@@ -1,3 +1,5 @@
+// WidgetStyleConfigureActivity.kt
+
 package com.mochyy.mochymusic.widget
 
 import android.appwidget.AppWidgetManager

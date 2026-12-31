@@ -10,6 +10,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.mochyy.mochymusic.R
 import com.mochyy.mochymusic.backend.CatalogBackend
 import com.mochyy.mochymusic.backend.ServiceIntegrationBackend
 import com.mochyy.mochymusic.constants.HideExplicitKey
@@ -323,7 +324,7 @@ constructor(
             try {
                 val matcher = if (CatalogBackend.isAvailable.value) TrackMatcher(ImportMatches.get(context), importSource) else null
                 val songItem = try {
-                    ServiceHomeProvider.toPlayableSongItem(track, serviceId, matcher)
+                    ServiceHomeProvider.toPlayableSongItem(track, serviceId, matcher, context.getString(R.string.unknown))
                 } finally {
                     matcher?.flush()
                 }
@@ -363,7 +364,7 @@ constructor(
                 val items = try {
                     coroutineScope {
                         candidates.take(15).map { t ->
-                            async { gate.withPermit { ServiceHomeProvider.toPlayableSongItem(t, serviceId, matcher) } }
+                            async { gate.withPermit { ServiceHomeProvider.toPlayableSongItem(t, serviceId, matcher, context.getString(R.string.unknown)) } }
                         }.awaitAll().distinctBy { it.id }
                     }
                 } finally {
@@ -373,12 +374,15 @@ constructor(
                     withContext(Dispatchers.Main) {
                         playerConnection.playQueue(
                             ListQueue(
-                                title = "${seed.title} Radio",
+                                title = context.getString(R.string.radio_queue_title, seed.title),
                                 items = items.map { it.toMediaItem() },
                             ),
                         )
                     }
-                    TopToaster.show("Started $serviceName Radio (${items.size} tracks)", thumbnail = seed.artworkUrl)
+                    TopToaster.show(
+                        context.resources.getQuantityString(R.plurals.msg_radio_started_tracks, items.size, serviceName, items.size),
+                        thumbnail = seed.artworkUrl,
+                    )
                 }
             } finally {
                 withContext(Dispatchers.Main) {
@@ -406,7 +410,7 @@ constructor(
                 val items = try {
                     coroutineScope {
                         recs.take(15).map { t ->
-                            async { gate.withPermit { ServiceHomeProvider.toPlayableSongItem(t, serviceId, matcher) } }
+                            async { gate.withPermit { ServiceHomeProvider.toPlayableSongItem(t, serviceId, matcher, context.getString(R.string.unknown)) } }
                         }.awaitAll().distinctBy { it.id }
                     }
                 } finally {
@@ -416,12 +420,15 @@ constructor(
                     withContext(Dispatchers.Main) {
                         playerConnection.playQueue(
                             ListQueue(
-                                title = "${artist.name} Radio",
+                                title = context.getString(R.string.radio_queue_title, artist.name),
                                 items = items.map { it.toMediaItem() },
                             ),
                         )
                     }
-                    TopToaster.show("Started ${artist.name} Radio ($serviceName)", thumbnail = artist.artworkUrl)
+                    TopToaster.show(
+                        context.getString(R.string.msg_radio_started_artist, artist.name, serviceName),
+                        thumbnail = artist.artworkUrl,
+                    )
                 }
             } finally {
                 withContext(Dispatchers.Main) {

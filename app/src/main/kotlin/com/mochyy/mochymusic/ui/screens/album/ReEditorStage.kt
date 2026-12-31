@@ -152,7 +152,7 @@ private fun RePage(
                 FullPageBackdrop(album.cover, art, look.coverFx, still, page, null, null, soft = soft)
             } else {
                 PlaylistCoverBackdrop(
-                    coverUrl = album.cover, cover = art, coverHeight = band, scrollProgress = still, background = page,
+                    coverUrl = album.cover, cover = art, coverHeight = band, scrollProgress = still, pulled = { 0f }, background = page,
                     coverBlend = look.blend.takeIf { look.dressed || it != 0.5f }, coverFx = look.coverFx, soft = soft,
                 )
             }

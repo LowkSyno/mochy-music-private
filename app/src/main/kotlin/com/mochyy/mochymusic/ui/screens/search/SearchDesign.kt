@@ -2,6 +2,7 @@
 
 package com.mochyy.mochymusic.ui.screens.search
 
+import androidx.compose.animation.core.tween as loopTween
 import com.mochyy.mochymusic.ui.theme.Ink
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -35,7 +36,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
@@ -74,7 +74,12 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.runtime.mutableStateMapOf
+import com.mochyy.mochymusic.ui.component.BarGlass
 import com.mochyy.mochymusic.ui.component.RevealSeenState
+import com.mochyy.mochymusic.ui.motion.MotionGroup
+import com.mochyy.mochymusic.ui.motion.tween
+import com.mochyy.mochymusic.ui.overlay.overlayEdge
+import com.mochyy.mochymusic.ui.theme.squarable
 import com.mochyy.mochymusic.ui.utils.MochyMotion
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -92,13 +97,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.mochyy.mochymusic.R
-import com.mochyy.mochymusic.ui.component.BlurDirection
 import com.mochyy.mochymusic.ui.component.FlatBarScrimAlpha
 import com.mochyy.mochymusic.ui.component.lookCover
 import com.mochyy.mochymusic.ui.component.rememberProgressiveBlur
 import com.mochyy.mochymusic.ui.component.GlassState
 import com.mochyy.mochymusic.ui.component.LocalPlayerBottomSheetState
-import com.mochyy.mochymusic.ui.component.ProgressiveGlassBackground
 import com.mochyy.mochymusic.ui.theme.CircleShape
 import com.mochyy.mochymusic.ui.theme.LookTheme
 import com.mochyy.mochymusic.ui.theme.LightUi
@@ -265,18 +268,16 @@ fun SearchGlassTopBar(
                 modifier = Modifier
                     .matchParentSize()
                     .graphicsLayer {
-                        alpha = progressProvider().coerceIn(0f, 1f)
-                        if (effectiveTitle != null) translationY = -alpha * titleTravelPx
+                        if (effectiveTitle != null) translationY = -progressProvider().coerceIn(0f, 1f) * titleTravelPx
                     }
             ) {
-                ProgressiveGlassBackground(
+                BarGlass(
                     state = glassState,
-                    maxBlurRadius = { 42f },
-                    foundationColor = pageColor,
-                    direction = BlurDirection.BottomToTop,
-                    steps = 3,
+                    progress = progressProvider,
+                    maxBlurRadius = 42f,
+                    page = pageColor,
                     obscured = { obscured.value },
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier.fillMaxSize(),
                 )
             }
         }
@@ -504,7 +505,7 @@ fun SearchField(
     val fieldShape = RoundedCornerShape(50)
     val pillBackground by animateColorAsState(
         targetValue = if (focused) SearchColors.FieldFocused else SearchColors.Field,
-        animationSpec = tween(220),
+        animationSpec = MotionGroup.BARS.tween(220),
         label = "searchPillBackground",
     )
     Row(
@@ -512,6 +513,7 @@ fun SearchField(
             .fillMaxWidth()
             .height(SearchFieldHeight)
             .then(if (plain) Modifier else Modifier.searchRing(focused, busy))
+            .overlayEdge(fieldShape, deepest = 7.dp)
             .clip(fieldShape)
             .background(pillBackground)
             .then(if (plain) Modifier.border(1.dp, Ink.copy(alpha = if (focused) 0.24f else 0.12f), fieldShape) else Modifier)
@@ -701,7 +703,7 @@ fun SearchCategoryRow(
             val selected = index == selectedIndex
             val labelColor by animateColorAsState(
                 targetValue = if (selected) pickedLabel else SearchColors.Primary,
-                animationSpec = tween(220),
+                animationSpec = MotionGroup.BARS.tween(220),
                 label = "categoryLabelColor_$index",
             )
             Box(
@@ -930,7 +932,7 @@ fun SearchLoadingDots(modifier: Modifier = Modifier) {
                 initialValue = 0f,
                 targetValue = 1f,
                 animationSpec = androidx.compose.animation.core.infiniteRepeatable(
-                    animation = androidx.compose.animation.core.tween(
+                    animation = loopTween(
                         durationMillis = 900,
                         delayMillis = index * 150,
                         easing = androidx.compose.animation.core.CubicBezierEasing(0.4f, 0f, 0.2f, 1f),

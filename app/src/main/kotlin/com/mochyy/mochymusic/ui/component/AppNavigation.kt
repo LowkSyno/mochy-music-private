@@ -2,8 +2,10 @@
 
 package com.mochyy.mochymusic.ui.component
 
+import kotlin.math.roundToInt
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.layout.layout
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -40,6 +42,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavController
 import androidx.navigation.NavGraph.Companion.findStartDestination
+import com.mochyy.mochymusic.ui.motion.MotionGroup
+import com.mochyy.mochymusic.ui.motion.tween
+import com.mochyy.mochymusic.ui.overlay.overlayEdge
 import com.mochyy.mochymusic.ui.screens.Screens
 import androidx.compose.runtime.getValue
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -53,6 +58,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.size
 import com.mochyy.mochymusic.LocalGlassState
 import com.mochyy.mochymusic.R
+import com.mochyy.mochymusic.ui.theme.LookShapes
 import com.mochyy.mochymusic.ui.theme.RoundedCornerShape
 import com.mochyy.mochymusic.ui.theme.squarable
 
@@ -133,6 +139,13 @@ private fun owningTabRoute(currentRoute: String?, navigationItems: List<Screens>
     return null
 }
 
+// the route this page was opened with, its arguments filled in, so album/{albumId} is the album that's on
+@Suppress("DEPRECATION")
+fun NavBackStackEntry.openedRoute(): String? =
+    destination.route?.substringBefore('?')?.replace(RouteArgument) { arguments?.get(it.groupValues[1])?.toString().orEmpty() }
+
+private val RouteArgument = Regex("\\{(\\w+)\\}")
+
 // the tab the page on screen belongs to, the nearest tab page under it in the back stack, remembering the last tab from the route alone kept the wrong tab lit for pages no tab claims and reset to home wehn the bar left the screen
 fun owningTab(backStack: List<NavBackStackEntry>, navigationItems: List<Screens>): String {
     val tabRoutes = navigationItems.mapTo(HashSet()) { it.route }
@@ -197,19 +210,23 @@ fun AppNavigationBar(
     currentPage: String? = null,
     /** opens a look's own tab page */
     onOpenRoute: (String) -> Unit = {},
+    /** one page back, for a look's bar with a back button in it */
+    onBack: () -> Unit = {},
     /** the player is over the app, so a look's moving bar can rest */
     obscured: () -> Boolean = { false },
+    /** a look with a nav bar of its own draws it in this one's place */
+    moduleBar: com.mochyy.mochymusic.modules.skin.ActiveBar? = com.mochyy.mochymusic.modules.skin.ActiveSkin.bar,
 ) {
-    // a look with a nav bar of its own draws it in this one's place
-    val moduleBar = com.mochyy.mochymusic.modules.skin.ActiveSkin.bar
     if (moduleBar != null) {
         ModuleNavBar(
             active = moduleBar,
             navigationItems = navigationItems,
             selectedTabRoute = selectedTabRoute,
+            currentRoute = currentRoute,
             currentPage = currentPage,
             onItemClick = onItemClick,
             onOpenRoute = onOpenRoute,
+            onBack = onBack,
             onSearchDoubleTap = onSearchDoubleTap,
             pureBlack = pureBlack,
             obscured = obscured,
@@ -252,13 +269,14 @@ fun AppNavigationBar(
                 .height(NavBarHeight)
                 // slimmer than the mini player beside it, on the same middle line
                 .wrapContentHeight(Alignment.CenterVertically)
-                .foldInto(fold, foldedPx, fullWidth)
+                .barFoldInto(fold, foldedPx, fullWidth)
                 .press3D(maxTilt = 4f, pressedScale = 0.985f)
                 .then(if (moduleGlass?.shadow == false) Modifier else Modifier.dropShadow(NavBarShape, ChromeShadow))
+                .overlayEdge(NavBarShape, deepest = 6.dp, isTabBar = true)
                 .clip(NavBarShape)
                 .drawWithContent {
                     drawContent()
-                    if (moduleGlass?.outline != false) drawChromeOutline(Offset.Zero, size, cornerRadius = size.height / 2f)
+                    if (moduleGlass?.outline != false) drawChromeOutline(Offset.Zero, size, cornerRadius = LookShapes.pill(size.height))
                     drawScrollRing(fold()) { chrome?.pagePart?.invoke() }
                 }
         ) {
@@ -273,7 +291,7 @@ fun AppNavigationBar(
 
             Row(
                 modifier = Modifier
-                    .keepTabsWhileFolding(fold, fullWidth, selectedIndex, tabCount, rowPaddingPx)
+                    .barKeepsTabs(fold, fullWidth, selectedIndex, tabCount, rowPaddingPx)
                     .fillMaxSize()
                     .padding(horizontal = NavRowPadding)
                     .navHighlight(pill, tabCount, { 1f - (fold() * 1.6f).coerceAtMost(1f) }) { moduleGlass?.drawsPill != true }
@@ -367,7 +385,7 @@ internal fun RowScope.NavTab(
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val lit = animateFloatAsState(
         targetValue = if (isSelected) 1f else 0f,
-        animationSpec = tween(200),
+        animationSpec = MotionGroup.TABS.tween(200),
         label = "nav_tab_lit"
     )
 
@@ -453,3 +471,34 @@ private fun TabIcons(
         )
     }
 }
+
+// folding, the bar's own box narrows toward its left end into the orb, so the glass reshapes instead of fading
+private fun Modifier.barFoldInto(progress: () -> Float, foldedPx: Float, fullWidth: IntArray): Modifier = layout { measurable, constraints ->
+    val c = progress()
+    if (constraints.hasBoundedWidth) fullWidth[0] = constraints.maxWidth
+    if (c <= 0f || !constraints.hasBoundedWidth || !constraints.hasBoundedHeight) {
+        val placeable = measurable.measure(constraints)
+        return@layout layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+    }
+    val e = c * c * (3f - 2f * c)
+    val w = lerpPx(constraints.maxWidth.toFloat(), foldedPx, e).roundToInt().coerceAtLeast(1)
+    val h = lerpPx(constraints.maxHeight.toFloat(), foldedPx, e).roundToInt().coerceAtLeast(1)
+    val placeable = measurable.measure(Constraints.fixed(w, h))
+    layout(w, h) { placeable.place(0, 0) }
+}
+
+// while the bar folds, its tabs keep their full width and slide so the lit one stays in the middle of the narrowing glass
+private fun Modifier.barKeepsTabs(progress: () -> Float, fullWidth: IntArray, litIndex: Int, tabCount: Int, rowPaddingPx: Float): Modifier =
+    layout { measurable, constraints ->
+        val full = fullWidth[0]
+        if (progress() <= 0f || full <= constraints.maxWidth || tabCount == 0 || litIndex < 0) {
+            val placeable = measurable.measure(constraints)
+            return@layout layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+        }
+        val placeable = measurable.measure(Constraints.fixed(full, constraints.maxHeight))
+        val slot = (full - rowPaddingPx * 2f) / tabCount
+        val litMiddle = rowPaddingPx + (litIndex + 0.5f) * slot
+        layout(constraints.maxWidth, constraints.maxHeight) {
+            placeable.place((constraints.maxWidth / 2f - litMiddle).roundToInt(), 0)
+        }
+    }
