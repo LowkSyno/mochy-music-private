@@ -59,6 +59,7 @@ import com.mochyy.mochymusic.ui.menu.ArtistMenu
 import com.mochyy.mochymusic.ui.menu.PlaylistMenu
 import com.mochyy.mochymusic.ui.menu.YouTubeArtistMenu
 import com.mochyy.mochymusic.ui.menu.YouTubePlaylistMenu
+import com.mochyy.mochymusic.ui.screens.Screens
 import com.mochyy.mochymusic.ui.theme.CircleShape
 import com.mochyy.mochymusic.ui.theme.InterFontFamily
 import com.mochyy.mochymusic.ui.theme.lookIcon
@@ -120,7 +121,13 @@ private fun PageBarRow(
             val glass = group.filter { it != "profile" }
             if (glass.isNotEmpty()) PageBarGroup(glass, block, page, under)
         }
-        if ("profile" in block.actions) ProfileAvatarButton(onClick = { page.navController.navigate("mochy_settings") })
+        if ("profile" in block.actions) {
+            // a module's own tab bar has no friends tab, so friends is always one tap away beside your picture
+            LookGlassButton(under, Modifier.size(block.buttons), onClick = { page.navController.navigate(Screens.Friends.route) { launchSingleTop = true } }) {
+                Icon(painterResource(Screens.Friends.iconIdInactive), contentDescription = stringResource(R.string.friends_tab), tint = Color.White, modifier = Modifier.size(block.buttons * IconShare))
+            }
+            ProfileAvatarButton(onClick = { page.navController.navigate("mochy_settings") })
+        }
     }
 }
 

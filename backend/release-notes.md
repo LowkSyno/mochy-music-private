@@ -1,11 +1,14 @@
-Update 21.0: the new module system
+Update 21.1: Pearmochy, a whole new look if you want it
 
-- Modules can do a lot more now: their own pages, tab bar, player, lock screen, menus and settings, on phones and tablets
-- Pearmochy works in Re:Play. Get its zip from github.com/realidkroo/pearmochy, then add it in Settings, Modules, Add from a file
-- Nothing changes until you add a module. Your home, player, nav bar and Simple mode stay the way they are
-- The map of music sources got a new look, with sound effects as part of it
+- New in Settings, App style: Pearmochy, an Apple Music style look for the whole app with liquid glass tabs. Tap Get it to turn it on, and Re:Play or Simple to go back
+- It's optional. Your home, player, nav bar and Simple mode stay the way they are until you pick it
+- Friends stays one tap away in it, next to your picture at the top
+- Modules can do a lot more: their own pages, tab bar, player, lock screen, menus and settings
+- Pages, tabs and covers redraw a lot less, so scrolling should feel smoother
+- Lyrics are found for more songs, Korean, Japanese and Hindi titles too
+- Block an artist, or tell the app not to recommend a song
+- New home screen widgets with styles to pick from. The old Music and Turntable widgets go away, so add the new ones
 - Swiping a song to the right has a second button, Play next. A full swipe still does what it did before
-- New Preload settings pick how much of the next song gets ready early
-- You can shape how the app's animations move, in Animation curves
+- Swiping the player down no longer gets stuck halfway, and Listen Together rooms with a password work again
 
-The new module system and Pearmochy are both the work of realidkroo, and Re:Play is a fork of their app: github.com/realidkroo/mochy-music
+Pearmochy and the module system under it are made by realidkroo, whose Mochy Music is the app Re:Play is forked from: github.com/realidkroo/mochy-music and github.com/realidkroo/pearmochy

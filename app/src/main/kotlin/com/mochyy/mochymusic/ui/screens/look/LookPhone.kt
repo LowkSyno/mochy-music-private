@@ -52,13 +52,21 @@ internal fun rememberLookClock(running: Boolean = true): () -> Float {
 
 /** a little phone showing the app in one of its two looks, everything drawn in hundredths of its width */
 @Composable
-internal fun LookPhone(simple: Boolean, clock: () -> Float, modifier: Modifier = Modifier) {
+internal fun LookPhone(simple: Boolean, clock: () -> Float, modifier: Modifier = Modifier) =
+    LookPhone(modifier) { u -> if (simple) simpleHome(u) else replayHome(u, clock()) }
+
+/** the same little phone with Pearmochy's Home on it */
+@Composable
+internal fun PearPhone(modifier: Modifier = Modifier) = LookPhone(modifier) { u -> pearHome(u) }
+
+@Composable
+private fun LookPhone(modifier: Modifier, home: DrawScope.(Float) -> Unit) {
     val outline = remember { Path() }
     Canvas(modifier.aspectRatio(LookPhoneAspect)) {
         val u = size.width / 100f
         outline.reset()
         outline.addRoundRect(RoundRect(0f, 0f, size.width, size.height, CornerRadius(14f * u)))
-        clipPath(outline) { if (simple) simpleHome(u) else replayHome(u, clock()) }
+        clipPath(outline) { home(u) }
         drawPath(outline, Color.White.copy(alpha = 0.2f), style = Stroke(1.6f * u))
     }
 }
@@ -203,3 +211,37 @@ private fun DrawScope.simpleHome(u: Float) {
     drawCircle(Bone, 2.5f * u, Offset(78f * u, 187.7f * u))
     drawCircle(BoneDim, 2.5f * u, Offset(87.5f * u, 187.7f * u))
 }
+
+private fun DrawScope.pearHome(u: Float) {
+    drawRect(Color.Black)
+    box(u, 8f, 18f, 32f, 8f, 3f, Bone)
+    drawCircle(BoneDim, 5f * u, Offset(86f * u, 22f * u))
+    // tall top picks, then covers in a row
+    box(u, 8f, 35f, 34f, 3.6f, 1.6f, Bone)
+    listOf(5, 1).forEachIndexed { i, kind ->
+        val x = 8f + i * 64f
+        val (a, b) = Covers[kind]
+        box(u, x, 43f, 60f, 78f, 5f, Brush.verticalGradient(listOf(a, b), 43f * u, 121f * u))
+        drawCircle(Color.White.copy(alpha = 0.22f), 14f * u, Offset((x + 36f) * u, 72f * u))
+        box(u, x + 6f, 107f, 30f, 3.4f, 1.6f, Bone)
+        box(u, x + 6f, 113f, 21f, 2.2f, 1.1f, BoneDim)
+    }
+    box(u, 8f, 130f, 40f, 3.6f, 1.6f, Bone)
+    repeat(3) { cover(u, 8f + it * 38f, 138f, 34f, 2.4f, it + 2) }
+    // the song in one glass pill and the tabs in another
+    box(u, 6f, 160f, 88f, 13f, 6.5f, Glass)
+    cover(u, 9.5f, 162f, 9f, 2f, 3)
+    box(u, 22f, 165.2f, 30f, 2.6f, 1.3f, Bone)
+    drawCircle(Bone, 2.4f * u, Offset(78f * u, 166.5f * u))
+    drawCircle(BoneDim, 2.4f * u, Offset(87f * u, 166.5f * u))
+    box(u, 6f, 177f, 88f, 18f, 9f, Glass)
+    glass(u, 7.5f, 178.5f, 18f, 15f, 7.5f)
+    repeat(5) {
+        val x = 16.5f + it * 16.8f
+        val ink = if (it == 0) PearBlue else BoneDim
+        drawCircle(ink, 2.7f * u, Offset(x * u, 184f * u))
+        box(u, x - 4f, 189f, 8f, 1.6f, 0.8f, ink)
+    }
+}
+
+private val PearBlue = Color(0xFF2F8FFF)

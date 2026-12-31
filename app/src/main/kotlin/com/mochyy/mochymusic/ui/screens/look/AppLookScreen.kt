@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -36,6 +37,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.navigation.NavController
 import com.mochyy.mochymusic.R
 import com.mochyy.mochymusic.ui.component.HapticCue
@@ -47,6 +49,7 @@ import com.mochyy.mochymusic.ui.component.pressBounce
 import com.mochyy.mochymusic.ui.screens.audiolab.LabCard
 import com.mochyy.mochymusic.ui.screens.audiolab.LabSectionLabel
 import com.mochyy.mochymusic.ui.screens.audiolab.LabToggleRow
+import com.mochyy.mochymusic.ui.screens.settings.modules.moduleRoute
 import com.mochyy.mochymusic.ui.theme.InterFontFamily
 import com.mochyy.mochymusic.ui.theme.RoundedCornerShape
 import com.mochyy.mochymusic.ui.utils.AppLook
@@ -57,21 +60,34 @@ const val AppLookRoute = "app_look_settings"
 
 @Composable
 fun AppLookScreen(navController: NavController) {
+    val pear: PearLookViewModel = hiltViewModel()
+    val state by pear.state.collectAsState()
     SubSettingsScaffold(title = stringResource(R.string.look_title), onBack = { navController.navigateUp() }) {
-        AppLookPage()
+        AppLookPage(
+            pear = state,
+            onPear = pear::use,
+            onLook = pear::leaveFor,
+            onPearSettings = { navController.navigate(moduleRoute(PearLookViewModel.ModuleId)) },
+        )
         Spacer(Modifier.height(140.dp))
     }
 }
 
 /** Re:Play or Simple for the whole app, then for each part of it */
 @Composable
-internal fun AppLookPage() {
+internal fun AppLookPage(
+    pear: PearState,
+    onPear: () -> Unit,
+    onLook: (simple: Boolean) -> Unit,
+    onPearSettings: () -> Unit,
+) {
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
     val simple = rememberSimpleAreas()
     // fewer effects can be on by itself on an older phone, which doesn't make the app simple
     val parts = simple - AppLook.Area.EFFECTS
     val whole = when {
+        pear.on -> null
         parts.isEmpty() -> false
         parts.size == AppLook.Area.entries.size - 1 -> true
         else -> null
@@ -84,14 +100,14 @@ internal fun AppLookPage() {
         ) {
             listOf(false, true).forEach { isSimple ->
                 LookChoice(isSimple, whole == isSimple, clock, Modifier.weight(1f)) {
-                    scope.launch { AppLook.setAll(context, isSimple) }
+                    onLook(isSimple)
                 }
             }
         }
         Spacer(Modifier.height(14.dp))
         Text(
             stringResource(
-                when (whole) {
+                if (pear.on) R.string.look_pear_on_note else when (whole) {
                     false -> R.string.look_replay_note
                     true -> R.string.look_simple_note
                     null -> R.string.look_mix_note
@@ -102,6 +118,10 @@ internal fun AppLookPage() {
             fontSize = 14.sp,
             textAlign = TextAlign.Center,
         )
+        Spacer(Modifier.height(22.dp))
+        PearCard(pear, onPear, onPearSettings)
+        // each part belongs to pearmochy while it's on, so its switches wait
+        if (pear.on) return@Column
         Spacer(Modifier.height(26.dp))
         LabSectionLabel(stringResource(R.string.look_each))
         Spacer(Modifier.height(8.dp))

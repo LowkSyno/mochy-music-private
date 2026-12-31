@@ -197,7 +197,7 @@ internal val LocalizedSettingsPages = mapOf(
 )
 
 internal val SettingsIndex = listOf(
-    SettingsEntry("App style", "App style", com.mochyy.mochymusic.ui.screens.look.AppLookRoute, "simple mode plain easy minimal basic classic replay fancy look style home player library search tabs bar", R.string.look_title, R.string.look_title),
+    SettingsEntry("App style", "App style", com.mochyy.mochymusic.ui.screens.look.AppLookRoute, "simple mode plain easy minimal basic classic replay fancy look style home player library search tabs bar pearmochy apple music liquid glass", R.string.look_title, R.string.look_title),
     // Customisation
     SettingsEntry("Light mode", "Customisation", "customisation_settings", "light dark mode theme night day sun moon white black bright appearance follow phone system", R.string.customise_theme),
     SettingsEntry(FontHighlightKey, "Customisation", "customisation_settings", "font typeface ttf otf import system heading subheading global bold italic light customizer 폰트 글꼴", R.string.customise_font),

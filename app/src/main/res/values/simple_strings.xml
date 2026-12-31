@@ -7,6 +7,17 @@
     <string name="look_replay_note">Big cards, moving colours and glass</string>
     <string name="look_simple_note">Plain, flat and quick to read</string>
     <string name="look_mix_note">Some parts are simple, some aren\'t</string>
+    <!-- a look made by someone else: its name and who made it stay as they are -->
+    <string name="look_pear" translatable="false">Pearmochy</string>
+    <string name="look_pear_note">An Apple Music style look for the whole app, with liquid glass tabs</string>
+    <string name="look_pear_by">Made by %1$s</string>
+    <string name="look_pear_get">Get it</string>
+    <string name="look_pear_getting">Getting it…</string>
+    <string name="look_pear_use">Use it</string>
+    <string name="look_pear_on">On</string>
+    <string name="look_pear_settings">Its settings</string>
+    <string name="look_pear_source">Its page</string>
+    <string name="look_pear_on_note">Pearmochy is on. Tap Re:Play or Simple to go back. Friends is next to your picture at the top.</string>
     <string name="look_each">Simple for each part</string>
     <string name="look_area_home">Home</string>
     <string name="look_area_home_note">Your things in small tiles, then new music and stations</string>
