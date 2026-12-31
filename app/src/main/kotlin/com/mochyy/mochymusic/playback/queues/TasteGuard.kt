@@ -46,6 +46,22 @@ object TasteGuard {
             }
     }
 
+    // a station as it goes into the queue before it's been checked: what's known not to belong is out already and what surely fits leads, for whoever skips in the first seconds. it asks nobody, so nothing waits on it
+    suspend fun opening(context: Context, station: List<MediaItem>, start: MediaMetadata): List<MediaItem> {
+        val genres = ArtistGenres.load(context)
+        val memory = VibeMemory.snapshot()
+        val worlds = setOfNotNull(familyOf(start, genres))
+        val names = start.artists.mapTo(HashSet()) { ArtistGenres.keyOf(it.name) }
+        val left = station.filterNot { item ->
+            TasteRules.clash(worlds, familyOf(item.metadata, genres)) || turnedAway(item, memory, genres) ||
+                TasteRules.oddCopy(item.metadata?.title.orEmpty(), listOf(start.title))
+        }
+        return TasteRules.sureFirst(left) { item ->
+            item.metadata?.artists.orEmpty().any { ArtistGenres.keyOf(it.name) in names } ||
+                familyOf(item.metadata, genres)?.let { worlds.isNotEmpty() && TasteRules.fit(worlds, it, known = false) == TasteRules.Fit.Right } == true
+        }
+    }
+
     private suspend fun checked(
         context: Context,
         stations: List<List<MediaItem>>,

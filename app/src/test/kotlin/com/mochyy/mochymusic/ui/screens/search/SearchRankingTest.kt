@@ -2,6 +2,7 @@ package com.mochyy.mochymusic.ui.screens.search
 
 import com.mochyy.mochymusic.module.catalog.ArtistItem
 import com.mochyy.mochymusic.module.catalog.CatalogArtistRef
+import com.mochyy.mochymusic.module.catalog.SearchSummary
 import com.mochyy.mochymusic.module.catalog.SongItem
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -75,5 +76,28 @@ class SearchRankingTest {
         assertEquals(skilletArtist, artistFor("Monster  skillet ", listOf(other, skilletArtist), song("Monster", "Skillet")))
         assertEquals("Skillet", artistFor("monster", listOf(other), song("Monster", "Skillet"))?.title)
         assertNull(artistFor("monster", emptyList(), null))
+    }
+
+    @Test
+    fun titlesMatchTheWayPeopleTypeThem() {
+        assertEquals("I'm Yours/Jason Mraz", top("im yours", listOf(song("Yours", "Z"), song("I'm Yours", "Jason Mraz"))))
+        assertEquals("God\u2019s Plan/Drake", top("gods plan", listOf(song("Gods Planet", "Q"), song("God\u2019s Plan", "Drake"))))
+        assertEquals("Praise The Lord/A\$AP Rocky", top("asap rocky praise the lord", listOf(song("Praise", "Lord"), song("Praise The Lord", "A\$AP Rocky"))))
+        assertEquals("So What/P!nk", top("so what pink", listOf(song("So What Now", "X"), song("So What", "P!nk"))))
+        assertEquals(listOf("and"), searchWords("And"))
+        assertEquals(searchWords("Simon & Garfunkel"), searchWords("simon and garfunkel"))
+    }
+
+    @Test
+    fun theSongYouTubePutsFirstBeatsAnArtistOfTheSameName() {
+        val artist = ArtistItem("UChello", "Hello", "pic")
+        assertEquals("Hello/Adele", pickTopResult(listOf(song("Hello", "Adele"), artist), "hello")?.id)
+        assertEquals("UChello", pickTopResult(listOf(song("Other", "Adele"), artist), "hello")?.id)
+    }
+
+    @Test
+    fun anArtistsNameAloneLeadsWithTheirSongsInTheFullResultsToo() {
+        val shelf = SearchSummary("Songs", listOf(song("Skillet", "Nobody")) + skillet)
+        assertEquals("Psycho In My Head/Skillet", rankedSections(listOf(shelf), "skillet", null).first().items.first().id)
     }
 }

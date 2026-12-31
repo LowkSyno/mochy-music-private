@@ -60,8 +60,8 @@ import java.util.concurrent.ConcurrentHashMap
 
 /** the numbers behind preloading that aren't settings; their names and ranges in settings are in PreferenceKeys */
 internal object PreloadTuning {
-    /** how long the song that just started has the network to itself */
-    const val StartDelayMs = 4_000L
+    /** how long the song that just started has the network to itself; after it downloads still wait until the player has loaded enough, so this only has to outlast a quick skip */
+    const val StartDelayMs = 1_500L
 
     /** how long the modules get to find a song before youtube is used instead */
     const val ModuleTimeoutMs = 8_000L

@@ -209,8 +209,8 @@ constructor(
     private suspend fun loadFilter(activeFilter: com.mochyy.mochymusic.module.catalog.SearchFilter?) {
         if (activeFilter == null) {
             if (summaryPage != null || summaryFailed) return
-            CatalogBackend
-                .searchSummary(query).also { currentCoroutineContext().ensureActive() }
+            SearchAnswers
+                .page(query).also { currentCoroutineContext().ensureActive() }
                 .onSuccess {
                     val hideExplicit = context.dataStore.get(HideExplicitKey, false)
                     val hideVideoSongs = context.dataStore.get(HideVideoSongsKey, false)

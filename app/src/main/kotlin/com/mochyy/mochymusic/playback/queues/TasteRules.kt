@@ -110,6 +110,9 @@ object TasteRules {
         return list.ifEmpty { groups[Fit.Off].orEmpty().take(FarAtMost) }
     }
 
+    // the ones that surely fit first, everything else in the order it came
+    fun <T> sureFirst(songs: List<T>, sure: (T) -> Boolean): List<T> = songs.partition(sure).let { it.first + it.second }
+
     // one name for every upload of a song, so its video or its album version isn't lined up as something new
     fun songKey(title: String, artists: List<String>): String {
         val name = title.lowercase().replace(Brackets, " ").substringBefore(" feat.").substringBefore(" ft.")

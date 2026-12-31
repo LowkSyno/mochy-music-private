@@ -63,4 +63,9 @@ class TasteRulesTest {
         assertFalse(TasteRules.clash(setOf(Family.Faith), Family.Faith))
         assertTrue(TasteRules.clash(setOf(Family.Faith), Family.Pop))
     }
+
+    @Test
+    fun `what surely fits goes first and the rest keeps its order`() {
+        assertEquals(listOf(2, 4, 1, 3), TasteRules.sureFirst(listOf(1, 2, 3, 4)) { it % 2 == 0 })
+    }
 }

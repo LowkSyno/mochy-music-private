@@ -173,11 +173,13 @@ constructor(
                     val hideVideoSongs = context.dataStore.get(HideVideoSongsKey, false)
                     // the suggestions come in an order of their own and often miss the song that was named, so a real song search runs beside them
                     val (result, songMatches) = coroutineScope {
-                        val suggested = async { if (parsedUrl != null) null else CatalogBackend.searchSuggestions(asked).getOrNull() }
+                        val suggested = async { if (parsedUrl != null) null else SearchAnswers.suggestions(asked) { CatalogBackend.searchSuggestions(asked).getOrNull() } }
                         val searched = async {
                             if (parsedUrl != null || asked.length < 2) emptyList()
                             else withTimeoutOrNull(SongSearchWaitMs) {
-                                CatalogBackend.search(asked, SearchFilter.FILTER_SONG).getOrNull()?.items?.filterIsInstance<SongItem>()?.take(20)
+                                SearchAnswers.songs(asked) {
+                                    CatalogBackend.search(asked, SearchFilter.FILTER_SONG).getOrNull()?.items?.filterIsInstance<SongItem>()?.take(20)
+                                }
                             }.orEmpty()
                         }
                         suggested.await() to searched.await()
@@ -206,6 +208,10 @@ constructor(
                     // the results show right away, and the artist's picture joins them when it's found
                     val pictured = flow {
                         emit(preview)
+                        // typing has stopped: the full results are fetched already, so pressing search opens them right away
+                        if (parsedUrl == null && asked.length >= 3 && !com.mochyy.mochymusic.utils.DataSaver.isActive(context)) {
+                            SearchAnswers.warmPage(asked)
+                        }
                         if (bare != null && parsedUrl == null) artistPicture(database, bare.id)?.let { picture ->
                             emit(preview.copy(items = preview.items.map { if (it === bare) bare.copy(thumbnail = picture) else it }))
                         }
@@ -320,7 +326,8 @@ internal suspend fun MusicDatabase.knownArtists(songs: List<SongItem>): Set<Stri
 /** songs you keep with every typed word in their name or credits */
 private suspend fun librarySongs(database: MusicDatabase, query: String): List<SongItem> {
     val words = searchWords(query)
-    val longest = words.maxByOrNull { it.length }?.takeIf { it.length >= 3 } ?: return emptyList()
+    // "dont" isn't in the database as it's typed, so a word that is there word for word looks the songs up
+    val longest = words.filter { it in query.lowercase() }.maxByOrNull { it.length }?.takeIf { it.length >= 3 } ?: return emptyList()
     return database.searchSongs(longest, 60).first()
         .filterNot { it.song.isLocal }
         .filter { song -> searchWords(song.title + " " + song.artists.joinToString(" ") { it.name }).let { named -> words.all { word -> named.any { it.startsWith(word) } } } }

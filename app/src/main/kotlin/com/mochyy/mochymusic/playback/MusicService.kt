@@ -2774,7 +2774,12 @@ class MusicService :
         manual: List<MediaItem> = emptyList(),
     ) {
         // read once only: a youtube queue moves on to its next page if it's asked twice
-        val initialStatus = read ?: readQueue(queue)
+        val initialStatus = (read ?: readQueue(queue)).let { status ->
+            val start = radioStart(queue, status.items)?.takeIf { !roomGuestMode.value } ?: return@let status
+            // only the songs after the one it starts on move, so the place it starts at stays right
+            val head = (status.mediaItemIndex + 1).coerceIn(0, status.items.size)
+            status.copy(items = status.items.take(head) + TasteGuard.opening(this, status.items.drop(head).filter { it.mediaId != start.id }, start))
+        }
         if (generation != queueGeneration) return
 
         val preloadId = queue.preloadItem?.id

@@ -18,6 +18,11 @@ internal fun pickTopResult(items: List<CatalogItem>, query: String, known: Set<S
     if (words.isEmpty()) return items.first()
     val typed = words.joinToString(" ")
 
+    // a song or album of the same name that youtube puts first is the one people mean ("Hello")
+    items.first().takeIf { it is SongItem || it is AlbumItem }
+        ?.takeIf { first -> !first.looksAiGenerated() && searchWords(FeaturedCredit.replace(first.title, "")).joinToString(" ") == typed }
+        ?.let { return it }
+
     items.filterIsInstance<ArtistItem>()
         .firstOrNull { searchWords(it.title).joinToString(" ") == typed }
         ?.let { return it }
@@ -51,7 +56,14 @@ internal fun rankedSections(sections: List<SearchSummary>, query: String, topId:
         .filter { it is SongItem || it is AlbumItem }
         .distinctBy { it.id }
         .filter { it.id != topId }
-    val scored = pool.map { it to matchScore(it, words, typed, known) }
+    // with only an artist's name typed, their songs come before somebody else's song that is called the same
+    fun CatalogItem.byTyped() = when (this) {
+        is SongItem -> artists.any { searchWords(it.name).joinToString(" ") == typed }
+        is AlbumItem -> artists.orEmpty().any { searchWords(it.name).joinToString(" ") == typed }
+        else -> false
+    }
+    val artistNamed = pool.count { it.byTyped() } >= 3
+    val scored = pool.map { it to matchScore(it, words, typed, known) + if (artistNamed && it.byTyped()) 100 else 0 }
     // every typed word found (100+) first; if nothing covers them all, the ones covering most of them
     val strong = scored.filter { it.second >= 100 }.ifEmpty { scored.filter { it.second >= 60 } }
     val exact = strong.sortedByDescending { it.second }.map { it.first }.take(6)
@@ -161,11 +173,16 @@ private fun closeEnough(a: String, b: String): Boolean {
     return edits + (a.length - i) + (b.length - j) <= 1
 }
 
-// lowercase words without accents, so "Beyoncé" and "beyonce" match
-internal fun searchWords(text: String): List<String> =
-    AccentMarks.replace(java.text.Normalizer.normalize(text.lowercase(), java.text.Normalizer.Form.NFD), "")
-        .split(WordBreaks)
-        .filter { it.isNotEmpty() }
+// lowercase words the way people type them, so "Beyoncé" and "beyonce", "I'm Yours" and "im yours", "A$AP" and "asap" match
+internal fun searchWords(text: String): List<String> {
+    val plain = AccentMarks.replace(java.text.Normalizer.normalize(text.lowercase(), java.text.Normalizer.Form.NFD), "")
+        .replace(Apostrophes, "").replace(DollarS, "s").replace(ShoutI, "i").replace("&", " and ")
+    val all = plain.split(WordBreaks).filter { it.isNotEmpty() }
+    return all.filter { it != "and" }.ifEmpty { all }
+}
 
+private val Apostrophes = Regex("['\u2019\u2018`\u00b4]")
+private val DollarS = Regex("(?<=\\p{L})\\$|\\$(?=\\p{L})")
+private val ShoutI = Regex("(?<=\\p{L})!(?=\\p{L})")
 private val AccentMarks = Regex("\\p{M}+")
 private val WordBreaks = Regex("[^\\p{L}\\p{N}]+")

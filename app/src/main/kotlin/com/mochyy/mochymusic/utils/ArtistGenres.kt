@@ -4,6 +4,9 @@ package com.mochyy.mochymusic.utils
 
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -20,6 +23,7 @@ object ArtistGenres {
 
     // itunes allows about 20 searches a minute, so the rest wait for the next visit
     private const val MaxLookupsPerCall = 12
+    private const val AtOnce = 4
 
     private val mutex = Mutex()
     private val cache = MutableStateFlow<Map<String, String>?>(null)
@@ -35,18 +39,17 @@ object ArtistGenres {
     suspend fun lookUp(context: Context, artistNames: List<String>): Map<String, String> = withContext(Dispatchers.IO) {
         mutex.withLock {
             val known = HashMap(loaded(context))
-            var asked = 0
-            for (name in artistNames) {
-                val key = keyOf(name)
-                if (key.isEmpty() || key in known) continue
-                if (asked >= MaxLookupsPerCall) break
-                if (asked > 0) delay(220)
-                asked++
-                known[key] = ListeningGenres.itunesGenre(name) ?: continue
-            }
-            if (known.size != cache.value?.size) {
-                writeFile(context, known)
-                cache.value = known
+            val missing = artistNames.distinctBy(::keyOf).filter { name -> keyOf(name).let { it.isNotEmpty() && it !in known } }.take(MaxLookupsPerCall)
+            missing.chunked(AtOnce).forEachIndexed { round, names ->
+                if (round > 0) delay(220)
+                val found = coroutineScope { names.map { name -> async { keyOf(name) to ListeningGenres.itunesGenre(name) } }.awaitAll() }
+                found.forEach { (key, genre) -> if (genre != null) known[key] = genre }
+                // kept after every round: whoever waits for this may give up halfway, and then all of it was asked for nothing
+                if (known.size != cache.value?.size) {
+                    val soFar = HashMap(known)
+                    writeFile(context, soFar)
+                    cache.value = soFar
+                }
             }
             known
         }
