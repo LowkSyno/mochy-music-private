@@ -94,7 +94,12 @@ final class Player {
     @ObservationIgnored private var realLength: Double?
     /// gives a song that ran dry right at its end a moment, then moves on
     @ObservationIgnored private var endWatch: Task<Void, Never>?
-    @ObservationIgnored private var streams: [String: (stream: Stream, at: Date, tier: YouTube.Tier)] = [:]
+    @ObservationIgnored private var streams: [String: (stream: Stream, at: Date, net: String)] = [:]
+    /// links being asked for right now, so skipping to a song that's already on its way joins in instead of starting over
+    @ObservationIgnored private var fetching: [String: (task: Task<Stream, Error>, net: String)] = [:]
+    @ObservationIgnored private var moreTask: Task<Void, Never>?
+    @ObservationIgnored private var radioRetry: Task<Void, Never>?
+    @ObservationIgnored private var radioMisses = 0
     @ObservationIgnored private var triedClients: Set<String> = []
     /// songs in a row that wouldn't play; after a few we stop skipping instead of burning through the queue
     @ObservationIgnored private var failuresInARow = 0
@@ -396,6 +401,8 @@ final class Player {
             load(index + 1)
         } else if repeatMode == .all, !queue.isEmpty {
             startOver()
+        } else {
+            _ = waitForRadio {}
         }
     }
 
@@ -797,11 +804,14 @@ final class Player {
         }
         do {
             let stream: Stream
-            if let cached = streams[song.id], cached.tier == YouTube.tier, Date().timeIntervalSince(cached.at) < 3 * 3600, !triedClients.contains(cached.stream.client) {
-                stream = cached.stream
+            if let ready = readyLink(song.id), !triedClients.contains(ready.client) {
+                stream = ready
+            } else if triedClients.isEmpty {
+                stream = try await link(for: song)
             } else {
+                let net = linkNet
                 stream = try await StandIns.stream(for: song, skipping: triedClients)
-                streams[song.id] = (stream, Date(), YouTube.tier)
+                streams[song.id] = (stream, Date(), net)
             }
             guard !Task.isCancelled, current?.id == song.id else { return }
             triedClients.insert(stream.client)
@@ -821,6 +831,31 @@ final class Player {
             guard !Task.isCancelled, current?.id == song.id else { return }
             failed(song, because: error.localizedDescription)
         }
+    }
+
+    /// what a link was asked for with: the quality, the network and the proxy. When one of them changes it's asked for again
+    private var linkNet: String { "\(YouTube.tier.rawValue)|\(NetworkNow.stamp)|\(AppProxy.stamp)" }
+
+    /// a link from before that still works; YouTube's run out after some hours
+    private func readyLink(_ id: String) -> Stream? {
+        guard let kept = streams[id], kept.net == linkNet, Date().timeIntervalSince(kept.at) < 3 * 3600 else { return nil }
+        return kept.stream
+    }
+
+    /// the song's link, asked for once however many are waiting for it
+    private func link(for song: Song) async throws -> Stream {
+        if let ready = readyLink(song.id) { return ready }
+        let net = linkNet
+        if let going = fetching[song.id], going.net == net, let stream = try? await going.task.value { return stream }
+        // the one that was going failed, or there was none
+        if let ready = readyLink(song.id) { return ready }
+        try Task.checkCancellation()
+        let task = Task { try await StandIns.stream(for: song) }
+        fetching[song.id] = (task, net)
+        defer { if fetching[song.id]?.task == task { fetching[song.id] = nil } }
+        let stream = try await task.value
+        streams[song.id] = (stream, Date(), net)
+        return stream
     }
 
     private func attach(_ stream: Stream, for song: Song) {
@@ -849,7 +884,9 @@ final class Player {
         stallTask?.cancel()
         let client = stream.client
         stallTask = Task { [weak self, weak item] in
-            try? await Task.sleep(nanoseconds: 15_000_000_000)
+            // a good link answers within a second or two; mobile data and a proxy get longer
+            let patience: UInt64 = NetworkNow.onMobileData || AppProxy.isOn || stream.proxied ? 13 : 8
+            try? await Task.sleep(nanoseconds: patience * 1_000_000_000)
             guard !Task.isCancelled, let self, let item, self.player.currentItem === item, item.status != .readyToPlay else { return }
             AppLog.note("\(client) link never started for \(songId)")
             self.itemStatusChanged(.failed, problem: "The song took too long to start", songId: songId)
@@ -897,6 +934,18 @@ final class Player {
 
     private func failed(_ song: Song, because reason: String) {
         isLoading = false
+        // no internet: on to the next song that's on this iPhone, and when there's none it stays on this one instead of
+        // running through the queue
+        if NetworkNow.offline {
+            if let at = queue.indices.dropFirst(index + 1).first(where: { onPhone(queue[$0]) }) {
+                AppLog.note("no internet for \(song.id), on to one that's on the phone")
+                load(at)
+                return
+            }
+            AppLog.note("no internet for \(song.id), waiting")
+            Toaster.shared.show("No internet", detail: "Press play when you're back online", icon: "wifi.slash")
+            return
+        }
         failuresInARow += 1
         AppLog.note("gave up on \(song.id) (\(failuresInARow) in a row): \(reason)")
         // several songs in a row means YouTube is turning everything away: stop here instead of skipping through the whole queue
@@ -915,20 +964,23 @@ final class Player {
         }
     }
 
+    private func onPhone(_ song: Song) -> Bool {
+        MyFiles.isFile(song.id) || Downloads.shared.localAudio(for: song.id) != nil || MyFiles.shared.ownCopy(of: song) != nil
+    }
+
     /// gets the next songs' links ready, so skipping ahead starts right away (how many is in Settings → Playback)
     private func prefetchNext() {
         let ahead = PlaybackPrefs.songsReady
         guard ahead > 0 else { return }
         for offset in 1...ahead {
-            guard let next = queue[safe: index + offset], !MyFiles.isFile(next.id), streams[next.id] == nil,
+            guard let next = queue[safe: index + offset], !MyFiles.isFile(next.id), readyLink(next.id) == nil,
                   Downloads.shared.localAudio(for: next.id) == nil, MyFiles.shared.ownCopy(of: next) == nil else { continue }
             Task { [weak self] in
                 if offset > 1 { try? await Task.sleep(nanoseconds: UInt64(offset - 1) * 3_000_000_000) }
                 // skipped on meanwhile: whatever is next by now asks for its own
-                guard let self, self.streams[next.id] == nil,
+                guard let self, self.readyLink(next.id) == nil,
                       offset == 1 || self.upNext.prefix(ahead).contains(where: { $0.id == next.id }) else { return }
-                guard let stream = try? await StandIns.stream(for: next) else { return }
-                self.streams[next.id] = (stream, Date(), YouTube.tier)
+                _ = try? await self.link(for: next)
             }
         }
     }
@@ -953,9 +1005,12 @@ final class Player {
                         && !VibeMemory.shared.turnedAway(key: key, artist: Taste.key(song.artist), family: Taste.shared.family(of: song))
                         && !TasteRules.oddCopy(song.title, after: [start.title])
                 }
-                self.queue.append(contentsOf: added)
+                // the ones that surely fit go first, for when you skip before the rest is checked
+                let sure = TasteRules.sureFirst(added) { Taste.shared.surelyFits($0, with: start) }
+                self.queue.append(contentsOf: sure)
                 self.cameOn(added)
                 self.save()
+                self.prefetchNext()
                 // ...and a moment later it's put in order by what really goes with the song
                 let picked = await Taste.shared.line([station], after: start, wide: true, queued: keys)
                 guard !Task.isCancelled else { return }
@@ -981,7 +1036,51 @@ final class Player {
             }
             self?.radioTask = nil
             self?.save()
+            self?.radioAnswered()
         }
+    }
+
+    /// nothing came, from a dropped connection most likely: asked again a few times, so the music doesn't stop after this song
+    private func radioAnswered() {
+        radioRetry?.cancel()
+        guard radioOn, index + 1 >= queue.count else {
+            radioMisses = 0
+            return
+        }
+        guard radioMisses < 3 else { return }
+        radioMisses += 1
+        let wait = UInt64(radioMisses * 6)
+        radioRetry = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: wait * 1_000_000_000)
+            guard !Task.isCancelled, let self, self.radioOn, self.index + 1 >= self.queue.count else { return }
+            self.fetchRadio()
+        }
+    }
+
+    /// The end of the list with a station on: its next songs are still on their way, so they're waited for instead of
+    /// stopping there. False when there's no station to wait for.
+    private func waitForRadio(otherwise stop: @escaping @MainActor () -> Void) -> Bool {
+        guard radioOn, let trail = radioTrail, !MyFiles.isFile(trail.start.id), !ListenTogether.shared.isGuest, let song = current else { return false }
+        guard moreTask == nil else { return true }
+        isLoading = true
+        fetchRadio()
+        moreTask = Task { [weak self] in
+            // the first of them is enough, the rest gets sorted while it plays
+            for _ in 0..<80 {
+                guard let self, !Task.isCancelled, self.radioTask != nil, self.index + 1 >= self.queue.count else { break }
+                try? await Task.sleep(nanoseconds: 250_000_000)
+            }
+            guard !Task.isCancelled, let self else { return }
+            self.moreTask = nil
+            guard self.current?.id == song.id else { return }
+            if self.index + 1 < self.queue.count {
+                self.load(self.index + 1)
+            } else {
+                self.isLoading = false
+                stop()
+            }
+        }
+        return true
     }
 
     /// every song in the queue under one name, however many uploads of it there are
@@ -1013,6 +1112,10 @@ final class Player {
     private func stopRadio() {
         radioTask?.cancel()
         radioTask = nil
+        radioRetry?.cancel()
+        radioMisses = 0
+        moreTask?.cancel()
+        moreTask = nil
         radioTrail = nil
         radioOn = false
     }
@@ -1075,11 +1178,15 @@ final class Player {
             load(index + 1)
         } else if repeatMode == .all, !queue.isEmpty {
             startOver()
-        } else {
-            player.pause()
-            player.seek(to: .zero)
-            position = 0
+        } else if !waitForRadio(otherwise: { [weak self] in self?.stopAtEnd() }) {
+            stopAtEnd()
         }
+    }
+
+    private func stopAtEnd() {
+        player.pause()
+        player.seek(to: .zero)
+        position = 0
     }
 
     private func loadCover(for song: Song) {
@@ -1544,7 +1651,7 @@ final class Player {
         // iOS 27 gets its buttons from LockSession, and the two must not be mixed
         if #available(iOS 27.0, *) { return }
         let center = MPRemoteCommandCenter.shared()
-        onRemote(center.playCommand) { $0.player.play() }
+        onRemote(center.playCommand) { $0.resume() }
         onRemote(center.pauseCommand) { $0.player.pause() }
         onRemote(center.togglePlayPauseCommand) { $0.toggle() }
         onRemote(center.nextTrackCommand) { $0.next() }

@@ -135,20 +135,40 @@ final class Taste {
     // MARK: - artists
 
     /// the page of the artist by exactly this name; somebody else's page would be worse than none
-    func page(of artist: String) async -> ArtistPage? {
+    /// `id`: when it's known already, which saves looking the artist up
+    func page(of artist: String, id: String? = nil) async -> ArtistPage? {
         let name = ArtistParse.leadArtist(artist)
         let key = Self.key(artist)
         guard !name.isEmpty, !key.isEmpty else { return nil }
         if let kept = pages[key], Date().timeIntervalSince(kept.at) < 1800 { return kept.page }
-        guard let found = await YouTube.shared.findArtist(named: name) else { return nil }
-        guard Self.plain(found.name) == Self.plain(name) else {
-            pages[key] = (nil, Date())
-            return nil
+        var known = id
+        if known == nil {
+            guard let found = await YouTube.shared.findArtist(named: name) else { return nil }
+            guard Self.plain(found.name) == Self.plain(name) else {
+                pages[key] = (nil, Date())
+                return nil
+            }
+            known = found.id
         }
-        guard let page = try? await YouTube.shared.artist(found.id) else { return nil }
+        guard let known, let page = try? await YouTube.shared.artist(known) else { return nil }
         if pages.count > 60 { pages.removeAll() }
         pages[key] = (page, Date())
         return page
+    }
+
+    /// several artists' pages at once, in the order asked
+    private func pages(of artists: [(name: String, id: String?)]) async -> [ArtistPage] {
+        let going = artists.map { one in Task { await self.page(of: one.name, id: one.id) } }
+        var found: [ArtistPage] = []
+        for task in going { if let page = await task.value { found.append(page) } }
+        return found
+    }
+
+    /// what's known without asking anyone: the same artist, or the same kind of music
+    func surelyFits(_ song: Song, with start: Song) -> Bool {
+        if !Set(AutoplayPicks.names(song.artist)).isDisjoint(with: AutoplayPicks.names(start.artist)) { return true }
+        guard let kind = family(of: start), let theirs = family(of: song) else { return false }
+        return TasteRules.fit([kind], theirs, known: false) == .right
     }
 
     /// who you play and who's close to them, worked out along with What's hot
@@ -178,8 +198,7 @@ final class Taste {
         // the artists that fill the list speak for it
         let leads = Self.leads(of: starts)
         async let started: Void = learn(leads.map(\.artist), limit: leads.count, urgent: wide)
-        var found: [ArtistPage] = []
-        for lead in leads { if let page = await self.page(of: lead.artist) { found.append(page) } }
+        let found = await pages(of: leads.map { ($0.artist, nil) })
         await started
         var all = stations
         func ownStation() async -> [Song] {
@@ -279,8 +298,8 @@ final class Taste {
             // not much here belongs, so ask further: the artist's own station, and who the artists beside them sit next to
             if !wide { all.append(await ownStation()) }
             var asked = Set<String>()
-            for artist in ring.filter({ asked.insert($0.id).inserted }).prefix(4) {
-                guard let page = await self.page(of: artist.name) else { continue }
+            let beside = ring.filter { asked.insert($0.id).inserted }.prefix(4)
+            for page in await pages(of: beside.map { ($0.name, $0.id) }) {
                 further.formUnion(page.similar.map { Self.key($0.name) })
             }
             picks = gathered()

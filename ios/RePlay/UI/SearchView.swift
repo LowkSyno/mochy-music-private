@@ -978,8 +978,11 @@ struct SearchView: View {
                     suggestions = found
                 }
             }
-            // the answer waits until you've really stopped; the keyboard's Search key doesn't
-            try? await Task.sleep(nanoseconds: 750_000_000)
+            // The answer waits until you've really stopped; the keyboard's Search key doesn't. It's asked for a little
+            // before that, so it's there (or nearly) by the time it's shown.
+            try? await Task.sleep(nanoseconds: 220_000_000)
+            if !Task.isCancelled { Task { _ = try? await YouTube.shared.searchAll(trimmed, sure: false) } }
+            try? await Task.sleep(nanoseconds: 350_000_000)
             guard !Task.isCancelled else {
                 suggest.cancel()
                 return

@@ -321,12 +321,43 @@ actor YouTube {
 
     /// the songs (filtered search) plus the artists and albums (unfiltered search), side by side
     func searchAll(_ query: String, exact: Bool = false, sure: Bool = true) async throws -> (songs: [Song], finds: SearchFinds) {
+        let key = "\(query.lowercased())|\(exact)|\(region)|\(UserDefaults.standard.string(forKey: YouTube.languageKey) ?? "")|\(AppProxy.stamp)"
+        let task: Task<FoundAll, Error>
+        // searched a moment ago, or on its way since you stopped typing: that answer counts
+        if let kept = searches[key], Date().timeIntervalSince(kept.at) < 600 {
+            task = kept.task
+        } else {
+            task = Task { try await self.askAll(query, exact: exact) }
+            if searches.count >= 30, let oldest = searches.min(by: { $0.value.at < $1.value.at })?.key { searches[oldest] = nil }
+            searches[key] = (task, Date())
+        }
+        do {
+            let found = try await task.value
+            // only half of it came, so the next time asks again
+            if !found.complete, searches[key]?.task == task { searches[key] = nil }
+            return (found.songs, ArtistParse.ranked(found.finds, typed: query, songs: found.songs, sure: sure))
+        } catch {
+            if searches[key]?.task == task { searches[key] = nil }
+            throw error
+        }
+    }
+
+    private struct FoundAll {
+        let songs: [Song]
+        let finds: SearchFinds
+        let complete: Bool
+    }
+
+    private var searches: [String: (task: Task<FoundAll, Error>, at: Date)] = [:]
+
+    private func askAll(_ query: String, exact: Bool) async throws -> FoundAll {
         async let filtered = search(query, exact: exact)
         var body: [String: Any] = ["query": query]
         if exact { body["params"] = YouTube.allAsTyped }
         let everything = try await post("search", client: .web, body: body)
-        let songs = (try? await filtered) ?? SongTakes.originalsFirst(YouTube.unique(YouTube.songs(in: everything)), typed: query)
-        return (songs, ArtistParse.ranked(ArtistParse.finds(in: everything), typed: query, songs: songs, sure: sure))
+        let only = try? await filtered
+        let songs = only ?? SongTakes.originalsFirst(YouTube.unique(YouTube.songs(in: everything)), typed: query)
+        return FoundAll(songs: songs, finds: ArtistParse.finds(in: everything), complete: only != nil)
     }
 
     /// what an artist's Shuffle plays: YouTube Music's own shuffle of everything, or all their songs, not just the top five
@@ -780,7 +811,7 @@ actor YouTube {
 
     private func streamDirect(for videoId: String, skipping: Set<String>) async throws -> Stream {
         if YouTube.bestQuality, YouTubeKeychain.read() != nil,
-           let stream = try? await streamOnce(for: videoId, skipping: skipping, signed: true) {
+           let stream = await quickly(4, { try? await self.streamOnce(for: videoId, skipping: skipping, signed: true) }) {
             return stream
         }
         do {
@@ -797,6 +828,20 @@ actor YouTube {
             try? await Task.sleep(nanoseconds: 2_000_000_000)
             await ensureVisitorId()
             return try await streamOnce(for: videoId, skipping: skipping)
+        }
+    }
+
+    /// the answer when it comes within so many seconds, else nil
+    private func quickly<T: Sendable>(_ seconds: Double, _ ask: @escaping @Sendable () async -> T?) async -> T? {
+        await withTaskGroup(of: T?.self) { group -> T? in
+            group.addTask { await ask() }
+            group.addTask {
+                try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+                return nil
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first
         }
     }
 

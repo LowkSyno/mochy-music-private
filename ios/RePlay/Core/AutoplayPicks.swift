@@ -74,6 +74,10 @@ enum AutoplayPicks {
 enum YouTubeRadio {
     static func songs(_ id: String?) async -> [Song] {
         guard let id else { return [] }
+        if let songs = try? await YouTube.shared.radio(after: id), !songs.isEmpty { return songs }
+        // one dropped answer shouldn't leave you without a next song
+        try? await Task.sleep(nanoseconds: 1_000_000_000)
+        guard !Task.isCancelled else { return [] }
         return (try? await YouTube.shared.radio(after: id)) ?? []
     }
 }

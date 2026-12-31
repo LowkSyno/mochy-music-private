@@ -111,6 +111,12 @@ enum TasteRules {
         return list.isEmpty ? Array(sorted.filter { $0.1 == .off }.map { $0.0 }.prefix(5)) : list
     }
 
+    /// the ones that surely fit first, everything else in the order it came
+    static func sureFirst<T>(_ songs: [T], sure: (T) -> Bool) -> [T] {
+        let sorted = songs.map { ($0, sure($0)) }
+        return sorted.filter { $0.1 }.map { $0.0 } + sorted.filter { !$0.1 }.map { $0.0 }
+    }
+
     /// one name for every upload of a song, so its video or its album version isn't lined up as something new
     static func songKey(title: String, artist: String) -> String {
         var name = title.lowercased().replacingOccurrences(of: #"\([^)]*\)|\[[^\]]*\]"#, with: " ", options: .regularExpression)

@@ -151,8 +151,14 @@ enum SearchRank {
 
     /// lowercase words without accents
     private static func words(_ text: String) -> [String] {
-        text.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
-            .split { !$0.isLetter && !$0.isNumber }.map(String.init)
+        var plain = text.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
+        // the way people type them: "im yours", "asap rocky", "pink", "simon garfunkel"
+        for (sign, letter) in [("['’‘`´]", ""), (#"(?<=\p{L})\$|\$(?=\p{L})"#, "s"), (#"(?<=\p{L})!(?=\p{L})"#, "i"), ("&", " and ")] {
+            plain = plain.replacingOccurrences(of: sign, with: letter, options: .regularExpression)
+        }
+        let all = plain.split { !$0.isLetter && !$0.isNumber }.map(String.init)
+        let short = all.filter { $0 != "and" }
+        return short.isEmpty ? all : short
     }
 
     /// Songs that say themselves they're AI made. "Suno" alone is a common Hindi word in real titles, so it only counts
