@@ -80,6 +80,7 @@ actor Lyrics {
            text[..<dash.lowerBound].lowercased().contains(artist.lowercased()) {
             text = String(text[dash.upperBound...])
         }
+        if let name = LyricTitles.quoted(text, artist: artist) { text = name }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? title : trimmed
     }

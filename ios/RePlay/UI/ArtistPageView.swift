@@ -521,6 +521,7 @@ struct ArtistView: View {
                         } label: { Label("Copy link", systemImage: "link") }
                         ShareLink(item: link, message: Text(name)) { Label("Share", systemImage: "square.and.arrow.up") }
                     }
+                    BlockArtistButton(name: page.artist.name)
                 } label: {
                     Image(systemName: "ellipsis")
                         .font(.system(size: 15, weight: .semibold))

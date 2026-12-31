@@ -27,8 +27,11 @@ final class WhatsHot {
         var id: String { artist.id }
     }
 
-    private(set) var picks: [Pick] = []
-    private(set) var stars: [Star] = []
+    /// as they were found; `picks` and `stars` leave out what you blocked since
+    private var allPicks: [Pick] = []
+    private var allStars: [Star] = []
+    var picks: [Pick] { allPicks.filter { !Blocked.shared.hides($0.song) } }
+    var stars: [Star] { allStars.filter { !Blocked.shared.hides(artist: $0.artist.name) } }
     private(set) var working = false
     /// true once there was something of yours to go by; before that it's the plain charts
     private(set) var personal = false
@@ -49,8 +52,8 @@ final class WhatsHot {
     private init() {
         guard let data = UserDefaults.standard.data(forKey: Self.storeKey),
               let saved = try? JSONDecoder().decode(Saved.self, from: data) else { return }
-        picks = saved.picks
-        stars = saved.stars
+        allPicks = saved.picks
+        allStars = saved.stars
         personal = saved.personal
         madeFrom = saved.from
         madeAt = saved.at
@@ -65,7 +68,7 @@ final class WhatsHot {
         func add(_ song: Song, _ amount: Double) {
             let name = ArtistParse.leadArtist(song.artist)
             let key = name.lowercased()
-            guard !key.isEmpty else { return }
+            guard !key.isEmpty, !Blocked.shared.hides(artist: name) else { return }
             heat[key, default: 0] += amount
             if names[key] == nil { names[key] = name }
         }
@@ -87,12 +90,12 @@ final class WhatsHot {
         let from = favourites.map { $0.name.lowercased() }.sorted().joined(separator: ",")
         let age = Date().timeIntervalSince(madeAt)
         // a new favourite counts after half an hour; otherwise it's looked up again every four hours
-        guard force || picks.isEmpty || age > 4 * 3600 || (from != madeFrom && age > 1800) else { return }
+        guard force || allPicks.isEmpty || age > 4 * 3600 || (from != madeFrom && age > 1800) else { return }
         working = true
         defer { working = false }
         #if DEBUG && targetEnvironment(simulator)
         // the first screenshot of Home shows it still loading, the later ones loaded
-        if picks.isEmpty, UserDefaults.standard.string(forKey: "rpTab") == "home" { try? await Task.sleep(for: .seconds(16)) }
+        if allPicks.isEmpty, UserDefaults.standard.string(forKey: "rpTab") == "home" { try? await Task.sleep(for: .seconds(16)) }
         #endif
 
         async let charting = charts()
@@ -156,19 +159,19 @@ final class WhatsHot {
         var titles = Set<String>()
         var perArtist: [String: Int] = [:]
         for entry in scored.sorted(by: { $0.score > $1.score }) {
-            guard out.count < 15, perArtist[entry.artist, default: 0] < 2,
+            guard out.count < 15, !Blocked.shared.hides(entry.pick.song), perArtist[entry.artist, default: 0] < 2,
                   titles.insert(YouTube.plain(entry.pick.song.title) + "|" + entry.artist).inserted else { continue }
             perArtist[entry.artist, default: 0] += 1
             out.append(entry.pick)
         }
         guard !out.isEmpty else { return }
-        picks = out
+        allPicks = out
         personal = !mine.isEmpty
         if personal { Taste.shared.drawCircle(around: Array(pages.values)) }
-        stars = pages.sorted { $0.key < $1.key }.map { Star(artist: $0.value.artist, fresh: newest[$0.key] != nil) }
+        allStars = pages.sorted { $0.key < $1.key }.map { Star(artist: $0.value.artist, fresh: newest[$0.key] != nil) }
         madeFrom = from
         madeAt = Date()
-        if let data = try? JSONEncoder().encode(Saved(picks: picks, stars: stars, personal: personal, from: from, at: madeAt)) {
+        if let data = try? JSONEncoder().encode(Saved(picks: allPicks, stars: allStars, personal: personal, from: from, at: madeAt)) {
             UserDefaults.standard.set(data, forKey: Self.storeKey)
         }
         AppLog.note("what's hot: \(out.count) songs around \(pages.count) artists")

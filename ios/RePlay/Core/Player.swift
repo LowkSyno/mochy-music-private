@@ -546,6 +546,21 @@ final class Player {
         }
     }
 
+    /// you blocked an artist or a song: what autoplay had lined up of it goes, what you queued yourself stays
+    func dropBlocked() {
+        guard index + 1 < queue.count, !ListenTogether.shared.isGuest else { return }
+        let keep = upNext.filter { !autoPicked.contains($0.id) || pinned.contains($0.id) || !Blocked.shared.hides($0) }
+        guard keep.count != upNext.count else { return }
+        if keep.first?.id != upNext.first?.id {
+            clearFadeBoundary()
+            crossfade.cancel()
+        }
+        queue.replaceSubrange((index + 1)..., with: keep)
+        if radioOn, keep.count < 3 { fetchRadio() }
+        prefetchNext()
+        save()
+    }
+
     private func forgetOrder() {
         shuffleTask?.cancel()
         plainOrder = []
@@ -897,15 +912,20 @@ final class Player {
         }
     }
 
-    /// gets the next two songs' links ready, so skipping ahead starts right away
+    /// gets the next songs' links ready, so skipping ahead starts right away (how many is in Settings → Playback)
     private func prefetchNext() {
-        for offset in 1...2 {
+        let ahead = PlaybackPrefs.songsReady
+        guard ahead > 0 else { return }
+        for offset in 1...ahead {
             guard let next = queue[safe: index + offset], !MyFiles.isFile(next.id), streams[next.id] == nil,
                   Downloads.shared.localAudio(for: next.id) == nil, MyFiles.shared.ownCopy(of: next) == nil else { continue }
             Task { [weak self] in
-                if offset > 1 { try? await Task.sleep(nanoseconds: 3_000_000_000) }
+                if offset > 1 { try? await Task.sleep(nanoseconds: UInt64(offset - 1) * 3_000_000_000) }
+                // skipped on meanwhile: whatever is next by now asks for its own
+                guard let self, self.streams[next.id] == nil,
+                      offset == 1 || self.upNext.prefix(ahead).contains(where: { $0.id == next.id }) else { return }
                 guard let stream = try? await StandIns.stream(for: next) else { return }
-                self?.streams[next.id] = (stream, Date(), YouTube.tier)
+                self.streams[next.id] = (stream, Date(), YouTube.tier)
             }
         }
     }
@@ -926,7 +946,7 @@ final class Player {
                 let keys = self.queuedKeys
                 let added = station.filter { song in
                     let key = TasteRules.songKey(title: song.title, artist: song.artist)
-                    return !known.contains(song.id) && !keys.contains(key) && !Taste.shared.clashes(song, with: start)
+                    return !known.contains(song.id) && !keys.contains(key) && !Blocked.shared.hides(song) && !Taste.shared.clashes(song, with: start)
                         && !VibeMemory.shared.turnedAway(key: key, artist: Taste.key(song.artist), family: Taste.shared.family(of: song))
                         && !TasteRules.oddCopy(song.title, after: [start.title])
                 }
@@ -1725,6 +1745,7 @@ enum PlaybackPrefs {
     static let rememberQueueKey = "rp.saveState"
     static let keepShuffleKey = "rp.keepShuffle"
     static let keepPlayingKey = "rp.keepPlaying"
+    static let songsReadyKey = "rp.songsReady"
 
     private static func flag(_ key: String, _ fallback: Bool) -> Bool {
         UserDefaults.standard.object(forKey: key) as? Bool ?? fallback
@@ -1735,5 +1756,7 @@ enum PlaybackPrefs {
     static var pauseWhenMuted: Bool { flag(pauseWhenMutedKey, false) }
     static var rememberQueue: Bool { flag(rememberQueueKey, true) }
     static var keepShuffle: Bool { flag(keepShuffleKey, true) }
+    /// how many songs after this one get ready ahead of time
+    static var songsReady: Int { min(max(UserDefaults.standard.object(forKey: songsReadyKey) as? Int ?? 2, 0), 5) }
     static var keepPlaying: Bool { flag(keepPlayingKey, true) }
 }

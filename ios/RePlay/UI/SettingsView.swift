@@ -35,7 +35,7 @@ struct SettingsView: View {
         .init(title: "Banner", group: .customisation), .init(title: "Gold card", group: .customisation),
         .init(title: "Play alongside other apps", group: .playback), .init(title: "Resume on Bluetooth", group: .playback),
         .init(title: "Pause when muted", group: .playback), .init(title: "Remember what was playing", group: .playback),
-        .init(title: "Keep playing", group: .playback), .init(title: "On mobile data", group: .playback), .init(title: "Keep shuffle on", group: .playback), .init(title: "Smart Shuffle", group: .playback), .init(title: "Gesture", group: .playback),
+        .init(title: "Keep playing", group: .playback), .init(title: "On mobile data", group: .playback), .init(title: "Keep shuffle on", group: .playback), .init(title: "Smart Shuffle", group: .playback), .init(title: "Songs ready ahead", group: .playback), .init(title: "Blocked", group: .playback), .init(title: "Gesture", group: .playback),
         .init(title: "Swipe right", group: .playback), .init(title: "Swipe left", group: .playback),
         .init(title: "The DJ talks", group: .dj), .init(title: "DJ voice", group: .dj),
         .init(title: "Apple Intelligence", group: .dj), .init(title: "The DJ writes its own lines", group: .dj),
@@ -727,6 +727,7 @@ struct SettingsGroupPage: View {
     @AppStorage(YouTube.bestQualityKey) private var bestQuality = true
     @AppStorage(YouTube.mobileQualityKey) private var mobileQuality = ""
     @AppStorage(PlaybackPrefs.keepPlayingKey) private var keepPlaying = true
+    @AppStorage(PlaybackPrefs.songsReadyKey) private var songsReady = 2
     @AppStorage(YouTube.regionKey) private var musicRegion = ""
     @AppStorage(YouTube.languageKey) private var musicLanguage = ""
     @AppStorage(Crossfade.secondsKey) private var crossfadeSeconds = 0.0
@@ -907,12 +908,19 @@ struct SettingsGroupPage: View {
                               isOn: Binding(get: { Player.shared.smartShuffle }, set: { Player.shared.setSmart($0) }))
             SettingsToggleRow(icon: "infinity", title: "Keep playing", detail: "Similar songs carry on when a playlist or album ends", isOn: $keepPlaying)
             SettingsToggleRow(icon: "shuffle", title: "Keep shuffle on", detail: "Tapping a song doesn't turn shuffle off", isOn: $keepShuffle)
+            SettingsMenuRow(icon: "forward.end", title: "Songs ready ahead", selection: $songsReady, options: Self.readyOptions)
+            SettingsLinkRow(icon: "hand.raised", title: "Blocked", detail: Blocked.shared.summary) { BlockedPage() }
         }
         SettingsGroupCard(label: "Gestures & covers") {
             SettingsLinkRow(icon: "hand.draw", title: "Gesture", detail: "Swipe a song left or right") { GestureSettingsView() }
             SettingsLinkRow(icon: "square.stack.3d.up", title: "Canvas", detail: "Where moving covers come from") { CanvasOrderView() }
         }
     }
+
+    private static let readyOptions: [SettingsOption<Int>] = [
+        .init(label: "Off", value: 0), .init(label: "1 song", value: 1), .init(label: "2 songs", value: 2),
+        .init(label: "3 songs", value: 3), .init(label: "5 songs", value: 5),
+    ]
 
     private var playingNote: String {
         playAlongside

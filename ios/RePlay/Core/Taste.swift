@@ -211,7 +211,7 @@ final class Taste {
             var picks: [String: Pick] = [:]
             for station in all {
                 var seen = Set<String>()
-                for (place, song) in station.enumerated() where song.id != start.id && seen.insert(song.id).inserted {
+                for (place, song) in station.enumerated() where song.id != start.id && !Blocked.shared.hides(song) && seen.insert(song.id).inserted {
                     if var pick = picks[song.id] {
                         pick.stations += 1
                         pick.place = min(pick.place, place)
@@ -319,7 +319,18 @@ final class Taste {
     // MARK: - Home
 
     /// YouTube's rows are the same for everybody here, so only what's near your music stays. Somebody new sees them all
-    func near(_ shelves: [Shelf]) -> [Shelf] {
+    func near(_ all: [Shelf]) -> [Shelf] {
+        // what you blocked is out of every row, however new you are
+        let blocked = Blocked.shared
+        let shelves = blocked.artists.isEmpty && blocked.songs.isEmpty ? all : all.compactMap { shelf -> Shelf? in
+            let items = shelf.items.filter { item in
+                switch item {
+                case .song(let song): return !blocked.hides(song)
+                case .list(let list): return !list.subtitle.components(separatedBy: " • ").contains { blocked.hides(artist: $0) }
+                }
+            }
+            return items.isEmpty ? nil : Shelf(title: shelf.title, items: items)
+        }
         guard circle.count >= 8 else { return shelves }
         return shelves.compactMap { shelf in
             let items = shelf.items.filter { item in

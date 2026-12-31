@@ -74,7 +74,10 @@ enum SongSwipe {
     static let rightKey = "rp.swipeRight"
     /// sliding left, Android's default: add to the queue
     static let leftKey = "rp.swipeLeft"
+    /// the second button a short slide to the right leaves open
+    static let secondKey = "rp.swipeSecond"
     static let defaultRight = SongSwipeAction.library
+    static let defaultSecond = SongSwipeAction.playNext
     static let defaultLeft = SongSwipeAction.queue
 }
 
@@ -85,12 +88,24 @@ extension View {
     }
 }
 
+/// which row is left open with its two buttons: opening another, or starting a song, closes it
+@MainActor
+@Observable
+private final class OpenRow {
+    static let shared = OpenRow()
+    var id: UUID?
+}
+
 private struct SongSwipeModifier: ViewModifier {
     let song: Song
     let enabled: Bool
 
     @AppStorage(SongSwipe.rightKey) private var rightRaw = SongSwipe.defaultRight.rawValue
     @AppStorage(SongSwipe.leftKey) private var leftRaw = SongSwipe.defaultLeft.rawValue
+    @AppStorage(SongSwipe.secondKey) private var secondRaw = SongSwipe.defaultSecond.rawValue
+    @State private var row = UUID()
+    /// how far the row was open already when the finger came down
+    @State private var base: CGFloat = 0
     @State private var offset: CGFloat = 0
     /// 1 = the right swipe's action is armed, -1 = the left's, 0 = neither
     @State private var armed = 0
@@ -98,6 +113,11 @@ private struct SongSwipeModifier: ViewModifier {
 
     private var right: SongSwipeAction { SongSwipeAction(rawValue: rightRaw) ?? SongSwipe.defaultRight }
     private var left: SongSwipeAction { SongSwipeAction(rawValue: leftRaw) ?? SongSwipe.defaultLeft }
+    private var second: SongSwipeAction { SongSwipeAction(rawValue: secondRaw) ?? SongSwipe.defaultSecond }
+    private var hasSecond: Bool { right != .off && second != .off && second != right }
+    private var isOpen: Bool { base > 0 }
+    /// room for two round buttons
+    private static let openWidth: CGFloat = 104
     /// how far to slide before letting go does it: about a third of the row, like Android
     private var line: CGFloat { min(max(width * 0.3, 100), 150) }
 
@@ -105,10 +125,21 @@ private struct SongSwipeModifier: ViewModifier {
         if #available(iOS 18.0, *) {
             if enabled && (right != .off || left != .off) {
                 content
+                    // an open row closes on a tap instead of playing
+                    .overlay {
+                        if isOpen { Color.clear.contentShape(Rectangle()).onTapGesture { close() } }
+                    }
                     .offset(x: offset)
                     .background { pills }
                     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = max($0, 200) }
-                    .gesture(SwipePanRecognizer(onMove: move, onEnd: end))
+                    .gesture(SwipePanRecognizer(onMove: { move($0 + base) }, onEnd: end))
+                    .onChange(of: OpenRow.shared.id) { _, now in if isOpen, now != row { close() } }
+                    .task(id: isOpen) {
+                        // left alone it closes by itself
+                        guard isOpen else { return }
+                        try? await Task.sleep(for: .seconds(5))
+                        if !Task.isCancelled { close() }
+                    }
             } else {
                 content
             }
@@ -121,11 +152,49 @@ private struct SongSwipeModifier: ViewModifier {
 
     private var pills: some View {
         ZStack {
-            if offset > 0, right != .off { pill(right, travel: offset, leading: true) }
+            if offset > 0, isOpen, armed == 0 {
+                buttons
+            } else if offset > 0, right != .off {
+                pill(right, travel: offset, leading: true)
+            }
             if offset < 0, left != .off { pill(left, travel: -offset, leading: false) }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .allowsHitTesting(false)
+        .allowsHitTesting(isOpen)
+    }
+
+    /// what a short slide to the right leaves open: the full slide's action and one more
+    private var buttons: some View {
+        HStack(spacing: 8) {
+            round(right)
+            round(second)
+        }
+        .padding(.leading, 2)
+        .opacity(Double(min(max(offset / Self.openWidth, 0), 1)))
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func round(_ action: SongSwipeAction) -> some View {
+        Button {
+            Haptics.thud()
+            action.perform(on: song)
+            close()
+        } label: {
+            Image(systemName: action.icon)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 44, height: 44)
+                .background(Circle().fill(action.color))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(action.title)
+    }
+
+    private func close() {
+        base = 0
+        armed = 0
+        if OpenRow.shared.id == row { OpenRow.shared.id = nil }
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { offset = 0 }
     }
 
     private func pill(_ action: SongSwipeAction, travel: CGFloat, leading: Bool) -> some View {
@@ -186,7 +255,19 @@ private struct SongSwipeModifier: ViewModifier {
 
     private func end(_ finished: Bool) {
         if finished {
+            // a slide that stops short of the line leaves both buttons there to tap
+            if armed == 0, hasSecond, offset > 48, !isOpen {
+                base = Self.openWidth
+                OpenRow.shared.id = row
+                Haptics.tap()
+                withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { offset = Self.openWidth }
+                return
+            }
             if armed == 1 { right.perform(on: song) } else if armed == -1 { left.perform(on: song) }
+        }
+        if isOpen {
+            close()
+            return
         }
         armed = 0
         withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { offset = 0 }
@@ -235,12 +316,15 @@ private struct SwipePanRecognizer: UIGestureRecognizerRepresentable {
 struct GestureSettingsView: View {
     @AppStorage(SongSwipe.rightKey) private var rightRaw = SongSwipe.defaultRight.rawValue
     @AppStorage(SongSwipe.leftKey) private var leftRaw = SongSwipe.defaultLeft.rawValue
+    @AppStorage(SongSwipe.secondKey) private var secondRaw = SongSwipe.defaultSecond.rawValue
 
     var body: some View {
         SettingsPage(title: "Gesture", searchable: false) {
             VStack(spacing: 14) {
                 card(title: "Swipe right", detail: "Slide a song in any list to the right", leading: true, raw: $rightRaw,
                      fallback: SongSwipe.defaultRight)
+                card(title: "Second button", detail: "A short slide to the right leaves this one open next to it", leading: true, raw: $secondRaw,
+                     fallback: SongSwipe.defaultSecond)
                 card(title: "Swipe left", detail: "Slide a song in any list to the left", leading: false, raw: $leftRaw,
                      fallback: SongSwipe.defaultLeft)
                 if !Self.canSwipe {

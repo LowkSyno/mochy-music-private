@@ -129,6 +129,14 @@ enum LyricSources {
             seen += second.seen
             if let hit = second.hit { return await use(hit) }
         }
+        // "밤편지 (Through the Night)" may be listed under either name
+        if let name = LyricTitles.other(song.title), bare(name) != bare(query.title) {
+            let again = LyricsQuery(videoId: query.videoId, title: name, artist: query.artist, fullArtist: query.fullArtist,
+                                    album: query.album, seconds: query.seconds)
+            let third = await firstGood(main, again)
+            if let hit = third.hit { return await use(hit) }
+            seen += third.seen
+        }
         // nothing timed in the song's own script: timed in another one, then plain words, then another version's times
         if let timed = seen.first(where: { $0.synced && sameVersion($0, seconds: query.seconds) }) { return await use(timed) }
         if let plain = seen.first(where: { !$0.synced && fits($0.lines, title: query.title, artist: query.fullArtist) }) { return await use(plain) }
@@ -466,8 +474,9 @@ enum LyricSources {
     static func kuGou(_ q: LyricsQuery) async -> [LyricLine]? {
         let title = q.title.replacingOccurrences(of: #"[(（「『<《〈＜].*?[)）」』>》〉＞]"#, with: "", options: .regularExpression)
             .trimmingCharacters(in: .whitespaces)
+        let name = title.isEmpty ? q.title : title
         let artist = q.fullArtist.replacingOccurrences(of: ", ", with: "、").replacingOccurrences(of: " & ", with: "、")
-        var params: [String: String?] = ["ver": "1", "man": "yes", "client": "pc", "keyword": "\(title) - \(artist)"]
+        var params: [String: String?] = ["ver": "1", "man": "yes", "client": "pc", "keyword": "\(name) - \(artist)"]
         if q.seconds > 0 { params["duration"] = String(q.seconds * 1000) }
         guard let candidate = (await getJSON("https://lyrics.kugou.com/search", params))?["candidates"][0],
               let id = candidate["id"].string ?? candidate["id"].int.map(String.init),
@@ -506,7 +515,7 @@ enum LyricSources {
         var best: (ref: Ref, score: Int)?
         for candidate in candidates {
             if seconds > 0, candidate.seconds > 0, abs(candidate.seconds - seconds) > 8 { continue }
-            let titleScore = candidate.titles.map { bare($0) }.filter { !$0.isEmpty }.map { name -> Int in
+            let titleScore = (candidate.titles + candidate.titles.compactMap { LyricTitles.other($0) }).map { bare($0) }.filter { !$0.isEmpty }.map { name -> Int in
                 if name == wantedTitle { return 2 }
                 return name.contains(wantedTitle) || wantedTitle.contains(name) ? 1 : 0
             }.max() ?? 0
@@ -523,9 +532,7 @@ enum LyricSources {
 
     /// "Blinding Lights (Remastered)", "晴天（深情版）" and "Song [Live]" all come down to the bare name
     static func bare(_ text: String) -> String {
-        text.replacingOccurrences(of: #"\s*[(（\[【「『《].*?[)）\]】」』》]"#, with: "", options: .regularExpression)
-            .lowercased()
-            .filter { $0.isLetter || $0.isNumber }
+        LyricTitles.bare(text)
     }
 
     // MARK: - reading lyrics

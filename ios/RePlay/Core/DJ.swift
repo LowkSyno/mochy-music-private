@@ -234,7 +234,7 @@ final class DJ {
         // the first n songs not already in another run
         func take(_ songs: [Song], _ n: Int) -> [Song] {
             var out: [Song] = []
-            for song in songs where out.count < n && !used.contains(song.id) {
+            for song in songs where out.count < n && !used.contains(song.id) && !Blocked.shared.hides(song) {
                 used.insert(song.id)
                 out.append(song)
             }

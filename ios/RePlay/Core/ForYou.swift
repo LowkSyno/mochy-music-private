@@ -23,7 +23,20 @@ final class ForYou {
         var id: String { kind.rawValue + (seed?.id ?? "") }
     }
 
-    private(set) var rows: [Row] = []
+    /// as they were made; `rows` leaves out what you blocked since
+    private var allRows: [Row] = []
+    var rows: [Row] {
+        let blocked = Blocked.shared
+        guard !blocked.artists.isEmpty || !blocked.songs.isEmpty else { return allRows }
+        return allRows.compactMap { row in
+            // your own likes stay yours
+            guard row.kind != .forgotten else { return row }
+            if let seed = row.seed, blocked.hides(seed) { return nil }
+            var left = row
+            left.songs = row.songs.filter { !blocked.hides($0) }
+            return left.songs.count >= 3 ? left : nil
+        }
+    }
     private(set) var working = false
     @ObservationIgnored private var madeFrom = ""
     @ObservationIgnored private var madeAt = Date.distantPast
@@ -41,7 +54,7 @@ final class ForYou {
     init() {
         if let data = UserDefaults.standard.data(forKey: Self.storeKey),
            let saved = try? JSONDecoder().decode(Saved.self, from: data) {
-            rows = saved.rows
+            allRows = saved.rows
             madeFrom = saved.seeds
             madeAt = saved.at
         }
@@ -61,7 +74,7 @@ final class ForYou {
         var picked: [Song] = []
         var artists = Set<String>()
         func take(_ song: Song) {
-            guard picked.count < 6, !picked.contains(where: { $0.id == song.id }) else { return }
+            guard picked.count < 6, !Blocked.shared.hides(song), !picked.contains(where: { $0.id == song.id }) else { return }
             let artist = ArtistParse.leadArtist(song.artist).lowercased()
             guard artist.isEmpty || artists.insert(artist).inserted else { return }
             picked.append(song)
@@ -82,14 +95,14 @@ final class ForYou {
         let usual = self.seeds()
         let seeds = force ? self.seeds(mixed: true) : usual
         guard !seeds.isEmpty else {
-            rows = []
+            allRows = []
             return
         }
         let key = usual.map(\.id).joined(separator: ",")
         let age = Date().timeIntervalSince(madeAt)
         // new seeds every song you play would mean a fetch every song, so a change waits 20 minutes
         let moved = key != madeFrom && age > 20 * 60
-        guard force || rows.isEmpty || moved || age > Self.freshFor else { return }
+        guard force || allRows.isEmpty || moved || age > Self.freshFor else { return }
         working = true
         defer { working = false }
 
@@ -162,7 +175,7 @@ final class ForYou {
                             songs: Array(quiet.shuffled(using: &generator).prefix(15))))
         }
 
-        rows = made
+        allRows = made
         madeFrom = key
         madeAt = Date()
         if let data = try? JSONEncoder().encode(Saved(rows: made, seeds: key, at: madeAt)) {

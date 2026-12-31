@@ -1,9 +1,8 @@
-Update 20.7: updates find you now
+Update 21.1: you decide what gets suggested
 
-- Re:Play tells you when a new version is out and opens SideStore or AltStore to install it. You can add it to either one in Settings, About
-- Search puts the song you meant on top, even with a typo or the words swapped, and originals come before remixes, sped up and live copies
-- Songs labelled as AI made sink to the bottom
-- Your Discord status shows the normal cover when there's no moving one, and always says Listening to Re:Play
-- Quick picks on Home load their covers properly and use the video's picture when a cover is gone
+- Block an artist, or tell the app not to suggest a song, from any song's menu. They stay out of Home, radio, Smart Shuffle and autoplay. Undo it in Settings, Playback, Blocked
+- Slide a song a little to the right and two buttons stay open: save it, or play it next. A full slide still does what it did before. Pick the second button in Settings, Gesture
+- Lyrics are found for more songs with Japanese, Korean and Hindi titles, and for songs that go by two names
+- Choose how many songs get ready ahead of time, up to five, in Settings, Playback
 
-Now on iPhone without the file passing around, and still Mochy Music by realidkroo underneath: github.com/realidkroo/mochy-music
+Blocking and the second button come from Mochy Music by realidkroo, brought over to iPhone by hand: github.com/realidkroo/mochy-music

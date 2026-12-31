@@ -99,6 +99,11 @@ struct SongMenuItems: View {
                 Label("Share", systemImage: "square.and.arrow.up")
             }
         }
+        if !Podcasts.shared.isEpisode(song.id), !MyFiles.isFile(song.id) {
+            Divider()
+            BlockSongButton(song: song)
+            if !song.artist.isEmpty { BlockArtistButton(name: ArtistParse.leadArtist(song.artist)) }
+        }
     }
 }
 

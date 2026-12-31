@@ -60,6 +60,10 @@ struct PlayerMenuSheet: View {
                     if !song.artist.isEmpty {
                         row("Go to artist", "music.mic", closes: .artist)
                     }
+                    if !MyFiles.isFile(song.id) {
+                        BlockSongButton(song: song)
+                        if !song.artist.isEmpty { BlockArtistButton(name: ArtistParse.leadArtist(song.artist)) }
+                    }
                     row("About this song", "info.circle", closes: .about)
                     row("Karaoke", "music.quarternote.3", closes: .karaoke)
                     eightD
