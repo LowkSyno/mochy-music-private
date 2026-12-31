@@ -78,6 +78,10 @@ object PresenceImages {
 
     private fun sized(url: String): String = if (isWebImage(url)) url.resize(512, 512) else url
 
+    /** a web cover and the smaller one to use when it isn't there: youtube only has the big size for some videos */
+    fun coverUrls(url: String): List<String> =
+        if ("ytimg.com" in url && "maxresdefault" in url) listOf(url, url.replace("maxresdefault", "hqdefault")) else listOf(url)
+
     /** a local file or content:// cover can't be fetched by Discord */
     fun isWebImage(url: String) = url.startsWith("https://") || url.startsWith("http://")
 }

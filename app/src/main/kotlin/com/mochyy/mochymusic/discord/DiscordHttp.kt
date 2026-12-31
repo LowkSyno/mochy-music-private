@@ -35,6 +35,14 @@ internal object DiscordHttp {
         Request.Builder().url(Api + path).header("Authorization", "Bearer $token").build(),
     )
 
+    /** whether a picture is really there; only a clear "no" counts, a bad connection doesn't */
+    suspend fun exists(url: String): Boolean = try {
+        val code = client.newCall(Request.Builder().url(url).head().build()).await().use { it.code }
+        code != 404 && code != 410
+    } catch (e: java.io.IOException) {
+        true
+    }
+
     suspend fun postForm(path: String, fields: Map<String, String>): Reply {
         val body = FormBody.Builder().apply { fields.forEach { (key, value) -> add(key, value) } }.build()
         return send(Request.Builder().url(Api + path).post(body).build())

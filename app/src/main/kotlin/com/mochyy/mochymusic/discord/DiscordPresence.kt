@@ -342,32 +342,41 @@ class DiscordPresence @Inject constructor(
     private suspend fun assetsFor(activity: PresenceActivity, token: String): Pair<String?, String?> {
         val large = candidatesFor(activity.largeImage)
         val small = candidatesFor(activity.smallImage)
-        val missing = (large + small).distinct()
-            .filter { it !in refusedUrls && synchronized(assetPaths) { assetOf(it) == null } }
-        if (missing.isNotEmpty()) register(missing, token)
-        return synchronized(assetPaths) {
-            large.firstNotNullOfOrNull(::assetOf) to small.firstNotNullOfOrNull(::assetOf)
+        return firstTaken(large, token) to firstTaken(small, token)
+    }
+
+    // one address at a time, best first: asked for together, one bad picture took the cover down with it
+    private suspend fun firstTaken(addresses: List<String>, token: String): String? {
+        for (address in addresses) {
+            fun known() = synchronized(assetPaths) { assetOf(address) }
+            known()?.let { return it }
+            if (address in refusedUrls) continue
+            if (!DiscordHttp.exists(address)) {
+                refusedUrls.add(address)
+                continue
+            }
+            register(listOf(address), token)
+            known()?.let { return it }
         }
+        return null
     }
 
     // the addresses that can stand for the picture, best first, a rotating picture falls back to the still artwork while its gif is made or if discord won't take the gif's host
     private fun candidatesFor(picture: PresencePicture?): List<String> = when (picture) {
         null -> emptyList()
-        is PresencePicture.Web -> listOf(picture.url)
+        is PresencePicture.Web -> PresenceImages.coverUrls(picture.url)
         is PresencePicture.Status -> listOf(PresenceImages.statusUrl(picture))
         PresencePicture.Logo -> listOf(PresenceImages.LogoUrl)
-        is PresencePicture.Spinning -> listOfNotNull(spinning.urlFor(picture.sourceUrl, picture.style), stillUrl(picture.sourceUrl))
+        is PresencePicture.Spinning -> listOfNotNull(spinning.urlFor(picture.sourceUrl, picture.style)) + stillUrls(picture.sourceUrl)
         is PresencePicture.Local -> listOfNotNull(uploads.urlFor(picture.sourceUrl))
         is PresencePicture.Canvas -> listOfNotNull(
             canvasGif.urlFor(picture.title, picture.artist, picture.durationSec, picture.source, picture.fps, picture.size),
-            picture.fallback?.let(::stillUrl),
-            PresenceImages.LogoUrl,
-        )
+        ) + picture.fallback?.let(::stillUrls).orEmpty() + PresenceImages.LogoUrl
     }
 
     // the still picture behind a spinning one: as it is from the web, uploaded first from the phone
-    private fun stillUrl(source: String): String? =
-        if (PresenceImages.isWebImage(source)) source else uploads.urlFor(source)
+    private fun stillUrls(source: String): List<String> =
+        if (PresenceImages.isWebImage(source)) PresenceImages.coverUrls(source) else listOfNotNull(uploads.urlFor(source))
 
     private suspend fun register(urls: List<String>, token: String, renewed: Boolean = false) {
         val body = buildJsonObject { put("urls", buildJsonArray { urls.forEach { add(JsonPrimitive(it)) } }) }
@@ -384,7 +393,9 @@ class DiscordPresence @Inject constructor(
             return
         }
         if (!reply.ok) {
-            Timber.tag(LogTag).d("pictures turned down: HTTP ${reply.code} ${reply.body.take(200)}")
+            Timber.tag(LogTag).w("picture turned down: HTTP ${reply.code}")
+            // told no for good, unlike "too fast" or "discord is down"
+            if (reply.code == 400 || reply.code == 404 || reply.code == 422) refusedUrls.addAll(urls)
             return
         }
         val registered = runCatching { json.parseToJsonElement(reply.body).jsonArray }.getOrNull() ?: return
@@ -403,7 +414,7 @@ class DiscordPresence @Inject constructor(
         private const val SettingsSettleMs = 600L
 
         private const val KeepPausedMs = 10 * 60_000L
-        private const val PictureRetryMs = 60_000L
+        private const val PictureRetryMs = 15_000L
         private const val BurstLimit = 5
         private const val BurstWindowMs = 20_000L
         private val Backoff = longArrayOf(2_000, 5_000, 15_000, 30_000, 60_000)

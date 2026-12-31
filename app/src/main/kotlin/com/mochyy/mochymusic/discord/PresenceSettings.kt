@@ -79,7 +79,7 @@ data class PresenceSettings(
     val enabled: Boolean = true,
     val kind: PresenceKind = PresenceKind.LISTENING,
     val refreshSeconds: Int = DefaultRefreshSeconds,
-    val name: String = "{artist} on {app}",
+    val name: String = "{app}",
     val details: String = "{name}",
     val state: String = "{artist}",
     val largeText: String = "",
@@ -154,6 +154,8 @@ data class PresenceSettings(
         val CanvasSizeSteps = listOf(96, 128, 160, 192, 240)
         const val DefaultCanvasSize = 240
 
+        private const val OldName = "{artist} on {app}"
+
         private val Defaults = PresenceSettings()
 
         fun from(prefs: Preferences) = PresenceSettings(
@@ -161,7 +163,8 @@ data class PresenceSettings(
             kind = PresenceKind.entries.find { it.prefValue == prefs[DiscordActivityTypeKey] } ?: Defaults.kind,
             refreshSeconds = (prefs[DiscordRefreshSecondsKey] ?: Defaults.refreshSeconds)
                 .coerceIn(MinRefreshSeconds, MaxRefreshSeconds),
-            name = prefs[DiscordActivityNameKey] ?: Defaults.name,
+            // the old default put the artists in the title; anything typed by hand stays
+            name = prefs[DiscordActivityNameKey]?.takeIf { it != OldName } ?: Defaults.name,
             details = prefs[DiscordDetailsKey] ?: Defaults.details,
             state = prefs[DiscordStateKey] ?: Defaults.state,
             largeText = prefs[DiscordLargeTextKey] ?: Defaults.largeText,
