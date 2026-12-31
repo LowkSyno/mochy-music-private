@@ -261,7 +261,7 @@ internal class WebModule(
                 val candidates = ranked.filter { candidate ->
                     val duration = candidate.track.durationMs
                     candidate.score >= threshold && (duration == null || track.durationMs == null ||
-                        kotlin.math.abs(duration - requireNotNull(track.durationMs)) <= 5000L)
+                        kotlin.math.abs(duration - requireNotNull(track.durationMs)) <= 3000L)
                 }.sortedByDescending { (it.track.id in atmosRows) == atmos }
                 for (item in candidates) {
                     probe(item.track, item.score)

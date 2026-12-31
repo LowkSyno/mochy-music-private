@@ -2691,11 +2691,10 @@ class MusicService :
         scope.launch(SilentHandler) {
             val hideExplicit = dataStore.get(HideExplicitKey, false)
             val hideVideos = dataStore.get(HideVideoSongsKey, false)
-            val hidden = NotRecommended.songs
             val hideAi = AiMusicFilter.isOn
             recallHeard()
             val picked = TasteGuard.line(this@MusicService, listOf(station.filter { it.mediaId != start.id }), listOf(start), wide = true) { item ->
-                item.mediaId !in hidden && !(hideAi && AiMusicFilter.looksAi(item))
+                !RecommendationFilter.unwanted(item) && !(hideAi && AiMusicFilter.looksAi(item))
             }.filterExplicit(hideExplicit).filterVideoSongs(hideVideos)
             if (generation != queueGeneration || picked.isEmpty() || player.mediaItemCount == 0) return@launch
 
@@ -6762,13 +6761,7 @@ class MusicService :
         val skip = recentFailures(mediaId)
         if (!canFastStart(skip)) return null
         val track = trackQueryOf(mediaId) ?: return null
-        val preloaded = preloader.takeStream(mediaId, onlySaved = false)?.takeIf {
-            com.mochyy.mochymusic.modules.DeviceDecoders.canPlay(it.stream) &&
-                QualityAutoUpgrade.isLosslessConfigured(it.module, sourceModules.playbackPicks(it.module.info.id, it.module))
-        }
-        val route = preloaded
-            ?: (sourceModules.route(track, skip, startAtCd = false) as? com.mochyy.mochymusic.modules.SourceModules.Route.Module)
-            ?: return null
+        val route = sourceModules.route(track, skip, startAtCd = true) as? com.mochyy.mochymusic.modules.SourceModules.Route.Module ?: return null
         val from = streamFacts.value[mediaId]?.codec ?: "OPUS"
         val to = QualityAutoUpgrade.codecOf(route.stream)
         if (to.equals(from, ignoreCase = true) || from.uppercase() in setOf("ALAC", "FLAC", "PCM")) return null

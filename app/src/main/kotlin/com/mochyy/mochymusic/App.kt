@@ -421,6 +421,23 @@ class App : Application(), SingletonImageLoader.Factory {
     }
 
     companion object {
+        // what the sync remembers about one youtube account, dropped on sign out and on an account switch so the next one starts clean and never gets the last one's likes
+        suspend fun forgetYouTubeSyncState(context: Context) {
+            context.dataStore.edit { settings ->
+                settings.remove(LastFullSyncKey)
+                settings.remove(YtSyncHoldKey)
+                settings.remove(SelectedYtmPlaylistsKey)
+                settings.remove(YtSyncSourcesTaggedKey)
+                settings.remove(YtHistoryLastSeenKey)
+            }
+            com.mochyy.mochymusic.importer.YouTubeLikesMemory.clear(context)
+            com.mochyy.mochymusic.importer.PendingYouTubeLikes.clear(context)
+            com.mochyy.mochymusic.importer.PendingYouTubePlaylists.clear(context)
+            com.mochyy.mochymusic.importer.PlaylistAddedHere.clearAll(context)
+            com.mochyy.mochymusic.importer.SyncUndo.clear(context)
+            com.mochyy.mochymusic.playback.YouTubePlayReporter.clearSentPlays()
+        }
+
         suspend fun forgetAccount(context: Context) {
             Timber.d("forgetAccount: Starting logout process")
 

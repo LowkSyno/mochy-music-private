@@ -111,7 +111,7 @@ fun SongInfoRow(
     val carousel = LocalSongCarousel.current
 
     val (showFormatBadge) = rememberPreference(ShowFormatBadgeKey, defaultValue = true)
-    val (showSampleRate) = rememberPreference(ShowFormatSampleRateKey, defaultValue = true)
+    val (showSampleRate) = rememberPreference(ShowFormatSampleRateKey, defaultValue = false)
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
