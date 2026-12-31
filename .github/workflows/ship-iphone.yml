@@ -1,0 +1,75 @@
+name: Ship iPhone
+
+# Posts the newest finished iPhone build on LowkSyno/replay-releases, with the list SideStore, AltStore and Re:Play
+# itself read to find updates. Only runs when started by hand: Actions → Ship iPhone → Run workflow.
+# Re:Play for iPhone carries on from Mochy Music by realidkroo (github.com/realidkroo/mochy-music).
+#
+# It builds nothing: "iOS build" made the file already. It needs the RELEASES_TOKEN secret the Android one uses.
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: ship-iphone
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  ship:
+    name: Post the iPhone app
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      OUT: LowkSyno/replay-releases
+      TAG: iphone
+    steps:
+      - name: Check the branch
+        if: github.ref_name != github.event.repository.default_branch
+        run: |
+          echo "::error::Run this from ${{ github.event.repository.default_branch }}, not ${{ github.ref_name }}"
+          exit 1
+
+      - uses: actions/checkout@v5
+
+      - name: Get the finished build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download ios-latest -R "$GITHUB_REPOSITORY" -p RePlay.ipa -D build
+
+      - name: Check it's the version in the code
+        run: |
+          want=$(grep -m1 -oP 'MARKETING_VERSION: "\K[^"]+' ios/project.yml)-$(grep -m1 -oP 'CURRENT_PROJECT_VERSION: "\K[^"]+' ios/project.yml)
+          have=$(python3 -c "import plistlib, zipfile; i = plistlib.loads(zipfile.ZipFile('build/RePlay.ipa').read('Payload/RePlay.app/Info.plist')); print(i['CFBundleShortVersionString'] + '-' + i['CFBundleVersion'])")
+          if [ "$want" != "$have" ]; then
+            echo "::error::The finished build is $have but the code says $want. Wait for the iOS build to go green, then run this again."
+            exit 1
+          fi
+
+      - name: Make the update list
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+        run: |
+          [ -n "$GH_TOKEN" ] || { echo "::error::The RELEASES_TOKEN secret isn't set"; exit 1; }
+          # the versions already out stay in the list; if it's there but can't be read, stop instead of losing them
+          if gh release view "$TAG" -R "$OUT" --json assets --jq '.assets[].name' > assets.txt 2> view.txt; then
+            if grep -qx apps.json assets.txt; then gh release download "$TAG" -R "$OUT" -p apps.json -D old; fi
+          elif ! grep -qi "not found" view.txt; then
+            cat view.txt; exit 1
+          fi
+          python3 ios/tools/iphone_source.py build/RePlay.ipa ios/release-notes.md ios/Support/RePlay.entitlements out old/apps.json
+          cp ios/RePlay/Assets.xcassets/AppIcon.appiconset/AppIcon.png out/icon.png
+
+      - name: Post it on replay-releases
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+        run: |
+          # no version number in the title or tag and never "latest", so Android phones don't take it for their update
+          if ! gh release view "$TAG" -R "$OUT" >/dev/null 2>&1; then
+            gh release create "$TAG" -R "$OUT" --prerelease --latest=false --title "Re:Play for iPhone" --notes-file ios/release-notes.md
+          fi
+          gh release upload "$TAG" out/*.ipa out/icon.png -R "$OUT" --clobber
+          # last, so the list never points at a file that isn't up yet
+          gh release upload "$TAG" out/apps.json -R "$OUT" --clobber
+          gh release edit "$TAG" -R "$OUT" --notes-file ios/release-notes.md
+          echo "Out now: https://github.com/$OUT/releases/tag/$TAG"
