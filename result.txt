@@ -1,0 +1,22 @@
+status: success
+commit: c16edb0d87834b062ed4fd3d551ce5ab45d81c6d
+when: 2026-12-31 20:04 UTC
+---- errors ----
+error: the following command failed with exit code 0 but produced no further output
+---- warnings ----
+    |                                                                                       `- warning: main actor-isolated property 'version' can not be referenced from a nonisolated context
+    |                                                                          `- warning: main actor-isolated property 'avatars' can not be referenced from a nonisolated context
+    |                                                                     `- warning: main actor-isolated property 'banner' can not be referenced from a Sendable closure
+    |                                               `- warning: main actor-isolated property 'banner' can not be referenced from a nonisolated context
+    |                                  `- warning: main actor-isolated property 'banner' can not be referenced from a nonisolated context
+    |              `- warning: instance method 'lock' is unavailable from asynchronous contexts; Use async-safe scoped locking instead; this is an error in the Swift 6 language mode
+    |              `- warning: instance method 'unlock' is unavailable from asynchronous contexts; Use async-safe scoped locking instead; this is an error in the Swift 6 language mode
+ios/RePlay/UI/ProfileStudio.swift:153:47: warning: main actor-isolated property 'banner' can not be referenced from a nonisolated context
+ios/RePlay/UI/ProfileStudio.swift:154:87: warning: main actor-isolated property 'version' can not be referenced from a nonisolated context
+ios/RePlay/UI/ProfileStudio.swift:168:34: warning: main actor-isolated property 'banner' can not be referenced from a nonisolated context
+ios/RePlay/UI/ProfileStudio.swift:178:74: warning: main actor-isolated property 'avatars' can not be referenced from a nonisolated context
+ios/RePlay/UI/ProfileStudio.swift:251:69: warning: main actor-isolated property 'banner' can not be referenced from a Sendable closure
+ios/RePlay/UI/Theme.swift:148:14: warning: instance method 'lock' is unavailable from asynchronous contexts; Use async-safe scoped locking instead; this is an error in the Swift 6 language mode
+ios/RePlay/UI/Theme.swift:165:14: warning: instance method 'unlock' is unavailable from asynchronous contexts; Use async-safe scoped locking instead; this is an error in the Swift 6 language mode
+ios/RePlay/UI/Theme.swift:167:14: warning: instance method 'lock' is unavailable from asynchronous contexts; Use async-safe scoped locking instead; this is an error in the Swift 6 language mode
+ios/RePlay/UI/Theme.swift:169:14: warning: instance method 'unlock' is unavailable from asynchronous contexts; Use async-safe scoped locking instead; this is an error in the Swift 6 language mode
