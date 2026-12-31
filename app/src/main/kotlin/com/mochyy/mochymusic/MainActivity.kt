@@ -1402,7 +1402,6 @@ class MainActivity : ComponentActivity() {
                                                 }
                                             }
                                         }
-                                        val barMotion = barVisual.then(barTapGuard)
                                         val chromeObscured = remember(chromeHidden) { { chromeHidden.value } }
                                         val withPlayerNow: (() -> Float)? = if (wideBar != null) {
                                             // the wide pill shrinks onto the tabs while nothing is playing, only allocated on tablets/landscape
@@ -1557,7 +1556,8 @@ class MainActivity : ComponentActivity() {
                                                     onBack = { navController.navigateUp() },
                                                     obscured = chromeObscured,
                                                     moduleBar = moduleBar,
-                                                    modifier = barMotion,
+                                                    modifier = barVisual,
+                                                    touchGuard = barTapGuard,
                                                 )
                                             }
                                         } else if (sidebarFold != null && lookWideBar != null) {

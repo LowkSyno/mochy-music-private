@@ -202,6 +202,8 @@ fun AppNavigationBar(
     selectedTabRoute: String,
     onItemClick: (Screens, Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    /** what listens to touches on the bar: on the glass itself, since the box round it stays full width and would take the taps meant for the mini player folded in beside the button */
+    touchGuard: Modifier = Modifier,
     pureBlack: Boolean = false,
     slimNav: Boolean = false,
     /** a second quick tap on Search: straight into typing */
@@ -230,7 +232,7 @@ fun AppNavigationBar(
             onSearchDoubleTap = onSearchDoubleTap,
             pureBlack = pureBlack,
             obscured = obscured,
-            modifier = modifier,
+            modifier = modifier.then(touchGuard),
         )
         return
     }
@@ -270,6 +272,7 @@ fun AppNavigationBar(
                 // slimmer than the mini player beside it, on the same middle line
                 .wrapContentHeight(Alignment.CenterVertically)
                 .barFoldInto(fold, foldedPx, fullWidth)
+                .then(touchGuard)
                 .press3D(maxTilt = 4f, pressedScale = 0.985f)
                 .then(if (moduleGlass?.shadow == false) Modifier else Modifier.dropShadow(NavBarShape, ChromeShadow))
                 .overlayEdge(NavBarShape, deepest = 6.dp, isTabBar = true)
