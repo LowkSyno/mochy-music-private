@@ -1773,9 +1773,9 @@ class MainActivity : ComponentActivity() {
                                         )
                                     }
                                     }
-                                    // the song's colour glowing over the pages, inside the glass capture so the bars pick it up too
-                                    com.mochyy.mochymusic.ui.component.AmbientLight()
                                     }
+                                    // the song's colour glowing over the pages, inside the glass capture so the bars pick it up too; never in the row above, it would take all the width and leave the pages none
+                                    com.mochyy.mochymusic.ui.component.AmbientLight()
                                     }
                                     // drawn over the pages, which slide out from under its edge as it folds
                                     if (sidebarFold != null && showsSidebar && !sidebarFold.over && lookWideBar != null) {

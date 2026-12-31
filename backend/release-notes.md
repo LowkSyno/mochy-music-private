@@ -1,5 +1,6 @@
-Update 21.1: Pearmochy, a whole new look if you want it
+Update 21.1.2: pages are back, and Pearmochy if you want it
 
+- Fixed the app opening with no pages at all, only the glow and the tab bar. That came with 21.1, sorry about that
 - New in Settings, App style: Pearmochy, an Apple Music style look for the whole app with liquid glass tabs. Tap Get it to turn it on, and Re:Play or Simple to go back
 - It's optional. Your home, player, nav bar and Simple mode stay the way they are until you pick it
 - It has its own lock screen too. With Pearmochy on, pick it in Settings, Lock screen
