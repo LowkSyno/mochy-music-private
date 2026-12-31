@@ -469,12 +469,12 @@ struct TrueQualityPill: View {
         let format = Player.shared.quality
         // only your own files ever have one of these formats
         if Self.isLossless(format) {
-            pill("Your own file, played as it is: \(format)", title: format.contains("Hi-Res") ? "Hi-Res Lossless" : "Lossless") {
+            pill {
                 MeltWaves().stroke(Color.white.opacity(0.7), style: StrokeStyle(lineWidth: 0.9, lineCap: .round)).frame(width: 15, height: 8)
                 Shining(text: format.contains("Hi-Res") ? "Hi-Res Lossless" : "Lossless", still: smooth || reduceMotion)
             }
         } else if Self.kbps(format) >= 240 {
-            pill("\(format): very good, but compressed, so not lossless", title: "High Quality") {
+            pill {
                 Image(systemName: "headphones").font(.system(size: 9.5, weight: .semibold))
                 Text("High Quality")
             }
@@ -482,10 +482,10 @@ struct TrueQualityPill: View {
         }
     }
 
-    private func pill<Label: View>(_ detail: String, title: String, @ViewBuilder label: () -> Label) -> some View {
+    private func pill<Label: View>(@ViewBuilder label: () -> Label) -> some View {
         Button {
             Haptics.tap()
-            Toaster.shared.show(title, detail: detail, icon: "waveform")
+            StreamInfoDoor.shared.open = true
         } label: {
             HStack(spacing: 4) { label() }
                 .font(.inter(10.5, .medium))
@@ -494,6 +494,7 @@ struct TrueQualityPill: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(Pressable())
+        .accessibilityHint("Opens stream info")
     }
 
     /// words with a light running across them every three seconds

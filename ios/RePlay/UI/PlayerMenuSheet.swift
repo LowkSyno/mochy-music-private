@@ -6,7 +6,7 @@ import SwiftUI
 
 /// the menu's actions that open another page; the player runs them once the menu has closed
 enum PlayerMenuAction {
-    case about, lyricsCard, wallpaper, karaoke, wrongVideo, fullVideo, artist, wakeUp, tapShare, canvas, cover, looks
+    case about, lyricsCard, wallpaper, karaoke, wrongVideo, fullVideo, artist, wakeUp, tapShare, canvas, cover, looks, streamInfo
 }
 
 struct PlayerMenuSheet: View {
@@ -65,6 +65,7 @@ struct PlayerMenuSheet: View {
                         if !song.artist.isEmpty { BlockArtistButton(name: ArtistParse.leadArtist(song.artist)) }
                     }
                     row("About this song", "info.circle", closes: .about)
+                    row("Stream info", "waveform", closes: .streamInfo)
                     row("Karaoke", "music.quarternote.3", closes: .karaoke)
                     eightD
                 }

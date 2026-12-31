@@ -738,7 +738,14 @@ struct PlayerView: View {
                         .lineLimit(1)
                         .frame(height: 28)
                     if !player.isPodcast {
-                        FormatBadge(text: player.quality)
+                        Button {
+                            Haptics.tap()
+                            StreamInfoDoor.shared.open = true
+                        } label: {
+                            FormatBadge(text: player.quality).contentShape(Rectangle().inset(by: -8))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityHint("Opens stream info")
                     }
                 }
                 Text(player.current?.artist ?? "")
@@ -847,6 +854,7 @@ struct PlayerView: View {
         case .wallpaper: wallpaper = song
         case .cover: coverOptions = song
         case .looks: switching = true
+        case .streamInfo: StreamInfoDoor.shared.open = true
         case .karaoke: karaoke = true
         case .wrongVideo: videoPick = song
         case .fullVideo: landscape = true
@@ -1132,6 +1140,7 @@ private struct PlayerExtraDoors: ViewModifier {
     func body(content: Content) -> some View {
         content
             .sheet(isPresented: $switching) { PlayerLookSheet() }
+            .sheet(isPresented: Binding(get: { StreamInfoDoor.shared.open }, set: { StreamInfoDoor.shared.open = $0 })) { StreamInfoSheet() }
             .sheet(item: $coverOptions, onDismiss: closed) { song in
                 CoverSheet(song: song) {
                     wantsWallpaper()

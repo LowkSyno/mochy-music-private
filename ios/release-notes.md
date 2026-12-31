@@ -1,8 +1,6 @@
-Update 21.1: you decide what gets suggested
+Update 21.2: see what you're really listening to
 
-- Block an artist, or tell the app not to suggest a song, from any song's menu. They stay out of Home, radio, Smart Shuffle and autoplay. Undo it in Settings, Playback, Blocked
-- Slide a song a little to the right and two buttons stay open: save it, or play it next. A full slide still does what it did before. Pick the second button in Settings, Gesture
-- Lyrics are found for more songs with Japanese, Korean and Hindi titles, and for songs that go by two names
-- Choose how many songs get ready ahead of time, up to five, in Settings, Playback
+- New Stream info page: the format, bitrate and sample rate of the song playing now, where it comes from and what you're listening on. Tap the quality tag on the player, or find it in the song's menu
+- Lossless check for your own files. It reads the whole song and tells a real lossless file from an MP3 saved as one. It's on Stream info, and next to each lossless file in Library, My files
 
-Blocking and the second button come from Mochy Music by realidkroo, brought over to iPhone by hand: github.com/realidkroo/mochy-music
+The lossless check is worked out the way Mochy Music by realidkroo does it: github.com/realidkroo/mochy-music

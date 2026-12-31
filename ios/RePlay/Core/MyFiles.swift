@@ -162,7 +162,10 @@ final class MyFiles {
     }
 
     func remove(_ song: Song) {
-        if let name = files[song.id] { try? FileManager.default.removeItem(at: Self.folder.appendingPathComponent(name)) }
+        if let name = files[song.id] {
+            try? FileManager.default.removeItem(at: Self.folder.appendingPathComponent(name))
+            FileChecks.shared.forget(name)
+        }
         if let art = song.artwork.flatMap({ URL(string: $0) }), art.isFileURL { try? FileManager.default.removeItem(at: art) }
         songs.removeAll { $0.id == song.id }
         files[song.id] = nil

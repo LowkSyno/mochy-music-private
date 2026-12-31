@@ -162,6 +162,7 @@ struct MeltMenuCard: View {
         toggle("Friends on this song", "person.2", $meltFriends)
         toggle("Hide buttons over a canvas", "rectangle.expand.vertical", $meltRest)
         line
+        opens("Stream info", "waveform", .streamInfo)
         opens("Find a canvas", "sparkles.rectangle.stack", .canvas)
         opens("Save or use cover", "square.and.arrow.down", .cover)
         opens("Switch player", "rectangle.on.rectangle", .looks)

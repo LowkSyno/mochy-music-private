@@ -215,6 +215,9 @@ final class Player {
 
     /// the sound of the song playing now, for the player's badge: the real bitrate, never a made-up "lossless"
     private(set) var quality = "AAC"
+    /// what's really playing, for the Stream info page
+    var nowStream: Stream? { currentStream }
+    var nowItem: AVPlayerItem? { player.currentItem }
 
     var isPodcast: Bool { Podcasts.shared.isEpisode(current?.id) }
 

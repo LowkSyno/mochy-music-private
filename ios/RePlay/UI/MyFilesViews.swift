@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 struct MyFilesView: View {
     @State private var picking = false
     @State private var wholeFolder = false
+    @State private var checking: Song?
     @AppStorage(MyFiles.ownFirstKey) private var ownFirst = true
 
     private var files: MyFiles { MyFiles.shared }
@@ -32,11 +33,21 @@ struct MyFilesView: View {
                 HStack(spacing: 8) {
                     SongRow(song: song, swipe: false) { player.play(song, in: files.songs) }
                     if let format = files.format(of: song.id) {
-                        Text(format)
-                            .font(.inter(10, .medium))
-                            .foregroundStyle(Theme.muted)
-                            .lineLimit(1)
-                            .fixedSize()
+                        let words = Text(format).font(.inter(10, .medium)).foregroundStyle(Theme.muted).lineLimit(1).fixedSize()
+                        if format.contains("Lossless") {
+                            Button { checking = song } label: {
+                                HStack(spacing: 4) {
+                                    words
+                                    Image(systemName: "info.circle").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.muted)
+                                }
+                                .frame(height: 44)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.borderless)
+                            .accessibilityHint("Checks if it's truly lossless")
+                        } else {
+                            words
+                        }
                     }
                 }
                 .listRowBackground(Color.clear)
@@ -54,6 +65,7 @@ struct MyFilesView: View {
         .barRoom(20)
         .background(Theme.background.ignoresSafeArea())
         .navigationTitle("My files")
+        .sheet(item: $checking) { FileCheckSheet(song: $0) }
         .fileImporter(isPresented: $picking, allowedContentTypes: wholeFolder ? [.folder] : [.audio],
                       allowsMultipleSelection: !wholeFolder) { result in
             guard case .success(let urls) = result, let first = urls.first else { return }
