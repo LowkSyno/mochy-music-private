@@ -31,6 +31,9 @@ struct Song: Codable, Hashable, Identifiable {
         Song.sized(artwork, 226) ?? (MyFiles.isFile(id) ? nil : URL(string: "https://i.ytimg.com/vi/\(id)/mqdefault.jpg"))
     }
 
+    /// the video's own still, for a cover that's gone
+    var artworkSpare: URL? { MyFiles.isFile(id) ? nil : URL(string: "https://i.ytimg.com/vi/\(id)/mqdefault.jpg") }
+
     var durationText: String { duration > 0 ? Song.clock(Double(duration)) : "" }
 
     var shareURL: URL? { URL(string: "https://music.youtube.com/watch?v=\(id)") }

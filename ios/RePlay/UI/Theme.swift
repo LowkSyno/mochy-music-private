@@ -53,6 +53,8 @@ enum Theme {
 struct Artwork: View {
     let url: URL?
     var corner: CGFloat = 10
+    /// shown when none of the cover's own addresses work
+    var spare: URL? = nil
 
     @Environment(\.displayScale) private var scale
     @State private var image: UIImage?
@@ -96,7 +98,7 @@ struct Artwork: View {
         let same = shown.url == url && image != nil
         // made smaller: what's there is more than sharp enough
         if same, shown.step >= step { return }
-        let links = Song.covers(for: url, step: step)
+        let links = Song.covers(for: url, step: step) + [spare].compactMap { $0 == url ? nil : $0 }
         if step > 0, let sharp = links.first, let cached = ArtCache.shared.cached(sharp) {
             image = cached
             shown = (url, step)

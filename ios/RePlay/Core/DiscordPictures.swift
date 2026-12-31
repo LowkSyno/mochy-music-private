@@ -44,7 +44,7 @@ final class DiscordPictures {
     func candidates(_ picture: DiscordPicture?) -> [String] {
         switch picture {
         case nil: return []
-        case .web(let link): return [link]
+        case .web(let link): return DiscordPicture.covers(link)
         case .logo: return [DiscordPicture.logoLink]
         case .status(let step, let playing): return [DiscordPicture.badgeLink(step: step, playing: playing)]
         case .custom:
@@ -54,11 +54,16 @@ final class DiscordPictures {
         case .local(let id): return [cover(id), DiscordPicture.logoLink].compactMap { $0 }
         case .canvas(let id, let still):
             let moving = ready("canvas|\(id)", moving: true) { try await DiscordPictures.shared.canvas(id) }
-            return [moving, still ?? cover(id), DiscordPicture.logoLink].compactMap { $0 }
+            return [moving].compactMap { $0 } + stills(still, id) + [DiscordPicture.logoLink]
         case .spinning(let id, let still):
             let moving = ready("record|\(id)", moving: true) { try await DiscordPictures.shared.record(id) }
-            return [moving, still ?? cover(id), DiscordPicture.logoLink].compactMap { $0 }
+            return [moving].compactMap { $0 } + stills(still, id) + [DiscordPicture.logoLink]
         }
+    }
+
+    private func stills(_ web: String?, _ id: String) -> [String] {
+        if let web { return DiscordPicture.covers(web) }
+        return [cover(id)].compactMap { $0 }
     }
 
     /// something may work now that didn't before: the app is open again, or another canvas was picked

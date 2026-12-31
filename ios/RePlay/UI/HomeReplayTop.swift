@@ -205,11 +205,8 @@ struct QuickPicksGrid: View {
                         player.playOne(song, from: songs)
                     } label: {
                         HStack(spacing: 10) {
-                            AsyncImage(url: song.artworkSmall) { image in
-                                image.resizable().scaledToFill()
-                            } placeholder: { Theme.surfaceStrong }
-                            .frame(width: 52, height: 52)
-                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            Artwork(url: song.artworkSmall, corner: 10, spare: song.artworkSpare)
+                                .frame(width: 52, height: 52)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(song.title)
                                     .font(.inter(13, .semibold))

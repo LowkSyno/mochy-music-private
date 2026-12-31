@@ -2,7 +2,7 @@ import Foundation
 
 /// Live takes, covers, sped up and slowed copies: a search puts the song itself over them, unless that's what was typed.
 enum SongTakes {
-    private static let words = #"live|acoustic|karaoke|instrumental|cover|remix|sped ?up|slowed|nightcore|piano version|demo|8d(?: audio)?|tribute"#
+    private static let words = #"live|acoustic|karaoke|instrumental|cover|remix|sped ?up|slowed|nightcore|piano version|demo|8d(?: audio)?|tribute|hardtekk|hardstyle|phonk|bootleg|mashup|bass ?boosted"#
     /// the words have to stand apart from the song's own name: "Live Forever" isn't a live take
     private static let mark = #"[(\[\-–|].*\b(?:"# + words + #")\b|\b(?:sped ?up|nightcore|karaoke|8d audio)\b|\b(?:"# + words + #") (?:version|by)\b"#
 

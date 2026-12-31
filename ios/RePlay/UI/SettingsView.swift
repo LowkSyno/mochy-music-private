@@ -972,6 +972,17 @@ struct SettingsGroupPage: View {
     @ViewBuilder private var aboutSection: some View {
         SettingsGroupCard(label: "This app") {
             SettingsValueRow(icon: "info.circle", title: "Version", value: Bundle.main.versionText)
+            SettingsButtonRow(icon: "arrow.down.app", title: "Check for updates", detail: "Re:Play also looks by itself when you open it",
+                              action: { Task { await AppUpdate.shared.check(asked: true) } }) {
+                if AppUpdate.shared.checking { ProgressView() } else { SettingsChevron() }
+            }
+        }
+        SettingsGroupCard(label: "Get updates in your sideload app", note: "Adds Re:Play as a source once. New versions then show up there by themselves.") {
+            ForEach(AppUpdate.Store.allCases, id: \.self) { store in
+                SettingsButtonRow(icon: "plus.circle", title: "Add to \(store.name)", action: { AppUpdate.shared.addSource(to: store) }) {
+                    SettingsChevron()
+                }
+            }
         }
         SettingsGroupCard(label: "Credits") {
             SettingsSearchable(words: ["Credits", "Mochy Music", "Re:Play"]) {

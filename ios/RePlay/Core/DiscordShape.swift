@@ -130,7 +130,7 @@ struct DiscordButton: Codable, Equatable, Sendable {
 struct DiscordSettings: Codable, Equatable, Sendable {
     var enabled = true
     var kind = DiscordKind.listening
-    var name = "{artist} on {app}"
+    var name = "{app}"
     var details = "{name}"
     var state = "{artist}"
     var largeText = ""
@@ -171,6 +171,8 @@ struct DiscordSettings: Codable, Equatable, Sendable {
         read(.enabled, &enabled)
         read(.kind, &kind)
         read(.name, &name)
+        // the old default put the artists in the title; anything typed by hand stays
+        if name == "{artist} on {app}" { name = "{app}" }
         read(.details, &details)
         read(.state, &state)
         read(.largeText, &largeText)
@@ -251,6 +253,12 @@ enum DiscordPicture: Equatable, Sendable {
 
     private static let base = "https://raw.githubusercontent.com/realidkroo/Mochy-Music/main/assets/discord/v1"
     static let logoLink = "\(base)/mochy.png"
+
+    /// a web cover and the smaller one to use when it isn't there: YouTube only has the big size for some videos
+    static func covers(_ link: String) -> [String] {
+        guard link.contains("ytimg.com"), link.contains("maxresdefault") else { return [link] }
+        return [link, link.replacingOccurrences(of: "maxresdefault", with: "hqdefault")]
+    }
 
     static func badgeLink(step: Int, playing: Bool) -> String {
         "\(base)/status_\(playing ? "playing" : "paused")_\(step < 10 ? "0" : "")\(step).png"

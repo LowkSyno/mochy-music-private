@@ -145,6 +145,7 @@ struct RootView: View {
     }
 
     private var guessing: Binding<Bool> { Binding(get: { GuessGame.shared.presented }, set: { GuessGame.shared.presented = $0 }) }
+    private var updating: Binding<Bool> { Binding(get: { AppUpdate.shared.presented && !welcome && !intro }, set: { AppUpdate.shared.presented = $0 }) }
     private var sharing: Binding<Bool> { Binding(get: { TapShare.shared.presented }, set: { TapShare.shared.presented = $0 }) }
 
     /// the tabs with everything that opens over them
@@ -167,6 +168,11 @@ struct RootView: View {
         .background {
             Color.clear.fullScreenCover(isPresented: guessing) {
                 GuessGameView().darkSheet()
+            }
+        }
+        .background {
+            Color.clear.sheet(isPresented: updating) {
+                UpdateSheet().darkSheet()
             }
         }
         .sheet(isPresented: sharing) {
@@ -199,6 +205,7 @@ struct RootView: View {
             // an icon shortcut that opened the app from closed
             quickAction(QuickActions.shared.requested)
             PlaylistImport.shared.carryOn()
+            Task { await AppUpdate.shared.check() }
             await Social.shared.start()
             await Tastes.upload()
             await BlendStore.refreshSaved()
@@ -217,6 +224,7 @@ struct RootView: View {
             // the live lyrics card can only be put up while the app is on screen
             LiveLyrics.shared.appCameForward()
             DiscordPresence.shared.appCameForward()
+            Task { await AppUpdate.shared.check() }
             // downloads pause in the background; pick them back up
             Downloads.shared.resume()
             PlaylistImport.shared.carryOn()

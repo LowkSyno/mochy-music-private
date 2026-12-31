@@ -1034,11 +1034,13 @@ struct SearchView: View {
             }
             // a newer search took over; it owns the spinner from here
             guard !Task.isCancelled else { return }
+            let known = Set((LibraryContent.songs.prefix(1500) + Library.shared.recent).map { SearchRank.bare(ArtistParse.leadArtist($0.artist)) })
+            let songs = SearchRank.order(found.songs, typed: found.finds.corrected ?? trimmed, known: known, sure: sure)
             withAnimation(.easeOut(duration: 0.25)) {
                 problem = nil
-                results = found.songs
+                results = songs
                 finds = found.finds
-                topSongs = found.finds.top.map { SearchRank.songs(by: $0, in: found.songs, most: 3) } ?? []
+                topSongs = found.finds.top.map { SearchRank.songs(by: $0, in: songs, most: 3) } ?? []
                 searched = trimmed
                 searching = false
             }

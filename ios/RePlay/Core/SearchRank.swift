@@ -96,4 +96,69 @@ enum SearchRank {
         }
         return last[b.count]
     }
+
+    // MARK: the songs
+
+    /// The songs with what was typed in their name or their artist's first, the closest on top; the rest follow in YouTube's
+    /// order. When no song has all the words (a line of its lyrics was typed), YouTube's own order stands.
+    /// `known`: bare names of artists you already play, `sure`: the words are finished. From Android's SearchRanking.
+    static func order(_ songs: [Song], typed: String, known: Set<String> = [], sure: Bool = true) -> [Song] {
+        let asked = words(typed)
+        guard !asked.isEmpty, songs.count > 1 else { return songs }
+        // only an artist's name typed: their songs before somebody else's song that's called the same
+        let name = bare(typed)
+        func theirs(_ song: Song) -> Bool { bare(ArtistParse.leadArtist(song.artist)) == name || bare(song.artist) == name }
+        let artistTyped = songs.filter(theirs).count >= 3
+        var whole = false
+        let scored = songs.enumerated().map { at, song -> (at: Int, song: Song, score: Int) in
+            let match = score(song, asked, typed: typed, sure: sure)
+            if match.whole { whole = true }
+            var points = match.points
+            if points > 0, known.contains(bare(ArtistParse.leadArtist(song.artist))) { points += 30 }
+            if artistTyped, theirs(song) { points += 100 }
+            if isAI(song.title + " " + song.artist + " " + (song.album ?? "")), !isAI(typed) { points -= 200 }
+            return (at, song, points)
+        }
+        guard whole || artistTyped else { return songs }
+        return scored.sorted { $0.score != $1.score ? $0.score > $1.score : $0.at < $1.at }.map(\.song)
+    }
+
+    /// how well a song's name and credits cover the typed words, and whether they cover all of them
+    private static func score(_ song: Song, _ asked: [String], typed: String, sure: Bool) -> (points: Int, whole: Bool) {
+        let title = words(song.title), credits = words(song.artist)
+        let named = Set(title + credits)
+        // "skimask" still finds "Ski Mask", and one wrong letter in a longer word still counts
+        let glued = title.joined() + " " + credits.joined()
+        let found = asked.enumerated().filter { at, word in
+            if named.contains(word) || (word.count >= 4 && glued.contains(word)) { return true }
+            if !sure, at == asked.count - 1, word.count >= 2, named.contains(where: { $0.hasPrefix(word) }) { return true }
+            return word.count >= 5 && named.contains { $0.count >= 5 && apart(word, $0, most: 1) <= 1 }
+        }.count
+        guard found > 0 else { return (0, false) }
+        let whole = found == asked.count
+        var points = found * 100 / asked.count
+        if whole {
+            // "(feat. Someone)" isn't part of the name anybody types
+            let short = song.title.replacingOccurrences(of: #"(?i)[(\[]\s*(?:feat|ft|featuring|with)\b[^)\]]*[)\]]"#, with: "", options: .regularExpression)
+            let plain = words(short).isEmpty ? title : words(short)
+            let both = plain.allSatisfy(asked.contains) && asked.contains { !plain.contains($0) }
+                && asked.allSatisfy { plain.contains($0) || credits.contains($0) }
+            points += both ? 105 : title == asked || plain == asked ? 100 : 40
+        }
+        if SongTakes.isOther(song.title, typed: typed) || SongTakes.isOther(song.album ?? "", typed: typed) { points -= 45 }
+        return (max(points, 1), whole)
+    }
+
+    /// lowercase words without accents
+    private static func words(_ text: String) -> [String] {
+        text.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
+            .split { !$0.isLetter && !$0.isNumber }.map(String.init)
+    }
+
+    /// Songs that say themselves they're AI made. "Suno" alone is a common Hindi word in real titles, so it only counts
+    /// next to "AI", a version number, brackets or a hashtag.
+    static func isAI(_ text: String) -> Bool { text.range(of: aiWords, options: .regularExpression) != nil }
+
+    private static let aiWords = #"(?i)\b(ai[\s-]*(covers?|generated|made|music|songs?|remix|version|voice|vocals?|singer|sung)|a\.i\.\s*(covers?|generated|music|songs?)|suno\s*(ai|v\d+)|udio|riffusion|mubert|(made|created|generated|produced|composed|sung)\s*(with|by|using|in)\s*(ai|suno|udio))\b"#
+        + #"|[(\[【]\s*(ai|suno|udio)\s*[)\]】]|#(ai|aimusic|aisongs?|aicovers?|aigenerated|suno|sunoai|udio)\b"#
 }

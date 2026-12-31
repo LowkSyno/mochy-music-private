@@ -198,12 +198,12 @@ final class DiscordPresence {
     }
 
     /// The same status again isn't worth a message, unless a picture is ready now that wasn't last time, or one Discord
-    /// couldn't take gets its try once a minute.
+    /// couldn't take gets another try every fifteen seconds.
     private func worth(_ activity: DiscordActivity) -> Bool {
         guard let last, activity.looksLike(last.activity) else { return true }
         if better(activity.large, than: last.large) || better(activity.small, than: last.small) { return true }
         let missing = last.large == nil || (activity.small != nil && last.small == nil)
-        guard missing, Date().timeIntervalSince(pictureTry) > 60 else { return false }
+        guard missing, Date().timeIntervalSince(pictureTry) > 15 else { return false }
         pictureTry = Date()
         // the no may have been a hiccup on Discord's side
         refused = []
@@ -225,11 +225,33 @@ final class DiscordPresence {
     private func name(_ link: String) -> String? { link.hasPrefix("mp:") ? link : assets[link] }
 
     private func names(_ activity: DiscordActivity, token: String) async -> (String?, String?) {
-        let large = DiscordPictures.shared.candidates(activity.large), small = DiscordPictures.shared.candidates(activity.small)
-        var missing: [String] = []
-        for link in large + small where name(link) == nil && !refused.contains(link) && !missing.contains(link) { missing.append(link) }
-        if !missing.isEmpty { await register(missing, token: token) }
-        return (large.lazy.compactMap { self.name($0) }.first, small.lazy.compactMap { self.name($0) }.first)
+        let large = await firstTaken(DiscordPictures.shared.candidates(activity.large), token: token)
+        let small = await firstTaken(DiscordPictures.shared.candidates(activity.small), token: token)
+        return (large, small)
+    }
+
+    /// one address at a time, best first: asked for together, one bad picture took the cover down with it
+    private func firstTaken(_ links: [String], token: String) async -> String? {
+        for link in links {
+            if let known = name(link) { return known }
+            if refused.contains(link) { continue }
+            guard await Self.exists(link) else {
+                refused.insert(link)
+                continue
+            }
+            await register([link], token: token)
+            if let known = name(link) { return known }
+        }
+        return nil
+    }
+
+    /// whether a picture is really there; only a clear "no" counts, a bad connection doesn't
+    private static func exists(_ link: String) async -> Bool {
+        guard let url = URL(string: link) else { return false }
+        var ask = URLRequest(url: url, timeoutInterval: 8)
+        ask.httpMethod = "HEAD"
+        guard let reply = try? await DiscordWeb.session.data(for: ask).1 as? HTTPURLResponse else { return true }
+        return reply.statusCode != 404 && reply.statusCode != 410
     }
 
     private func register(_ links: [String], token: String) async {
@@ -239,7 +261,11 @@ final class DiscordPresence {
             reply = try? await DiscordWeb.json(path, token: fresh, ["urls": links])
         }
         guard let reply, reply.ok, let found = DiscordAnswers.registered(reply.data, count: links.count) else {
-            if let reply { AppLog.note("discord: pictures turned down, HTTP \(reply.code)") }
+            if let reply {
+                AppLog.note("discord: picture turned down, HTTP \(reply.code)")
+                // told no for good, unlike "too fast" or "Discord is down"
+                if [400, 404, 422].contains(reply.code) { refused.formUnion(links) }
+            }
             return
         }
         if assets.count > 400 { assets = [:] }
