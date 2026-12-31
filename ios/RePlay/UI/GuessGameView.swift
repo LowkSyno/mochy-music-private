@@ -107,7 +107,7 @@ struct GuessGameView: View {
         }
         // the screen stays on while you're listening hard
         .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
-        .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
+        .onDisappear { UIApplication.shared.isIdleTimerDisabled = ImportStayUp.shared.importing }
     }
 
     private var topBar: some View {

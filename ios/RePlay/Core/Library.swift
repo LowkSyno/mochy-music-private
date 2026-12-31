@@ -137,8 +137,12 @@ final class Library {
         guard let i = playlists.firstIndex(where: { $0.id == id }) else { return }
         playlists[i].songs = Library.unique(playlists[i].songs + songs)
         playlists[i].updated = Date()
-        save()
+        // the phone's own search gets the list once it's all there, not again with every few songs
+        save(searchable: false)
     }
+
+    /// the import is done filling its playlist
+    func importFilled() { save() }
 
     /// Manage imports: everything that came over from one service leaves the library
     func deleteImports(from source: ImportSource) {
@@ -304,10 +308,10 @@ final class Library {
     }
 
     // writes a moment later, so a burst of changes is one write
-    private func save() {
+    private func save(searchable: Bool = true) {
         saveTask?.cancel()
         let stored = Stored(liked: liked, recent: recent, searches: searches, listening: listening, playlists: playlists, plays: plays, months: months)
-        Spotlight.update(liked: liked, playlists: playlists)
+        if searchable { Spotlight.update(liked: liked, playlists: playlists) }
         if playlistNames != playlists.map(\.name) {
             playlistNames = playlists.map(\.name)
             RePlayShortcuts.updateAppShortcutParameters()

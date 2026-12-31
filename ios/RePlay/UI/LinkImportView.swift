@@ -47,7 +47,7 @@ struct PlaylistImportSheet: View {
         case .finished, .failed: return .running
         default: break
         }
-        return job.busy || job.paused != nil ? .running : nil
+        return job.busy ? .running : nil
     }
 
     var body: some View {
@@ -584,11 +584,6 @@ struct PlaylistImportSheet: View {
                 .foregroundStyle(ImportLook.error)
         case .ready:
             if let list = job.list { ImportPreviewCard(list: list) }
-            if let paused = job.paused {
-                Text(paused)
-                    .font(.inter(14, .semibold))
-                    .foregroundStyle(ImportLook.subtitle)
-            }
         case .matching(let done, let total):
             batchLine
             if let list = job.list { ImportPreviewCard(list: list) }
@@ -600,7 +595,7 @@ struct PlaylistImportSheet: View {
                     .font(.inter(12).monospacedDigit())
                     .foregroundStyle(ImportLook.muted)
                 if total > 100 {
-                    Text("The playlist is in your Library already and fills up as songs are found, so you can close this page and listen. If Re:Play itself closes, start the import again and it carries on where it stopped.")
+                    Text("The playlist is in your Library and fills up as songs are found. You can close this page, use other apps or lock your iPhone, it keeps going. If Re:Play gets closed, it carries on the next time you open it.")
                         .font(.inter(12))
                         .foregroundStyle(ImportLook.faint)
                         .padding(.top, 4)
@@ -769,6 +764,7 @@ private struct MatchingLine: View {
     }
 
     private func line(at now: Date) -> String {
+        if ImportRest.shared.offline { return "No internet right now. Carrying on when it's back" }
         guard let until = ImportRest.shared.until else { return "Finding the songs on YouTube Music…" }
         let left = Int(until.timeIntervalSince(now).rounded(.up))
         return left > 0 ? "YouTube needs a short break. Carrying on by itself in \(left) s" : "Trying YouTube again…"

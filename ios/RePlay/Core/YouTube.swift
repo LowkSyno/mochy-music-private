@@ -41,6 +41,11 @@ actor YouTube {
             userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
             host: "https://music.youtube.com"
         )
+        /// the same YouTube Music at the address Google's own apps ask, for imports when the website's stops answering
+        static let webSecond = Client(
+            name: web.name, id: web.id, version: web.version, userAgent: web.userAgent,
+            host: "https://youtubei.googleapis.com"
+        )
         /// youtube.com itself, for searching all videos and not just the music ones
         static let plainWeb = Client(
             name: "WEB", id: "1", version: "2.20251208.01.00",
@@ -172,7 +177,7 @@ actor YouTube {
     /// what Smart proxy mode sends through the proxy: searching, and the result pages behind it
     static let proxiedEndpoints: Set<String> = ["search"]
 
-    private func post(_ endpoint: String, client: Client, body: [String: Any], signed: Bool = false, viaProxy: Bool = false, again: Bool = false) async throws -> J {
+    private func post(_ endpoint: String, client: Client, body: [String: Any], signed: Bool = false, viaProxy: Bool = false, stranger: Bool = false, again: Bool = false) async throws -> J {
         let asked = viaProxy
         var context: [String: Any] = [
             "clientName": client.name,
@@ -184,7 +189,7 @@ actor YouTube {
         // Proxy → Search + blocked songs: searches ask from the proxy's country so nothing is missing; songs stay direct
         let viaProxy = viaProxy || (!signed && AppProxy.searchToo && YouTube.proxiedEndpoints.contains(endpoint))
         // the visitor id belongs to this phone's own address, not the proxy's
-        let visitorData = viaProxy ? nil : self.visitorData
+        let visitorData = viaProxy || stranger ? nil : self.visitorData
         if let visitorData { context["visitorData"] = visitorData }
         var payload = body
         payload["context"] = ["client": context]
@@ -222,7 +227,7 @@ actor YouTube {
         } catch let error as URLError where proxied && !again && error.code != .cancelled {
             // the proxy may have died: when a backup takes over (or it goes straight out), the same thing is asked once more
             guard await ProxyHub.shared.trouble() else { throw error }
-            return try await post(endpoint, client: client, body: body, signed: signed, viaProxy: asked, again: true)
+            return try await post(endpoint, client: client, body: body, signed: signed, viaProxy: asked, stranger: stranger, again: true)
         }
         if proxied { ProxyMeter.add(data.count) }
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
@@ -250,15 +255,19 @@ actor YouTube {
 
     enum SearchPlace { case songs, videos, everything }
 
-    /// one search and no more, for imports, which count every one
-    func search(_ query: String, in place: SearchPlace) async throws -> [Song] {
+    /// one search and no more, for imports, which count every one. An answer without a results page isn't "no such song",
+    /// it's YouTube turning the phone away politely
+    func search(_ query: String, in place: SearchPlace, by way: ImportWay = .music) async throws -> [Song] {
         var body: [String: Any] = ["query": query]
         switch place {
         case .songs: body["params"] = YouTube.songsFilter
         case .videos: body["params"] = YouTube.videosFilter
         case .everything: break
         }
-        return YouTube.unique(YouTube.songs(in: try await post("search", client: .web, body: body)))
+        // the second address gets no visitor id: being asked too much can stick to the id and not just the phone
+        let json = try await post("search", client: way == .music ? .web : .webSecond, body: body, stranger: way != .music)
+        guard json["contents"].exists else { throw YouTubeError.http(204) }
+        return YouTube.unique(YouTube.songs(in: json))
     }
 
     /// what YouTube Music would finish the words with, and the artists it already has in mind (the same answer has both)

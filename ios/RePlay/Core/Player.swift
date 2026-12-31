@@ -1365,23 +1365,35 @@ final class Player {
     /// Settings → Playback → Play alongside other apps: mixing lets another app's sound keep going under ours,
     /// but iOS then leaves Re:Play off the Lock Screen's music controls
     func applySessionMode() {
+        setSessionCategory()
+        try? AVAudioSession.sharedInstance().setActive(true)
+        if !PlaybackPrefs.playAlongside { updateNowPlaying() }
+    }
+
+    /// an import's silence had the session while nothing played: the player's own settings go back on it. Switched off first
+    /// when nothing plays, or taking it back would stop another app's music
+    func takeSessionBack() {
+        if isPlaying {
+            applySessionMode()
+            return
+        }
+        let session = AVAudioSession.sharedInstance()
+        try? session.setActive(false)
+        setSessionCategory()
+    }
+
+    private func setSessionCategory() {
         let session = AVAudioSession.sharedInstance()
         if PlaybackPrefs.playAlongside {
             try? session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
         } else {
             try? session.setCategory(.playback, mode: .default, policy: .longFormAudio)
         }
-        try? session.setActive(true)
-        if !PlaybackPrefs.playAlongside { updateNowPlaying() }
     }
 
     private func configureSession() {
         let session = AVAudioSession.sharedInstance()
-        if PlaybackPrefs.playAlongside {
-            try? session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
-        } else {
-            try? session.setCategory(.playback, mode: .default, policy: .longFormAudio)
-        }
+        setSessionCategory()
         try? session.setActive(true)
         // Settings → Playback → Pause when muted: volume all the way down pauses, turning it back up plays again
         volumeObservation = session.observe(\.outputVolume, options: [.new]) { [weak self] observed, _ in
@@ -1395,6 +1407,8 @@ final class Player {
             let rawOptions = info?[AVAudioSessionInterruptionOptionKey] as? UInt
             MainActor.assumeIsolated {
                 guard let rawType, AVAudioSession.InterruptionType(rawValue: rawType) == .ended else { return }
+                // the call cut off an import's silence, not a song: nothing to start again
+                guard !ImportStayUp.shared.silent else { return }
                 if let rawOptions, AVAudioSession.InterruptionOptions(rawValue: rawOptions).contains(.shouldResume) {
                     self?.player.play()
                 }

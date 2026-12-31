@@ -8,13 +8,14 @@ struct PendingImport: Codable {
     var lists: [AccountList] = []
     var from: AccountSource?
     var startedAt = Date()
-    /// how often it was picked up again; one that keeps failing isn't tried for ever
+    /// how often it was picked up again without getting any further; one that only ever fails isn't tried for ever
     var tries = 0
 
     static let mostTries = 12
     /// the one being started again, so its count of tries is kept
     @MainActor static var running: PendingImport?
-    static let keep: TimeInterval = 3 * 24 * 60 * 60
+    /// as long as the songs it found are kept
+    static let keep: TimeInterval = 14 * 24 * 60 * 60
 
     private static var file: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("pending_import.json")
@@ -40,6 +41,15 @@ struct PendingImport: Codable {
         saved.tries += 1
         saved.save(to: place)
         return saved
+    }
+
+    /// it found more songs, so closing and opening the app a lot doesn't use up its tries, however long the list
+    static func gotFurther(_ file: URL? = nil, now: Date = Date()) {
+        let place = file ?? Self.file
+        guard let data = try? Data(contentsOf: place), var saved = try? JSONDecoder().decode(PendingImport.self, from: data) else { return }
+        saved.tries = 0
+        saved.startedAt = now
+        saved.save(to: place)
     }
 
     static func clear(_ file: URL? = nil) {

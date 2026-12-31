@@ -1,34 +1,44 @@
 import Foundation
 import Observation
 
-/// YouTube wouldn't answer for a long while, so the import stops there instead of calling every song left "not found".
-struct ImportStalled: LocalizedError {
-    var errorDescription: String? {
-        "YouTube stopped answering for now. The songs found so far are saved, so start this import again in a while and it carries on from there."
-    }
+/// Where an import asks YouTube Music: the website's address, or the one Google's own apps use. Same songs, and when one
+/// turns the phone away the other often still answers.
+enum ImportWay: Int, CaseIterable, Sendable {
+    case music, second
+
+    var other: ImportWay { self == .music ? .second : .music }
 }
 
-/// What the import page shows while the search has to wait for YouTube.
+/// What the import page shows while the search has to wait.
 @MainActor
 @Observable
 final class ImportRest {
     static let shared = ImportRest()
     private(set) var until: Date?
+    /// waiting for the internet, not for YouTube
+    private(set) var offline = false
 
     func show(_ seconds: Int) { until = Date().addingTimeInterval(Double(seconds)) }
-    func clear() { if until != nil { until = nil } }
+    func waitForInternet() { if !offline { offline = true } }
+    func clear() {
+        if until != nil { until = nil }
+        if offline { offline = false }
+    }
 }
 
-/// Keeps a big import at a speed YouTube puts up with, the same way Android does. Thousands of searches in a row get a
-/// phone turned away for a while, so when they start failing every search rests together, a little longer each time,
-/// and goes gentler afterwards. While they keep working it slowly runs more of them side by side.
+/// Keeps a big import at a speed YouTube puts up with. Thousands of searches in a row get a phone turned away for a while,
+/// so when they start failing it asks at YouTube's other address, and when that fails too every search rests together, a
+/// little longer each time, and goes gentler afterwards. While they keep working it slowly runs more of them side by side.
+/// It never gives up: an import only ends when every song was looked for, or when it's stopped by hand.
 actor ImportPace {
     static let mostAtOnce = 8
     private static let afterRest = 2
     private static let streakToSpeedUp = 15
     private static let failuresBeforeRest = 4
-    /// seconds, one after another while nothing gets through: about 12 minutes in all
-    private static let rests = [15, 30, 60, 90, 120, 180, 240]
+    /// seconds, one after another while nothing gets through; the last one goes on and on
+    private static let rests = [15, 30, 60, 90, 120, 180, 240, 300]
+    /// the pause before trying the other address, for the searches still on their way
+    private static let switching: TimeInterval = 2
 
     /// how many searches may run side by side right now, and the most it goes up to
     private var atOnce = 4
@@ -40,23 +50,41 @@ actor ImportPace {
     private var restUntil = Date.distantPast
     private var gap: TimeInterval = 0
     private var nextStart = Date.distantPast
-    /// how many searches have worked, to see whether others got through while one kept failing
+    /// where it asks now, and whether the other address was tried since the last answer
+    private var way = ImportWay.music
+    private var triedOther = false
+    /// answers from the second address, and how many before it looks whether the first one is back
+    private var fromSecond = 0
+    private var stayOnSecond = 60
+    /// how many searches have worked
     private(set) var worked = 0
 
-    /// waits for the rest to end and for this search's turn. Every turn ends with done()
-    func turn() async throws {
+    private let offline: @Sendable () -> Bool
+    /// tests run on a faster clock
+    private let second: TimeInterval
+
+    init(offline: @escaping @Sendable () -> Bool = { NetworkNow.offline }, second: TimeInterval = 1) {
+        self.offline = offline
+        self.second = second
+    }
+
+    /// waits for the internet, the rest to end and this search's turn, and says where to ask. Every turn ends with done()
+    func turn() async throws -> ImportWay {
         while true {
             try Task.checkCancellation()
             let now = Date()
             let start = max(restUntil, nextStart)
-            if start > now {
+            if offline() {
+                await ImportRest.shared.waitForInternet()
+                try await Task.sleep(for: .seconds(second))
+            } else if start > now {
                 try await Task.sleep(for: .seconds(start.timeIntervalSince(now)))
             } else if running >= atOnce {
                 try await Task.sleep(for: .milliseconds(25))
             } else {
                 running += 1
                 nextStart = now.addingTimeInterval(gap)
-                return
+                return way
             }
         }
     }
@@ -64,36 +92,55 @@ actor ImportPace {
     /// the search came back, whatever it brought
     func done() { running -= 1 }
 
-    func succeeded() async {
+    func succeeded(by used: ImportWay) async {
         worked += 1
         failedInRow = 0
         restsTaken = 0
+        triedOther = false
         streak += 1
         if streak >= Self.streakToSpeedUp {
             streak = 0
             if atOnce < ceiling { atOnce += 1 }
             gap = gap <= 0.25 ? 0 : gap / 2
         }
+        if used == .second, way == .second {
+            fromSecond += 1
+            if fromSecond >= stayOnSecond {
+                // the first one may be back; when it isn't, it's left alone longer the next time
+                way = .music
+                fromSecond = 0
+                stayOnSecond = min(stayOnSecond * 2, 2_000)
+            }
+        }
         await ImportRest.shared.clear()
     }
 
     /// a few failures with nothing getting through in between means YouTube is turning everything away
-    func failed() async throws {
-        // searches that were already on their way when the rest began
-        guard Date() >= restUntil else { return }
+    func failed(by used: ImportWay, why: String) async {
+        // no internet isn't YouTube saying no, and neither are searches that were on their way when the rest began
+        guard !offline(), used == way, Date() >= restUntil else { return }
         failedInRow += 1
         streak = 0
         guard failedInRow >= Self.failuresBeforeRest else { return }
-        guard restsTaken < Self.rests.count else { throw ImportStalled() }
-        let rest = Self.rests[restsTaken]
-        restsTaken += 1
         failedInRow = 0
+        fromSecond = 0
+        way = way.other
+        if !triedOther {
+            triedOther = true
+            atOnce = min(atOnce, 4)
+            restUntil = Date().addingTimeInterval(Self.switching * second)
+            await AppLog.note("import: \(why), asking the \(way == .music ? "first" : "second") address")
+            return
+        }
+        triedOther = false
+        let rest = Self.rests[min(restsTaken, Self.rests.count - 1)]
+        restsTaken += 1
         // this many was too many, so it stays under that from here on
         if atOnce > Self.afterRest { ceiling = max(atOnce - 1, Self.afterRest + 1) }
         atOnce = Self.afterRest
         gap = min(max(gap * 2, 0.25), 1.5)
-        restUntil = Date().addingTimeInterval(Double(rest))
-        await AppLog.note("import: resting \(rest) s")
+        restUntil = Date().addingTimeInterval(Double(rest) * second)
+        await AppLog.note("import: \(why), resting \(rest) s")
         await ImportRest.shared.show(rest)
     }
 }

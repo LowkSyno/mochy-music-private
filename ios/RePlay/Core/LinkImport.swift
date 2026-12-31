@@ -2,6 +2,7 @@ import Foundation
 import Observation
 import MediaPlayer
 import UIKit
+import UserNotifications
 
 /// Bring a playlist over from another app by pasting its link: Spotify, Apple Music, YouTube Music, YouTube or Deezer.
 /// Re:Play reads the song list from the service's public page (no login, no key), finds each song on YouTube Music
@@ -610,9 +611,6 @@ final class PlaylistImport {
     private(set) var list: ImportedList?
     /// the songs nothing close enough was found for, to show at the end
     private(set) var missing: [ImportTrack] = []
-    /// why the search stopped early, shown above the button that carries on
-    private(set) var paused: String?
-    private var background: UIBackgroundTaskIdentifier = .invalid
     private var job: Task<Void, Never>?
 
     /// several of your account's lists coming over one after another
@@ -644,9 +642,10 @@ final class PlaylistImport {
         batch = nil
         list = nil
         missing = []
-        paused = nil
         stage = .reading
+        ImportStayUp.shared.begin()
         job = Task { [weak self] in
+            defer { if !Task.isCancelled { ImportStayUp.shared.end() } }
             do {
                 let found = try await reader()
                 guard let self, !Task.isCancelled else { return }
@@ -665,9 +664,11 @@ final class PlaylistImport {
         guard let list, stage == .ready else { return }
         job?.cancel()
         missing = []
-        paused = nil
         if !list.single, !carryingOn { PendingImport(list: list).save() }
+        ImportStayUp.shared.begin()
         job = Task { [weak self] in
+            // a newer import may have started since this one was stopped
+            defer { if !Task.isCancelled { ImportStayUp.shared.end() } }
             guard let self else { return }
             let songs: [Song?]
             var playlistId: String?
@@ -678,10 +679,7 @@ final class PlaylistImport {
                     (songs, playlistId) = try await self.fill(from: list)
                 }
             } catch {
-                guard !Task.isCancelled else { return }
-                self.paused = error.localizedDescription
-                self.stage = .ready
-                self.tellOutside("Import paused", detail: "Open Import to carry on")
+                // only being stopped ends a search early
                 return
             }
             guard !Task.isCancelled else { return }
@@ -712,10 +710,11 @@ final class PlaylistImport {
         job?.cancel()
         list = nil
         missing = []
-        paused = nil
         batch = Batch(index: 0, of: lists.count, name: lists[0].name)
         stage = .reading
+        ImportStayUp.shared.begin()
         job = Task { [weak self] in
+            defer { if !Task.isCancelled { ImportStayUp.shared.end() } }
             var found = 0, total = 0
             var waiting = kept
             for (index, one) in lists.enumerated() {
@@ -726,7 +725,7 @@ final class PlaylistImport {
                 self.stage = .reading
                 waiting.lists = Array(lists[index...])
                 waiting.save()
-                guard let read = try? await from.read(one) else {
+                guard let read = await Self.patiently({ try await from.read(one) }) else {
                     if Task.isCancelled { return }
                     self.batch?.failed.append(one.name)
                     continue
@@ -738,12 +737,6 @@ final class PlaylistImport {
                 do {
                     (songs, playlistId) = try await self.fill(from: read)
                 } catch {
-                    if Task.isCancelled { return }
-                    self.tellOutside("Import paused", detail: "Open Import to see why")
-                    let made = self.batch?.made ?? 0
-                    self.batch = nil
-                    self.list = nil
-                    self.stage = .failed(error.localizedDescription + (made > 0 ? " \(made) of \(lists.count) playlists already came over." : ""))
                     return
                 }
                 if Task.isCancelled { return }
@@ -769,12 +762,30 @@ final class PlaylistImport {
     /// true while an import from before is being started again
     @ObservationIgnored private var carryingOn = false
 
-    /// The app opened, or came back: an import iOS closed halfway, or one YouTube stopped answering for, goes on by itself.
+    /// One of several lists: a service that's slow or a moment without internet doesn't cost the whole playlist, so it's
+    /// asked again a few times. nil when it really can't be read
+    private static func patiently(_ read: () async throws -> ImportedList) async -> ImportedList? {
+        for wait in [0, 5, 20, 60] {
+            if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
+            while NetworkNow.offline, !Task.isCancelled { try? await Task.sleep(for: .seconds(1)) }
+            if Task.isCancelled { return nil }
+            do {
+                return try await read()
+            } catch LinkImportError.privateOrGone, LinkImportError.empty, AccountImportError.denied {
+                return nil
+            } catch {
+                AppLog.note("import: a list didn't open, trying again")
+            }
+        }
+        return nil
+    }
+
+    /// The app opened, or came back: an import iOS closed halfway goes on by itself.
     func carryOn() {
         guard !busy, !pageOpen else { return }
         switch stage {
         case .idle, .failed: break
-        default: if paused == nil { return }
+        default: return
         }
         guard let saved = PendingImport.next() else { return }
         if let from = saved.from, !saved.lists.isEmpty {
@@ -802,7 +813,8 @@ final class PlaylistImport {
         job?.cancel()
         job = nil
         PendingImport.clear()
-        letSleep()
+        ImportStayUp.shared.end()
+        ImportRest.shared.clear()
         if wasMatching, list != nil, batch == nil {
             stage = .ready
         } else {
@@ -814,11 +826,11 @@ final class PlaylistImport {
         job?.cancel()
         job = nil
         PendingImport.clear()
-        letSleep()
+        ImportStayUp.shared.end()
+        ImportRest.shared.clear()
         batch = nil
         list = nil
         missing = []
-        paused = nil
         stage = .idle
     }
 
@@ -846,6 +858,7 @@ final class PlaylistImport {
         }
         let songs = try await findAll(list.tracks, onNext: bringIn)
         try Task.checkCancellation()
+        Library.shared.importFilled()
         halfway[key] = nil
         UserDefaults.standard.set(halfway, forKey: Self.halfwayKey)
         return (songs, playlistId)
@@ -853,20 +866,22 @@ final class PlaylistImport {
 
     private static let halfwayKey = "rp.import.halfway"
 
-    /// a word at the top of the app when the import page is closed
+    /// a word at the top of the app when the import page is closed, and a notification when the app is (if those are allowed)
     private func tellOutside(_ title: String, detail: String) {
         if !pageOpen { Toaster.shared.show(title, detail: detail, icon: "square.and.arrow.down") }
+        guard UIApplication.shared.applicationState == .background else { return }
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = detail
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "import", content: content, trigger: nil))
     }
 
     /// as many at a time as ImportPace allows. `onNext` gets the songs found so far in the list's order, a few at a time
     private func findAll(_ tracks: [ImportTrack], onNext: (([Song]) -> Void)? = nil) async throws -> [Song?] {
         let pace = ImportPace()
         ImportRest.shared.clear()
-        stayAwake()
-        defer {
-            // a newer import may have started since this one was stopped
-            if !Task.isCancelled { letSleep() }
-        }
+        defer { if !Task.isCancelled { ImportRest.shared.clear() } }
+        var further = false
         var results = [Song?](repeating: nil, count: tracks.count)
         var done = 0
         var came = [Bool](repeating: false, count: tracks.count)
@@ -884,6 +899,12 @@ final class PlaylistImport {
                 results[index] = song
                 came[index] = true
                 done += 1
+                ImportStayUp.shared.moved()
+                // new songs this time, not only the ones from before
+                if !further, await pace.worked >= 20 {
+                    further = true
+                    PendingImport.gotFurther()
+                }
                 if let onNext {
                     // everything before the first one still being looked for
                     var ready = handed
@@ -903,27 +924,6 @@ final class PlaylistImport {
             }
         }
         return results
-    }
-
-    /// a big list takes a while: the screen stays on, and iOS is asked for a little extra time if the app is left
-    private func stayAwake() {
-        UIApplication.shared.isIdleTimerDisabled = true
-        guard background == .invalid else { return }
-        background = UIApplication.shared.beginBackgroundTask(withName: "Re:Play import") { [weak self] in
-            MainActor.assumeIsolated { self?.endBackground() }
-        }
-    }
-
-    private func letSleep() {
-        UIApplication.shared.isIdleTimerDisabled = false
-        endBackground()
-        ImportRest.shared.clear()
-    }
-
-    private func endBackground() {
-        guard background != .invalid else { return }
-        UIApplication.shared.endBackgroundTask(background)
-        background = .invalid
     }
 }
 

@@ -191,6 +191,7 @@ final class SpotifyPages: NSObject, WKScriptMessageHandler {
         let numbers = text.dropFirst(5).split(separator: "/").compactMap { Int($0) }
         guard numbers.count == 2 else { return }
         ImportReading.shared.show(numbers[0], of: numbers[1])
+        ImportStayUp.shared.moved()
     }
 
     // MARK: - the questions, asked from inside the page
@@ -257,7 +258,8 @@ final class SpotifyPages: NSObject, WKScriptMessageHandler {
       const vars = Object.assign({}, q.vars, patch);
       const ext = { persistedQuery: { version: 1, sha256Hash: q.hash } };
       let last = 'no answer';
-      for (let attempt = 0; attempt < 5; attempt++) {
+      // patient: giving up here cuts the list short
+      for (let attempt = 0; attempt < 9; attempt++) {
         // the newest pass the page has, so a long read survives Spotify handing out a fresh one
         const headers = Object.assign({}, q.headers, window.__rpH || {});
         let res;
@@ -273,20 +275,24 @@ final class SpotifyPages: NSObject, WKScriptMessageHandler {
           }
         } catch (e) {
           last = 'offline';
-          await pause(1 + attempt);
+          await pause(Math.min(20, 1 + attempt * 2));
           continue;
         }
         if (res.ok) {
-          const json = await res.json();
+          let json = null;
+          try { json = await res.json(); } catch (e) {}
           if (json && json.data) return json;
-          throw new Error('no data');
+          last = 'no data';
+          if (attempt >= 3) break;
+          await pause(1 + attempt * 2);
+          continue;
         }
         last = 'status ' + res.status;
         if (res.status === 429 || res.status >= 500) {
           const told = parseInt(res.headers.get('retry-after') || '', 10);
           await pause(Math.min(30, told > 0 ? told : Math.pow(2, attempt + 1)));
-        } else if (res.status === 401 && attempt < 2) {
-          await pause(2);
+        } else if (res.status === 401 && attempt < 4) {
+          await pause(2 + attempt);
         } else {
           break;
         }
@@ -354,8 +360,8 @@ final class SpotifyPages: NSObject, WKScriptMessageHandler {
         return true;
       });
     }
-    let offset = 0, total = null, before = null, cut = false;
-    for (let page = 0; page < 400 && out.length < most; page++) {
+    let offset = 0, total = null, before = null, cut = false, blank = 0;
+    for (let page = 0; page < 1200 && out.length < most; page++) {
       const patch = { offset: offset, limit: limit };
       if (uri) patch.uri = uri;
       let json;
@@ -374,14 +380,22 @@ final class SpotifyPages: NSObject, WKScriptMessageHandler {
       const had = out.length;
       // the same rows again means Spotify ignored the page number
       const same = JSON.stringify(list ? list.items : json.data);
-      if (same === before) break;
+      if (list && list.total !== null) total = list.total;
+      if (same === before || (list && !list.items.length)) {
+        // an empty page, or the last one again, before the end: Spotify slipped, so the same page is asked again
+        if (!list || total === null || offset >= total) break;
+        // rows Spotify hides count in its total, so a few short of it is all there is
+        if (++blank > 4) { cut = total - offset > limit; break; }
+        await pause(blank * 2);
+        page--;
+        continue;
+      }
+      blank = 0;
       before = same;
       collect(list ? list.items : json.data);
-      if (list && list.total !== null) total = list.total;
       try { window.webkit.messageHandlers.rpSpotify.postMessage('read:' + out.length + '/' + (total || 0)); } catch (e) {}
       if (list) {
         // podcasts count as rows too, so a page with no songs isn't the end
-        if (!list.items.length) break;
         offset += list.items.length;
         if (total !== null && offset >= total) break;
       } else {

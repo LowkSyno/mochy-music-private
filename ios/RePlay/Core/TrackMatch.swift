@@ -74,28 +74,51 @@ enum TrackMatch {
         return raw
     }
 
-    /// one search at the import's pace: when YouTube turns everything away it waits and asks again, so a song is only
-    /// "not found" after YouTube really answered
+    /// one search at the import's pace: when YouTube turns everything away it waits and asks again, for as long as it takes,
+    /// so a song is only "not found" after YouTube really answered
     private static func search(_ query: String, in place: YouTube.SearchPlace, pace: ImportPace) async throws -> [Song] {
-        let workedBefore = await pace.worked
         var tries = 0
+        // YouTube answered something else fine, so if this fails again it's these words and not YouTube
+        var others = false
         while true {
-            try await pace.turn()
+            let way = try await pace.turn()
             do {
-                let found = try await YouTube.shared.search(query, in: place)
+                let found = try await YouTube.shared.search(query, in: place, by: way)
                 await pace.done()
-                await pace.succeeded()
+                await pace.succeeded(by: way)
                 return Array(found.prefix(10))
             } catch {
                 await pace.done()
                 try Task.checkCancellation()
+                if others, !(error is URLError) { return [] }
+                others = false
                 tries += 1
-                // others get through and only this one doesn't: it's the search itself
-                if tries >= 3, await pace.worked > workedBefore { return [] }
-                try await pace.failed()
-                try await Task.sleep(for: .milliseconds(600 * min(tries, 3)))
+                if tries % 4 == 0, try await answers(pace) {
+                    others = true
+                    continue
+                }
+                await pace.failed(by: way, why: reason(error))
+                try await Task.sleep(for: .milliseconds(600 * min(tries, 5)))
             }
         }
+    }
+
+    /// whether YouTube answers a song it surely knows
+    private static func answers(_ pace: ImportPace) async throws -> Bool {
+        let way = try await pace.turn()
+        let songs = try? await YouTube.shared.search("Thriller Michael Jackson", in: .songs, by: way)
+        await pace.done()
+        try Task.checkCancellation()
+        guard let songs, !songs.isEmpty else { return false }
+        await pace.succeeded(by: way)
+        return true
+    }
+
+    /// for the log: the number only, never what was searched
+    private static func reason(_ error: Error) -> String {
+        if case YouTubeError.http(let code) = error { return "YouTube said \(code)" }
+        if let error = error as? URLError { return "no answer (\(error.code.rawValue))" }
+        return "no answer"
     }
 
     // MARK: - scoring
